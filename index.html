@@ -2190,6 +2190,156 @@ input,select,textarea{background:#141619!important;border-color:var(--line)!impo
   .beats{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
 @media(prefers-reduced-motion:reduce){.card,.btn,#today .todo{transition:none!important}}
+
+/* AOB Signature Studio — compact, cinematic, and readable.
+   Presentation-only overrides; existing markup, handlers and data stay intact. */
+:root{
+  --bg:#0B0C0F;--panel:#15171C;--ink:#FFF9F1;--muted:#C0C0C5;
+  --line:#30333B;--accent:#8C304D;--accent-ink:#F0B6C5;
+  --gold:#E2C17A;--you:#F2D28A;--you-bg:#342B1C;--ok:#91D3AD;
+  --shadow-soft:0 12px 34px rgba(0,0,0,.34);
+  --shadow-lift:0 18px 44px rgba(0,0,0,.46);
+}
+html{scroll-behavior:smooth}
+body{
+  background:
+    radial-gradient(ellipse at 85% 0%,rgba(140,48,77,.22),transparent 34rem),
+    radial-gradient(ellipse at 0% 42%,rgba(226,193,122,.055),transparent 30rem),
+    var(--bg);
+  color:var(--ink);
+}
+main{gap:11px;padding-top:13px}
+.top{position:relative;border:0;padding:5px 2px 10px}
+.top:after{content:"";position:absolute;left:0;bottom:0;width:64px;height:2px;background:linear-gradient(90deg,var(--gold),transparent)}
+.top h1{font-family:var(--body);font-weight:800;letter-spacing:-.055em}
+.top h1:before{content:"";display:inline-block;width:8px;height:8px;margin:0 9px 4px 0;border-radius:2px;background:var(--gold);box-shadow:0 0 14px rgba(226,193,122,.7);transform:rotate(45deg)}
+.top p{color:#D0CDD0;font-weight:500}
+.hello{
+  padding:15px 16px 14px;border-radius:17px;
+  background:linear-gradient(115deg,rgba(140,48,77,.30),rgba(25,27,32,.96) 58%,rgba(226,193,122,.08));
+  border:1px solid rgba(226,193,122,.28);
+  box-shadow:inset 0 1px rgba(255,255,255,.06),var(--shadow-soft);
+}
+.hello:before{content:"AOB / CREATOR CONTROL";display:block;margin-bottom:8px;color:var(--gold);font-size:9px;font-weight:800;letter-spacing:.2em}
+.hello .kick{display:none}
+.hello h2{font:800 clamp(25px,6vw,34px)/1.04 var(--body);letter-spacing:-.045em;color:#FFFDF9}
+.hello em{color:var(--gold)}
+.hello p{color:#E0DDE0;font-size:12px}
+#today .today-summary{
+  display:flex;align-items:center;gap:12px;padding:10px 13px;
+  border:1px solid rgba(226,193,122,.28);border-radius:12px;
+  background:linear-gradient(100deg,rgba(140,48,77,.20),#191B20 70%);
+}
+#today .today-summary .count{font:800 27px/1 var(--body);color:var(--gold)}
+#today .today-summary .label{margin:0;font-size:12px;color:#E6E2DC}
+#dash,#dash2,#today{gap:7px}
+#today .todo{
+  min-height:54px;padding:9px 11px;border-radius:11px;
+  border:1px solid #343740;background:linear-gradient(110deg,#191B20,#14161A);
+  box-shadow:inset 0 1px rgba(255,255,255,.025);
+}
+#today .todo .x b{font-size:14px;line-height:1.3;color:#FFFDF9}
+#today .todo .x span{font-size:11px;color:#C0C0C5}
+#today .todo:not(.mine)::after{background:linear-gradient(145deg,#A34260,#67283D);box-shadow:0 0 14px rgba(140,48,77,.35)}
+/* The old large accordion boxes become compact studio rows. */
+details.box{
+  display:block;padding:0!important;margin:0 0 7px!important;
+  border:1px solid #343740!important;border-radius:12px!important;
+  background:linear-gradient(110deg,#191B20,#14161A)!important;
+  box-shadow:inset 0 1px rgba(255,255,255,.035)!important;
+  overflow:hidden;transition:border-color .22s ease,background .22s ease,transform .22s ease;
+}
+details.box>summary{
+  display:flex;align-items:center;gap:10px;min-height:48px;
+  margin:0!important;padding:10px 13px!important;
+  list-style:none!important;font:700 14px/1.25 var(--body)!important;
+  letter-spacing:-.01em;color:#FFF9F1;
+}
+details.box>summary::-webkit-details-marker{display:none}
+details.box>summary:before{
+  content:"";width:7px;height:7px;flex:none;border-radius:2px;
+  background:var(--gold);box-shadow:0 0 10px rgba(226,193,122,.45);
+  transform:rotate(45deg);
+}
+details.box>summary:after{content:"＋";margin-left:auto;color:var(--gold);font:500 17px/1 var(--body)}
+details.box[open]{border-color:rgba(226,193,122,.48)!important;background:#181A1F!important}
+details.box[open]>summary{border-bottom:1px solid #343740}
+details.box[open]>summary:after{content:"−"}
+details.box> :not(summary){margin-left:13px;margin-right:13px}
+details.box> :last-child{margin-bottom:13px}
+.box:not(details){
+  padding:13px;border-radius:13px;border:1px solid #343740;
+  background:linear-gradient(145deg,#1A1C21,#14161A);
+  box-shadow:inset 0 1px rgba(255,255,255,.035),var(--shadow-soft);
+}
+.box h2{font:700 16px/1.2 var(--body);letter-spacing:-.02em;color:#FFF9F1}
+.box p,.meta,.para,.field{color:#D0CED2}
+.box p{font-size:12px;line-height:1.45}
+details.box p{font-size:12px;line-height:1.5}
+.views{padding:5px!important;height:64px!important;min-height:64px!important;max-height:64px!important;border-radius:19px!important;background:rgba(18,20,24,.94)!important;border:1px solid rgba(226,193,122,.32)!important;backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);box-shadow:0 14px 42px rgba(0,0,0,.58),inset 0 1px rgba(255,255,255,.06)!important}
+.views>button{height:50px!important;min-height:50px!important;max-height:50px!important;border-radius:13px!important;color:#D8D5D5!important;font-size:11px!important;font-weight:700!important;letter-spacing:-.01em}
+.views>button[aria-pressed=true]{background:linear-gradient(135deg,#A04461,#64283E)!important;color:#FFF!important;box-shadow:0 5px 18px rgba(140,48,77,.36),inset 0 1px rgba(255,255,255,.12)!important}
+.card{border:1px solid #383B44;border-radius:14px;background:linear-gradient(145deg,#1A1C21,#14161A);box-shadow:0 8px 25px rgba(0,0,0,.26)}
+.card.you{border-left:3px solid var(--gold)}
+.head{padding:12px 13px;background:linear-gradient(100deg,rgba(140,48,77,.12),transparent 72%)}
+.title{font:700 16px/1.25 var(--body);letter-spacing:-.025em;color:#FFFDF9}
+.meta{font-size:12px;line-height:1.5;color:#C5C4C9}
+.pill{font-size:10px;font-weight:800;letter-spacing:.045em;text-transform:uppercase}
+.body{padding:11px;gap:8px}
+.body>.statusbox{
+  border:1px solid rgba(226,193,122,.32);
+  background:linear-gradient(120deg,rgba(140,48,77,.18),#1B1D22 72%);
+  box-shadow:inset 0 1px rgba(255,255,255,.045);
+}
+.body>.statusbox>b{font:800 17px/1.22 var(--body);color:#FFF9F1}
+.body>.statusbox>.meta{color:#D3D0D2}
+.body>.field{
+  padding:10px 11px;border-radius:11px;border:1px solid #343740;
+  background:#15171B;gap:6px;
+}
+.body>.field>.label{color:var(--gold);font-size:10px;font-weight:800;letter-spacing:.1em;text-transform:uppercase}
+.body>.field p,.body>.field .para{font-size:12px;line-height:1.48;color:#D2D0D4}
+.body>.field p b{color:#FFF9F1}
+.body .btn,.btn{font-weight:700;letter-spacing:-.01em}
+.btn{border-radius:11px;box-shadow:0 5px 18px rgba(140,48,77,.22)}
+.btn:not(.ghost){background:linear-gradient(115deg,#A04461,#6B293F);border:1px solid rgba(240,182,197,.22)}
+.btn.ghost{border:1px solid #444750;background:#202228;color:#F6F2EB}
+input,select,textarea{color:#FFFDF9!important;background:#101216!important;border-color:#454852!important}
+input::placeholder,textarea::placeholder{color:#A7A5AC!important;opacity:1}
+label,.label{color:#E7E3E0}
+.script .hooktext{font:800 21px/1.12 var(--body);letter-spacing:-.035em;background:linear-gradient(120deg,#8C304D,#552337);box-shadow:0 8px 22px rgba(140,48,77,.24)}
+.beat,.var,.debrief div{background:linear-gradient(145deg,#1D2026,#121418);border-color:#3B3E47}
+.beat .k,.cc-w,.body>.field>.label{color:var(--gold)}
+.empty{border-color:#57515A;color:#E0DDE0}
+#sec-plan .box{margin-bottom:7px}
+#sec-plan .box p{color:#C7C5CA}
+#sec-plan .box h2{font-size:15px}
+#undo{border:1px solid rgba(226,193,122,.32);box-shadow:0 14px 34px rgba(0,0,0,.48)}
+/* Micro-motion: deliberate, restrained, and disabled for reduced-motion users. */
+@keyframes studioRise{from{opacity:0;transform:translateY(9px)}to{opacity:1;transform:translateY(0)}}
+@keyframes studioGlow{0%,100%{box-shadow:0 0 0 rgba(226,193,122,0)}50%{box-shadow:0 0 22px rgba(226,193,122,.10)}}
+.hello{animation:studioRise .55s cubic-bezier(.2,.75,.25,1) both}
+#today .today-summary{animation:studioGlow 5s ease-in-out infinite}
+.card{animation:studioRise .42s cubic-bezier(.2,.75,.25,1) both}
+details.box>summary:active,.todo:active,.card .head:active{transform:scale(.992)}
+.card,.todo,.views,.btn,details.box{transition:transform .2s ease,border-color .2s ease,box-shadow .2s ease,background .2s ease}
+@media(hover:hover){.card:hover,details.box:hover{border-color:rgba(226,193,122,.42);box-shadow:var(--shadow-lift)}}
+@media(max-width:390px){
+  main{padding:11px 11px calc(104px + env(safe-area-inset-bottom,0px));gap:9px}
+  .hello{padding:13px 14px}
+  .hello h2{font-size:25px}
+  details.box>summary{min-height:45px;padding:9px 11px!important;font-size:13px!important}
+  .head{padding:10px 11px}
+  .body{padding:9px;gap:8px}
+  .body>.field{padding:9px}
+  .views{left:9px!important;right:9px!important;height:60px!important;min-height:60px!important;max-height:60px!important;bottom:calc(8px + env(safe-area-inset-bottom,0px))!important}
+  .views>button{height:46px!important;min-height:46px!important;max-height:46px!important;font-size:10px!important}
+}
+@media(prefers-reduced-motion:reduce){
+  .hello,.card,#today .today-summary{animation:none!important}
+  .card,.todo,.views,.btn,details.box{transition:none!important}
+}
+
 </style>
 <script id="aob-premium-enhancements">
 (function(){
