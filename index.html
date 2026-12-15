@@ -703,6 +703,21 @@ img,video{max-width:100%}
           metadata:{bucketName:"reels",objectName:row.path,contentType:file.type||(ext==="mov"?"video/quicktime":"video/mp4"),cacheControl:"3600"},
           onError:function(e){rej(e)},onProgress:function(a,b){if(onProg)onProg(a,b)},onSuccess:function(){res()}});up.start()})})})
     .then(function(){return sb.rpc("lab_finish_upload",{p_id:vid})}).then(function(r){if(r.error)throw r.error;return {id:vid,bytes:Number(r.data)||file.size}})};
+  function toDataUrl(blob){return new Promise(function(resolve,reject){var reader=new FileReader();reader.onload=function(){resolve(String(reader.result||""))};reader.onerror=function(){reject(reader.error||new Error("Could not read video frame"))};reader.readAsDataURL(blob)})}
+  window.labDirectorAnalyze=function(input){
+    return Promise.all((input.frames||[]).slice(0,6).map(toDataUrl)).then(function(frames){
+      return sb.functions.invoke("aob-ai-director",{body:{action:"analyze",title:input.title,script:input.script,duration:input.duration,frames:frames,layouts:input.layouts,effects:input.effects,visuals:input.visuals,styles:input.styles}});
+    }).then(function(r){if(r.error)throw r.error;if(!r.data||!r.data.ok)throw new Error(r.data&&r.data.error||"AI Director could not finish.");return r.data});
+  };
+  window.labDirectorFeedback=function(videoId,before,after){
+    var allowed=["layout","color","hookFx","visuals","pickedVariant","variants","caption","cover","draft","notes","directorPlan","suggest","plan"],b={},a={};
+    allowed.forEach(function(k){if(Object.prototype.hasOwnProperty.call(after||{},k)){b[k]=before&&Object.prototype.hasOwnProperty.call(before,k)?before[k]:null;a[k]=after[k]}});
+    if(!Object.keys(a).length)return Promise.resolve();
+    var event="user_edit";
+    if(Object.prototype.hasOwnProperty.call(a,"pickedVariant"))event="accepted_version";
+    else if(Object.prototype.hasOwnProperty.call(a,"layout")&&before&&before.suggest&&Array.isArray(before.suggest.picks)&&before.suggest.picks.some(function(p){return p&&p.layout===a.layout}))event="accepted_version";
+    return sb.functions.invoke("aob-ai-director",{body:{action:"feedback",videoId:videoId,before:b,after:a,event:event}}).then(function(r){if(r.error)throw r.error;return r.data});
+  };
   window.labSignOut=function(){sb.auth.signOut().then(function(){location.reload()})};
 })();
 </script>
@@ -873,7 +888,7 @@ function doUndo(){var u=lastUndo;if(!u||!db)return;lastUndo=null;$("undo").hidde
   Promise.resolve(pr).then(function(){say("Undone.");render(true);renderScripts(true)},function(){say("That could not be undone. Check your connection and change it back by hand.")})}
 function save(v,patch){ if(!db||isEx(v))return Promise.resolve();
   var pv=snapPrev(v,patch),quiet=!!patch.pickedVariant||!!patch.sentAt;patch.updatedAt=new Date().toISOString();
-  return db.doc("videos/"+v.id).update(patch).then(function(){if(!quiet)offerUndo("videos/"+v.id,pv,"Saved.")}).catch(function(){say("That change did not save. Check your connection and try again.")}) }
+  return db.doc("videos/"+v.id).update(patch).then(function(){if(window.labDirectorFeedback)window.labDirectorFeedback(v.id,pv,patch).catch(function(e){console.warn("Director feedback was not recorded",e)});if(!quiet)offerUndo("videos/"+v.id,pv,"Saved.")}).catch(function(){say("That change did not save. Check your connection and try again.")}) }
 
 function cutSection(v){var c=cuts[v.id];if(!c||!Array.isArray(c.lines)||!c.lines.length)return null;
   var ex=isEx(v),can=v.stage==="cut",kept=0,total=0;
@@ -1226,7 +1241,13 @@ function suggestSection(v,ex){var g=v.suggest;if(!g||typeof g!=="object")return 
     edits.length?h("ul",{class:"try"},edits.map(function(t){return h("li",{text:String(t)})})):null,
     miss.length?h("p",{class:"meta",text:"Next time, film: "+miss.map(String).join(" ")}):null,
     (can&&edits.length)?h("p",{class:"meta",text:"Want one of these edits? Pin it as a note under the video and send it."}):null,
-    h("p",{class:"meta",text:"Each suggestion also sits inside the section it belongs to below, and the checklist keeps count."})])}
+    v.directorPlan&&Array.isArray(v.directorPlan.versions)?h("details",{class:"opt director-treatments"},[h("summary",{text:"See the three director treatments"}),h("div",{class:"director-versions"},v.directorPlan.versions.map(function(d,i){return h("div",{class:"director-version"},[
+      h("b",{text:(i===0?"Recommended · ":"Alternative · ")+String(d.name||"Version "+(i+1))}),
+      h("span",{class:"meta",text:String(d.styleName||"")+" · "+String(d.color==="grade"?"Light grade":"Original color")}),
+      h("p",{class:"meta",text:String(d.why||"")}),
+      h("p",{class:"meta",text:[d.captionStyle,d.pacing,d.transitions,d.motion].filter(Boolean).join(" · ").slice(0,420)})
+    ])}))]):null,
+    h("p",{class:"meta",text:"The Director applies its best-fit treatment automatically. Change anything you want; those changes improve its next recommendation."})])}
 var SECS={cut:"The cut",color:"Color",style:"Style",hook:"Hook effect",word:"Big word",visuals:"Visuals",cover:"Cover",stories:"Stories",caption:"Caption"};
 var BASE_WHAT={full:"You full frame with punch-ins, pop-up graphics beside your face and captions low.",split:"Graphics or proof on top, your face on the bottom, captions on the seam.",raw:"Hook banner, a clean tight cut and captions. Little or no other motion."};
 function layName(id){var n="";layouts().forEach(function(l){if(l[0]===id)n=l[1]});return n||id}
@@ -1440,8 +1461,32 @@ function sendClip(v,file,tell){
   if(v.upload&&v.upload.done&&v.upload.name===String(file.name||"").slice(0,120)&&Number(v.upload.size)===file.size){tell("This same clip is already uploaded for this video.");return Promise.resolve(false)}
   var code=v.code||newCode();upSending=v.id;tell("Starting the upload. Keep this screen open.");
   return window.labUpload(file,String(v.title||file.name||"Clip"),"LAB "+code,function(a,b){tell("Uploading "+Math.floor(100*a/Math.max(1,b))+"% of "+mb(b)+". Keep this screen open.")})
-    .then(function(r){var now=new Date().toISOString();return db.doc("videos/"+v.id).update({code:code,sentAt:now,upload:{id:r.id,name:String(file.name||"").slice(0,120),size:file.size,bytes:r.bytes,at:now,done:true},updatedAt:now}).then(function(){upSending=null;tell("Uploaded and checked. "+mb(r.bytes)+" arrived. The Editor starts on it at its next run, 10:17am or 5:17pm.");return true})})
+    .then(function(r){var now=new Date().toISOString();return db.doc("videos/"+v.id).update({code:code,sentAt:now,upload:{id:r.id,name:String(file.name||"").slice(0,120),size:file.size,bytes:r.bytes,at:now,done:true},updatedAt:now}).then(function(){tell("Upload complete. AI Director is reviewing the footage.");return runDirectorForVideo(v,file,tell).catch(function(e){var msg=String(e&&e.message||"").slice(0,180);return db.doc("videos/"+v.id).update({directorStatus:"needs_retry",directorError:msg,updatedAt:new Date().toISOString()}).catch(function(){}).then(function(){tell("Clip uploaded safely. AI Director could not finish this pass: "+msg+". Your upload is intact; try again from this video.")})}).then(function(){upSending=null;return true})})})
     .catch(function(e){upSending=null;tell("The upload did not finish"+(e&&e.message?": "+String(e.message).slice(0,140):".")+" Nothing was marked as sent. Tap the button to try again.");return false})}
+function runDirectorForVideo(v,file,tell){
+  return grabFrames(file,6).then(function(result){
+    if(!result.frames||!result.frames.length)throw new Error("This phone could not read frames from the clip. Try an MP4 or MOV export.");
+    var sc=scripts.filter(function(x){return String(x.id)===String(v.scriptId||"")})[0]||null;
+    var cat={
+      title:String(v.title||file.name||"Untitled video"),
+      script:sc?scriptText(sc).join("\\n").slice(0,4500):"",
+      duration:result.len||0,
+      frames:result.frames,
+      layouts:layouts().map(function(x){return {id:x[0],name:x[1],what:layWhat(x[0])}}),
+      effects:HOOKFX.filter(function(x){return x[0]}).map(function(x){return {id:x[0],name:x[1],what:x[2]}}),
+      visuals:(function(){var out=[];VIS.forEach(function(g){g[1].forEach(function(x){out.push({id:x[0],name:x[1],what:x[2]})})});return out})(),
+      styles:styles.map(function(x){return {id:x.id,name:x.name,what:x.what,film:x.film,rules:x.rules}})
+    };
+    return window.labDirectorAnalyze(cat).then(function(result){
+      var plan=result.directorPlan,first=result.defaultTreatment;
+      var patch={directorPlan:plan,suggest:result.suggest,directorStatus:"ready",directorError:"",layout:first.styleId,color:first.color,hookFx:first.hookFx||"",visuals:first.visuals||[],updatedAt:new Date().toISOString()};
+      return db.doc("videos/"+v.id).update(patch).then(function(){
+        if(window.labDirectorFeedback)window.labDirectorFeedback(v.id,{},patch).catch(function(){});
+        tell("AI Director selected the best treatment automatically. Two distinct alternatives are ready if you want them.");
+      });
+    });
+  });
+}
 function upDirect(title,sc,tv,sid,file,tell){var now=new Date().toISOString();
   if(!tv){var nt=norm(title);tv=videos.filter(function(x){return x.stage==="dropped"&&!x.engineId&&x.source!=="personal"&&norm(x.title)===nt})[0]||null}
   var get=tv?Promise.resolve(tv):(function(){var o={title:title.slice(0,90),kind:(sc&&sc.kind)||"straight",source:"aob",stage:"dropped",turn:"editor",color:"",layout:"full",code:newCode(),draftFirst:true,notes:[],scriptId:sid||"",job:(sc&&sc.job)||"",topic:(sc&&sc.topic)||"",createdAt:now,updatedAt:now};return db.collection("videos").add(o).then(function(ref){o.id=ref.id;return o})})();
@@ -2415,5 +2460,13 @@ details.box>summary:active,.todo:active,.card .head:active{transform:scale(.992)
 @media(max-width:390px){.studio-more>summary{min-height:43px;padding:9px 11px}.studio-more>*:not(summary){margin:8px 9px}}
 @media(prefers-reduced-motion:no-preference){.studio-more[open]{animation:studioRise .22s ease-out both}}
 </style>
-</body>
+<style id="aob-ai-director-ui">
+.director-treatments{margin-top:10px;border:1px solid rgba(184,154,85,.32);border-radius:12px;background:rgba(184,154,85,.055);padding:0 11px}
+.director-treatments>summary{min-height:42px;padding:9px 0;font-size:12px;font-weight:800;color:#F3EBDD;list-style:none;cursor:pointer}
+.director-treatments>summary::-webkit-details-marker{display:none}
+.director-versions{display:grid;gap:8px;padding:0 0 10px}
+.director-version{padding:9px 10px;border-left:2px solid #B89A55;background:rgba(255,255,255,.035);border-radius:0 8px 8px 0}
+.director-version b{display:block;color:#F3EBDD;font-size:12px;margin-bottom:3px}
+.director-version p{margin:4px 0 0;line-height:1.35}
+</style></body>
 </html>
