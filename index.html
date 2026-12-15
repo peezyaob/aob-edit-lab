@@ -2026,6 +2026,52 @@ main{max-width:760px;padding:22px 18px calc(112px + env(safe-area-inset-bottom,0
   .views{height:66px!important;min-height:66px!important;max-height:66px!important;flex-basis:66px!important}
   .views>button{height:52px!important;min-height:52px!important;max-height:52px!important}
 }
+
+/* Expanded review hierarchy: decision first, supporting tools second. */
+.card:has(>.body){overflow:hidden}
+.card>.body{gap:14px}
+.body>.statusbox{
+  order:-2;
+  padding:16px;
+  gap:11px;
+  border-radius:17px;
+  border-color:color-mix(in srgb,var(--gold) 55%,var(--line));
+  background:linear-gradient(145deg,var(--panel),color-mix(in srgb,var(--gold) 8%,var(--panel)));
+  box-shadow:0 5px 18px rgba(25,19,17,.045)
+}
+.body>.statusbox.you{
+  border-color:color-mix(in srgb,var(--accent) 40%,var(--line));
+  background:linear-gradient(145deg,var(--you-bg),var(--panel))
+}
+.body>.statusbox>b{font:700 20px/1.25 var(--display);letter-spacing:-.02em}
+.body>.statusbox>.meta{font-size:14px;line-height:1.5}
+.body>.statusbox .steps{gap:5px}
+.body>.statusbox .steps span{font-size:9px;line-height:1.25;letter-spacing:0}
+.body>.statusbox .actions{display:grid;grid-template-columns:1fr;gap:8px}
+.body>.statusbox .actions .btn{width:100%;justify-content:center;min-height:52px;font-size:15px}
+.body>.statusbox .actions .btn.ghost{border:1px solid var(--line);background:var(--panel)}
+.body>.field{padding:13px 14px;border:1px solid color-mix(in srgb,var(--line) 82%,transparent);border-radius:15px;background:color-mix(in srgb,var(--panel) 72%,var(--bg));gap:9px}
+.body>.field>.label{font-size:11px;letter-spacing:.09em}
+.body>.field .para{line-height:1.55}
+.body>.field .actions{flex-wrap:wrap}
+.body>.field .actions .btn{flex:1 1 140px}
+.body>.vars{padding:2px 2px 8px}
+.body>.vars .var{border-radius:16px;padding:12px}
+.body>.vars .var.recm{border:2px solid var(--gold);box-shadow:0 5px 18px rgba(184,154,85,.13)}
+.body>.vars .var .num{font-size:13px;letter-spacing:.01em}
+.body>.player{border-radius:17px;box-shadow:0 8px 22px rgba(0,0,0,.12)}
+.body>.addnote{gap:8px}
+.body>.addnote .btn{min-width:88px}
+@media(max-width:390px){
+  .body{padding:13px;gap:12px}
+  .body>.statusbox{padding:14px}
+  .body>.statusbox>b{font-size:18px}
+  .body>.statusbox .steps span{font-size:8px}
+  .body>.field{padding:12px;border-radius:14px}
+}
+@media(prefers-reduced-motion:reduce){
+  .body>.statusbox,.body>.field,.body>.vars .var{transition:none!important}
+}
 </style>
 <script id="aob-premium-enhancements">
 (function(){
