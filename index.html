@@ -896,7 +896,7 @@ function cutSection(v){var c=cuts[v.id];if(!c||!Array.isArray(c.lines)||!c.lines
   function flip(i){var lines=c.lines.map(function(l){return Object.assign({},l)});lines[i].keep=!lines[i].keep;lines[i].byYou=!lines[i].byYou;
     cuts[v.id]=Object.assign({},c,{lines:lines});render(true);
     if(ex||!db)return;
-    cutQueue[v.id]=(cutQueue[v.id]||Promise.resolve()).then(function(){return db.doc("cuts/"+v.id).update({lines:cuts[v.id].lines,updatedAt:new Date().toISOString()})})
+    cutQueue[v.id]=(cutQueue[v.id]||Promise.resolve()).then(function(){return db.doc("cuts/"+v.id).update({lines:cuts[v.id].lines,updatedAt:new Date().toISOString()}).then(function(){if(window.labDirectorFeedback)window.labDirectorFeedback(v.id,{cuts:c.lines},{cuts:lines}).catch(function(){})})})
       .catch(function(){say("That cut change did not save. Check your connection and try again.")})}
   return h("div",{class:"field"},[
     h("span",{class:"label",text:can?"Cut list. Tap a line to cut it or put it back":"Cut list"}),
@@ -912,7 +912,7 @@ function boardSection(v){var b=boards[v.id];if(!b||!Array.isArray(b.beats)||!b.b
   function put(i,patch){var beats=b.beats.map(function(x){return Object.assign({},x)});Object.assign(beats[i],patch);
     boards[v.id]=Object.assign({},b,{beats:beats});pending=false;render(true);
     if(ex||!db)return;
-    boardQueue[v.id]=(boardQueue[v.id]||Promise.resolve()).then(function(){return db.doc("boards/"+v.id).update({beats:boards[v.id].beats,updatedAt:new Date().toISOString()})})
+    boardQueue[v.id]=(boardQueue[v.id]||Promise.resolve()).then(function(){return db.doc("boards/"+v.id).update({beats:boards[v.id].beats,updatedAt:new Date().toISOString()}).then(function(){if(window.labDirectorFeedback)window.labDirectorFeedback(v.id,{storyboard:b.beats},{storyboard:beats}).catch(function(){})})})
       .catch(function(){say("That storyboard change did not save. Check your connection and try again.")})}
   return h("div",{class:"field"},[
     h("span",{class:"label",text:"Storyboard"}),
@@ -1229,7 +1229,7 @@ function renderCC(){var box=$("ccal");if(!box)return;box.textContent="";var rows
 function visName(id){var n=id;VIS.forEach(function(g){g[1].forEach(function(x){if(x[0]===id)n=x[1]})});return n}
 function suggestSection(v,ex){var g=v.suggest;if(!g||typeof g!=="object")return null;var picks=(Array.isArray(g.picks)?g.picks:[]).slice(0,3),edits=sugLoose(v),miss=Array.isArray(g.missing)?g.missing:[];
   if(!picks.length&&!edits.length&&!g.seen)return null;var can=v.stage!=="posted"&&v.stage!=="variants"&&!ex;
-  return h("div",{class:"field"},[h("span",{class:"label",text:g.by==="lab"?"AI picks from your upload":"The Editor's picks for this footage"}),
+  return h("div",{class:"field"},[h("span",{class:"label",text:g.by==="ai-director"?"AI Director recommendations":g.by==="lab"?"AI picks from your upload":"The Editor's picks for this footage"}),
     g.seen?h("p",{class:"para",text:String(g.seen)}):null,
     h("div",{class:"vl"},picks.map(function(k,i){var vis=(Array.isArray(k.visuals)?k.visuals:[]).filter(function(x){return typeof x==="string"}).slice(0,6),lay=String(k.layout||""),fx=String(k.hookFx||"");
       var same=String(v.layout||"full")===lay&&String(v.hookFx||"")===fx;
@@ -1469,7 +1469,7 @@ function runDirectorForVideo(v,file,tell){
     var sc=scripts.filter(function(x){return String(x.id)===String(v.scriptId||"")})[0]||null;
     var cat={
       title:String(v.title||file.name||"Untitled video"),
-      script:sc?scriptText(sc).join("\\n").slice(0,4500):"",
+      script:sc?scriptText(sc).join("\n").slice(0,4500):"",
       duration:result.len||0,
       frames:result.frames,
       layouts:layouts().map(function(x){return {id:x[0],name:x[1],what:layWhat(x[0])}}),
