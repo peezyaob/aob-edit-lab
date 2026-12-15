@@ -1814,6 +1814,17 @@ function card(v){var ex=isEx(v),you=needsYou(v),si=stageIndex(v.stage),notes=Arr
     h("div",{class:"field"},[h("span",{class:"label",text:"Notes at the exact second"}),noteList,addNote]),
     actions,
     ex?null:h("button",{class:"btn ghost",type:"button",onclick:function(){if(open["del-"+v.id]){var cp=Object.assign({},v);delete cp.id;Promise.resolve(db.doc("videos/"+v.id).delete()).then(function(){offerUndo("videos/"+v.id,null,"Card removed.",cp)},function(){say("That did not delete. Check your connection and try again.")})}else{open["del-"+v.id]=true;render(true)}}},[open["del-"+v.id]?"Tap again to remove this card":"Remove from the Lab"])]));
+  /* Keep status, player, version choices, upload and primary actions visible.
+     Group secondary controls into one disclosure row. Data and handlers stay intact. */
+  var body=el.querySelector(".body");
+  if(body){
+    var more=h("details",{class:"studio-more"},[h("summary",{text:"More tools and edit details"})]);
+    Array.prototype.slice.call(body.children).forEach(function(node){
+      var primary=node.classList.contains("statusbox")||node.classList.contains("actions")||node.classList.contains("vars")||node.classList.contains("player")||!!node.querySelector(".player")||!!node.querySelector('input[type="file"]');
+      if(!primary)more.appendChild(node);
+    });
+    if(more.children.length>1){var actionsNode=body.querySelector(":scope > .actions");if(actionsNode)body.insertBefore(more,actionsNode);else body.appendChild(more)}
+  }
   return el}
 
 function render(force){
@@ -2388,5 +2399,21 @@ details.box>summary:active,.todo:active,.card .head:active{transform:scale(.992)
 })();
 </script>
 
+
+<style id="aob-progressive-review">
+/* Decision first; secondary controls are available on demand. */
+.studio-more{margin:0;border:1px solid rgba(226,193,122,.30);border-radius:12px;background:linear-gradient(110deg,rgba(140,48,77,.12),#17191E);overflow:hidden}
+.studio-more>summary{display:flex;align-items:center;min-height:46px;padding:10px 13px;list-style:none;color:#F8F3EA;font-size:12px;font-weight:800;letter-spacing:.025em;cursor:pointer}
+.studio-more>summary::-webkit-details-marker{display:none}
+.studio-more>summary:after{content:"＋";margin-left:auto;color:#E2C17A;font-size:17px}
+.studio-more[open]>summary{border-bottom:1px solid #343740}
+.studio-more[open]>summary:after{content:"−"}
+.studio-more>*:not(summary){margin:10px 11px}
+.studio-more .field,.studio-more .rec,.studio-more .opt{margin-bottom:8px}
+.studio-more p{font-size:12px;line-height:1.42;color:#C8C6CB}
+.studio-more .label{font-size:10px;letter-spacing:.08em}
+@media(max-width:390px){.studio-more>summary{min-height:43px;padding:9px 11px}.studio-more>*:not(summary){margin:8px 9px}}
+@media(prefers-reduced-motion:no-preference){.studio-more[open]{animation:studioRise .22s ease-out both}}
+</style>
 </body>
 </html>
