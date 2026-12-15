@@ -888,7 +888,7 @@ function doUndo(){var u=lastUndo;if(!u||!db)return;lastUndo=null;$("undo").hidde
   Promise.resolve(pr).then(function(){say("Undone.");render(true);renderScripts(true)},function(){say("That could not be undone. Check your connection and change it back by hand.")})}
 function save(v,patch){ if(!db||isEx(v))return Promise.resolve();
   var pv=snapPrev(v,patch),quiet=!!patch.pickedVariant||!!patch.sentAt;patch.updatedAt=new Date().toISOString();
-  return db.doc("videos/"+v.id).update(patch).then(function(){if(window.labDirectorFeedback)window.labDirectorFeedback(v.id,pv,patch).catch(function(e){console.warn("Director feedback was not recorded",e)});if(!quiet)offerUndo("videos/"+v.id,pv,"Saved.")}).catch(function(){say("That change did not save. Check your connection and try again.")}) }
+  return db.doc("videos/"+v.id).update(patch).then(function(){if(window.labDirectorFeedback)window.labDirectorFeedback(v.id,v,patch).catch(function(e){console.warn("Director feedback was not recorded",e)});if(!quiet)offerUndo("videos/"+v.id,pv,"Saved.")}).catch(function(){say("That change did not save. Check your connection and try again.")}) }
 
 function cutSection(v){var c=cuts[v.id];if(!c||!Array.isArray(c.lines)||!c.lines.length)return null;
   var ex=isEx(v),can=v.stage==="cut",kept=0,total=0;
@@ -1481,7 +1481,6 @@ function runDirectorForVideo(v,file,tell){
       var plan=result.directorPlan,first=result.defaultTreatment;
       var patch={directorPlan:plan,suggest:result.suggest,directorStatus:"ready",directorError:"",layout:first.styleId,color:first.color,hookFx:first.hookFx||"",visuals:first.visuals||[],updatedAt:new Date().toISOString()};
       return db.doc("videos/"+v.id).update(patch).then(function(){
-        if(window.labDirectorFeedback)window.labDirectorFeedback(v.id,{},patch).catch(function(){});
         tell("AI Director selected the best treatment automatically. Two distinct alternatives are ready if you want them.");
       });
     });
