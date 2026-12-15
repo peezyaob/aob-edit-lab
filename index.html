@@ -1992,6 +1992,13 @@ main{max-width:760px;padding:22px 18px calc(112px + env(safe-area-inset-bottom,0
 /* iOS preview hardening: keep the tab rail compact even when host styles set
    stretch sizing on buttons or flex children. */
 .views{
+  position:fixed!important;
+  top:auto!important;
+  bottom:calc(10px + env(safe-area-inset-bottom,0px))!important;
+  left:12px!important;
+  right:12px!important;
+  margin:0 auto!important;
+  z-index:55!important;
   display:flex!important;
   flex-direction:row!important;
   align-items:center!important;
