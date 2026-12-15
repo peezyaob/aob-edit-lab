@@ -1236,7 +1236,7 @@ function suggestSection(v,ex){var g=v.suggest;if(!g||typeof g!=="object")return 
       return h("div",{class:"pb"},[h("b",{text:(i+1)+". "+String(k.styleName||lay||"Style")+(k.fxName?" with "+String(k.fxName):"")}),
         k.why?h("span",{class:"meta",text:String(k.why)}):null,
         vis.length?h("span",{class:"meta",text:"Visuals: "+vis.map(visName).join(", ")}):null,
-        can?h("button",{class:"btn"+(i===0&&!same?"":" ghost"),type:"button",disabled:same,onclick:function(){var p={};if(lay)p.layout=lay;p.hookFx=fx;if(vis.length)p.visuals=vis;save(v,p).then(function(){say(v.stage==="review"&&v.draft?"Applied. Tap Redo the draft to see it.":"Applied to this video.")})}},[same?"In use":"Use this pick"]):null])})),
+        can?h("button",{class:"btn"+(i===0&&!same?"":" ghost"),type:"button",disabled:same,onclick:function(){var p={};if(lay)p.layout=lay;p.hookFx=fx;if(k.color)p.color=k.color;if(vis.length)p.visuals=vis;save(v,p).then(function(){say(v.stage==="review"&&v.draft?"Applied. Tap Redo the draft to see it.":"Applied to this video.")})}},[same?"In use":"Use this pick"]):null])})),
     edits.length?h("p",{class:"label",text:"Edit ideas"}):null,
     edits.length?h("ul",{class:"try"},edits.map(function(t){return h("li",{text:String(t)})})):null,
     miss.length?h("p",{class:"meta",text:"Next time, film: "+miss.map(String).join(" ")}):null,
@@ -1245,7 +1245,8 @@ function suggestSection(v,ex){var g=v.suggest;if(!g||typeof g!=="object")return 
       h("b",{text:(i===0?"Recommended · ":"Alternative · ")+String(d.name||"Version "+(i+1))}),
       h("span",{class:"meta",text:String(d.styleName||"")+" · "+String(d.color==="grade"?"Light grade":"Original color")}),
       h("p",{class:"meta",text:String(d.why||"")}),
-      h("p",{class:"meta",text:[d.captionStyle,d.pacing,d.transitions,d.motion].filter(Boolean).join(" · ").slice(0,420)})
+      h("p",{class:"meta",text:[d.captionStyle,d.pacing,d.transitions,d.motion].filter(Boolean).join(" · ").slice(0,420)}),
+      can?h("button",{class:"btn"+(i===0?" ghost":""),type:"button",onclick:function(){var patch={layout:d.styleId,color:d.color||"original",hookFx:d.hookFx||"",visuals:d.visuals||[]};save(v,patch).then(function(){say("Applied "+String(d.name||"treatment")+". Your choice will guide future recommendations.")})}},[i===0?"Reapply recommended":"Use this treatment"]):null
     ])}))]):null,
     h("p",{class:"meta",text:"The Director applies its best-fit treatment automatically. Change anything you want; those changes improve its next recommendation."})])}
 var SECS={cut:"The cut",color:"Color",style:"Style",hook:"Hook effect",word:"Big word",visuals:"Visuals",cover:"Cover",stories:"Stories",caption:"Caption"};
