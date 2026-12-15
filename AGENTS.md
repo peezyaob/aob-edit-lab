@@ -30,6 +30,7 @@ Peezy's AI team and a sync task read and write the same data. If any of these ch
 Peezy explicitly authorized expanding the AOB Edit Lab scope to add the AI Director and persistent creative-preference learning.
 - The Director may add the video document fields `directorPlan`, `directorStatus`, and `directorError` to the existing `videos` collection. Do not rename or reinterpret existing fields.
 - The Director may use the authenticated Supabase Edge Function `aob-ai-director` and the private `lab_director_feedback` table. Keep provider credentials server-side in Supabase secrets/app_secrets; never put them in `index.html` or Git.
+- The Director also writes its approved plan to `content_videos.director_plan` for the scheduled Editor API. The `content-engine` `videos` action exposes it as `directorPlan`; keep the existing `content_videos` upload, status, and posting fields intact.
 - The Director analyzes sampled frames from uploaded footage, recommends one default treatment, and supplies three distinct treatment plans. Applying a treatment or manually changing a tracked creative field can create a feedback event.
 - Feedback is private to the authenticated Lab owner and must never contain client-sensitive information.
 - Do not modify the existing `content-engine` function, its posting/approval rules, upload RPCs, or authentication model as part of this feature without a separate explicit approval.
