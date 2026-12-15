@@ -25,3 +25,12 @@ Peezy's AI team and a sync task read and write the same data. If any of these ch
 - Keep everything in `index.html` (markup, styles and script in one file). No build step, no frameworks, no npm packages.
 - Don't add GitHub Actions workflows. Netlify makes a preview link for every pull request, and that is the only check needed.
 - Test the preview link on a phone-sized screen before asking for a merge.
+
+## Approved AI Director expansion (2026-12-15)
+Peezy explicitly authorized expanding the AOB Edit Lab scope to add the AI Director and persistent creative-preference learning.
+- The Director may add the video document fields `directorPlan`, `directorStatus`, and `directorError` to the existing `videos` collection. Do not rename or reinterpret existing fields.
+- The Director may use the authenticated Supabase Edge Function `aob-ai-director` and the private `lab_director_feedback` table. Keep provider credentials server-side in Supabase secrets/app_secrets; never put them in `index.html` or Git.
+- The Director analyzes sampled frames from uploaded footage, recommends one default treatment, and supplies three distinct treatment plans. Applying a treatment or manually changing a tracked creative field can create a feedback event.
+- Feedback is private to the authenticated Lab owner and must never contain client-sensitive information.
+- Do not modify the existing `content-engine` function, its posting/approval rules, upload RPCs, or authentication model as part of this feature without a separate explicit approval.
+- Keep the original collection names, document IDs, and meanings of existing fields unchanged. New Director fields and feedback storage are the approved exception.
