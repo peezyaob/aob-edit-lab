@@ -710,7 +710,7 @@ img,video{max-width:100%}
     }).then(function(r){if(r.error)throw r.error;if(!r.data||!r.data.ok)throw new Error(r.data&&r.data.error||"AI Director could not finish.");return r.data});
   };
   window.labDirectorFeedback=function(videoId,before,after){
-    var allowed=["layout","color","hookFx","visuals","pickedVariant","variants","caption","cover","draft","notes","directorPlan","suggest","plan"],b={},a={};
+    var allowed=["layout","color","hookFx","visuals","pickedVariant","variants","caption","cover","cuts","storyboard"],b={},a={};
     allowed.forEach(function(k){if(Object.prototype.hasOwnProperty.call(after||{},k)){b[k]=before&&Object.prototype.hasOwnProperty.call(before,k)?before[k]:null;a[k]=after[k]}});
     if(!Object.keys(a).length)return Promise.resolve();
     var event="user_edit";
