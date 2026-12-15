@@ -706,7 +706,7 @@ img,video{max-width:100%}
   function toDataUrl(blob){return new Promise(function(resolve,reject){var reader=new FileReader();reader.onload=function(){resolve(String(reader.result||""))};reader.onerror=function(){reject(reader.error||new Error("Could not read video frame"))};reader.readAsDataURL(blob)})}
   window.labDirectorAnalyze=function(input){
     return Promise.all((input.frames||[]).slice(0,6).map(toDataUrl)).then(function(frames){
-      return sb.functions.invoke("aob-ai-director",{body:{action:"analyze",title:input.title,script:input.script,duration:input.duration,frames:frames,layouts:input.layouts,effects:input.effects,visuals:input.visuals,styles:input.styles}});
+      return sb.functions.invoke("aob-ai-director",{body:{action:"analyze",title:input.title,script:input.script,duration:input.duration,frames:frames,contentVideoId:input.contentVideoId,layouts:input.layouts,effects:input.effects,visuals:input.visuals,styles:input.styles}});
     }).then(function(r){if(r.error)throw r.error;if(!r.data||!r.data.ok)throw new Error(r.data&&r.data.error||"AI Director could not finish.");return r.data});
   };
   window.labDirectorFeedback=function(videoId,before,after){
@@ -1461,7 +1461,7 @@ function sendClip(v,file,tell){
   if(v.upload&&v.upload.done&&v.upload.name===String(file.name||"").slice(0,120)&&Number(v.upload.size)===file.size){tell("This same clip is already uploaded for this video.");return Promise.resolve(false)}
   var code=v.code||newCode();upSending=v.id;tell("Starting the upload. Keep this screen open.");
   return window.labUpload(file,String(v.title||file.name||"Clip"),"LAB "+code,function(a,b){tell("Uploading "+Math.floor(100*a/Math.max(1,b))+"% of "+mb(b)+". Keep this screen open.")})
-    .then(function(r){var now=new Date().toISOString();return db.doc("videos/"+v.id).update({code:code,sentAt:now,upload:{id:r.id,name:String(file.name||"").slice(0,120),size:file.size,bytes:r.bytes,at:now,done:true},updatedAt:now}).then(function(){tell("Upload complete. AI Director is reviewing the footage.");return runDirectorForVideo(v,file,tell).catch(function(e){var msg=String(e&&e.message||"").slice(0,180);return db.doc("videos/"+v.id).update({directorStatus:"needs_retry",directorError:msg,updatedAt:new Date().toISOString()}).catch(function(){}).then(function(){tell("Clip uploaded safely. AI Director could not finish this pass: "+msg+". Your upload is intact; try again from this video.")})}).then(function(){upSending=null;return true})})})
+    .then(function(r){var now=new Date().toISOString(),upload={id:r.id,name:String(file.name||"").slice(0,120),size:file.size,bytes:r.bytes,at:now,done:true};return db.doc("videos/"+v.id).update({code:code,sentAt:now,upload:upload,updatedAt:now}).then(function(){v.upload=upload;tell("Upload complete. AI Director is reviewing the footage.");return runDirectorForVideo(v,file,tell).catch(function(e){var msg=String(e&&e.message||"").slice(0,180);return db.doc("videos/"+v.id).update({directorStatus:"needs_retry",directorError:msg,updatedAt:new Date().toISOString()}).catch(function(){}).then(function(){tell("Clip uploaded safely. AI Director could not finish this pass: "+msg+". Your upload is intact; try again from this video.")})}).then(function(){upSending=null;return true})})})
     .catch(function(e){upSending=null;tell("The upload did not finish"+(e&&e.message?": "+String(e.message).slice(0,140):".")+" Nothing was marked as sent. Tap the button to try again.");return false})}
 function runDirectorForVideo(v,file,tell){
   return grabFrames(file,6).then(function(result){
@@ -1469,6 +1469,7 @@ function runDirectorForVideo(v,file,tell){
     var sc=scripts.filter(function(x){return String(x.id)===String(v.scriptId||"")})[0]||null;
     var cat={
       title:String(v.title||file.name||"Untitled video"),
+      contentVideoId:v.upload&&v.upload.id||"",
       script:sc?scriptText(sc).join("\n").slice(0,4500):"",
       duration:result.len||0,
       frames:result.frames,
