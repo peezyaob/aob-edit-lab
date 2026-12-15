@@ -1913,7 +1913,7 @@ var timer=setTimeout(function(){if(!loaded)say("Your videos can't be reached yet
 /* AOB Creator Studio: presentation-only layer. Existing data and actions stay intact. */
 :root{--shadow-soft:0 8px 28px rgba(25,19,17,.07);--shadow-lift:0 14px 34px rgba(25,19,17,.12);--radius-card:20px}
 @media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--shadow-soft:0 8px 28px rgba(0,0,0,.22);--shadow-lift:0 14px 34px rgba(0,0,0,.34)}}
-:root[data-theme="dark]{--shadow-soft:0 8px 28px rgba(0,0,0,.22);--shadow-lift:0 14px 34px rgba(0,0,0,.34)}
+:root[data-theme="dark"]{--shadow-soft:0 8px 28px rgba(0,0,0,.22);--shadow-lift:0 14px 34px rgba(0,0,0,.34)}
 html{scroll-behavior:smooth}
 body{background:var(--bg);font-size:16px;line-height:1.55}
 main{max-width:760px;padding:22px 18px calc(112px + env(safe-area-inset-bottom,0px));gap:22px}
@@ -2001,8 +2001,8 @@ main{max-width:760px;padding:22px 18px calc(112px + env(safe-area-inset-bottom,0
       var active=today.querySelectorAll(".todo:not(.mine)").length;
       var personal=Array.prototype.filter.call(today.querySelectorAll(".todo.mine"),function(x){return !x.querySelector(".done")&&!x.classList.contains("done")}).length;
       var count=active+personal,number=banner.querySelector(".count"),label=banner.querySelector(".label");
-      number.textContent=count;
-      label.textContent=count===1?"thing needs you":count?"things need you":"Nothing needs you right now";
+      if(number.textContent!==String(count))number.textContent=String(count);
+      var nextLabel=count===1?"thing needs you":count?"things need you":"Nothing needs you right now";if(label.textContent!==nextLabel)label.textContent=nextLabel;
     }
     var todayObserver=new MutationObserver(updateToday);todayObserver.observe(today,{childList:true,subtree:true,characterData:true});updateToday();
   }
@@ -2025,7 +2025,7 @@ main{max-width:760px;padding:22px 18px calc(112px + env(safe-area-inset-bottom,0
     var carCount=document.querySelectorAll("#cars>.card.you").length;
     [["v-videos",videoCount],["v-scripts",scriptCount],["v-car",carCount]].forEach(function(x){
       var el=$(x[0]);if(!el)return;
-      var b=el.querySelector("b");if(x[1]>0){if(!b){b=document.createElement("b");el.appendChild(b)}b.textContent=String(x[1])}else if(b)b.remove();
+      var b=el.querySelector("b");if(x[1]>0){if(!b){b=document.createElement("b");el.appendChild(b)}if(b.textContent!==String(x[1]))b.textContent=String(x[1])}else if(b)b.remove();
     });
   }
   var observer=new MutationObserver(function(){normalizePills(document);updateNav()});
