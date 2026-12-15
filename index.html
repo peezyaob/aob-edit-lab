@@ -2021,13 +2021,13 @@ main{max-width:760px;padding:22px 18px calc(112px + env(safe-area-inset-bottom,0
     });
   }
   function updateNav(){
+    /* Videos use the existing needsYou(stage/turn) state. Scripts and carousels
+       keep their own native counters because their queues have different rules. */
     var videoCount=document.querySelectorAll("#list>.card.you").length;
-    var scriptCount=document.querySelectorAll("#scripts>.card.you").length;
-    var carCount=document.querySelectorAll("#cars>.card.you").length;
-    [["v-videos",videoCount],["v-scripts",scriptCount],["v-car",carCount]].forEach(function(x){
-      var el=$(x[0]);if(!el)return;
-      var b=el.querySelector("b");if(x[1]>0){if(!b){b=document.createElement("b");el.appendChild(b)}if(b.textContent!==String(x[1]))b.textContent=String(x[1])}else if(b)b.remove();
-    });
+    var el=$("v-videos");if(!el)return;
+    var b=el.querySelector("b");
+    if(videoCount>0){if(!b){b=document.createElement("b");el.appendChild(b)}if(b.textContent!==String(videoCount))b.textContent=String(videoCount)}
+    else if(b)b.remove();
   }
   var observer=new MutationObserver(function(){normalizePills(document);updateNav()});
   observer.observe(document.body,{childList:true,subtree:true,characterData:true});
