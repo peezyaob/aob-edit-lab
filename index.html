@@ -1988,6 +1988,37 @@ main{max-width:760px;padding:22px 18px calc(112px + env(safe-area-inset-bottom,0
 @media(min-width:700px){main{padding-left:24px;padding-right:24px}.views{bottom:18px}.views button{font-size:12px;min-height:58px}.head:hover,.todo:hover{box-shadow:var(--shadow-lift)}}
 @media(max-width:390px){main{padding-left:14px;padding-right:14px}.views{left:8px;right:8px;width:calc(100% - 16px)}.views button{font-size:10px}.hello{padding:19px 17px}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}.card,.btn,#today .todo{transition:none!important}}
+
+/* iOS preview hardening: keep the tab rail compact even when host styles set
+   stretch sizing on buttons or flex children. */
+.views{
+  display:flex!important;
+  flex-direction:row!important;
+  align-items:center!important;
+  justify-content:space-between!important;
+  height:68px!important;
+  min-height:68px!important;
+  max-height:68px!important;
+  flex:0 0 68px!important;
+  box-sizing:border-box!important;
+  overflow:visible!important;
+}
+.views>button{
+  display:flex!important;
+  flex:1 1 0!important;
+  align-self:center!important;
+  width:auto!important;
+  height:54px!important;
+  min-height:54px!important;
+  max-height:54px!important;
+  margin:0!important;
+  box-sizing:border-box!important;
+  transform:none!important;
+}
+@media(max-width:390px){
+  .views{height:66px!important;min-height:66px!important;max-height:66px!important;flex-basis:66px!important}
+  .views>button{height:52px!important;min-height:52px!important;max-height:52px!important}
+}
 </style>
 <script id="aob-premium-enhancements">
 (function(){
