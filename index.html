@@ -1998,6 +1998,7 @@ main{max-width:760px;padding:22px 18px calc(112px + env(safe-area-inset-bottom,0
     banner.innerHTML='<span class="count">0</span><span class="label">things need you</span>';
     today.insertBefore(banner,today.firstChild);
     function updateToday(){
+      if(banner.parentNode!==today)today.insertBefore(banner,today.firstChild);
       var active=today.querySelectorAll(".todo:not(.mine)").length;
       var personal=Array.prototype.filter.call(today.querySelectorAll(".todo.mine"),function(x){return !x.querySelector(".done")&&!x.classList.contains("done")}).length;
       var count=active+personal,number=banner.querySelector(".count"),label=banner.querySelector(".label");
