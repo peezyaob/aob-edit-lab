@@ -107,6 +107,7 @@ h1,h2,h3{margin:0;text-wrap:balance}
 .kv span:nth-child(odd){color:var(--muted)}
 .actions.four{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
 .actions.four .btn{padding:8px 4px;min-height:44px;font-size:14px;min-width:0}
+.btn.trash-script{width:100%;min-height:44px;margin-top:6px;color:var(--accent-ink,var(--accent))}
 .var.recm{width:100%;max-width:none;border:2px solid var(--accent-ink)}
 form.field textarea{border:1px solid var(--line);background:var(--bg);border-radius:10px;padding:10px;width:100%;font:inherit;color:inherit}
 </style>
@@ -1622,7 +1623,8 @@ function scriptActions(sc,ex,filmed){
     sc.recheck?h("p",{class:"meta",text:"You changed this script in the Lab. Don runs the safety check on it again on his next run."}):null,
     h("div",{class:"actions"},[
       h("button",{class:"btn"+(sc.approved||filmed?"":" ghost"),type:"button",onclick:function(){openTp(sc)}},["Open teleprompter"]),
-      filmed?h("button",{class:"btn ghost",type:"button",disabled:ex,onclick:function(){set({status:"new"})}},["Not filmed yet"]):h("button",{class:"btn ghost",type:"button",disabled:ex,onclick:function(){set({status:"filmed"})}},["I filmed this"])])])}
+      filmed?h("button",{class:"btn ghost",type:"button",disabled:ex,onclick:function(){set({status:"new"})}},["Not filmed yet"]):h("button",{class:"btn ghost",type:"button",disabled:ex,onclick:function(){set({status:"filmed"})}},["I filmed this"])]),
+    ex?null:h("button",{class:"btn ghost trash-script",type:"button",onclick:function(){if(!db)return;if(open["del-s-"+sc.id]){open["del-s-"+sc.id]=false;var cp=Object.assign({},sc);delete cp.id;Promise.resolve(db.doc("scripts/"+sc.id).delete()).then(function(){offerUndo("scripts/"+sc.id,null,"Script trashed.",cp)},function(){say("That did not delete. Check your connection and try again.")})}else{open["del-s-"+sc.id]=true;renderScripts(true);setTimeout(function(){if(open["del-s-"+sc.id]){open["del-s-"+sc.id]=false;renderScripts()}},6000)}}},[open["del-s-"+sc.id]?"Tap again to trash this script":"Trash script"])])}
 
 /* ---- Today: one compact command center. ---- */
 function pbHooks(d){var b=$("pb-hooks-list");if(!b)return;b.textContent="";var L=d&&Array.isArray(d.list)?d.list:[];if(!L.length){b.appendChild(h("p",{class:"empty",text:"Nothing here yet."}));return}
