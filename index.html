@@ -677,6 +677,7 @@ img,video{max-width:100%}
     Object.keys(cache.videos||{}).forEach(function(k){var v=cache.videos[k]||{};
       (Array.isArray(v.variants)?v.variants:[]).forEach(function(x){if(!x)return;put(x.id,x.url);if(typeof x.coverPath==="string"&&x.coverPath)put(x.cover,PUB+x.coverPath)});
       (Array.isArray(v.stories)?v.stories:[]).forEach(function(x){if(x)put(x.id,x.url)});
+      (Array.isArray(v.previews)?v.previews:[]).forEach(function(x){if(x)put(x.id,x.url)});
       if(/\.(mp4|mov)(\?|$)/i.test(String(v.link||"")))put(v.preview,v.link);if(v.retest)put(v.retest.id,v.retest.url)});
     Object.keys(cache.carousels||{}).forEach(function(k){var c=cache.carousels[k]||{};if(c.reel)put(c.reel.id,c.reel.url)});
     Object.keys(cache.broll||{}).forEach(function(k){var b=cache.broll[k]||{};put("broll-"+k,b.url)});blobs=m}
