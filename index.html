@@ -1602,12 +1602,13 @@ function runDirectorForVideo(v,file,tell){
 function directorRetryBox(v,ex){
   var stuck=v.directorStatus==="analyzing"&&upSending!==v.id&&Date.now()-Date.parse(v.updatedAt||0)>3*60000;
   var busy=upSending===v.id;
-  var unstarted=!v.directorStatus;
-  if(ex||v.source==="personal"||!v.upload||!v.upload.done||!(busy||unstarted||v.directorStatus==="needs_retry"||stuck))return null;
+  var freshAnalyzing=v.directorStatus==="analyzing"&&!stuck&&!busy;
+  var unstarted=!v.directorStatus||(!v.directorPlan&&v.directorStatus==="ready");
+  if(ex||v.source==="personal"||!v.upload||!v.upload.done||!(busy||freshAnalyzing||unstarted||v.directorStatus==="needs_retry"||stuck))return null;
   return h("div",{class:"field director-retry"},[
-    h("span",{class:"label",text:busy?"AI Director is retrying your saved clip":unstarted?"AI Director has not analyzed this upload yet":"AI Director needs another pass"}),
-    h("p",{class:"meta",text:busy?"Your original upload is still saved. AI Director is analyzing that saved copy; do not upload the clip again.":String(v.directorError||(stuck?"The Director stopped before it finished. Your uploaded clip is saved; retry will use that saved copy.":"Your uploaded clip is saved. Retry will analyze it without uploading it again."))}),
-    h("button",{class:"btn",type:"button",disabled:busy,onclick:function(){
+    h("span",{class:"label",text:busy?"AI Director is retrying your saved clip":freshAnalyzing?"AI Director is analyzing your uploaded clip":unstarted?"AI Director has not analyzed this upload yet":"AI Director needs another pass"}),
+    h("p",{class:"meta",text:busy?"Your original upload is still saved. AI Director is analyzing that saved copy; do not upload the clip again.":freshAnalyzing?"Your clip is uploaded and analysis is in progress. Keep the Lab open; the retry control will activate if analysis stalls.":String(v.directorError||(stuck?"The Director stopped before it finished. Your uploaded clip is saved; retry will use that saved copy.":"Your uploaded clip is saved. Retry will analyze it without uploading it again."))}),
+    h("button",{class:"btn",type:"button",disabled:busy||freshAnalyzing,onclick:function(){
       if(!v.upload||!v.upload.id){say("The saved upload reference is missing. Upload the clip again to restore it.");return}
       upSending=v.id;var tell=function(t){upMsg[v.id]=t;say(t)};
       tell("Opening your saved clip for AI Director analysis…");
@@ -1622,7 +1623,7 @@ function directorRetryBox(v,ex){
         var msg=String(e&&e.message||"AI Director could not finish.").slice(0,180);
         return db.doc("videos/"+v.id).update({directorStatus:"needs_retry",directorError:msg,updatedAt:new Date().toISOString()}).then(function(){v.directorStatus="needs_retry";v.directorError=msg;v.updatedAt=new Date().toISOString();say("The saved upload was not re-uploaded. "+msg);});
       }).then(function(){upSending=null;render(true);},function(e){upSending=null;var detail=String(e&&e.message||e||"unknown database error").slice(0,180);console.error("[AOB Edit Lab] Director retry failed",e);say("Retry could not finish: "+detail+". Your saved upload remains unchanged.");render(true);});
-    }},[busy?"Retrying saved clip…":"Retry AI Director"])
+    }},[busy?"Retrying saved clip…":freshAnalyzing?"Analysis in progress…":"Retry AI Director"])
   ]);
 }
 function upDirect(title,sc,tv,sid,file,tell){var now=new Date().toISOString();
