@@ -942,6 +942,7 @@ cuts._example={lines:[
  {start:48.4,end:54.9,text:"Comment \"credit\" and I'll show you how.",keep:true}]};
 var $=function(id){return document.getElementById(id)};
 var directorFetchAt={},directorFetchBusy={},directorSignedAt={};
+var sourcePreviewUrl={},sourcePreviewAt={},sourcePreviewBusy={},sourcePreviewError={};
 function refreshDirectorRenders(v){
   if(!window.labDirectorRenders||!v||!v.upload||!v.upload.id||!v.directorPlan)return;
   var id=String(v.upload.id),now=Date.now();
@@ -1034,13 +1035,23 @@ function getPlayer(v,id,poster){var k=v.id+"/"+id;if(!players[k]){var el=h("vide
     el.addEventListener("pause",function(){if(pending)setTimeout(render,0)});
     el.addEventListener("error",function(){say("That video would not load. Ask the editor to send it again.")});players[k]=el}
   return players[k]}
-function reviewSection(v,tIn,xIn){var list=previewList(v),jobs=Array.isArray(v.directorRenders)?v.directorRenders:[],pendingJobs=jobs.filter(function(x){return x&&x.status!=="completed"&&x.status!=="failed"}),failedJobs=jobs.filter(function(x){return x&&x.status==="failed"});if(!list.length&&!v.demoPlayer&&!jobs.length&&!v.directorPlan)return null;
+function reviewSection(v,tIn,xIn){var list=previewList(v),jobs=Array.isArray(v.directorRenders)?v.directorRenders:[],pendingJobs=jobs.filter(function(x){return x&&x.status!=="completed"&&x.status!=="failed"}),failedJobs=jobs.filter(function(x){return x&&x.status==="failed"}),hasSavedSource=!!(v.upload&&v.upload.done&&v.upload.id);if(!list.length&&!v.demoPlayer&&!jobs.length&&!v.directorPlan&&!hasSavedSource)return null;
   var queuedJobs=jobs.filter(function(x){return x&&x.status==="queued"}),renderingJobs=jobs.filter(function(x){return x&&x.status==="rendering"});
-  var ex=isEx(v),i=Math.min(sel[v.id]||0,Math.max(0,list.length-1)),cur=list[i],vid=cur?getPlayer(v,cur[0]):null;
+  var ex=isEx(v),i=Math.min(sel[v.id]||0,Math.max(0,list.length-1)),cur=list[i];
+  var sourceUrl=sourcePreviewUrl[v.id],sourceFresh=sourceUrl&&Date.now()-(sourcePreviewAt[v.id]||0)<8*60*1000;
+  if(!list.length&&!sourceFresh&&hasSavedSource&&!ex&&!sourcePreviewBusy[v.id]&&window.labDirectorSource){
+    sourcePreviewBusy[v.id]=true;sourcePreviewError[v.id]="";
+    window.labDirectorSource(v.upload.id).then(function(url){sourcePreviewUrl[v.id]=url;sourcePreviewAt[v.id]=Date.now();sourcePreviewError[v.id]="";render(false)},function(e){sourcePreviewError[v.id]=String(e&&e.message||"The saved original could not be opened.");render(false)}).then(function(){sourcePreviewBusy[v.id]=false});
+  }
+  if(sourceUrl&&!sourceFresh){delete sourcePreviewUrl[v.id];sourceUrl=null}
+  var vid=cur?getPlayer(v,cur[0]):(!list.length&&sourceFresh?getPlayer(v,sourceUrl):null);
   var pin=h("button",{class:"btn ghost",type:"button",disabled:!vid,onclick:function(){vid.pause();tIn.value=mmss(vid.currentTime);xIn.focus()}},["Pin a note at "+mmss(vid?vid.currentTime:0)]);
   if(vid)vid._btn=pin;
   return {vid:vid,el:h("div",{class:"field"},[
-    h("span",{class:"label",text:"Watch the edit"}),
+    h("span",{class:"label",text:list.length?"Watch the edit":sourceFresh?"Watch your uploaded clip":"Your uploaded clip"}),
+    !list.length&&sourceFresh?h("p",{class:"meta",text:"This is your original saved upload, not an edited version. It stays available while AI Director treatments are prepared."}):null,
+    !list.length&&sourcePreviewBusy[v.id]?h("p",{class:"meta",text:"Opening your saved original clip…"}):null,
+    !list.length&&sourcePreviewError[v.id]?h("p",{class:"meta",text:"The upload is still saved. Preview could not load: "+sourcePreviewError[v.id]}):null,
     jobs.length?h("p",{class:"meta",text:list.length+" of 3 Director versions ready"+(queuedJobs.length?" · "+queuedJobs.length+" queued":"")+(renderingJobs.length?" · "+renderingJobs.length+" rendering":"")+(failedJobs.length?" · "+failedJobs.length+" failed":"")}):v.directorPlan?h("p",{class:"meta",text:"AI Director picked your treatments. Waiting for the render jobs to appear."}):null,
     failedJobs.length?h("p",{class:"meta",text:failedJobs.map(function(x){return String(x.version_name||"Version")+" failed"+(x.error?": "+String(x.error):"")}).join(" · ")}):null,
     !list.length&&queuedJobs.length?h("p",{class:"meta",text:queuedJobs.length+" treatment"+(queuedJobs.length===1?" is":"s are")+" queued. They will appear here after the render worker starts."}):null,
@@ -1048,7 +1059,7 @@ function reviewSection(v,tIn,xIn){var list=previewList(v),jobs=Array.isArray(v.d
     !list.length&&!pendingJobs.length&&jobs.length?h("p",{class:"meta",text:"No playable Director output is available yet. Check the render status above."}):null,
     list.length>1?h("div",{class:"seg",role:"group","aria-label":"Version"},list.map(function(p,n){return h("button",{type:"button","aria-pressed":String(n===i),onclick:function(){if(vid)vid.pause();sel[v.id]=n;render(true)}},[p[1]])})):null,
     cur&&cur[2]?h("p",{class:"meta",text:cur[2]}):null,
-    h("div",{class:"szw"},[vid||h("div",{class:"player",text:"Your edit plays here"}),open["sz-"+v.id]?h("div",{class:"sz","aria-hidden":"true"},[h("i",{class:"t"}),h("i",{class:"b"}),h("i",{class:"r"})]):null]),
+    h("div",{class:"szw"},[vid||h("div",{class:"player",text:sourcePreviewBusy[v.id]?"Opening your saved clip…":sourcePreviewError[v.id]?"Your saved clip is still stored. Preview unavailable.":"Your video preview will appear here."}),open["sz-"+v.id]?h("div",{class:"sz","aria-hidden":"true"},[h("i",{class:"t"}),h("i",{class:"b"}),h("i",{class:"r"})]):null]),
     open["sz-"+v.id]?h("p",{class:"meta",text:"Red areas are where Instagram puts its own buttons and labels. Text and graphics should stay out of them."}):null,
     pin,
     h("button",{class:"btn ghost",type:"button","aria-pressed":String(!!open["sz-"+v.id]),onclick:function(){open["sz-"+v.id]=!open["sz-"+v.id];render(true)}},[open["sz-"+v.id]?"Hide the safe zone":"Show the safe zone"]),
