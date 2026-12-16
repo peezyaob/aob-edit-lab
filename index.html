@@ -467,8 +467,8 @@ div.player{display:flex;align-items:center;justify-content:center;background:var
 <details class="box" id="learn" open style="margin-bottom:12px"><summary>Learn from this</summary>
   <p class="meta">Send a post, Reel, YouTube video or tutorial you want your system to learn from: hook lists, CapCut or editing tips, script and storytelling, marketing and Instagram growth, carousels, filming tips, or a video whose look you want copied. It reads it, sorts every lesson into the right place, and you tap Add.</p>
   <form id="lr-form" class="field">
-    <label class="field"><span class="label">Link</span><input id="lr-url" type="url" inputmode="url" placeholder="https://www.instagram.com/reel/..."></label>
-    <label class="field"><span class="label">Screen recording or screenshots (best for Instagram and TikTok)</span><input id="lr-files" type="file" accept="video/*,image/*" multiple></label>
+    <label class="field"><span class="label">Link (Instagram, TikTok, YouTube or any page)</span><input id="lr-url" type="url" inputmode="url" placeholder="https://www.instagram.com/reel/..."></label>
+    <label class="field"><span class="label">Or a screen recording or screenshots</span><input id="lr-files" type="file" accept="video/*,image/*" multiple></label>
     <label class="field"><span class="label">Paste the caption or text (optional)</span><textarea id="lr-text" rows="3" maxlength="14000" placeholder="Paste the caption, the list or the slide text"></textarea></label>
     <label class="field"><span class="label">What do you want from it (optional)</span><input id="lr-want" maxlength="400" placeholder="Copy the editing style, or just the hooks"></label>
     <button class="btn" type="submit" id="lr-go">Read it</button>
@@ -763,7 +763,7 @@ img,video{max-width:100%}
   };
   window.labLearn=function(input){
     return Promise.all((input.files||[]).slice(0,12).map(toDataUrl)).then(function(frames){
-      return sb.functions.invoke("lab-learn",{body:{url:input.url||"",text:input.text||"",want:input.want||"",frames:frames}});
+      return sb.functions.invoke("lab-learn",{body:{url:input.url||"",text:input.text||"",want:input.want||"",frames:frames,prep:input.prep||null}});
     }).then(function(r){if(r.error){return Promise.resolve(r.error.context&&r.error.context.json?r.error.context.json():null).then(function(j){throw new Error(j&&j.error||r.error.message||"Could not read it.")},function(){throw r.error})}if(!r.data||!r.data.ok)throw new Error(r.data&&r.data.error||"Could not read it.");return r.data});
   };
   window.labStyleHistory=function(){return sb.from("lab_style_history").select("video_ref,style_id,version_name,source,created_at").order("created_at",{ascending:false}).limit(120).then(function(r){if(r.error)throw r.error;return r.data||[]})};
@@ -2052,6 +2052,7 @@ function lrBody(it){var d=it.data||{},o=[];if(d.template&&d.name)o.push(d.templa
   if(Array.isArray(d.rules))o=o.concat(d.rules);else if(typeof d.rules==="string")o.push(d.rules);if(Array.isArray(d.film)&&d.film.length)o.push("How to film it: "+d.film.join(" "));return o}
 function renderLearnResult(){var out=$("lr-out");out.textContent="";var r=lrResult;if(!r)return;
   var head=[h("p",null,[h("b",{text:(r.kind?r.kind+". ":"")}),r.summary||""])];
+  if(r.readFrom&&r.readFrom.platform)head.push(h("p",{class:"meta",text:"Read from "+({instagram:"Instagram",tiktok:"TikTok",youtube:"YouTube"}[r.readFrom.platform]||r.readFrom.platform)+": the caption"+(r.readFrom.transcript?", everything said in the video":"")+(r.readFrom.images?" and "+r.readFrom.images+" stills":"")+"."+(r.readFrom.transcript?"":" No spoken words came back, so paste them if it's a talking tutorial.")+(r.readFrom.note?" "+r.readFrom.note:"")}));
   if(r.readFrom&&r.readFrom.blocked)head.push(h("p",{class:"meta",text:(r.readFrom.note||"The link was blocked.")+" Add a screen recording or screenshots next time to get everything."}));
   if(!r.items.length){out.appendChild(h("div",null,head.concat([h("p",{text:"Nothing new to add. It's already in your Lab, or the post had no lesson I could use."})])));return}
   var groups={};r.items.forEach(function(it,i){it._i=i;if(it._on===undefined)it._on=true;(groups[it.target]=groups[it.target]||[]).push(it)});
@@ -2102,7 +2103,12 @@ function lrWire(){var f=$("lr-form");if(!f||f._w)return;f._w=1;
     lrBusy=true;var btn=$("lr-go");btn.disabled=true;btn.textContent="Reading it. This takes about a minute.";say("");
     var imgs=files.filter(function(x){return /^image\//.test(x.type)}).slice(0,10),vids=files.filter(function(x){return /^video\//.test(x.type)}).slice(0,1);
     Promise.all(vids.map(function(v){return grabFrames(v,12-imgs.length>8?8:Math.max(2,12-imgs.length)).then(function(g){return g.frames})})).then(function(fr){var blobs=imgs.concat([].concat.apply([],fr)).slice(0,12);
-      return window.labLearn({url:url,text:text,want:want,files:blobs})}).then(function(r){lrResult=r;renderLearnResult();f.reset();var o=$("lr-out");if(o&&o.scrollIntoView)o.scrollIntoView({behavior:"smooth",block:"start"})},
+      return window.labLearn({url:url,text:text,want:want,files:blobs})}).then(function(r){
+        /* A video link: the server copied the video, so take stills here and send them back with what it already read. */
+        if(r&&r.needFrames&&r.videoUrl){btn.textContent="Watching the video. Keep this screen open.";
+          return fetch(r.videoUrl).then(function(res){if(!res.ok)throw new Error("Couldn't open the copied video.");return res.blob()}).then(function(b){return grabFrames(new File([b],"reference.mp4",{type:"video/mp4"}),10)})
+            .then(function(g){return window.labLearn({url:url,text:text,want:want,files:g.frames||[],prep:r.prep})})}
+        return r}).then(function(r){lrResult=r;renderLearnResult();f.reset();var o=$("lr-out");if(o&&o.scrollIntoView)o.scrollIntoView({behavior:"smooth",block:"start"})},
       function(e){say(String(e&&e.message||"Could not read it. Try a screen recording instead."))}).then(function(){lrBusy=false;btn.disabled=false;btn.textContent="Read it"})});
   var rf=$("rule-form");if(rf)rf.addEventListener("submit",function(ev){ev.preventDefault();if(!db)return;var l=$("rule-label").value.trim(),v=$("rule-value").value.trim();if(!l||!v){say("Give the rule a short name and write the rule.");return}
     db.doc("profile/style").get().then(function(s){var cur=s.exists?s.data():{},next=(Array.isArray(cur.rules)?cur.rules:[]).concat([{label:l,value:v,added:new Date().toISOString().slice(0,10)}]);
