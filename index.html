@@ -755,7 +755,7 @@ img,video{max-width:100%}
   window.labDirectorAnalyze=function(input){
     return Promise.all((input.frames||[]).slice(0,6).map(toDataUrl)).then(function(frames){
       return sb.functions.invoke("aob-ai-director",{body:{action:"analyze",title:input.title,script:input.script,duration:input.duration,frames:frames,contentVideoId:input.contentVideoId,layouts:input.layouts,effects:input.effects,visuals:input.visuals,styles:input.styles}});
-    }).then(function(r){if(r.error)throw r.error;if(!r.data||!r.data.ok)throw new Error(r.data&&r.data.error||"AI Director could not finish.");return r.data});
+    }).then(function(r){if(r.error){var e=r.error,ctx=e&&e.context;if(ctx&&typeof ctx.json==="function")return ctx.json().then(function(j){throw new Error(j&&j.error||e.message||"AI Director request failed.")},function(){throw e});throw e}if(!r.data||!r.data.ok)throw new Error(r.data&&r.data.error||"AI Director could not finish.");return r.data});
   };
   window.labDirectorRenders=function(contentVideoId){
     return sb.functions.invoke("aob-ai-director",{body:{action:"render-status",contentVideoId:contentVideoId}})
