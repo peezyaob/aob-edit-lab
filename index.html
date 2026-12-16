@@ -1601,9 +1601,10 @@ function runDirectorForVideo(v,file,tell){
 function directorRetryBox(v,ex){
   var stuck=v.directorStatus==="analyzing"&&upSending!==v.id&&Date.now()-Date.parse(v.updatedAt||0)>3*60000;
   var busy=upSending===v.id;
-  if(ex||v.source==="personal"||!v.upload||!v.upload.done||!(busy||v.directorStatus==="needs_retry"||stuck))return null;
+  var unstarted=!v.directorStatus;
+  if(ex||v.source==="personal"||!v.upload||!v.upload.done||!(busy||unstarted||v.directorStatus==="needs_retry"||stuck))return null;
   return h("div",{class:"field director-retry"},[
-    h("span",{class:"label",text:busy?"AI Director is retrying your saved clip":"AI Director needs another pass"}),
+    h("span",{class:"label",text:busy?"AI Director is retrying your saved clip":unstarted?"AI Director has not analyzed this upload yet":"AI Director needs another pass"}),
     h("p",{class:"meta",text:busy?"Your original upload is still saved. AI Director is analyzing that saved copy; do not upload the clip again.":String(v.directorError||(stuck?"The Director stopped before it finished. Your uploaded clip is saved; retry will use that saved copy.":"Your uploaded clip is saved. Retry will analyze it without uploading it again."))}),
     h("button",{class:"btn",type:"button",disabled:busy,onclick:function(){
       if(!v.upload||!v.upload.id){say("The saved upload reference is missing. Upload the clip again to restore it.");return}
