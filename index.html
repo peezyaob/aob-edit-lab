@@ -757,6 +757,10 @@ img,video{max-width:100%}
       return sb.functions.invoke("aob-ai-director",{body:{action:"analyze",title:input.title,script:input.script,duration:input.duration,frames:frames,contentVideoId:input.contentVideoId,layouts:input.layouts,effects:input.effects,visuals:input.visuals,styles:input.styles}});
     }).then(function(r){if(r.error){var e=r.error,ctx=e&&e.context;if(ctx&&typeof ctx.json==="function")return ctx.json().then(function(j){throw new Error(j&&j.error||e.message||"AI Director request failed.")},function(){throw e});throw e}if(!r.data||!r.data.ok)throw new Error(r.data&&r.data.error||"AI Director could not finish.");return r.data});
   };
+  window.labDirectorSource=function(contentVideoId){
+    return sb.functions.invoke("aob-ai-director",{body:{action:"source-url",contentVideoId:contentVideoId}})
+      .then(function(r){if(r.error){var e=r.error,ctx=e&&e.context;if(ctx&&typeof ctx.json==="function")return ctx.json().then(function(j){throw new Error(j&&j.error||e.message||"Could not open saved upload.")},function(){throw e});throw e}if(!r.data||!r.data.ok||!r.data.sourceUrl)throw new Error(r.data&&r.data.error||"Could not open saved upload.");return r.data.sourceUrl});
+  };
   window.labDirectorRenders=function(contentVideoId){
     return sb.functions.invoke("aob-ai-director",{body:{action:"render-status",contentVideoId:contentVideoId}})
       .then(function(r){if(r.error)throw r.error;if(!r.data||!r.data.ok)throw new Error(r.data&&r.data.error||"Could not load Director renders.");return r.data});
@@ -792,11 +796,11 @@ var upFrames=[],upLen=0,sampler=null,upBusy=false;
 function fillUp(){var a=document.getElementById("up-script"),b=document.getElementById("up-video");if(!a||!b||upBusy)return;var ca=a.value,cb=b.value;
   a.textContent="";a.appendChild(h("option",{value:"",text:"No script, I freestyled it"}));scripts.filter(function(x){return x.status!=="skipped"}).slice(0,80).forEach(function(x){a.appendChild(h("option",{value:x.id,text:String(x.title||"Untitled script").slice(0,60)}))});a.value=ca;if(a.value!==ca)a.value="";
   b.textContent="";b.appendChild(h("option",{value:"",text:"A new video card"}));videos.filter(function(x){return x.source!=="personal"&&x.stage!=="posted"&&x.stage!=="variants"}).slice(0,40).forEach(function(x){b.appendChild(h("option",{value:x.id,text:String(x.title||"Untitled video").slice(0,60)}))});b.value=cb;if(b.value!==cb)b.value=""}
-function grabFrames(file,n){return new Promise(function(res,rej){var url=URL.createObjectURL(file),v=document.createElement("video"),out=[],done=false,i=0,times=[],wait=null,tok=0;
+function grabFrames(file,n){return new Promise(function(res,rej){var ownsUrl=typeof file!=="string",url=ownsUrl?URL.createObjectURL(file):file,v=document.createElement("video"),out=[],done=false,i=0,times=[],wait=null,tok=0;
   /* iPhone Safari needs a muted, inline video element attached to the page while stills are decoded. */
-  v.muted=true;v.defaultMuted=true;v.playsInline=true;v.setAttribute("muted","");v.setAttribute("playsinline","");v.setAttribute("webkit-playsinline","");v.preload="auto";
+  v.muted=true;v.defaultMuted=true;v.playsInline=true;v.setAttribute("muted","");v.setAttribute("playsinline","");v.setAttribute("webkit-playsinline","");v.preload="auto";v.crossOrigin="anonymous";
   v.style.cssText="position:fixed;left:-10000px;top:0;width:4px;height:4px;opacity:0.01;pointer-events:none";
-  function fin(err){if(done)return;done=true;clearTimeout(guard);clearTimeout(wait);var len=isFinite(v.duration)?v.duration:0;try{v.pause()}catch(e){}try{v.removeAttribute("src");v.load()}catch(e){}try{v.parentNode&&v.parentNode.removeChild(v)}catch(e){}try{URL.revokeObjectURL(url)}catch(e){}if(err)rej(err);else if(!out.length)rej(new Error("The browser opened the clip but could not decode any video frames. Try exporting it as MP4 (H.264) and upload that copy."));else res({frames:out,len:len})}
+  function fin(err){if(done)return;done=true;clearTimeout(guard);clearTimeout(wait);var len=isFinite(v.duration)?v.duration:0;try{v.pause()}catch(e){}try{v.removeAttribute("src");v.load()}catch(e){}try{v.parentNode&&v.parentNode.removeChild(v)}catch(e){}if(ownsUrl)try{URL.revokeObjectURL(url)}catch(e){}if(err)rej(err);else if(!out.length)rej(new Error("The browser opened the clip but could not decode any video frames. Try exporting it as MP4 (H.264) and upload that copy."));else res({frames:out,len:len})}
   var guard=setTimeout(function(){fin(new Error("Video decoding timed out before frames could be read. Keep the Lab open and retry with an MP4 (H.264) copy if this repeats."))},30000);
   function shot(t){if(done||t!==tok)return;tok++;clearTimeout(wait);try{var w=v.videoWidth,hh=v.videoHeight;if(w&&hh){var sc=Math.min(1,560/Math.max(w,hh)),c=document.createElement("canvas");c.width=Math.round(w*sc);c.height=Math.round(hh*sc);var ctx=c.getContext("2d");if(!ctx)throw new Error("The browser could not create a canvas to read video frames.");ctx.drawImage(v,0,0,c.width,c.height);
       c.toBlob(function(b){if(done)return;if(b)out.push(b);next()},"image/jpeg",0.72);return}}catch(e){fin(new Error("Could not decode a video frame: "+String(e&&e.message||e).slice(0,120)));return}next()}
@@ -1583,21 +1587,27 @@ function runDirectorForVideo(v,file,tell){
   });
 }
 function directorRetryBox(v,ex){
-  var stuck=v.directorStatus==="analyzing"&&upSending!==v.id&&Date.now()-Date.parse(v.updatedAt||0)>3*60000;if(ex||v.source==="personal"||!(v.directorStatus==="needs_retry"||stuck)||!v.upload||!v.upload.done)return null;
-  var inp=h("input",{type:"file",accept:"video/mp4,video/quicktime,video/*","aria-label":"Choose the already uploaded clip again"}),busy=upSending===v.id;
+  var stuck=v.directorStatus==="analyzing"&&upSending!==v.id&&Date.now()-Date.parse(v.updatedAt||0)>3*60000;
+  if(ex||v.source==="personal"||!(v.directorStatus==="needs_retry"||stuck)||!v.upload||!v.upload.done)return null;
+  var busy=upSending===v.id;
   return h("div",{class:"field director-retry"},[
     h("span",{class:"label",text:"AI Director needs another pass"}),
-    h("p",{class:"meta",text:String(v.directorError||(stuck?"The Director stopped before it finished, probably because the screen was closed. Your upload is safe. Pick the same clip again and tap Retry.":"The upload is safe. Re-select the same clip so the Director can analyze it again."))}),
-    inp,
+    h("p",{class:"meta",text:String(v.directorError||(stuck?"The Director stopped before it finished. Your uploaded clip is saved; retry will use that saved copy.":"Your uploaded clip is saved. Retry will analyze it without uploading it again."))}),
     h("button",{class:"btn",type:"button",disabled:busy,onclick:function(){
-      var file=inp.files&&inp.files[0];if(!file){say("Choose the original clip again to retry the Director.");return}
+      if(!v.upload||!v.upload.id){say("The saved upload reference is missing. Upload the clip again to restore it.");return}
       upSending=v.id;var tell=function(t){upMsg[v.id]=t;say(t)};
+      tell("Opening your saved clip for AI Director analysis…");
       db.doc("videos/"+v.id).update({directorStatus:"analyzing",directorError:"",updatedAt:new Date().toISOString()}).then(function(){
-        return runDirectorForVideo(v,file,tell);
-      }).then(function(){say("AI Director finished. Your recommended treatment and alternatives are ready.");},function(e){
+        return window.labDirectorSource(v.upload.id);
+      }).then(function(sourceUrl){
+        tell("Analyzing the saved upload. Keep the Lab open.");
+        return runDirectorForVideo(v,sourceUrl,tell);
+      }).then(function(){
+        say("AI Director finished. Your recommended treatment and alternatives are ready.");
+      },function(e){
         var msg=String(e&&e.message||"AI Director could not finish.").slice(0,180);
-        return db.doc("videos/"+v.id).update({directorStatus:"needs_retry",directorError:msg,updatedAt:new Date().toISOString()}).then(function(){say("The original upload is still safe. "+msg);});
-      }).then(function(){upSending=null;render(true);},function(e){upSending=null;var detail=String(e&&e.message||e||"unknown database error").slice(0,180);console.error("[AOB Edit Lab] Director retry failed",e);say("Retry could not finish: "+detail+". Your uploaded clip is still safe. Try again.");render(true);});
+        return db.doc("videos/"+v.id).update({directorStatus:"needs_retry",directorError:msg,updatedAt:new Date().toISOString()}).then(function(){say("The saved upload was not re-uploaded. "+msg);});
+      }).then(function(){upSending=null;render(true);},function(e){upSending=null;var detail=String(e&&e.message||e||"unknown database error").slice(0,180);console.error("[AOB Edit Lab] Director retry failed",e);say("Retry could not finish: "+detail+". Your saved upload remains unchanged.");render(true);});
     }},["Retry AI Director"])
   ]);
 }
