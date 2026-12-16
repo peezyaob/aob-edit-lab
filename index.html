@@ -948,7 +948,7 @@ function refreshDirectorRenders(v){
       return x;
     });
     if(next.some(function(x){return x.status==="completed"&&x.output_url})&&signedFresh)directorSignedAt[id]=now;
-    var signature=function(a){return JSON.stringify((a||[]).map(function(x){return [x.id,x.status,x.version_name,x.error,!!x.output_url]}))};
+    var signature=function(a){return JSON.stringify((a||[]).map(function(x){return [x.id,x.status,x.version_name,x.error,x.output_url||null]}))};
     if(signature(old)!==signature(next)){v.directorRenders=next;render(false)}
   }).catch(function(e){console.warn("Director render status unavailable",e)}).then(function(){directorFetchBusy[id]=false},function(){directorFetchBusy[id]=false});
 }
