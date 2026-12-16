@@ -1917,8 +1917,9 @@ function statusBox(v){if(isEx(v))return null;var e=edState(),notes=Array.isArray
 function card(v){var ex=isEx(v),you=needsYou(v),si=stageIndex(v.stage),notes=Array.isArray(v.notes)?v.notes:[];
   var meta=[KIND[v.kind]||"Video"];if(v.lengthSec)meta.push(mmss(v.lengthSec));if(v.source==="personal")meta.push("Personal, never posted");
   var pill=v.stage==="posted"?h("span",{class:"pill done",text:"Posted"}):you?h("span",{class:"pill you",text:"Your move"}):h("span",{class:"pill",text:"Editor working"});
+var stageText=v.stage==="review"&&v.turn==="you"&&!previewList(v).length?"Preparing draft":STAGES[si][1];
   var head=h("button",{class:"head",type:"button","aria-expanded":String(isOpen(v)),onclick:function(){open[v.id]=!isOpen(v);render(true)}},[
-    h("div",{class:"row"},[pill,h("span",{class:"pill",text:STAGES[si][1]}),ex?h("span",{class:"pill ex",text:"Example, not a real video"}):null]),
+    h("div",{class:"row"},[pill,h("span",{class:"pill",text:stageText}),ex?h("span",{class:"pill ex",text:"Example, not a real video"}):null]),
     h("span",{class:"title",text:v.title||"Untitled video"}),
     h("span",{class:"meta",text:meta.join(" · ")+(notes.length?" · "+notes.length+(notes.length===1?" note":" notes"):"")}),
     h("div",{class:"steps","aria-hidden":"true"},STAGES.map(function(_,i){return h("i",{class:i<=si?"on":""})}))]);
