@@ -463,6 +463,18 @@ div.player{display:flex;align-items:center;justify-content:center;background:var
 </style>
 <section aria-label="Carousels" id="sec-car" hidden><div class="list" id="cars"></div></section>
 <section aria-label="Plan" id="sec-plan" hidden>
+<details class="box" id="learn" open style="margin-bottom:12px"><summary>Learn from this</summary>
+  <p class="meta">Send a post, Reel, YouTube video or tutorial you want your system to learn from: hook lists, CapCut or editing tips, script and storytelling, marketing and Instagram growth, carousels, filming tips, or a video whose look you want copied. It reads it, sorts every lesson into the right place, and you tap Add.</p>
+  <form id="lr-form" class="field">
+    <label class="field"><span class="label">Link</span><input id="lr-url" type="url" inputmode="url" placeholder="https://www.instagram.com/reel/..."></label>
+    <label class="field"><span class="label">Screen recording or screenshots (best for Instagram and TikTok)</span><input id="lr-files" type="file" accept="video/*,image/*" multiple></label>
+    <label class="field"><span class="label">Paste the caption or text (optional)</span><textarea id="lr-text" rows="3" maxlength="14000" placeholder="Paste the caption, the list or the slide text"></textarea></label>
+    <label class="field"><span class="label">What do you want from it (optional)</span><input id="lr-want" maxlength="400" placeholder="Copy the editing style, or just the hooks"></label>
+    <button class="btn" type="submit" id="lr-go">Read it</button>
+  </form>
+  <div id="lr-out" class="sb"></div>
+  <details id="lr-past" style="margin-top:10px"><summary>What your Lab has learned <span id="lr-n"></span></summary><div id="lr-list" class="list"></div></details>
+</details>
 <details class="box" id="pb-hooks" style="margin-bottom:12px"><summary>20 hook templates</summary><p class="meta">Fill in the blanks and say it like you are talking to a friend. Put a short version on screen. Don uses these too. The ones marked "needs your real story" only work with something that really happened to you.</p><div class="list" id="pb-hooks-list"></div></details>
 <details class="box" id="pb-formats" style="margin-bottom:12px"><summary>3 formats to film</summary><p class="meta">Green screen, walk and talk, and B-roll with text. Don labels each script with the one that fits.</p><div class="list" id="pb-formats-list"></div></details>
   <div class="list">
@@ -572,6 +584,10 @@ details.box summary{cursor:pointer;font:700 21px/1.2 var(--display);list-style-p
   <summary>Style profile</summary>
   <p>The rules every edit follows. Tell Claude to change one and it updates here.</p>
   <ul class="rules" id="rules"><li><span>Loading the rules.</span></li></ul>
+  <form id="rule-form" class="field" style="margin-top:10px"><p><b>Add a rule</b></p><p class="meta">Your Editor, AI Director and team read these before every video. Newest rules win.</p>
+    <label class="field"><span class="label">Short name</span><input id="rule-label" maxlength="40" placeholder="Captions"></label>
+    <label class="field"><span class="label">The rule</span><textarea id="rule-value" rows="2" maxlength="400" placeholder="Never more than 3 words on screen at once"></textarea></label>
+    <button class="btn" type="submit">Save rule</button></form>
   <p><b>Mix your own style</b></p>
   <p>Take the layout from one style, the captions from another and the extras from a third. It saves as a new style you can pick on any video.</p>
   <form id="mixform">
@@ -675,6 +691,7 @@ img,video{max-width:100%}
     doc:function(path){var i=path.indexOf("/"),c=path.slice(0,i),id=path.slice(i+1);return {
       onSnapshot:function(cb){var f=function(){cb(snapDoc(c,id))};subs.push(f);setTimeout(f,0);return function(){}},
       update:function(patch){var cur=(cache[c]||{})[id];if(cur===undefined)return Promise.reject(new Error("That record no longer exists."));return put(c,id,Object.assign(clone(cur),clone(patch)))},
+      get:function(){return Promise.resolve(snapDoc(c,id))},
       set:function(o){return put(c,id,clone(o))},
       delete:function(){if(cache[c])delete cache[c][id];emit();return write(sb.from("lab_docs").delete().eq("collection",c).eq("id",id))}}}};
   /* Sign-in gate. Only the owner's login can read or write the Lab (enforced in the database, not just here). */
@@ -718,6 +735,11 @@ img,video{max-width:100%}
     else if(Object.prototype.hasOwnProperty.call(a,"layout")&&before&&before.suggest&&Array.isArray(before.suggest.picks)&&before.suggest.picks.some(function(p){return p&&p.layout===a.layout}))event="accepted_version";
     return sb.functions.invoke("aob-ai-director",{body:{action:"feedback",videoId:videoId,before:b,after:a,event:event}}).then(function(r){if(r.error)throw r.error;return r.data});
   };
+  window.labLearn=function(input){
+    return Promise.all((input.files||[]).slice(0,12).map(toDataUrl)).then(function(frames){
+      return sb.functions.invoke("lab-learn",{body:{url:input.url||"",text:input.text||"",want:input.want||"",frames:frames}});
+    }).then(function(r){if(r.error){return Promise.resolve(r.error.context&&r.error.context.json?r.error.context.json():null).then(function(j){throw new Error(j&&j.error||r.error.message||"Could not read it.")},function(){throw r.error})}if(!r.data||!r.data.ok)throw new Error(r.data&&r.data.error||"Could not read it.");return r.data});
+  };
   window.labSignOut=function(){sb.auth.signOut().then(function(){location.reload()})};
 })();
 </script>
@@ -746,6 +768,8 @@ function grabFrames(file,n){return new Promise(function(res){var url=URL.createO
   try{v.load()}catch(e){}})}
 function upPrompt(title,sc,mode){var L=[];
   L.push("You are the edit director for Peezy, who makes short vertical Instagram Reels teaching credit repair and business credit to everyday people (AOB Capital Group). He just uploaded a raw phone clip. "+(mode==="each"?"The attached images are "+upFrames.length+" stills taken evenly across the clip, in order.":mode==="sheet"?"The attached image is one contact sheet of "+upFrames.length+" stills taken evenly across the clip, numbered in order, left to right and top to bottom.":"No stills could be sent, so judge from the script and title only and say so in seen.")+" Clip length: "+(upLen?Math.round(upLen)+" seconds":"unknown")+". Title: "+title+".");
+  var rec=[];videos.slice().sort(function(a,b){return String(b.createdAt||"").localeCompare(String(a.createdAt||""))}).slice(0,5).forEach(function(x){[x.layout,x.used&&x.used.layout,x.draft&&x.draft.layout].concat((x.suggest&&Array.isArray(x.suggest.picks)?x.suggest.picks:[]).map(function(p){return p&&p.layout})).forEach(function(id){if(id&&rec.indexOf(String(id))<0)rec.push(String(id))})});
+  L.push("STYLE ROTATION, his rule: never repeat the same edit. Do NOT pick these styles, used on his last 5 videos: "+(rec.length?rec.join(", "):"none yet")+". Full frame, Split explainer and Raw are just three styles among many: pick at most one of them, only when nothing else fits. Give each of the three picks its own style.");
   L.push(sc?"THE SCRIPT HE FILMED:\n"+scriptText(sc).join("\n").slice(0,3000):"He says he freestyled it, there is no script.");
   L.push("Study the stills: how many spots and angles, seated or standing, how much empty space is above and beside his head, the light, the background, props or screens in view, his energy. Then pick what this footage can really carry.");
   L.push("STYLES (id | name | what it is | what footage it needs):\n"+BASE_LAYOUTS.map(function(l){return l[0]+" | "+l[1]+" | "+BASE_WHAT[l[0]]+" | any talking clip"}).concat(styles.map(function(x){return x.id+" | "+String(x.name||"")+" | "+String(x.what||"").slice(0,140)+" | "+(Array.isArray(x.film)?x.film.join(" "):"").slice(0,160)})).join("\n"));
@@ -1929,9 +1953,75 @@ function renderScore0(){var box=$("score");if(!box)return;box.textContent="";
    table("By version you picked",function(v){var m=(Array.isArray(v.variants)?v.variants:[]).filter(function(x){return String(x.name||x.label)===v.pickedVariant})[0];return m?String(m.label||m.name):""})]
    .forEach(function(t){if(t)box.appendChild(t)})}
 
-function renderRules(rules){var ul=$("rules");ul.textContent="";
+function renderRules(rules){var ul=$("rules");ul.textContent="";curRules=Array.isArray(rules)?rules:[];
   if(!rules||!rules.length){ul.appendChild(h("li",null,[h("span",{text:"No rules saved yet."})]));return}
-  rules.forEach(function(r){ul.appendChild(h("li",null,[h("b",{text:String(r.label||"")}),h("span",{text:String(r.value||"")})]))})}
+  rules.forEach(function(r,i){ul.appendChild(h("li",null,[h("b",{text:String(r.label||"")}),h("span",{text:String(r.value||"")}),
+    h("button",{class:"btn ghost",type:"button",style:"align-self:flex-start;min-height:44px;margin-top:4px",onclick:function(){if(!db)return;if(!confirm("Remove the rule \""+String(r.label||"")+"\"?"))return;
+      var next=curRules.filter(function(x,j){return j!==i});db.doc("profile/style").update({rules:next,updatedAt:new Date().toISOString().slice(0,10)}).then(function(){say("Rule removed.")},function(){say("That did not save. Check your connection and try again.")})}},["Remove"])]))})}
+var curRules=[],learned=[],lrBusy=false,lrResult=null;
+var LR_NAMES={hook:"Hook templates",script:"Script and story rules",growth:"Marketing and growth",edit:"Editing rules",film:"Filming tips",style:"New edit style",hookfx:"Hook effects",visual:"Visuals",format:"Formats to film",carousel:"Carousel rules",rule:"Locked rules"};
+function lrSlug(t){return String(t||"item").toLowerCase().replace(/[^a-z0-9]+/g,"").slice(0,18)||"item"}
+function lrTitle(it){var d=it.data||{};return String(d.name||d.label||d.template||d.rule||"")}
+function lrBody(it){var d=it.data||{},o=[];if(d.template&&d.name)o.push(d.template);if(d.example)o.push("Example: "+d.example);if(d.what)o.push(d.what);if(d.value)o.push(d.value);if(d.why)o.push("Why: "+d.why);if(d.area)o.push("Area: "+d.area);
+  if(Array.isArray(d.rules))o=o.concat(d.rules);else if(typeof d.rules==="string")o.push(d.rules);if(Array.isArray(d.film)&&d.film.length)o.push("How to film it: "+d.film.join(" "));return o}
+function renderLearnResult(){var out=$("lr-out");out.textContent="";var r=lrResult;if(!r)return;
+  var head=[h("p",null,[h("b",{text:(r.kind?r.kind+". ":"")}),r.summary||""])];
+  if(r.readFrom&&r.readFrom.blocked)head.push(h("p",{class:"meta",text:(r.readFrom.note||"The link was blocked.")+" Add a screen recording or screenshots next time to get everything."}));
+  if(!r.items.length){out.appendChild(h("div",null,head.concat([h("p",{text:"Nothing new to add. It's already in your Lab, or the post had no lesson I could use."})])));return}
+  var groups={};r.items.forEach(function(it,i){it._i=i;if(it._on===undefined)it._on=true;(groups[it.target]=groups[it.target]||[]).push(it)});
+  var boxes=Object.keys(groups).map(function(t){return h("div",{class:"box",style:"padding:12px"},[h("p",null,[h("b",{text:LR_NAMES[t]||t}),h("span",{class:"meta",text:"  Goes to "+(groups[t][0].who||"your team")})])].concat(groups[t].map(function(it){
+    var cb=h("input",{type:"checkbox",style:"width:22px;height:22px;flex:none;margin-top:2px"});cb.checked=it._on!==false;cb.addEventListener("change",function(){it._on=cb.checked});
+    return h("label",{style:"display:flex;flex-direction:row;gap:12px;align-items:flex-start;padding:10px 0;border-top:1px solid var(--line);text-transform:none;letter-spacing:0;font-weight:400"},[cb,h("span",null,[h("b",{text:lrTitle(it)})].concat(lrBody(it).slice(0,6).map(function(x){return h("span",{class:"meta",style:"display:block",text:String(x)})})))])})))});
+  var n=r.items.length;out.appendChild(h("div",null,head.concat([h("p",{class:"meta",text:n+" lesson"+(n===1?"":"s")+" found. Untick anything you don't want."})]).concat(boxes).concat([
+    r.skipped&&r.skipped.length?h("p",{class:"meta",text:"Left out: "+r.skipped.join(" ")}):null,
+    h("div",{class:"actions"},[h("button",{class:"btn",type:"button",onclick:function(){lrSave()}},["Add to my Lab"]),h("button",{class:"btn ghost",type:"button",onclick:function(){lrResult=null;renderLearnResult()}},["Skip"])])])))}
+function lrGet(path){return db.doc(path).get().then(function(s){return s.exists?s.data():null})}
+function lrSave(){if(!db||!lrResult||lrBusy)return;var r=lrResult,pick=r.items.filter(function(it){return it._on!==false});if(!pick.length){say("Tick at least one lesson.");return}
+  lrBusy=true;say("Adding to your Lab.");var lid="lr"+Date.now().toString(36),at=new Date().toISOString(),day=at.slice(0,10),src=String(r.source||r.link||"a post you sent").slice(0,120),log=[];
+  var DOCS={hook:["profile/hooks2027","list"],script:["profile/playbook","don"],edit:["profile/playbook","editor"],film:["profile/playbook","film"],growth:["profile/growth","list"],hookfx:["profile/hookfx","more"],visual:["profile/visuals","more"],format:["profile/formats","list"],carousel:["profile/carousel","design"],rule:["profile/style","rules"]};
+  var byDoc={},styleWrites=[];
+  pick.forEach(function(it,k){var d=it.data||{},t=it.target;
+    if(t==="style"){var sid="learn-"+lrSlug(d.name)+"-"+lid.slice(-4)+k;styleWrites.push([sid,{name:d.name,what:d.what,film:d.film||[],rules:d.rules||[],from:"learn",source:src,learnedId:lid}]);log.push({target:t,path:"styles/"+sid,title:String(d.name||"")});return}
+    var dk=DOCS[t];if(!dk)return;var row;
+    if(t==="hook")row={name:d.name,type:d.type,template:d.template,example:d.example,source:src,learnedId:lid};
+    else if(t==="script"||t==="edit"||t==="film")row={rule:d.rule,why:d.why,level:"testing",since:day,evidence:"Learned from "+src,learnedId:lid};
+    else if(t==="growth")row={area:d.area,rule:d.rule,why:d.why,source:src,at:at,learnedId:lid};
+    else if(t==="hookfx")row={id:"l"+lrSlug(d.name)+k,name:d.name,what:d.what,rules:d.rules,learnedId:lid};
+    else if(t==="visual")row={id:"l"+lrSlug(d.name)+k,name:d.name,what:d.what,group:d.group,rules:d.rules,learnedId:lid};
+    else if(t==="format")row={id:"l"+lrSlug(d.name)+k,name:d.name,what:d.what,rules:d.rules||[],learnedId:lid};
+    else if(t==="carousel")row=String(d.rule||"");
+    else if(t==="rule")row={label:d.label,value:d.value,learnedId:lid};
+    var key=dk[0]+"|"+dk[1];(byDoc[key]=byDoc[key]||[]).push(row);log.push({target:t,path:dk[0],key:dk[1],title:lrTitle(it),text:t==="carousel"?row:undefined})});
+  var jobs=Object.keys(byDoc).map(function(key){var pk=key.split("|");return lrGet(pk[0]).then(function(cur){var arr=cur&&Array.isArray(cur[pk[1]])?cur[pk[1]]:[],patch={};patch[pk[1]]=arr.concat(byDoc[key]);patch.updatedAt=pk[0]==="profile/style"?day:at;
+    return cur?db.doc(pk[0]).update(patch):db.doc(pk[0]).set(patch)})});
+  styleWrites.forEach(function(w){jobs.push(db.doc("styles/"+w[0]).set(w[1]))});
+  Promise.all(jobs).then(function(){return db.doc("learned/"+lid).set({at:at,link:r.link||"",source:src,kind:r.kind||"",summary:r.summary||"",items:log})})
+    .then(function(){lrBusy=false;lrResult=null;renderLearnResult();say("Added "+log.length+" lesson"+(log.length===1?"":"s")+". Your team uses them from the next script and edit.")},
+      function(){lrBusy=false;say("Some of it did not save. Check your connection and try again.")})}
+function lrUndo(e){if(!db||lrBusy)return;if(!confirm("Remove everything learned from "+String(e.source||"this post")+"?"))return;lrBusy=true;say("Removing.");var lid=e.id,byDoc={},jobs=[];
+  (e.items||[]).forEach(function(x){if(x.target==="style"){jobs.push(db.doc(x.path).delete());return}var key=x.path+"|"+x.key;(byDoc[key]=byDoc[key]||[]).push(x)});
+  Object.keys(byDoc).forEach(function(key){var pk=key.split("|"),texts=byDoc[key].map(function(x){return x.text}).filter(Boolean);jobs.push(lrGet(pk[0]).then(function(cur){if(!cur||!Array.isArray(cur[pk[1]]))return;var patch={};
+    patch[pk[1]]=cur[pk[1]].filter(function(it){return typeof it==="string"?texts.indexOf(it)<0:!(it&&it.learnedId===lid)});return db.doc(pk[0]).update(patch)}))});
+  Promise.all(jobs).then(function(){return db.doc("learned/"+lid).delete()}).then(function(){lrBusy=false;say("Removed.")},function(){lrBusy=false;say("That did not fully remove. Try again.")})}
+function renderLearned(){var box=$("lr-list");if(!box)return;box.textContent="";$("lr-n").textContent=learned.length?"("+learned.length+")":"";
+  if(!learned.length){box.appendChild(h("p",{class:"meta",text:"Nothing yet. Send your first post above."}));return}
+  learned.slice().sort(function(a,b){return String(b.at).localeCompare(String(a.at))}).forEach(function(e){var c={};(e.items||[]).forEach(function(x){c[x.target]=(c[x.target]||0)+1});
+    box.appendChild(h("div",{class:"box",style:"padding:12px"},[h("b",{text:String(e.source||"A post you sent")}),h("span",{class:"meta",style:"display:block",text:String(e.at||"").slice(0,10)+". "+Object.keys(c).map(function(t){return c[t]+" "+(LR_NAMES[t]||t).toLowerCase()}).join(", ")}),
+      e.summary?h("span",{class:"meta",style:"display:block",text:String(e.summary)}):null,e.link?h("a",{href:String(e.link),target:"_blank",rel:"noopener",text:"Open the original"}):null,
+      h("button",{class:"btn ghost",type:"button",style:"margin-top:8px",onclick:function(){lrUndo(e)}},["Remove what this added"])]))})}
+function lrWire(){var f=$("lr-form");if(!f||f._w)return;f._w=1;
+  f.addEventListener("submit",function(ev){ev.preventDefault();if(lrBusy)return;if(!window.labLearn){say("Learning works in the Lab app at lab.aobcg.com.");return}
+    var url=$("lr-url").value.trim(),text=$("lr-text").value.trim(),want=$("lr-want").value.trim(),files=Array.prototype.slice.call($("lr-files").files||[]);
+    if(!url&&!text&&!files.length){say("Add a link, a screen recording, screenshots or some text first.");return}
+    lrBusy=true;var btn=$("lr-go");btn.disabled=true;btn.textContent="Reading it. This takes about a minute.";say("");
+    var imgs=files.filter(function(x){return /^image\//.test(x.type)}).slice(0,10),vids=files.filter(function(x){return /^video\//.test(x.type)}).slice(0,1);
+    Promise.all(vids.map(function(v){return grabFrames(v,12-imgs.length>8?8:Math.max(2,12-imgs.length)).then(function(g){return g.frames})})).then(function(fr){var blobs=imgs.concat([].concat.apply([],fr)).slice(0,12);
+      return window.labLearn({url:url,text:text,want:want,files:blobs})}).then(function(r){lrResult=r;renderLearnResult();f.reset();var o=$("lr-out");if(o&&o.scrollIntoView)o.scrollIntoView({behavior:"smooth",block:"start"})},
+      function(e){say(String(e&&e.message||"Could not read it. Try a screen recording instead."))}).then(function(){lrBusy=false;btn.disabled=false;btn.textContent="Read it"})});
+  var rf=$("rule-form");if(rf)rf.addEventListener("submit",function(ev){ev.preventDefault();if(!db)return;var l=$("rule-label").value.trim(),v=$("rule-value").value.trim();if(!l||!v){say("Give the rule a short name and write the rule.");return}
+    db.doc("profile/style").get().then(function(s){var cur=s.exists?s.data():{},next=(Array.isArray(cur.rules)?cur.rules:[]).concat([{label:l,value:v,added:new Date().toISOString().slice(0,10)}]);
+      return s.exists?db.doc("profile/style").update({rules:next,updatedAt:new Date().toISOString().slice(0,10)}):db.doc("profile/style").set({rules:next,updatedAt:new Date().toISOString().slice(0,10)})})
+      .then(function(){rf.reset();say("Rule saved. Your team follows it from the next video.")},function(){say("That did not save. Check your connection and try again.")})})}
 
 $("add").addEventListener("submit",function(e){e.preventDefault();var t=$("add-title").value.trim();if(!t)return;
   if(!db){say("The Lab could not open its data. Reload the page.");return}
@@ -1982,6 +2072,7 @@ var timer=setTimeout(function(){if(!loaded)say("Your videos can't be reached yet
   db.doc("profile/formats").onSnapshot(function(sn){pbFormats(sn.exists?sn.data():null)},function(){});
   db.doc("profile/goal").onSnapshot(function(sn){goal=sn.exists?sn.data():null;hello();var a=document.activeElement;if(goal&&!(a&&$("goalform").contains(a))){$("g-label").value=String(goal.label||"");$("g-days").value=goal.days?String(goal.days):"";$("g-ppw").value=goal.postsPerWeek?String(goal.postsPerWeek):""}},function(){});
   db.doc("profile/style").onSnapshot(function(s){renderRules(s.exists?(s.data().rules||[]):[])},function(){renderRules([])});
+  lrWire();coll("learned",function(a){learned=a},renderLearned);
 });
 })();
 </script>

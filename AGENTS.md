@@ -35,3 +35,11 @@ Peezy explicitly authorized expanding the AOB Edit Lab scope to add the AI Direc
 - Feedback is private to the authenticated Lab owner and must never contain client-sensitive information.
 - Do not modify the existing `content-engine` function, its posting/approval rules, upload RPCs, or authentication model as part of this feature without a separate explicit approval.
 - Keep the original collection names, document IDs, and meanings of existing fields unchanged. New Director fields and feedback storage are the approved exception.
+
+## Approved Learn from this, Rules editor and style rotation (2026-12-16)
+Peezy explicitly approved these additions on Dec 16 2026.
+- "Learn from this" (top of the Plan tab) sends a link, pasted text, screenshots or frames from a screen recording to the authenticated Edge Function `lab-learn`, which returns lessons. Nothing is saved until he taps Add.
+- On Add, items are appended (never replacing existing items) to: `profile/hooks2027.list`, `profile/playbook.don|editor|film` (with `level: "testing"`), `profile/growth.list` (new doc, marketing and Instagram growth), `profile/hookfx.more`, `profile/visuals.more`, `profile/formats.list`, `profile/carousel.design` (plain strings), `profile/style.rules`, and new docs in `styles` (`from: "learn"`). Every object item carries `learnedId`.
+- New collection `learned` logs each save (`at, link, source, kind, summary, items[]`) so "Remove what this added" can take it back out. Keep `learnedId` on items and never rename these fields.
+- The Style profile has an "Add a rule" form and a Remove button per rule. Both write `profile/style.rules` in the existing `{label, value}` shape.
+- Style rotation: `aob-ai-director` and the upload picker avoid styles used on the last 5 videos (table `lab_style_history` plus the video cards) and never default to the Full frame / Split / Raw set.
