@@ -2122,7 +2122,12 @@ function renderLearnResult(){var out=$("lr-out");out.textContent="";var r=lrResu
     return h("label",{style:"display:flex;flex-direction:row;gap:12px;align-items:flex-start;padding:10px 0;border-top:1px solid var(--line);text-transform:none;letter-spacing:0;font-weight:400"},[cb,h("span",null,[h("b",{text:lrTitle(it)})].concat(lrBody(it).slice(0,6).map(function(x){return h("span",{class:"meta",style:"display:block",text:String(x)})})))])})))});
   var n=r.items.length;out.appendChild(h("div",null,head.concat([h("p",{class:"meta",text:n+" lesson"+(n===1?"":"s")+" found. Untick anything you don't want."})]).concat(boxes).concat([
     r.skipped&&r.skipped.length?h("p",{class:"meta",text:"Left out: "+r.skipped.join(" ")}):null,
-    h("div",{class:"actions"},[h("button",{class:"btn",type:"button",onclick:function(){lrSave()}},["Add to my Lab"]),h("button",{class:"btn ghost",type:"button",onclick:function(){lrResult=null;renderLearnResult()}},["Skip"])])])))}
+    h("div",{class:"actions"},[h("button",{class:"btn",type:"button",onclick:function(){lrSave()}},["Add to my Lab"]),h("button",{class:"btn ghost",type:"button",onclick:function(){lrDone(lrResult);lrResult=null;renderLearnResult()}},["Skip"])])])))}
+/* Readings wait in the learnq tray until Add or Skip, so a locked phone or a reload never loses them. */
+var learnq=[],lrGone={};
+function lrDone(r){if(r&&r.qid){lrGone[r.qid]=1;if(db)db.doc("learnq/"+r.qid).delete().catch(function(){})}}
+function lrFromTray(){if(lrResult||lrBusy)return;var w=learnq.filter(function(x){return !lrGone[x.id]&&Array.isArray(x.items)&&x.items.length}).sort(function(a,b){return String(b.at).localeCompare(String(a.at))})[0];
+  if(!w)return;lrResult=Object.assign({},w,{qid:w.id});renderLearnResult()}
 function lrGet(path){return db.doc(path).get().then(function(s){return s.exists?s.data():null})}
 function lrSave(){if(!db||!lrResult||lrBusy)return;var r=lrResult,pick=r.items.filter(function(it){return it._on!==false});if(!pick.length){say("Tick at least one lesson.");return}
   lrBusy=true;say("Adding to your Lab.");var lid="lr"+Date.now().toString(36),at=new Date().toISOString(),day=at.slice(0,10),src=String(r.source||r.link||"a post you sent").slice(0,120),log=[];
@@ -2144,7 +2149,7 @@ function lrSave(){if(!db||!lrResult||lrBusy)return;var r=lrResult,pick=r.items.f
     return cur?db.doc(pk[0]).update(patch):db.doc(pk[0]).set(patch)})});
   styleWrites.forEach(function(w){jobs.push(db.doc("styles/"+w[0]).set(w[1]))});
   Promise.all(jobs).then(function(){return db.doc("learned/"+lid).set({at:at,link:r.link||"",source:src,kind:r.kind||"",summary:r.summary||"",items:log})})
-    .then(function(){lrBusy=false;lrResult=null;renderLearnResult();say("Added "+log.length+" lesson"+(log.length===1?"":"s")+". Your team uses them from the next script and edit.")},
+    .then(function(){lrBusy=false;lrDone(r);lrResult=null;renderLearnResult();say("Added "+log.length+" lesson"+(log.length===1?"":"s")+". Your team uses them from the next script and edit.")},
       function(){lrBusy=false;say("Some of it did not save. Check your connection and try again.")})}
 function lrUndo(e){if(!db||lrBusy)return;if(!confirm("Remove everything learned from "+String(e.source||"this post")+"?"))return;lrBusy=true;say("Removing.");var lid=e.id,byDoc={},jobs=[];
   (e.items||[]).forEach(function(x){if(x.target==="style"){jobs.push(db.doc(x.path).delete());return}var key=x.path+"|"+x.key;(byDoc[key]=byDoc[key]||[]).push(x)});
@@ -2208,7 +2213,7 @@ var timer=setTimeout(function(){if(!loaded)say("Your videos can't be reached yet
       x.from==="mix"?h("button",{class:"btn ghost",type:"button",onclick:function(){if(!db)return;db.doc("styles/"+x.id).delete().catch(function(){say("That did not delete. Check your connection and try again.")})}},["Delete this mix"]):null]))});
     var sn=$("styles-n");if(sn)sn.textContent="("+styles.length+")";fillMix();render()},function(){});
   function coll(name,set,after){db.collection(name).onSnapshot(function(snap){set(snap.docs.map(function(d){var o=Object.assign({},d.data());o.id=d.id;return o}));after()},function(){})}
-  coll("carousels",function(a){cars=a},function(){renderCars();renderDash()});coll("vault",function(a){vault=a},renderPlan);coll("broll",function(a){broll=a},renderPlan);coll("reports",function(a){reports=a},function(){renderPlan();renderDash()});coll("ideas",function(a){ideas=a},function(){renderIdeas();renderDash()});
+  coll("learnq",function(a){learnq=a},lrFromTray);coll("carousels",function(a){cars=a},function(){renderCars();renderDash()});coll("vault",function(a){vault=a},renderPlan);coll("broll",function(a){broll=a},renderPlan);coll("reports",function(a){reports=a},function(){renderPlan();renderDash()});coll("ideas",function(a){ideas=a},function(){renderIdeas();renderDash()});
   coll("health",function(a){health=a},function(){renderPlan();renderDash()});coll("inbox",function(a){inbox=a},function(){renderDash()});coll("notes",function(a){notes=a},function(){renderDash()});
   db.doc("profile/words").onSnapshot(function(sn){words=sn.exists?sn.data():null},function(){});
   db.doc("profile/stories").onSnapshot(function(sn){storyDoc=sn.exists?sn.data():null;var a=document.activeElement;if(!(a&&$("stories-body")&&$("stories-body").contains(a)))renderStories()},function(){renderStories()});
