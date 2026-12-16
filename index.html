@@ -1590,7 +1590,7 @@ function directorRetryBox(v,ex){
       }).then(function(){say("AI Director finished. Your recommended treatment and alternatives are ready.");},function(e){
         var msg=String(e&&e.message||"AI Director could not finish.").slice(0,180);
         return db.doc("videos/"+v.id).update({directorStatus:"needs_retry",directorError:msg,updatedAt:new Date().toISOString()}).then(function(){say("The original upload is still safe. "+msg);});
-      }).then(function(){upSending=null;render(true);},function(){upSending=null;say("Could not update the Director status. Try again.");});
+      }).then(function(){upSending=null;render(true);},function(e){upSending=null;var detail=String(e&&e.message||e||"unknown database error").slice(0,180);console.error("[AOB Edit Lab] Director retry failed",e);say("Retry could not finish: "+detail+". Your uploaded clip is still safe. Try again.");render(true);});
     }},["Retry AI Director"])
   ]);
 }
