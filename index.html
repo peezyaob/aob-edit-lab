@@ -1940,7 +1940,7 @@ function statusBox(v){if(isEx(v))return null;var e=edState(),notes=Array.isArray
   return h("div",{class:"statusbox"+((i===2||i===3)&&act?" you":"")},kids)}
 function card(v){var ex=isEx(v),you=needsYou(v),si=stageIndex(v.stage),notes=Array.isArray(v.notes)?v.notes:[];
   var meta=[KIND[v.kind]||"Video"];if(v.lengthSec)meta.push(mmss(v.lengthSec));if(v.source==="personal")meta.push("Personal, never posted");
-  var pill=v.stage==="posted"?h("span",{class:"pill done",text:"Posted"}):you?h("span",{class:"pill you",text:"Your move"}):h("span",{class:"pill",text:"Editor working"});
+  var pill=v.stage==="posted"?h("span",{class:"pill done",text:"Posted"}):you?h("span",{class:"pill you",text:"Your move"}):v.stage==="dropped"&&!v.engineId?h("span",{class:"pill",text:v.directorStatus==="analyzing"?"AI Director working":v.upload&&v.upload.done?"Awaiting Editor":"Awaiting clip"}):h("span",{class:"pill",text:"Editor working"});
 var stageText=needsDirectorRetry(v)?"Retry needed":v.directorStatus==="ready"&&v.stage==="dropped"?"AI Director ready":v.stage==="review"&&v.turn==="you"&&!previewList(v).length?"Preparing draft":STAGES[si][1];
   var head=h("button",{class:"head",type:"button","aria-expanded":String(isOpen(v)),onclick:function(){open[v.id]=!isOpen(v);render(true)}},[
     h("div",{class:"row"},[pill,h("span",{class:"pill",text:stageText}),ex?h("span",{class:"pill ex",text:"Example, not a real video"}):null]),
