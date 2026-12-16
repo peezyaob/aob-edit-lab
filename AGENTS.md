@@ -43,3 +43,8 @@ Peezy explicitly approved these additions on Dec 16 2026.
 - New collection `learned` logs each save (`at, link, source, kind, summary, items[]`) so "Remove what this added" can take it back out. Keep `learnedId` on items and never rename these fields.
 - The Style profile has an "Add a rule" form and a Remove button per rule. Both write `profile/style.rules` in the existing `{label, value}` shape.
 - Style rotation: `aob-ai-director` and the upload picker avoid styles used on the last 5 videos (table `lab_style_history` plus the video cards) and never default to the Full frame / Split / Raw set.
+
+## Approved Your studio (2026-12-16)
+Peezy approved a "Your studio" box at the top of the Plan tab: House style (edit, add and remove the rules in `profile/style.rules`), Style rotation (read-only: blocked styles from the last 5 videos, never-tried styles, last 5 videos) and Your team (what each teammate reads and its last `health` run).
+- Rules in `profile/style.rules` may carry an optional `group` (one of: Style and look, Hooks, Captions, Cutting and pacing, Sound, Versions and posting, Hard rules) and `added`/`edited` dates. Keep `{label, value}` as is; the Editor and AI Director read these rules before every video.
+- The page reads table `lab_style_history` (select only, owner RLS) for the rotation view. Never write it from the page.
