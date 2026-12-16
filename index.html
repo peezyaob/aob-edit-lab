@@ -476,6 +476,29 @@ div.player{display:flex;align-items:center;justify-content:center;background:var
   <div id="lr-out" class="sb"></div>
   <details id="lr-past" style="margin-top:10px"><summary>What your Lab has learned <span id="lr-n"></span></summary><div id="lr-list" class="list"></div></details>
 </details>
+<details class="box" id="studio" open style="margin-bottom:12px"><summary>Your studio</summary>
+  <p class="meta">How your AI team edits and writes for you. Change a rule here and every teammate follows it from the next video.</p>
+  <div class="st-tabs" role="tablist"><button type="button" id="st-house" aria-pressed="true">House style</button><button type="button" id="st-rot" aria-pressed="false">Style rotation</button><button type="button" id="st-team" aria-pressed="false">Your team</button></div>
+  <div id="st-body" class="sb"></div>
+</details>
+<style>
+.st-tabs{display:flex;gap:6px;margin:4px 0 2px}
+.st-tabs button{flex:1;min-height:44px;border:1px solid var(--line);background:var(--panel);border-radius:999px;font-weight:600;font-size:14px;color:var(--ink)}
+.st-tabs button[aria-pressed="true"]{background:var(--accent);color:var(--on-accent);border-color:var(--accent)}
+.st-grp{border-top:1px solid var(--line);padding-top:10px;margin-top:6px}
+.st-grp h3{font:700 17px/1.2 var(--display);margin:0 0 6px}
+.st-rule{display:flex;flex-direction:column;gap:4px;padding:8px 0}
+.st-rule b{font-size:13px;letter-spacing:.03em;text-transform:uppercase;color:var(--muted)}
+.st-row{display:flex;gap:8px;flex-wrap:wrap}
+.st-row .btn{min-height:44px;padding:8px 14px}
+.st-chips{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 8px}
+.st-chip{border:1px solid var(--line);border-radius:999px;padding:6px 12px;font-size:14px;background:var(--panel)}
+.st-chip.off{text-decoration:line-through;opacity:.7}
+.st-chip.new{border-color:var(--accent)}
+.st-team{border:1px solid var(--line);border-radius:14px;padding:12px;display:flex;flex-direction:column;gap:4px;margin-bottom:8px}
+.st-dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;background:#3a9a5b}
+.st-dot.bad{background:#c0392b}.st-dot.idle{background:#999}
+</style>
 <details class="box" id="pb-hooks" style="margin-bottom:12px"><summary>20 hook templates</summary><p class="meta">Fill in the blanks and say it like you are talking to a friend. Put a short version on screen. Don uses these too. The ones marked "needs your real story" only work with something that really happened to you.</p><div class="list" id="pb-hooks-list"></div></details>
 <details class="box" id="pb-formats" style="margin-bottom:12px"><summary>3 formats to film</summary><p class="meta">Green screen, walk and talk, and B-roll with text. Don labels each script with the one that fits.</p><div class="list" id="pb-formats-list"></div></details>
   <div class="list">
@@ -585,7 +608,8 @@ details.box summary{cursor:pointer;font:700 21px/1.2 var(--display);list-style-p
   <summary>Style profile</summary>
   <p>The rules every edit follows. Tell Claude to change one and it updates here.</p>
   <ul class="rules" id="rules"><li><span>Loading the rules.</span></li></ul>
-  <form id="rule-form" class="field" style="margin-top:10px"><p><b>Add a rule</b></p><p class="meta">Your Editor, AI Director and team read these before every video. Newest rules win.</p>
+  <p><button class="btn ghost" type="button" id="rule-go" style="min-height:44px">Edit your rules in Plan, Your studio</button></p>
+  <form id="rule-form" class="field" style="margin-top:10px" hidden><p><b>Add a rule</b></p><p class="meta">Your Editor, AI Director and team read these before every video. Newest rules win.</p>
     <label class="field"><span class="label">Short name</span><input id="rule-label" maxlength="40" placeholder="Captions"></label>
     <label class="field"><span class="label">The rule</span><textarea id="rule-value" rows="2" maxlength="400" placeholder="Never more than 3 words on screen at once"></textarea></label>
     <button class="btn" type="submit">Save rule</button></form>
@@ -742,6 +766,7 @@ img,video{max-width:100%}
       return sb.functions.invoke("lab-learn",{body:{url:input.url||"",text:input.text||"",want:input.want||"",frames:frames}});
     }).then(function(r){if(r.error){return Promise.resolve(r.error.context&&r.error.context.json?r.error.context.json():null).then(function(j){throw new Error(j&&j.error||r.error.message||"Could not read it.")},function(){throw r.error})}if(!r.data||!r.data.ok)throw new Error(r.data&&r.data.error||"Could not read it.");return r.data});
   };
+  window.labStyleHistory=function(){return sb.from("lab_style_history").select("video_ref,style_id,version_name,source,created_at").order("created_at",{ascending:false}).limit(120).then(function(r){if(r.error)throw r.error;return r.data||[]})};
   window.labSignOut=function(){sb.auth.signOut().then(function(){location.reload()})};
 })();
 </script>
@@ -1962,12 +1987,64 @@ function renderScore0(){var box=$("score");if(!box)return;box.textContent="";
    table("By version you picked",function(v){var m=(Array.isArray(v.variants)?v.variants:[]).filter(function(x){return String(x.name||x.label)===v.pickedVariant})[0];return m?String(m.label||m.name):""})]
    .forEach(function(t){if(t)box.appendChild(t)})}
 
-function renderRules(rules){var ul=$("rules");ul.textContent="";curRules=Array.isArray(rules)?rules:[];
+function renderRules(rules){var ul=$("rules");ul.textContent="";curRules=Array.isArray(rules)?rules:[];try{renderStudio()}catch(e){}
   if(!rules||!rules.length){ul.appendChild(h("li",null,[h("span",{text:"No rules saved yet."})]));return}
   rules.forEach(function(r,i){ul.appendChild(h("li",null,[h("b",{text:String(r.label||"")}),h("span",{text:String(r.value||"")}),
     h("button",{class:"btn ghost",type:"button",style:"align-self:flex-start;min-height:44px;margin-top:4px",onclick:function(){if(!db)return;if(!confirm("Remove the rule \""+String(r.label||"")+"\"?"))return;
       var next=curRules.filter(function(x,j){return j!==i});db.doc("profile/style").update({rules:next,updatedAt:new Date().toISOString().slice(0,10)}).then(function(){say("Rule removed.")},function(){say("That did not save. Check your connection and try again.")})}},["Remove"])]))})}
-var curRules=[],learned=[],lrBusy=false,lrResult=null;
+var curRules=[],learned=[],lrBusy=false,lrResult=null,stTab="house",stEdit=null,styleHist=null,styleHistAt=0,growthN=0;
+var ST_GROUPS=["Style and look","Hooks","Captions","Cutting and pacing","Sound","Versions and posting","Hard rules","Your rules"];
+function stSave(next,msg){if(!db)return Promise.resolve();return db.doc("profile/style").get().then(function(sn){var d=sn.exists?sn.data():{};var body={rules:next,updatedAt:new Date().toISOString().slice(0,10)};return sn.exists?db.doc("profile/style").update(body):db.doc("profile/style").set(body)}).then(function(){say(msg)},function(){say("That did not save. Check your connection and try again.")})}
+function stSame(a,b){return a&&b&&String(a.label)===String(b.label)&&String(a.value)===String(b.value)}
+function stHouse(box){var groups={};curRules.forEach(function(r){var g=ST_GROUPS.indexOf(r.group)>=0?r.group:"Your rules";(groups[g]=groups[g]||[]).push(r)});
+  var nLearn=learned.reduce(function(n,e){return n+(e.items||[]).length},0);
+  box.appendChild(h("p",{class:"meta",text:curRules.length+" rules. Your Editor and AI Director follow every one on every video, and they win over older instructions. Your safety rules can't be loosened."+(nLearn?" Plus "+nLearn+" lessons you saved with Learn from this.":"")}));
+  ST_GROUPS.forEach(function(g){var list=groups[g]||[];if(!list.length&&g!=="Your rules")return;
+    var sec=h("div",{class:"st-grp"},[h("h3",{text:g})]);
+    if(!list.length)sec.appendChild(h("p",{class:"meta",text:"Rules you add without a section show up here."}));
+    list.forEach(function(r){var editing=stEdit&&stSame(stEdit,r);
+      if(editing){var l=h("input",{maxlength:"40",value:String(r.label||"")}),v=h("textarea",{rows:"3",maxlength:"400"}),gs=h("select",null,ST_GROUPS.map(function(x){return h("option",{value:x,text:x})}));v.value=String(r.value||"");gs.value=ST_GROUPS.indexOf(r.group)>=0?r.group:"Your rules";
+        sec.appendChild(h("div",{class:"st-rule"},[h("label",{class:"field"},[h("span",{class:"label",text:"Short name"}),l]),h("label",{class:"field"},[h("span",{class:"label",text:"The rule"}),v]),h("label",{class:"field"},[h("span",{class:"label",text:"Section"}),gs]),
+          h("div",{class:"st-row"},[h("button",{class:"btn",type:"button",onclick:function(){var lv=l.value.trim(),vv=v.value.trim();if(!lv||!vv){say("Give the rule a short name and write the rule.");return}
+            var next=curRules.map(function(x){return stSame(x,r)?Object.assign({},x,{label:lv,value:vv,group:gs.value==="Your rules"?undefined:gs.value,edited:new Date().toISOString().slice(0,10)}):x});stEdit=null;stSave(next,"Rule saved. Your team follows it from the next video.")}},["Save"]),
+            h("button",{class:"btn ghost",type:"button",onclick:function(){stEdit=null;renderStudio()}},["Cancel"])])]));return}
+      sec.appendChild(h("div",{class:"st-rule"},[h("b",{text:String(r.label||"")}),h("span",{text:String(r.value||"")}),
+        h("div",{class:"st-row"},[h("button",{class:"btn ghost",type:"button",onclick:function(){stEdit=r;renderStudio()}},["Edit"]),
+          h("button",{class:"btn ghost",type:"button",onclick:function(){if(!confirm("Remove the rule \""+String(r.label||"")+"\"?"))return;stSave(curRules.filter(function(x){return !stSame(x,r)}),"Rule removed.")}},["Remove"])])]))});
+    box.appendChild(sec)});
+  var al=h("input",{maxlength:"40",placeholder:"Captions"}),av=h("textarea",{rows:"2",maxlength:"400",placeholder:"Never more than 3 words on screen at once"}),ag=h("select",null,ST_GROUPS.map(function(x){return h("option",{value:x,text:x})}));ag.value="Your rules";
+  box.appendChild(h("div",{class:"st-grp"},[h("h3",{text:"Add a rule"}),h("label",{class:"field"},[h("span",{class:"label",text:"Short name"}),al]),h("label",{class:"field"},[h("span",{class:"label",text:"The rule"}),av]),h("label",{class:"field"},[h("span",{class:"label",text:"Section"}),ag]),
+    h("button",{class:"btn",type:"button",onclick:function(){var lv=al.value.trim(),vv=av.value.trim();if(!lv||!vv){say("Give the rule a short name and write the rule.");return}var o={label:lv,value:vv,added:new Date().toISOString().slice(0,10)};if(ag.value!=="Your rules")o.group=ag.value;stSave(curRules.concat([o]),"Rule saved. Your team follows it from the next video.")}},["Save rule"])]))}
+function stRecent(){var out=[],seen={};
+  (styleHist||[]).forEach(function(r){var k=String(r.video_ref);if(!seen[k]){seen[k]={ref:k,at:r.created_at,styles:[]};out.push(seen[k])}if(seen[k].styles.indexOf(r.style_id)<0)seen[k].styles.push(String(r.style_id))});
+  videos.forEach(function(v){var ids=[];[v.layout,v.used&&v.used.layout,v.draft&&v.draft.layout].concat((v.suggest&&Array.isArray(v.suggest.picks)?v.suggest.picks:[]).map(function(p){return p&&p.layout})).concat((Array.isArray(v.variants)?v.variants:[]).map(function(x){return x&&x.style&&x.style.id})).forEach(function(id){if(id&&ids.indexOf(String(id))<0)ids.push(String(id))});
+    if(!ids.length)return;var k=String(v.id);if(seen[k]){ids.forEach(function(id){if(seen[k].styles.indexOf(id)<0)seen[k].styles.push(id)});return}seen[k]={ref:k,at:v.updatedAt||v.createdAt,styles:ids};out.push(seen[k])});
+  out.sort(function(a,b){return String(b.at||"").localeCompare(String(a.at||""))});return out}
+function stRot(box){if(!styleHist||Date.now()-styleHistAt>60000){styleHistAt=Date.now();if(window.labStyleHistory)window.labStyleHistory().then(function(r){styleHist=r;if(stTab==="rot")renderStudio()},function(){styleHist=styleHist||[];if(stTab==="rot")renderStudio()})}
+  var rec=stRecent(),last=rec.slice(0,5),blocked={},ever={};last.forEach(function(v){v.styles.forEach(function(s){blocked[s]=1})});rec.forEach(function(v){v.styles.forEach(function(s){ever[s]=1})});
+  var all=layouts(),open=all.filter(function(l){return !blocked[l[0]]}),fresh=all.filter(function(l){return !ever[l[0]]});
+  box.appendChild(h("p",{class:"meta",text:"Your team never repeats a style from your last 5 videos, and Full frame, Split and Raw are never the default. "+all.length+" styles in your library, "+open.length+" open for your next video."}));
+  box.appendChild(h("h3",{text:"Blocked for your next video"}));box.appendChild(h("div",{class:"st-chips"},Object.keys(blocked).length?Object.keys(blocked).map(function(id){return h("span",{class:"st-chip off",text:layName(id)})}):[h("span",{class:"meta",text:"Nothing yet. Styles show up here once videos are edited."})]));
+  box.appendChild(h("h3",{text:"Never tried yet ("+fresh.length+")"}));box.appendChild(h("div",{class:"st-chips"},fresh.length?fresh.map(function(l){return h("span",{class:"st-chip new",text:l[1]})}):[h("span",{class:"meta",text:"You've tried every style. New ones come from Learn from this."})]));
+  box.appendChild(h("h3",{text:"Your last 5 videos"}));
+  if(!last.length)box.appendChild(h("p",{class:"meta",text:"No edited videos yet."}));
+  last.forEach(function(v){var card=videos.filter(function(x){return x.id===v.ref||x.engineId===v.ref||(x.upload&&x.upload.id===v.ref)})[0];
+    box.appendChild(h("div",{class:"st-rule"},[h("b",{text:card?String(card.title||"Untitled video"):"A video"}),h("span",{text:v.styles.map(layName).join(", ")}),v.at?h("span",{class:"meta",text:ago(v.at)}):null]))})}
+var ST_TEAM=[["editor","Editor","Edits every clip you drop into 3 versions, each in its own style.",["Your house style rules","Editing lessons you saved","Style rotation, never your last 5"],"10:17am and 5:17pm"],
+  ["","AI Director","Looks at your clip the moment you upload it in the app and picks 3 styles.",["Your whole style library","What you kept or changed before","Style rotation, never your last 5"],"Right after each upload"],
+  ["don","Don","Writes 5 scripts a day with hooks, filming plans and captions.",["Your content pillars rules","Your growth playbook (GROWTHN)","Hooks and script lessons you saved"],"6:47pm daily"],
+  ["coach","Coach","Learns from your edits, picks and results every night, and keeps your saved lessons safe.",["Every edit and pick you make","Your results and leads per post","Lessons you saved (never dropped)"],"10:13pm daily"],
+  ["stan","Stan and Peggy","Turns your Reels into carousels and a Reel from each carousel.",["Your carousel playbook","Carousel lessons you saved"],"Wednesdays 1:13pm"],
+  ["joan","Joan","Writes your weekly report and what to film next.",["What posted and how it did","Leads and sign-ups"],"Mondays 11:43am"]];
+function stTeam(box){box.appendChild(h("p",{class:"meta",text:"Who does what, what each one reads before working, and how their last run went."}));
+  ST_TEAM.forEach(function(t){var d=t[0]?health.filter(function(x){return x.id===t[0]})[0]:null,bad=d&&d.ok===false,stale=d&&STALE[t[0]]&&hoursSince(d.at)>STALE[t[0]];
+    box.appendChild(h("div",{class:"st-team"},[h("b",null,[h("span",{class:"st-dot"+(bad||stale?" bad":d?"":" idle")}),t[1]]),h("span",{text:t[2]}),h("span",{class:"meta",text:"Reads: "+t[3].join(", ").replace("GROWTHN",growthN+" tips")}),h("span",{class:"meta",text:"Runs: "+t[4]}),
+      d?h("span",{class:"meta",text:(bad?"Last run had a problem: ":stale?"Late. Last run "+ago(d.at)+": ":"Last run "+ago(d.at)+": ")+String(d.note||"").slice(0,180)}):(t[0]?h("span",{class:"meta",text:"No run recorded yet."}):null)]))})}
+function renderStudio(){var box=$("st-body");if(!box)return;[["house","st-house"],["rot","st-rot"],["team","st-team"]].forEach(function(p){var b=$(p[1]);if(b)b.setAttribute("aria-pressed",String(stTab===p[0]))});
+  var a=document.activeElement;if(a&&box.contains(a)&&(a.tagName==="INPUT"||a.tagName==="TEXTAREA"||a.tagName==="SELECT"))return;
+  box.textContent="";if(stTab==="house")stHouse(box);else if(stTab==="rot")stRot(box);else stTeam(box)}
+function stWire(){var b=$("st-house");if(!b||b._w)return;b._w=1;[["house","st-house"],["rot","st-rot"],["team","st-team"]].forEach(function(p){$(p[1]).addEventListener("click",function(){stTab=p[0];stEdit=null;renderStudio()})});
+  var g=$("rule-go");if(g)g.addEventListener("click",function(){stTab="house";go("plan","studio")});renderStudio()}
 var LR_NAMES={hook:"Hook templates",script:"Script and story rules",growth:"Marketing and growth",edit:"Editing rules",film:"Filming tips",style:"New edit style",hookfx:"Hook effects",visual:"Visuals",format:"Formats to film",carousel:"Carousel rules",rule:"Locked rules"};
 function lrSlug(t){return String(t||"item").toLowerCase().replace(/[^a-z0-9]+/g,"").slice(0,18)||"item"}
 function lrTitle(it){var d=it.data||{};return String(d.name||d.label||d.template||d.rule||"")}
@@ -2081,7 +2158,9 @@ var timer=setTimeout(function(){if(!loaded)say("Your videos can't be reached yet
   db.doc("profile/formats").onSnapshot(function(sn){pbFormats(sn.exists?sn.data():null)},function(){});
   db.doc("profile/goal").onSnapshot(function(sn){goal=sn.exists?sn.data():null;hello();var a=document.activeElement;if(goal&&!(a&&$("goalform").contains(a))){$("g-label").value=String(goal.label||"");$("g-days").value=goal.days?String(goal.days):"";$("g-ppw").value=goal.postsPerWeek?String(goal.postsPerWeek):""}},function(){});
   db.doc("profile/style").onSnapshot(function(s){renderRules(s.exists?(s.data().rules||[]):[])},function(){renderRules([])});
-  lrWire();coll("learned",function(a){learned=a},renderLearned);
+  lrWire();stWire();coll("learned",function(a){learned=a},function(){renderLearned();renderStudio()});
+  db.doc("profile/growth").onSnapshot(function(sn){var d=sn.exists?sn.data():null;growthN=d&&Array.isArray(d.list)?d.list.length:0;if(stTab==="team")renderStudio()},function(){});
+  coll("health",function(){},function(){if(stTab==="team")renderStudio()});
 });
 })();
 </script>
