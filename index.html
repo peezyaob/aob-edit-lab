@@ -752,6 +752,10 @@ img,video{max-width:100%}
       return sb.functions.invoke("aob-ai-director",{body:{action:"analyze",title:input.title,script:input.script,duration:input.duration,frames:frames,contentVideoId:input.contentVideoId,layouts:input.layouts,effects:input.effects,visuals:input.visuals,styles:input.styles}});
     }).then(function(r){if(r.error)throw r.error;if(!r.data||!r.data.ok)throw new Error(r.data&&r.data.error||"AI Director could not finish.");return r.data});
   };
+  window.labDirectorRenders=function(contentVideoId){
+    return sb.functions.invoke("aob-ai-director",{body:{action:"render-status",contentVideoId:contentVideoId}})
+      .then(function(r){if(r.error)throw r.error;if(!r.data||!r.data.ok)throw new Error(r.data&&r.data.error||"Could not load Director renders.");return r.data});
+  };
   window.labDirectorFeedback=function(videoId,before,after){
     var allowed=["layout","color","hookFx","visuals","pickedVariant","variants","caption","cover","cuts","storyboard"],b={},a={};
     allowed.forEach(function(k){if(Object.prototype.hasOwnProperty.call(after||{},k)){b[k]=before&&Object.prototype.hasOwnProperty.call(before,k)?before[k]:null;a[k]=after[k]}});
@@ -928,9 +932,29 @@ cuts._example={lines:[
  {start:39.2,end:48.0,text:"Say what's wrong with the account in your own words.",keep:true},
  {start:48.4,end:54.9,text:"Comment \"credit\" and I'll show you how.",keep:true}]};
 var $=function(id){return document.getElementById(id)};
+var directorFetchAt={},directorFetchBusy={},directorSignedAt={};
+function refreshDirectorRenders(v){
+  if(!window.labDirectorRenders||!v||!v.upload||!v.upload.id||!v.directorPlan)return;
+  var id=String(v.upload.id),now=Date.now();
+  if(directorFetchBusy[id]||now-(directorFetchAt[id]||0)<12000)return;
+  directorFetchBusy[id]=true;directorFetchAt[id]=now;
+  window.labDirectorRenders(id).then(function(data){
+    var old=Array.isArray(v.directorRenders)?v.directorRenders:[],oldBy={};
+    old.forEach(function(x){if(x&&x.id)oldBy[x.id]=x});
+    var signedFresh=now-(directorSignedAt[id]||0)>50*60*1000;
+    var next=(Array.isArray(data.renders)?data.renders:[]).map(function(x){
+      var prior=oldBy[x.id]||{};
+      if(x.status==="completed"&&prior.output_url&&!signedFresh)x.output_url=prior.output_url;
+      return x;
+    });
+    if(next.some(function(x){return x.status==="completed"&&x.output_url})&&signedFresh)directorSignedAt[id]=now;
+    var signature=function(a){return JSON.stringify((a||[]).map(function(x){return [x.id,x.status,x.version_name,x.error,!!x.output_url]}))};
+    if(signature(old)!==signature(next)){v.directorRenders=next;render(false)}
+  }).catch(function(e){console.warn("Director render status unavailable",e)}).then(function(){directorFetchBusy[id]=false},function(){directorFetchBusy[id]=false});
+}
 function h(tag,attrs,kids){var e=document.createElement(tag);if(attrs)for(var k in attrs){var v=attrs[k];if(v==null||v===false)continue;if(k==="class")e.className=v;else if(k==="text")e.textContent=v;else if(k.slice(0,2)==="on")e.addEventListener(k.slice(2),v);else e.setAttribute(k,v===true?"":v)}
   (kids||[]).forEach(function(c){if(c)e.appendChild(typeof c==="string"?document.createTextNode(c):c)});return e}
-function blob(id){return (window.labBlob&&window.labBlob(id))||"/_blob/"+id}
+function blob(id){return typeof id==="string"&&/^https:\/\//.test(id)?id:((window.labBlob&&window.labBlob(id))||"/_blob/"+id)}
 function stageIndex(s){for(var i=0;i<STAGES.length;i++)if(STAGES[i][0]===s)return i;return 0}
 function needsYou(v){return v.turn==="you"&&v.stage!=="posted"&&v.stage!=="dropped"}
 function mmss(t){t=Math.max(0,Math.round(Number(t)||0));return Math.floor(t/60)+":"+("0"+t%60).slice(-2)}
@@ -988,7 +1012,9 @@ function boardSection(v){var b=boards[v.id];if(!b||!Array.isArray(b.beats)||!b.b
           h("button",{type:"button",class:"no","aria-pressed":String(x.ok===false),disabled:!can,onclick:function(){put(i,{ok:false})}},["Change this"])]),
         x.ok===false?h("form",{onsubmit:function(e){e.preventDefault();put(i,{note:noteIn.value.trim()})}},[noteIn,h("button",{class:"btn ghost",type:"submit",disabled:!can},["Save"])]):null])])}))])}
 
-function previewList(v){var out=[],ok=function(x){return typeof x==="string"&&/^[A-Za-z0-9_-]{6,200}$/.test(x)};
+function previewList(v){var out=[],ok=function(x){return typeof x==="string"&&/^[A-Za-z0-9_-]{6,200}$/.test(x)},jobs=Array.isArray(v.directorRenders)?v.directorRenders:[];
+  if(jobs.length){jobs.forEach(function(p,i){if(p&&p.status==="completed"&&isHttps(p.output_url))out.push([p.output_url,String(p.version_name||("Director version "+(i+1))),"AI Director treatment"])});
+    return out}
   if(Array.isArray(v.previews))v.previews.forEach(function(p,i){if(p&&ok(p.id))out.push([p.id,String(p.label||("Version "+(i+1))),String(p.what||"")])});
   else if(ok(v.preview))out.push([v.preview,"Edit",""]);
   return out}
@@ -999,12 +1025,16 @@ function getPlayer(v,id,poster){var k=v.id+"/"+id;if(!players[k]){var el=h("vide
     el.addEventListener("pause",function(){if(pending)setTimeout(render,0)});
     el.addEventListener("error",function(){say("That video would not load. Ask the editor to send it again.")});players[k]=el}
   return players[k]}
-function reviewSection(v,tIn,xIn){var list=previewList(v);if(!list.length&&!v.demoPlayer)return null;
+function reviewSection(v,tIn,xIn){var list=previewList(v),jobs=Array.isArray(v.directorRenders)?v.directorRenders:[],pendingJobs=jobs.filter(function(x){return x&&x.status!=="completed"&&x.status!=="failed"}),failedJobs=jobs.filter(function(x){return x&&x.status==="failed"});if(!list.length&&!v.demoPlayer&&!jobs.length&&!v.directorPlan)return null;
   var ex=isEx(v),i=Math.min(sel[v.id]||0,Math.max(0,list.length-1)),cur=list[i],vid=cur?getPlayer(v,cur[0]):null;
   var pin=h("button",{class:"btn ghost",type:"button",disabled:!vid,onclick:function(){vid.pause();tIn.value=mmss(vid.currentTime);xIn.focus()}},["Pin a note at "+mmss(vid?vid.currentTime:0)]);
   if(vid)vid._btn=pin;
   return {vid:vid,el:h("div",{class:"field"},[
     h("span",{class:"label",text:"Watch the edit"}),
+    jobs.length?h("p",{class:"meta",text:list.length+" of 3 Director versions ready"+(pendingJobs.length?" · "+pendingJobs.length+" rendering":"")+(failedJobs.length?" · "+failedJobs.length+" failed":"")}):v.directorPlan?h("p",{class:"meta",text:"AI Director picked your treatments. Waiting for the render jobs to appear."}):null,
+    failedJobs.length?h("p",{class:"meta",text:failedJobs.map(function(x){return String(x.version_name||"Version")+" failed"+(x.error?": "+String(x.error):"")}).join(" · ")}):null,
+    !list.length&&pendingJobs.length?h("p",{class:"meta",text:"Your three edits are being built. This section updates automatically."}):null,
+    !list.length&&!pendingJobs.length&&jobs.length?h("p",{class:"meta",text:"No playable Director output is available yet. Check the render status above."}):null,
     list.length>1?h("div",{class:"seg",role:"group","aria-label":"Version"},list.map(function(p,n){return h("button",{type:"button","aria-pressed":String(n===i),onclick:function(){if(vid)vid.pause();sel[v.id]=n;render(true)}},[p[1]])})):null,
     cur&&cur[2]?h("p",{class:"meta",text:cur[2]}):null,
     h("div",{class:"szw"},[vid||h("div",{class:"player",text:"Your edit plays here"}),open["sz-"+v.id]?h("div",{class:"sz","aria-hidden":"true"},[h("i",{class:"t"}),h("i",{class:"b"}),h("i",{class:"r"})]):null]),
@@ -1888,6 +1918,7 @@ function card(v){var ex=isEx(v),you=needsYou(v),si=stageIndex(v.stage),notes=Arr
     h("div",{class:"steps","aria-hidden":"true"},STAGES.map(function(_,i){return h("i",{class:i<=si?"on":""})}))]);
   var el=h("article",{class:"card"+(you?" you":"")},[head]);
   if(!isOpen(v))return el;
+  if(v.upload&&v.upload.id&&v.directorPlan)refreshDirectorRenders(v);
   var noteList=h("ul",{class:"notes"},notes.length?notes.map(function(n,i){
     return h("li",null,[h("button",{class:"t",type:"button","aria-label":"Jump to "+mmss(n.t),onclick:function(){var r=el._vid;if(r){r.currentTime=Number(n.t)||0}}},[mmss(n.t)]),h("span",{class:n.done?"fixed":"",text:String(n.text||"")}),
       ex?null:h("button",{type:"button",onclick:function(){var c=notes.slice();c.splice(i,1);save(v,{notes:c})}},["Remove"])])}):[h("li",{class:"meta",text:"No notes yet."})]);
@@ -1968,6 +1999,7 @@ function render(force){
   renderScore();renderToday();
   Array.prototype.forEach.call(list.querySelectorAll(".vars"),function(el){if(scrollPos[el._id])el.scrollLeft=scrollPos[el._id]})}
 $("list").addEventListener("focusout",function(){if(pending)setTimeout(render,0)});
+setInterval(function(){if(view==="videos")videos.forEach(function(v){if(isOpen(v)&&v.upload&&v.upload.id&&v.directorPlan)refreshDirectorRenders(v)})},15000);
 
 function renderScore(){renderScore0();var box=$("score");if(!box)return;var L=fxscores&&Array.isArray(fxscores.list)?fxscores.list.filter(function(x){return x&&x.name}):[];
   if(!L.length){box.appendChild(h("p",{class:"meta",text:"Hook effect scores show up here after Joan's Monday report has posts to count."}));return}
