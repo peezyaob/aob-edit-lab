@@ -478,7 +478,7 @@ div.player{display:flex;align-items:center;justify-content:center;background:var
 </details>
 <details class="box" id="studio" open style="margin-bottom:12px"><summary>Your studio</summary>
   <p class="meta">How your AI team edits and writes for you. Change a rule here and every teammate follows it from the next video.</p>
-  <div class="st-tabs" role="tablist"><button type="button" id="st-house" aria-pressed="true">House style</button><button type="button" id="st-rot" aria-pressed="false">Style rotation</button><button type="button" id="st-team" aria-pressed="false">Your team</button></div>
+  <div class="st-tabs" role="tablist"><button type="button" id="st-house" aria-pressed="true">House style</button><button type="button" id="st-rot" aria-pressed="false">Style rotation</button><button type="button" id="st-team" aria-pressed="false">Your team</button><button type="button" id="st-learn" aria-pressed="false">Learned</button></div>
   <div id="st-body" class="sb"></div>
 </details>
 <style>
@@ -498,6 +498,11 @@ div.player{display:flex;align-items:center;justify-content:center;background:var
 .st-team{border:1px solid var(--line);border-radius:14px;padding:12px;display:flex;flex-direction:column;gap:4px;margin-bottom:8px}
 .st-dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;background:#3a9a5b}
 .st-dot.bad{background:#c0392b}.st-dot.idle{background:#999}
+.lv{display:inline-block;font-size:11px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;border-radius:999px;padding:2px 8px;margin-left:6px;vertical-align:middle;border:1px solid var(--line);color:var(--muted)}
+.lv.proven{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+.lv.leaning{border-color:#B89A55;color:#8a6f33}
+.st-learn-item{border-top:1px solid var(--line);padding:10px 0;display:flex;flex-direction:column;gap:3px}
+.st-learn-item>span:first-child{font-weight:600}
 </style>
 <details class="box" id="pb-hooks" style="margin-bottom:12px"><summary>20 hook templates</summary><p class="meta">Fill in the blanks and say it like you are talking to a friend. Put a short version on screen. Don uses these too. The ones marked "needs your real story" only work with something that really happened to you.</p><div class="list" id="pb-hooks-list"></div></details>
 <details class="box" id="pb-formats" style="margin-bottom:12px"><summary>3 formats to film</summary><p class="meta">Green screen, walk and talk, and B-roll with text. Don labels each script with the one that fits.</p><div class="list" id="pb-formats-list"></div></details>
@@ -1509,7 +1514,7 @@ function setView(v){var changed=view!==v;view=v;if(changed){try{window.scrollTo(
   Object.keys(players).forEach(function(k){players[k].pause()});renderScripts();if(v==="videos")render(true);if(v==="car")renderCars();if(v==="plan")renderPlan()}
 [["today","v-today"],["videos","v-videos"],["scripts","v-scripts"],["car","v-car"],["plan","v-plan"]].forEach(function(p){$(p[1]).addEventListener("click",function(){setView(p[0])})});
 
-var STALE={don:30,editor:16,stan:192,joan:192},TEAM=[["don","Don, scripts"],["editor","Editor, videos"],["stan","Stan, carousels"],["joan","Joan, weekly report"]];
+var STALE={don:30,editor:16,coach:30,stan:192,joan:192},TEAM=[["don","Don, scripts"],["editor","Editor, videos"],["stan","Stan, carousels"],["joan","Joan, weekly report"]];
 function hoursSince(t){var d=new Date(t);return isNaN(d)?1e9:(Date.now()-d.getTime())/3600000}
 var inbox=[],notes=[],showRead=false,WHO={don:"Don, scripts",editor:"The Editor",stan:"Stan, carousels",joan:"Joan, weekly report",all:"Everyone"};
 function ago(t){var d=(Date.now()-new Date(t).getTime())/60000;if(!isFinite(d))return "";if(d<60)return Math.max(1,Math.round(d))+" min ago";if(d<1440)return Math.round(d/60)+" hr ago";return Math.round(d/1440)+" days ago"}
@@ -2024,7 +2029,7 @@ function renderRules(rules){var ul=$("rules");ul.textContent="";curRules=Array.i
   rules.forEach(function(r,i){ul.appendChild(h("li",null,[h("b",{text:String(r.label||"")}),h("span",{text:String(r.value||"")}),
     h("button",{class:"btn ghost",type:"button",style:"align-self:flex-start;min-height:44px;margin-top:4px",onclick:function(){if(!db)return;if(!confirm("Remove the rule \""+String(r.label||"")+"\"?"))return;
       var next=curRules.filter(function(x,j){return j!==i});db.doc("profile/style").update({rules:next,updatedAt:new Date().toISOString().slice(0,10)}).then(function(){say("Rule removed.")},function(){say("That did not save. Check your connection and try again.")})}},["Remove"])]))})}
-var curRules=[],learned=[],lrBusy=false,lrResult=null,stTab="house",stEdit=null,styleHist=null,styleHistAt=0,growthN=0;
+var curRules=[],learned=[],lrBusy=false,lrResult=null,stTab="house",stEdit=null,styleHist=null,styleHistAt=0,growthN=0,pbook=null;
 var ST_GROUPS=["Style and look","Hooks","Captions","Cutting and pacing","Sound","Versions and posting","Hard rules","Your rules"];
 function stSave(next,msg){if(!db)return Promise.resolve();return db.doc("profile/style").get().then(function(sn){var d=sn.exists?sn.data():{};var body={rules:next,updatedAt:new Date().toISOString().slice(0,10)};return sn.exists?db.doc("profile/style").update(body):db.doc("profile/style").set(body)}).then(function(){say(msg)},function(){say("That did not save. Check your connection and try again.")})}
 function stSame(a,b){return a&&b&&String(a.label)===String(b.label)&&String(a.value)===String(b.value)}
@@ -2072,10 +2077,30 @@ function stTeam(box){box.appendChild(h("p",{class:"meta",text:"Who does what, wh
   ST_TEAM.forEach(function(t){var d=t[0]?health.filter(function(x){return x.id===t[0]})[0]:null,bad=d&&d.ok===false,stale=d&&STALE[t[0]]&&hoursSince(d.at)>STALE[t[0]];
     box.appendChild(h("div",{class:"st-team"},[h("b",null,[h("span",{class:"st-dot"+(bad||stale?" bad":d?"":" idle")}),t[1]]),h("span",{text:t[2]}),h("span",{class:"meta",text:"Reads: "+t[3].join(", ").replace("GROWTHN",growthN+" tips")}),h("span",{class:"meta",text:"Runs: "+t[4]}),
       d?h("span",{class:"meta",text:(bad?"Last run had a problem: ":stale?"Late. Last run "+ago(d.at)+": ":"Last run "+ago(d.at)+": ")+String(d.note||"").slice(0,180)}):(t[0]?h("span",{class:"meta",text:"No run recorded yet."}):null)]))})}
-function renderStudio(){var box=$("st-body");if(!box)return;[["house","st-house"],["rot","st-rot"],["team","st-team"]].forEach(function(p){var b=$(p[1]);if(b)b.setAttribute("aria-pressed",String(stTab===p[0]))});
+function stLearn(box){var pb=pbook,A=function(x){return Array.isArray(x)?x.filter(function(y){return y&&typeof y==="object"}):[]};
+  if(!pb){box.appendChild(h("p",{class:"meta",text:"Nothing yet. The Coach studies your edits, picks and results every night at 10:13pm and writes what it learns here."}));return}
+  var LV={proven:"Proven",leaning:"Leaning",testing:"Testing"};
+  function lv(l){l=String(l||"testing").toLowerCase();return h("span",{class:"lv "+(LV[l]?l:"testing"),text:LV[l]||"Testing"})}
+  function grp(title,note,kids){if(!kids.length)return;var g=h("div",{class:"st-grp"},[h("h3",{text:title}),note?h("p",{class:"meta",text:note}):null]);kids.forEach(function(k){g.appendChild(k)});box.appendChild(g)}
+  var log=A(pb.log),last=log[log.length-1];
+  box.appendChild(h("p",{class:"meta",text:"The Coach learns from what you keep, change and pick, and from your numbers. Don and the Editor read this before every script and edit. Testing means one data point, not a fact yet."}));
+  if(pb.updatedAt)box.appendChild(h("p",{class:"meta",text:"Updated "+ago(pb.updatedAt)+(pb.run?" (night "+pb.run+")":"")+"."}));
+  if(last&&last.line)box.appendChild(h("p",null,[h("b",{text:"Latest: "}),String(last.line)]));
+  function rules(list){return A(list).map(function(r){return h("div",{class:"st-learn-item"},[h("span",null,[String(r.rule||""),lv(r.level)]),r.why?h("span",{class:"meta",text:"Why: "+String(r.why)}):null,r.evidence?h("span",{class:"meta",text:"Based on: "+String(r.evidence)}):null])})}
+  grp("For your edits","What the Editor does differently now.",rules(pb.editor));
+  grp("For your scripts","What Don does differently now.",rules(pb.don));
+  grp("Filming tips","Don puts these in your filming plans.",rules(pb.film));
+  var lb=A(pb.leaderboard).map(function(e){var top=A(e.top);return h("div",{class:"st-learn-item"},[h("span",{text:String(e.part||"")+": "+(e.leader?String(e.leader):"no winner yet")}),
+    top.length?h("span",{class:"meta",text:top.map(function(t){return String(t.option||"")+" ("+String(t.result||"")+")"}).join("; ")}):h("span",{class:"meta",text:"Not enough posts to compare."})])});
+  grp("What's winning","Built only from your own picks and your numbers. A part gets a winner once enough posts back it up.",lb);
+  grp("Testing next","One change at a time, so each result teaches something.",A(pb.tests).map(function(t){return h("div",{class:"st-learn-item"},[h("span",{text:String(t.what||"")}),t.how?h("span",{class:"meta",text:String(t.how)}):null])}));
+  grp("Ideas the team will try","Options used fewer than 2 times. The Editor mixes these in so your edits don't repeat.",A(pb.explore).map(function(x){return h("div",{class:"st-learn-item"},[h("span",{text:String(x.option||"")+(x.part?" ("+String(x.part)+")":"")}),x.why?h("span",{class:"meta",text:String(x.why)}):null])}));
+  grp("Retired rules","Rules the Coach dropped, and why.",A(pb.retired).map(function(r){return h("div",{class:"st-learn-item"},[h("span",{text:String(r.rule||"")}),r.why?h("span",{class:"meta",text:String(r.why)}):null])}));
+  if(log.length>1)grp("Night by night",null,log.slice(-7).reverse().map(function(l){return h("div",{class:"st-learn-item"},[h("span",{class:"meta",text:l.at?ago(l.at):""}),h("span",{text:String(l.line||"")})])}))}
+function renderStudio(){var box=$("st-body");if(!box)return;[["house","st-house"],["rot","st-rot"],["team","st-team"],["learn","st-learn"]].forEach(function(p){var b=$(p[1]);if(b)b.setAttribute("aria-pressed",String(stTab===p[0]))});
   var a=document.activeElement;if(a&&box.contains(a)&&(a.tagName==="INPUT"||a.tagName==="TEXTAREA"||a.tagName==="SELECT"))return;
-  box.textContent="";if(stTab==="house")stHouse(box);else if(stTab==="rot")stRot(box);else stTeam(box)}
-function stWire(){var b=$("st-house");if(!b||b._w)return;b._w=1;[["house","st-house"],["rot","st-rot"],["team","st-team"]].forEach(function(p){$(p[1]).addEventListener("click",function(){stTab=p[0];stEdit=null;renderStudio()})});
+  box.textContent="";if(stTab==="house")stHouse(box);else if(stTab==="rot")stRot(box);else if(stTab==="learn")stLearn(box);else stTeam(box)}
+function stWire(){var b=$("st-house");if(!b||b._w)return;b._w=1;[["house","st-house"],["rot","st-rot"],["team","st-team"],["learn","st-learn"]].forEach(function(p){$(p[1]).addEventListener("click",function(){stTab=p[0];stEdit=null;renderStudio()})});
   var g=$("rule-go");if(g)g.addEventListener("click",function(){stTab="house";go("plan","studio")});renderStudio()}
 var LR_NAMES={hook:"Hook templates",script:"Script and story rules",growth:"Marketing and growth",edit:"Editing rules",film:"Filming tips",style:"New edit style",hookfx:"Hook effects",visual:"Visuals",format:"Formats to film",carousel:"Carousel rules",rule:"Locked rules"};
 function lrSlug(t){return String(t||"item").toLowerCase().replace(/[^a-z0-9]+/g,"").slice(0,18)||"item"}
@@ -2199,6 +2224,7 @@ var timer=setTimeout(function(){if(!loaded)say("Your videos can't be reached yet
   lrWire();stWire();coll("learned",function(a){learned=a},function(){renderLearned();renderStudio()});
   db.doc("profile/growth").onSnapshot(function(sn){var d=sn.exists?sn.data():null;growthN=d&&Array.isArray(d.list)?d.list.length:0;if(stTab==="team")renderStudio()},function(){});
   coll("health",function(){},function(){if(stTab==="team")renderStudio()});
+  db.doc("profile/playbook").onSnapshot(function(sn){pbook=sn.exists?sn.data():null;if(stTab==="learn")renderStudio()},function(){});
 });
 })();
 </script>
