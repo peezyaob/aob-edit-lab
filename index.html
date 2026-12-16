@@ -1031,14 +1031,14 @@ function getPlayer(v,id,poster){var k=v.id+"/"+id;if(!players[k]){var el=h("vide
     el.addEventListener("error",function(){say("That video would not load. Ask the editor to send it again.")});players[k]=el}
   return players[k]}
 function reviewSection(v,tIn,xIn){var list=previewList(v),jobs=Array.isArray(v.directorRenders)?v.directorRenders:[],pendingJobs=jobs.filter(function(x){return x&&x.status!=="completed"&&x.status!=="failed"}),failedJobs=jobs.filter(function(x){return x&&x.status==="failed"});if(!list.length&&!v.demoPlayer&&!jobs.length&&!v.directorPlan)return null;
-  var ex=isEx(v),i=Math.min(sel[v.id]||0,Math.max(0,list.length-1)),cur=list[i],vid=cur?getPlayer(v,cur[0]):null;
+  var queuedJobs=jobs.filter(function(x){return x&&x.status==="queued"}),renderingJobs=jobs.filter(function(x){return x&&x.status==="rendering"});\n  var ex=isEx(v),i=Math.min(sel[v.id]||0,Math.max(0,list.length-1)),cur=list[i],vid=cur?getPlayer(v,cur[0]):null;
   var pin=h("button",{class:"btn ghost",type:"button",disabled:!vid,onclick:function(){vid.pause();tIn.value=mmss(vid.currentTime);xIn.focus()}},["Pin a note at "+mmss(vid?vid.currentTime:0)]);
   if(vid)vid._btn=pin;
   return {vid:vid,el:h("div",{class:"field"},[
     h("span",{class:"label",text:"Watch the edit"}),
-    jobs.length?h("p",{class:"meta",text:list.length+" of 3 Director versions ready"+(pendingJobs.length?" · "+pendingJobs.length+" rendering":"")+(failedJobs.length?" · "+failedJobs.length+" failed":"")}):v.directorPlan?h("p",{class:"meta",text:"AI Director picked your treatments. Waiting for the render jobs to appear."}):null,
+    jobs.length?h("p",{class:"meta",text:list.length+" of 3 Director versions ready"+(queuedJobs.length?" · "+queuedJobs.length+" queued":"")+(renderingJobs.length?" · "+renderingJobs.length+" rendering":"")+(failedJobs.length?" · "+failedJobs.length+" failed":"")}):v.directorPlan?h("p",{class:"meta",text:"AI Director picked your treatments. Waiting for the render jobs to appear."}):null,
     failedJobs.length?h("p",{class:"meta",text:failedJobs.map(function(x){return String(x.version_name||"Version")+" failed"+(x.error?": "+String(x.error):"")}).join(" · ")}):null,
-    !list.length&&pendingJobs.length?h("p",{class:"meta",text:"Your three edits are being built. This section updates automatically."}):null,
+    !list.length&&queuedJobs.length?h("p",{class:"meta",text:queuedJobs.length+" treatment"+(queuedJobs.length===1?" is":"s are")+" queued. They will appear here after the render worker starts."}):null,\n    !list.length&&renderingJobs.length?h("p",{class:"meta",text:renderingJobs.length+" treatment"+(renderingJobs.length===1?" is":"s are")+" actively rendering. This section refreshes automatically."}):null,
     !list.length&&!pendingJobs.length&&jobs.length?h("p",{class:"meta",text:"No playable Director output is available yet. Check the render status above."}):null,
     list.length>1?h("div",{class:"seg",role:"group","aria-label":"Version"},list.map(function(p,n){return h("button",{type:"button","aria-pressed":String(n===i),onclick:function(){if(vid)vid.pause();sel[v.id]=n;render(true)}},[p[1]])})):null,
     cur&&cur[2]?h("p",{class:"meta",text:cur[2]}):null,
