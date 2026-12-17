@@ -1168,8 +1168,7 @@ var HOOKFX=[["","Editor picks","Three different effects, one per version."],["ba
 var fxdoc=null,fxscores=null;
 var FILMHOOKS=[["","None"],["walk","Walk into frame"],["hold","Hold up the letter or card"],["sit","Sit down mid-sentence"],["door","Open a door and start talking"],["point","Point at the lens on the first word"],["drop","Drop the paper on the table"],["mirror","Talk to the mirror, then turn"],["snap","Snap and appear"],["clone","Two of you at the table"]];
 var FILMHOW={walk:"Start off camera. Walk in and say the first word as you stop.",hold:"Start with the paper covering the lens, then pull it down to show your face.",sit:"Start standing. Say the first line as you drop into the seat.",door:"Camera faces a closed door. Open it and talk right away.",point:"Hand already up. Point at the lens on your first word, then drop it.",drop:"Hold a paper at chest height and drop it on the table on your key word.",mirror:"Film yourself in a mirror saying the first line to your reflection, then turn and say the next line to the lens.",snap:"Film the empty spot for 2 seconds. Then step in, snap your fingers and start talking. The Editor cuts it so you appear on the snap.",clone:"Tripod, don't move the phone. Film yourself on the left asking the question, then on the right answering it. The Editor puts both of you in one shot."};
-function fxTile(id){var k=[],pv=fxdoc&&fxdoc.previews&&fxdoc.previews[id];
-  if(okId(pv)){var vd=h("video",{src:blob(pv),loop:true,playsinline:true,autoplay:true,preload:"metadata"});vd.muted=true;return h("div",{class:"fx","aria-hidden":"true"},[vd])}
+function fxSketch(id){var k=[];
   if(id==="bar")k=[h("i",{text:"the truth about"}),h("u"),h("b",{text:"YOUR SCORE"})];
   else if(id==="behind")k=[h("i",{text:"WHY YOU GOT"}),h("b",{text:"DENIED"})];
   else if(id==="slam")k=[h("b",{text:"STOP"}),h("b",{text:"paying"}),h("b",{text:"THIS"})];
@@ -1184,12 +1183,16 @@ function fxTile(id){var k=[],pv=fxdoc&&fxdoc.previews&&fxdoc.previews[id];
   else if(id==="doodle")k=[h("b",{text:"Your hook here"}),h("i",{text:"this part"}),h("u",{text:"↘"})];
   else k=[h("b",{text:"3 different ones"})];
   return h("div",{class:"fx fx-"+(id||"auto"),"aria-hidden":"true"},k.concat([h("span",{class:"hd"}),h("span",{class:"bd"})]))}
+function fxTile(id){var pv=fxdoc&&fxdoc.previews&&fxdoc.previews[id];
+  if(okId(pv)){var vd=h("video",{src:blob(pv),loop:true,playsinline:true,autoplay:true,preload:"metadata"});vd.muted=true;var tile=h("div",{class:"fx","aria-hidden":"true"},[vd]);
+    vd.addEventListener("error",function(){if(tile.parentNode)tile.parentNode.replaceChild(fxSketch(id),tile)},{once:true});return tile}
+  return fxSketch(id)}
 function fxSection(v,ex){if(v.source==="personal"||v.stage==="posted")return null;var cur=String(v.hookFx||"");
   var hit=HOOKFX.filter(function(f){return f[0]===cur})[0]||HOOKFX[0];
   var tp=sugTop(v),sg=sugOf(v);return h("div",{class:"field",id:"sec-hook-"+v.id},[h("span",{class:"label",text:"Hook effect, first 3 seconds"}),
     h("div",{class:"fxrow",role:"group","aria-label":"Hook effect",tabindex:"0"},HOOKFX.map(function(f){
       return h("button",{class:"fxb",type:"button","aria-pressed":String(cur===f[0]),disabled:ex,onclick:function(){save(v,{hookFx:f[0]})}},[fxTile(f[0]),f[1]])})),
-    h("p",{class:"meta",text:hit[2]+" Your pick goes on the Original version. The other two versions get different effects so you can compare."+((fxdoc&&fxdoc.previews)?"":" These tiles are sketches, not your footage.")}),
+    h("p",{class:"meta",text:hit[2]+" Your pick goes on the Original version. The other two versions get different effects so you can compare. Missing previews show a sketch."}),
     (function(){var inp=h("input",{id:"hw-"+v.id,maxlength:"24",placeholder:"Like DENIED or STOP",value:String(v.hookWord||""),disabled:ex});
       return h("form",{class:"addnote",onsubmit:function(e){e.preventDefault();inp.defaultValue=inp.value;save(v,{hookWord:inp.value.trim().slice(0,24)}).then(function(){say("Saved. The Editor uses that word.")})}},[h("label",{class:"fxword",for:"hw-"+v.id},["Your big word (optional)",inp]),h("button",{class:"btn ghost",type:"submit",disabled:ex},["Save"])])})(),
     sugBox(v,"hook",function(){return save(v,{hookFx:String(tp.hookFx)})},ex),
