@@ -37,13 +37,37 @@ h1,h2,h3{margin:0;text-wrap:balance}
 .top h1{font:800 34px/1.05 var(--display);letter-spacing:-.01em}
 .top p{margin:6px 0 0;color:var(--muted)}
 .top .need{color:var(--you);font-weight:700}
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.top-copy{min-width:0}
+.theme-toggle{flex:none;border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:999px;min-height:42px;padding:8px 12px;font-size:13px;font-weight:700}
+.lab-search{position:relative;z-index:16}
+.lab-search>summary{list-style:none;cursor:pointer;border:1px solid var(--line);background:var(--panel);border-radius:12px;padding:11px 14px;min-height:46px;font-weight:700}
+.lab-search>summary::-webkit-details-marker{display:none}
+.lab-search[open]>summary{border-color:var(--gold)}
+.lab-search-panel{position:absolute;top:calc(100% + 6px);left:0;right:0;max-width:620px;margin:0 auto;padding:12px;background:var(--panel);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow-lift,var(--shadow-soft,0 8px 24px rgba(0,0,0,.28)));display:flex;flex-direction:column;gap:8px}
+.lab-search-panel input{width:100%;min-height:46px;border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:10px;padding:10px 12px;font:inherit}
+.lab-search-results{display:flex;flex-direction:column;gap:5px;max-height:min(56vh,420px);overflow:auto}
+.lab-search-results button{width:100%;text-align:left;border:1px solid transparent;background:var(--bg);color:var(--ink);border-radius:9px;padding:9px 10px;min-height:46px;display:flex;flex-direction:column;gap:2px}
+.lab-search-results button:hover,.lab-search-results button:focus-visible{border-color:var(--gold)}
+.lab-search-results small{color:var(--muted)}
+.video-tools{display:flex;gap:8px;align-items:center;margin:0 0 10px}
+.video-tools input{width:100%;min-width:0;min-height:46px;border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:11px;padding:10px 12px;font:inherit}
+.video-tools .clear-search{border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:10px;min-height:44px;padding:8px 12px}
+.updated{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+.sr-only{position:absolute!important;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
 .status{font-size:14px;color:var(--muted);margin:0}
 .status[hidden]{display:none}
 </style>
 <header class="top">
-  <h1>AOB Edit Lab</h1>
-  <p id="summary">Loading your videos.</p>
+  <div class="top-copy"><h1>AOB Edit Lab</h1>
+  <p id="summary">Loading your videos.</p></div>
+  <button class="theme-toggle" type="button" id="theme-toggle" aria-label="Switch color theme">Light view</button>
 </header>
+<details class="lab-search" id="lab-search">
+  <summary>Search clips, scripts and notes</summary>
+  <div class="lab-search-panel"><label class="label" for="lab-search-input">Search your Lab</label><input id="lab-search-input" type="search" autocomplete="off" placeholder="Title, script, or a note…" aria-controls="lab-search-results"><div class="lab-search-results" id="lab-search-results" role="listbox" aria-label="Search results"><p class="meta">Type to search your clips, scripts, and notes.</p></div></div>
+</details>
+<details class="keyboard-help"><summary>Keyboard shortcuts</summary><p class="meta">Press / to search. Press 1–5 to open Command, Studio, Library, Publish or Control. Press Escape to close search.</p></details>
 <p class="status" id="status" role="status" hidden></p>
 <style>#undo{position:fixed;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom,0px));max-width:536px;margin:0 auto;background:var(--ink);color:var(--bg);border-radius:12px;padding:8px 8px 8px 14px;display:flex;gap:10px;align-items:center;z-index:60;box-shadow:0 6px 20px rgba(0,0,0,.25)}#undo span{flex:1;font-size:14px}#undo button{border:0;border-radius:9px;min-height:40px;padding:8px 14px;font-weight:700;background:var(--bg);color:var(--ink)}#undo button.x{background:none;color:var(--bg);font-weight:500}</style>
 <div id="undo" role="status" hidden><span id="undo-say"></span><button type="button" id="undo-btn">Undo</button><button type="button" class="x" id="undo-x" aria-label="Dismiss">Close</button></div>
@@ -259,7 +283,7 @@ div.player{display:flex;align-items:center;justify-content:center;background:var
 .sz .b{left:0;right:0;bottom:0;height:22%}
 .sz .r{top:10%;bottom:22%;right:0;width:12%}
 </style>
-<section aria-label="Video Studio" id="sec-videos" hidden><div class="list" id="list"></div></section>
+<section aria-label="Video Studio" id="sec-videos" hidden><div class="video-tools"><label class="sr-only" for="video-search">Filter clips</label><input id="video-search" type="search" autocomplete="off" placeholder="Filter clips by title, script or note"><button class="clear-search" type="button" id="video-search-clear" aria-label="Clear clip search">Clear</button></div><p class="updated" id="video-count" aria-live="polite"></p><div class="list" id="list"></div></section>
 
 <style>
 .script p{margin:0}
@@ -916,6 +940,7 @@ var EXAMPLE4={id:"_example4",title:"Pay before the statement date",stage:"varian
  {name:"yellow",label:"Yellow",title:"Pay before this date instead",caption:"I used to pay on the due date too.\nComment \"credit\" for the steps."},
  {name:"red",label:"Red",title:"The statement date, explained",caption:"How to find your statement date in two minutes.\nComment \"credit\" for the walkthrough."}]};
 var players={},sel={},scrollPos={},view="today",scripts=[],scriptsLoaded=false,styles=[],links={},spending=false,cars=[],vault=[],broll=[],ideas=[],reports=[],cal=null,cmts=null,carSel={},health=[],words=null,kws=null,mix=null,smode="film";
+var globalSearchQuery="";
 var EXSCRIPT={id:"_examplescript",title:"The date that actually matters",kind:"straight",status:"new",onScreenHook:"Your on-time payments aren't moving your score",
  hook:"Aye, check my Peez. You pay on time every month, but your score ain't moving. It's not you. It's the date.",
  body:["Your card company reports your balance around your statement date, not your due date.","So if you pay on the due date, they already reported the high balance.","Find your statement date in the app. Pay a few days before it.","Do that and the balance they report is the low one."],
@@ -1038,6 +1063,16 @@ function getPlayer(v,id,poster){var k=v.id+"/"+id;if(!players[k]){var el=h("vide
     el.addEventListener("pause",function(){if(pending)setTimeout(render,0)});
     el.addEventListener("error",function(){say("That video would not load. Ask the editor to send it again.")});players[k]=el}
   return players[k]}
+function playbackCheck(video,button){if(!video||!button)return;var oldText=button.textContent,oldMuted=video.muted,oldTime=video.currentTime||0,done=false;button.disabled=true;button.textContent="Checking…";video.muted=true;video.pause();try{video.currentTime=0}catch(e){}
+  function finish(ok){if(done)return;done=true;clearTimeout(timer);video.pause();try{video.currentTime=oldTime}catch(e){}video.muted=oldMuted;button.disabled=false;button.textContent=oldText;say(ok?"Playback check passed. The render loaded and played in this browser.":"Playback check could not confirm this render. Try the player controls or ask the Editor to resend it.")}
+  var timer=setTimeout(function(){finish(false)},8000);video.addEventListener("error",function(){finish(false)},{once:true});video.addEventListener("playing",function(){setTimeout(function(){finish(video.currentTime>0||video.readyState>=3)},1100)},{once:true});
+  try{if(video.readyState<2)video.load();var p=video.play();if(p&&p.catch)p.catch(function(){finish(false)})}catch(e){finish(false)}}
+function activitySection(v){var events=[],seen={};function add(when,label){var t=new Date(when||"").getTime();if(!isFinite(t))return;var key=t+"/"+label;if(seen[key])return;seen[key]=true;events.push({t:t,label:label})}
+  add(v.createdAt,"Clip added");if(v.upload&&v.upload.done)add(v.upload.at||v.sentAt,"Upload completed");if(v.directorPlan)add(v.directorPlan.at,"Director plan saved");add(v.sentAt,"Sent to the Editor");
+  var a=v.approved&&typeof v.approved==="object"?v.approved:{};[["cut","Cut approved"],["storyboard","Storyboard approved"],["review","Draft approved"],["variants","Version approved"]].forEach(function(x){add(a[x[0]],x[1])});add(v.fixRequested,"Review notes sent");add(v.redraft,"Revision requested");
+  if(v.updatedAt)add(v.updatedAt,"Last updated");events.sort(function(x,y){return y.t-x.t});events=events.slice(0,10);if(!events.length)return null;
+  function date(t){try{return new Intl.DateTimeFormat("en-US",{timeZone:"America/Los_Angeles",month:"short",day:"numeric",hour:"numeric",minute:"2-digit"}).format(new Date(t))}catch(e){return new Date(t).toLocaleString()}}
+  return h("details",{class:"opt activity"},[h("summary",{text:"Activity · "+events.length}),h("p",{class:"meta",text:"Recent milestones from dates already saved on this clip."}),h("ol",{class:"activity-list"},events.map(function(x){return h("li",null,[h("time",{datetime:new Date(x.t).toISOString(),text:date(x.t)}),h("span",{text:x.label})])}))])}
 function reviewSection(v,tIn,xIn){var list=previewList(v),jobs=Array.isArray(v.directorRenders)?v.directorRenders:[],pendingJobs=jobs.filter(function(x){return x&&x.status!=="completed"&&x.status!=="failed"}),failedJobs=jobs.filter(function(x){return x&&x.status==="failed"}),hasSavedSource=!!(v.upload&&v.upload.done&&v.upload.id);if(!list.length&&!v.demoPlayer&&!jobs.length&&!v.directorPlan&&!hasSavedSource)return null;
   var queuedJobs=jobs.filter(function(x){return x&&x.status==="queued"}),renderingJobs=jobs.filter(function(x){return x&&x.status==="rendering"});
   var ex=isEx(v),i=Math.min(sel[v.id]||0,Math.max(0,list.length-1)),cur=list[i];
@@ -1048,6 +1083,7 @@ function reviewSection(v,tIn,xIn){var list=previewList(v),jobs=Array.isArray(v.d
   }
   if(sourceUrl&&!sourceFresh){delete sourcePreviewUrl[v.id];sourceUrl=null}
   var vid=cur?getPlayer(v,cur[0]):(!list.length&&sourceFresh?getPlayer(v,sourceUrl):null);
+  var checkButton=h("button",{class:"btn ghost",type:"button",disabled:!vid,onclick:function(e){playbackCheck(vid,e.currentTarget)}},["Check playback"]);
   var pin=h("button",{class:"btn ghost",type:"button",disabled:!vid,onclick:function(){vid.pause();tIn.value=mmss(vid.currentTime);xIn.focus()}},["Pin a note at "+mmss(vid?vid.currentTime:0)]);
   if(vid)vid._btn=pin;
   return {vid:vid,el:h("div",{class:"field"},[
@@ -1065,7 +1101,7 @@ function reviewSection(v,tIn,xIn){var list=previewList(v),jobs=Array.isArray(v.d
     cur&&cur[2]?h("p",{class:"meta",text:cur[2]}):null,
     h("div",{class:"szw"},[vid||h("div",{class:"player",text:sourcePreviewBusy[v.id]?"Opening your saved clip…":sourcePreviewError[v.id]?"Your saved clip is still stored. Preview unavailable.":"Your video preview will appear here."}),open["sz-"+v.id]?h("div",{class:"sz","aria-hidden":"true"},[h("i",{class:"t"}),h("i",{class:"b"}),h("i",{class:"r"})]):null]),
     open["sz-"+v.id]?h("p",{class:"meta",text:"Red areas are where Instagram puts its own buttons and labels. Text and graphics should stay out of them."}):null,
-    pin,
+    h("div",{class:"actions playback-actions"},[checkButton,pin]),
     h("button",{class:"btn ghost",type:"button","aria-pressed":String(!!open["sz-"+v.id]),onclick:function(){open["sz-"+v.id]=!open["sz-"+v.id];render(true)}},[open["sz-"+v.id]?"Hide the safe zone":"Show the safe zone"]),
     list.length>1&&v.stage==="review"?h("button",{class:"btn"+(v.pickedVersion===cur[1]?"":" ghost"),type:"button",onclick:function(){save(v,{pickedVersion:cur[1]})}},[v.pickedVersion===cur[1]?"You picked "+cur[1]:"Go with "+cur[1]]):null])}}
 
@@ -1507,7 +1543,7 @@ function scriptCard(sc){var ex=isEx(sc),filmed=sc.status==="filmed",isO=!!open["
     h("span",{class:"title",text:String(sc.title||"Untitled script")}),
     PILLARS[sc.pillar]?h("span",{class:"meta",text:"Pillar: "+PILLARS[sc.pillar]}):null,
     (sc.onScreenHook||sc.hookType)?h("span",{class:"meta",text:String(sc.onScreenHook||(sc.hookType+" hook"))}):null]);
-  var el=h("article",{class:"card script"+(filmed?"":" you")},[head]);
+  var el=h("article",{class:"card script"+(filmed?"":" you"),id:"script-card-"+String(sc.id)},[head]);
   if(!isO)return el;
   function setStatus(st){if(ex||!db)return;db.doc("scripts/"+sc.id).update({status:st,updatedAt:new Date().toISOString()}).catch(function(){say("That change did not save. Check your connection and try again.")})}
   el.appendChild(h("div",{class:"body"},[
@@ -1937,6 +1973,17 @@ function renderChips(){var box=$("chips");box.textContent="";
   [["all","All"],["you","Needs you"]].concat(STAGES).forEach(function(c){
     box.appendChild(h("button",{class:"chip",type:"button","aria-pressed":String(filter===c[0]),onclick:function(){filter=c[0];render(true)}},[c[1],h("b",{text:String(counts[c[0]]||0)})]))})}
 
+function searchText(v){var sc=scripts.filter(function(x){return String(x.id)===String(v.scriptId)})[0],notes=Array.isArray(v.notes)?v.notes.map(function(n){return String(n&&n.text||"")}).join(" "):"";
+  return [v.title,v.topic,v.stage,v.source,v.kind,sc&&sc.title,notes].join(" ").toLowerCase()}
+function timeAgo(value){var t=new Date(value||"").getTime();if(!isFinite(t))return "";var m=Math.max(0,Math.floor((Date.now()-t)/60000));if(m<1)return "Updated just now";if(m<60)return "Updated "+m+" min ago";var h0=Math.floor(m/60);if(h0<24)return "Updated "+h0+" hr ago";var d=Math.floor(h0/24);return "Updated "+d+" day"+(d===1?"":"s")+" ago"}
+function openVideoResult(id){filter="all";var v=videos.filter(function(x){return String(x.id)===String(id)})[0];if(!v)return;open[v.id]=true;setView("videos");render(true);$("lab-search").open=false;setTimeout(function(){var el=document.getElementById("card-"+v.id);if(el)el.scrollIntoView({behavior:"smooth",block:"start"})},40)}
+function openScriptResult(sc){if(!sc)return;open["s-"+sc.id]=true;setMode(sc.status==="filmed"?"lib":"film");setView("scripts");renderScripts(true);$("lab-search").open=false;setTimeout(function(){var el=document.getElementById("script-card-"+sc.id);if(el)el.scrollIntoView({behavior:"smooth",block:"start"})},40)}
+function renderGlobalSearch(){var box=$("lab-search-results"),q=$("lab-search-input").value.trim().toLowerCase();globalSearchQuery=q;box.textContent="";if(!q){box.appendChild(h("p",{class:"meta",text:"Type to search your clips, scripts, and notes."}));return}
+  var hits=[];videos.forEach(function(v){var hay=searchText(v);if(hay.indexOf(q)>=0){var sc=scripts.filter(function(x){return String(x.id)===String(v.scriptId)})[0];hits.push({kind:"Clip",title:String(v.title||"Untitled clip"),detail:(sc?String(sc.title)+" · ":"")+String(v.stage||""),go:function(){openVideoResult(v.id)}})}(Array.isArray(v.notes)?v.notes:[]).forEach(function(n){if(String(n&&n.text||"").toLowerCase().indexOf(q)>=0)hits.push({kind:"Note · "+mmss(n.t),title:String(v.title||"Untitled clip"),detail:String(n.text||""),go:function(){openVideoResult(v.id)}})})});
+  scripts.filter(function(s){return s.status!=="skipped"&&[s.title,s.topic,s.hook,(s.body||[]).join(" "),(s.questions||[]).join(" ")].join(" ").toLowerCase().indexOf(q)>=0}).forEach(function(s){hits.push({kind:"Script",title:String(s.title||"Untitled script"),detail:String(s.topic||s.status||""),go:function(){openScriptResult(s)}})});
+  cars.filter(function(c){return [c.title,c.topic,c.from].join(" ").toLowerCase().indexOf(q)>=0}).forEach(function(c){hits.push({kind:"Carousel",title:String(c.title||"Untitled carousel"),detail:String(c.topic||"Publishing"),go:function(){$("lab-search").open=false;setView("car");setTimeout(function(){var x=$("cars");if(x)x.scrollIntoView({behavior:"smooth",block:"start"})},40)}})});
+  hits.slice(0,14).forEach(function(x){box.appendChild(h("button",{type:"button",role:"option",onclick:x.go},[h("b",{text:x.title}),h("small",{text:x.kind+(x.detail?" · "+x.detail:"")})]))});if(!hits.length)box.appendChild(h("p",{class:"meta",text:"No clips, scripts, or notes match “"+q+"”."}));else if(hits.length>14)box.appendChild(h("p",{class:"meta",text:"Showing the first 14 matches."}))}
+
 function seg(label,options,current,onpick,disabled){
   return h("div",{class:"field"},[h("span",{class:"label",text:label}),h("div",{class:"seg",role:"group","aria-label":label},options.map(function(o){
     return h("button",{type:"button","aria-pressed":String(current===o[0]),disabled:disabled,onclick:function(){onpick(o[0])}},[o[1]])}))])}
@@ -1979,8 +2026,9 @@ var stageText=needsDirectorRetry(v)?"Retry needed":v.directorStatus==="ready"&&v
     h("div",{class:"row"},[pill,h("span",{class:"pill",text:stageText}),ex?h("span",{class:"pill ex",text:"Example, not a real video"}):null]),
     h("span",{class:"title",text:v.title||"Untitled video"}),
     h("span",{class:"meta",text:meta.join(" · ")+(notes.length?" · "+notes.length+(notes.length===1?" note":" notes"):"")}),
+    v.updatedAt?h("span",{class:"updated",text:timeAgo(v.updatedAt)}):null,
     h("div",{class:"steps","aria-hidden":"true"},STAGES.map(function(_,i){return h("i",{class:i<=si?"on":""})}))]);
-  var el=h("article",{class:"card"+(you?" you":"")},[head]);
+  var el=h("article",{class:"card"+(you?" you":""),id:"card-"+String(v.id)},[head]);
   if(!isOpen(v))return el;
   if(v.upload&&v.upload.id&&v.directorPlan)refreshDirectorRenders(v);
   var noteList=h("ul",{class:"notes"},notes.length?notes.map(function(n,i){
@@ -2031,6 +2079,7 @@ var stageText=needsDirectorRetry(v)?"Retry needed":v.directorStatus==="ready"&&v
     sugNotes(v,"caption"),
     debriefSection(v),
     h("div",{class:"field"},[h("span",{class:"label",text:"Notes at the exact second"}),noteList,addNote]),
+    activitySection(v),
     actions,
     ex?null:h("button",{class:"btn ghost",type:"button",onclick:function(){if(open["del-"+v.id]){var cp=Object.assign({},v);delete cp.id;Promise.resolve(db.doc("videos/"+v.id).delete()).then(function(){offerUndo("videos/"+v.id,null,"Card removed.",cp)},function(){say("That did not delete. Check your connection and try again.")})}else{open["del-"+v.id]=true;render(true)}}},[open["del-"+v.id]?"Tap again to remove this card":"Remove from the Lab"]),
     ex||!(v.engineId||(v.upload&&v.upload.id))?null:h("button",{class:"btn ghost",type:"button",style:"color:#9b2c3a",onclick:function(){if(!window.labDeleteVideo){say("Sign in first, then try again.");return}if(!open["delf-"+v.id]){open["delf-"+v.id]=true;render(true);setTimeout(function(){if(open["delf-"+v.id]){open["delf-"+v.id]=false;render()}},6000);return}open["delf-"+v.id]=false;say("Deleting.");window.labDeleteVideo(v.id).then(function(d){say("Deleted. The clip and "+(d&&d.removed?d.removed+" file"+(d.removed===1?"":"s"):"its files")+" are gone for good.")},function(e){say(String(e&&e.message||"That did not delete. Try again."));render(true)})}},[open["delf-"+v.id]?"Tap again to delete the clip and all its edits for good":"Delete video and files"])]));
@@ -2056,10 +2105,12 @@ function render(force){
   else if(!videos.length)sum.textContent="No videos in the Lab yet.";
   else{sum.appendChild(h("span",{class:youN?"need":"",text:youN?youN+(youN===1?" video needs you":" videos need you"):"Nothing needs you right now"}));sum.appendChild(document.createTextNode(" · "+videos.length+" in the Lab"))}
   var list=$("list");list.textContent="";
-  var shown=videos.filter(function(v){return filter==="all"||(filter==="you"?needsYou(v):(v.stage===filter||(filter==="review"&&needsDirectorRetry(v))))});
+  var query=$("video-search")?$("video-search").value.trim().toLowerCase():"";
+  var shown=videos.filter(function(v){var stageOk=filter==="all"||(filter==="you"?needsYou(v):(v.stage===filter||(filter==="review"&&needsDirectorRetry(v))));return stageOk&&(!query||searchText(v).indexOf(query)>=0)});
   shown.sort(function(x,y){return (needsYou(y)-needsYou(x))||String(y.updatedAt||"").localeCompare(String(x.updatedAt||""))});
-  if(loaded&&!videos.length){list.appendChild(h("p",{class:"empty",text:"Add your first video below. These four examples show each stage where the editor needs you. Tap one to open it."}));EXAMPLES.forEach(function(e){list.appendChild(card(e))})}
-  else if(loaded&&!shown.length)list.appendChild(h("p",{class:"empty",text:"No videos at this stage."}));
+  if($("video-count"))$("video-count").textContent=query?shown.length+" of "+videos.length+" clips match":"Showing "+shown.length+" of "+videos.length+" clips";
+  if(loaded&&!videos.length&&!query){list.appendChild(h("p",{class:"empty",text:"Add your first video below. These four examples show each stage where the editor needs you. Tap one to open it."}));EXAMPLES.forEach(function(e){list.appendChild(card(e))})}
+  else if(loaded&&!shown.length)list.appendChild(h("p",{class:"empty",text:query?"No clips match that search. Clear the search or choose another stage.":"No videos at this stage."}));
   shown.forEach(function(v){list.appendChild(card(v))});
   renderScore();renderToday();
   Array.prototype.forEach.call(list.querySelectorAll(".vars"),function(el){if(scrollPos[el._id])el.scrollLeft=scrollPos[el._id]})}
@@ -2251,6 +2302,11 @@ fillLayouts();fillMix();fillHooks();(window.claude&&window.claude.use?window.cla
 $("quickidea").addEventListener("submit",function(e){e.preventDefault();var i=$("qi-in"),tx=i.value.trim();if(!tx)return;if(!db){say("Sign in first, then try again.");return}var now=new Date().toISOString();db.collection("ideas").add({text:tx.slice(0,600),link:"",status:"new",at:now,createdAt:now}).then(function(){i.value="";say("Idea saved. Don turns it into a script on his next run.")},function(){say("That idea did not save. Check your connection and try again.")})});
 $("todoadd").addEventListener("submit",function(e){e.preventDefault();var i=$("td-in"),tx=i.value.trim();if(!tx)return;if(!db){say("Sign in first, then try again.");return}var c=todos.slice();c.push({text:tx.slice(0,140),p:Number($("td-p").value)||2,done:false,at:new Date().toISOString()});i.value="";saveTodos(c)});
 $("goalform").addEventListener("submit",function(e){e.preventDefault();if(!db){say("Sign in first, then try again.");return}var d=parseInt($("g-days").value,10),w=parseInt($("g-ppw").value,10),g={label:$("g-label").value.trim().slice(0,40),days:d>0?Math.min(d,3650):90,postsPerWeek:w>0?Math.min(w,30):0,startDate:(goal&&goal.startDate)||new Date().toLocaleDateString("en-CA"),updatedAt:new Date().toISOString()};db.doc("profile/goal").set(g).then(function(){say("Goal saved.");$("dx-goal").open=false},function(){say("Your goal did not save. Check your connection and try again.")})});$("undo-btn").addEventListener("click",doUndo);$("undo-x").addEventListener("click",function(){$("undo").hidden=true;lastUndo=null});$("mixform").addEventListener("submit",saveMix);$("up-file").addEventListener("change",upFile);if(window.claude&&window.claude.use)window.claude.use("sample").then(function(sm){if(sm)sampler=sm},function(){});$("upform").addEventListener("submit",upGo);render();renderScripts();renderToday();
+$("video-search").addEventListener("input",function(){render(true)});$("video-search-clear").addEventListener("click",function(){$("video-search").value="";render(true);$("video-search").focus()});
+$("lab-search-input").addEventListener("input",renderGlobalSearch);$("lab-search").addEventListener("toggle",function(){if(this.open){renderGlobalSearch();setTimeout(function(){$("lab-search-input").focus()},0)}});
+$("theme-toggle").addEventListener("click",function(){var dark=document.documentElement.getAttribute("data-theme")!=="light",next=dark?"light":"dark";document.documentElement.setAttribute("data-theme",next);try{localStorage.setItem("aob-edit-lab-theme",next)}catch(e){}this.textContent=next==="light"?"Dark view":"Light view";this.setAttribute("aria-label",next==="light"?"Switch to dark theme":"Switch to light theme")});
+try{var savedTheme=localStorage.getItem("aob-edit-lab-theme");if(savedTheme==="light"||savedTheme==="dark"){document.documentElement.setAttribute("data-theme",savedTheme);$("theme-toggle").textContent=savedTheme==="dark"?"Light view":"Dark view";$("theme-toggle").setAttribute("aria-label",savedTheme==="dark"?"Switch to light theme":"Switch to dark theme")}}catch(e){}
+document.addEventListener("keydown",function(e){var t=e.target,typing=t&&(t.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));if(e.key==="Escape"&&$("lab-search").open){$("lab-search").open=false;return}if(typing||e.metaKey||e.ctrlKey||e.altKey)return;if(e.key==="/"){e.preventDefault();$("lab-search").open=true;$("lab-search-input").focus();return}var dest={"1":"today","2":"videos","3":"scripts","4":"car","5":"plan"}[e.key];if(dest)setView(dest)});
 var timer=setTimeout(function(){if(!loaded)say("Your videos can't be reached yet. Still trying.")},10000);
 (window.claude&&window.claude.use?window.claude.use("db"):Promise.resolve(null)).then(function(d){
   if(!d){clearTimeout(timer);loaded=true;scriptsLoaded=true;renderScripts();render();renderRules([]);say("The Lab could not open its data. Reload the page.");return}
@@ -2850,6 +2906,19 @@ main{max-width:1180px;padding:26px 22px calc(112px + env(safe-area-inset-bottom,
  .views button{min-height:46px;font-size:13px}
  #sec-today{grid-template-columns:minmax(0,1.25fr) minmax(320px,.75fr)}
 }
+</style>
+<style id="aob-batch-upgrades">
+.keyboard-help{margin-top:-8px;color:var(--muted);font-size:13px}.keyboard-help>summary{cursor:pointer;min-height:36px;padding:6px 2px;font-weight:700}.keyboard-help p{margin:0 2px 8px}
+.lab-search-panel{z-index:70}.video-tools input:focus-visible,.lab-search-panel input:focus-visible{outline:2px solid var(--gold);outline-offset:2px}.updated{display:block;margin-top:-3px}
+.activity-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}.activity-list li{display:grid;grid-template-columns:minmax(110px,auto) 1fr;gap:10px;border-top:1px solid var(--line);padding:7px 0;font-size:14px}.activity-list time{color:var(--muted);font-variant-numeric:tabular-nums}.playback-actions{align-items:center}.playback-actions .btn{flex:0 1 auto}
+:root[data-theme="light"]{color-scheme:light;--bg:#F3EBDD;--panel:#fffaf2;--ink:#191919;--muted:#6c655d;--line:#ddd3c6;--accent:#6B2438;--on-accent:#fff8f1;--accent-ink:#7d3148;--gold:#9b7b39;--you:#70470b;--you-bg:#f4e7c8;--ok:#246343;--shadow-soft:0 8px 28px rgba(45,30,20,.08);--shadow-lift:0 14px 34px rgba(45,30,20,.16)}
+:root[data-theme="light"] body{background:radial-gradient(ellipse at 50% -22%,rgba(107,36,56,.10),transparent 55%),var(--bg)}
+:root[data-theme="light"] .hello{background:linear-gradient(140deg,#fffaf2,#f4e8dc 68%,#f4e7e7);border-color:var(--line)}
+:root[data-theme="light"] .views{background:rgba(255,250,242,.97);border-color:var(--line);box-shadow:0 8px 24px rgba(45,30,20,.14)}
+:root[data-theme="light"] .studio-more{background:linear-gradient(110deg,#fffaf2,#f2e7df);border-color:#d9c7aa}
+:root[data-theme="light"] .studio-more>summary,:root[data-theme="light"] .director-treatments>summary,:root[data-theme="light"] .director-version b{color:var(--ink)}
+@media(min-width:1024px){#sec-videos .szw{position:sticky;top:78px;z-index:4}}
+@media(max-width:520px){.top{align-items:flex-start}.theme-toggle{min-height:40px;padding:7px 9px}.lab-search-panel{position:relative;top:auto;left:auto;right:auto;margin-top:6px;box-shadow:var(--shadow-soft)}.video-tools{position:sticky;top:62px;z-index:10;padding:4px 0;background:var(--bg)}.activity-list li{grid-template-columns:1fr;gap:2px}}
 </style>
 </body>
 </html>
