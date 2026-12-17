@@ -1052,6 +1052,7 @@ function reviewSection(v,tIn,xIn){var list=previewList(v),jobs=Array.isArray(v.d
   if(vid)vid._btn=pin;
   return {vid:vid,el:h("div",{class:"field"},[
     h("span",{class:"label",text:list.length?"Watch the edit":sourceFresh?"Watch your uploaded clip":"Your uploaded clip"}),
+    directorAudioSection(v),
     !list.length&&sourceFresh?h("p",{class:"meta",text:"This is your original saved upload, not an edited version. It stays available while AI Director treatments are prepared."}):null,
     !list.length&&sourcePreviewBusy[v.id]?h("p",{class:"meta",text:"Opening your saved original clip…"}):null,
     !list.length&&sourcePreviewError[v.id]?h("p",{class:"meta",text:"The upload is still saved. Preview could not load: "+sourcePreviewError[v.id]}):null,
@@ -1342,6 +1343,26 @@ function renderCC(){var box=$("ccal");if(!box)return;box.textContent="";var rows
   box.appendChild(h("form",{class:"datef",onsubmit:function(e){e.preventDefault();var t=it.value.trim();if(!t)return;if(!db){say("Saving is not available in this view.");return}
     var o={text:t,from:"calendar",status:"new",createdAt:new Date().toISOString()};if(okDate(idt.value))o.postDate=idt.value;db.collection("ideas").add(o).then(function(){say("Added. Don turns it into a script on his next run.")},function(){say("That did not save. Check your connection and try again.")})}},[h("label",null,["Add an idea",it]),h("label",null,["Post date (optional)",idt]),h("button",{class:"btn",type:"submit"},["Add"])]))}
 function visName(id){var n=id;VIS.forEach(function(g){g[1].forEach(function(x){if(x[0]===id)n=x[1]})});return n}
+function directorAudioSection(v){var plan=v.directorPlan,a=plan&&plan.audio;if(!a||a.analyzed!==true)return null;
+  var s=a.signals&&typeof a.signals==="object"?a.signals:{},facts=[];
+  if(s.audioPresent===false)facts.push("No audio detected");
+  else{
+    if(s.hasSpeech===true)facts.push("Speech detected");else if(s.audioPresent===true)facts.push("No speech detected");
+    if(s.language)facts.push("Language: "+String(s.language).slice(0,40));
+    if(Number(s.speechRateWpm)>0)facts.push(Math.round(Number(s.speechRateWpm))+" words per minute");
+    if(s.estimatedBpm!=null){var confidence=Math.max(0,Math.min(1,Number(s.beatConfidence)||0));facts.push(confidence>=.55?"Approx. "+Math.round(Number(s.estimatedBpm))+" BPM · "+Math.round(confidence*100)+"% confidence":"Beat estimate has low confidence")}
+    if(Number(s.pauseCount)>0)facts.push(Math.round(Number(s.pauseCount))+" pauses");
+    if(s.averageLevelDbfs!=null&&isFinite(Number(s.averageLevelDbfs)))facts.push("Average level "+Math.round(Number(s.averageLevelDbfs))+" dBFS");
+    if(s.dynamicRangeDb!=null&&isFinite(Number(s.dynamicRangeDb)))facts.push("Dynamic range "+Math.round(Number(s.dynamicRangeDb))+" dB");
+  }
+  var transcript=String(a.transcript||"").trim(),note=String(a.note||s.notes||"").trim(),energy=String(s.energyProfile||"").trim();
+  return h("details",{class:"opt director-audio"},[
+    h("summary",{text:"Audio check"}),
+    h("p",{class:"meta",text:facts.join(" · ")||(a.note||"Audio analysis completed.")}),
+    energy?h("p",{class:"meta",text:"Energy across the clip: "+energy}):null,
+    note&&note!==a.note?h("p",{class:"meta",text:note}):null,
+    transcript?h("details",{class:"director-audio-transcript"},[h("summary",{text:"Read transcript"}),h("p",{class:"meta audio-transcript",text:transcript})]):(s.hasSpeech===true?h("p",{class:"meta",text:"Speech was detected, but no transcript was saved."}):null)
+  ])}
 function suggestSection(v,ex){var g=v.suggest;if(!g||typeof g!=="object")return null;var picks=(Array.isArray(g.picks)?g.picks:[]).slice(0,3),edits=sugLoose(v),miss=Array.isArray(g.missing)?g.missing:[];
   if(!picks.length&&!edits.length&&!g.seen)return null;var can=v.stage!=="posted"&&v.stage!=="variants"&&!ex;
   return h("div",{class:"field"},[h("span",{class:"label",text:g.by==="ai-director"?"AI Director recommendations":g.by==="lab"?"AI picks from your upload":"The Editor's picks for this footage"}),
@@ -1360,6 +1381,8 @@ function suggestSection(v,ex){var g=v.suggest;if(!g||typeof g!=="object")return 
       h("b",{text:(i===0?"Recommended · ":"Alternative · ")+String(d.name||"Version "+(i+1))}),
       h("span",{class:"meta",text:String(d.styleName||"")+" · "+String(d.color==="grade"?"Light grade":"Original color")}),
       h("p",{class:"meta",text:String(d.why||"")}),
+      d.sound?h("p",{class:"meta",text:"Sound: "+String(d.sound)}):null,
+      d.audioRationale?h("p",{class:"meta",text:"Audio choice: "+String(d.audioRationale)}):null,
       h("p",{class:"meta",text:[d.captionStyle,d.pacing,d.transitions,d.motion].filter(Boolean).join(" · ").slice(0,420)}),
       can?h("button",{class:"btn"+(i===0?" ghost":""),type:"button",onclick:function(){var patch={layout:d.styleId,color:d.color||"original",hookFx:d.hookFx||"",visuals:d.visuals||[]};save(v,patch).then(function(){say("Applied "+String(d.name||"treatment")+". Your choice will guide future recommendations.")})}},[i===0?"Reapply recommended":"Use this treatment"]):null
     ])}))]):null,
@@ -2774,6 +2797,11 @@ details.box>summary:active,.todo:active,.card .head:active{transform:scale(.992)
 .director-version{padding:9px 10px;border-left:2px solid #B89A55;background:rgba(255,255,255,.035);border-radius:0 8px 8px 0}
 .director-version b{display:block;color:#F3EBDD;font-size:12px;margin-bottom:3px}
 .director-version p{margin:4px 0 0;line-height:1.35}
+.director-audio{margin-top:10px;border-color:rgba(226,193,122,.32);background:rgba(226,193,122,.045)}
+.director-audio>summary{min-height:42px;padding:9px 0;font-size:12px;font-weight:800;color:#F3EBDD}
+.director-audio .director-audio-transcript{margin:8px 0 0;padding:8px 10px;border-radius:9px;background:rgba(0,0,0,.18)}
+.director-audio .director-audio-transcript>summary{font-size:12px;font-weight:700;cursor:pointer}
+.audio-transcript{white-space:pre-wrap;max-height:190px;overflow:auto}
 </style>
 <style id="aob-studio-redesign-batch">
 :root{color-scheme:dark;--bg:#0e0f12;--panel:#17191e;--ink:#f2eee7;--muted:#aaa8aa;--line:#303139;--accent:#71283f;--on-accent:#fff7f1;--accent-ink:#e2a9b8;--gold:#d5b877;--you:#f0ce7b;--you-bg:#302819;--ok:#82c7a0;--shadow-soft:0 12px 34px rgba(0,0,0,.22);--shadow-lift:0 18px 46px rgba(0,0,0,.34);--radius-card:16px}
