@@ -56,11 +56,11 @@ h1,h2,h3{margin:0;text-wrap:balance}
 [hidden]{display:none!important}
 </style>
 <nav class="views" aria-label="Lab sections">
-  <button type="button" id="v-today" aria-pressed="true">Today</button>
-  <button type="button" id="v-videos" aria-pressed="false">Videos</button>
-  <button type="button" id="v-scripts" aria-pressed="false">Scripts</button>
-  <button type="button" id="v-car" aria-pressed="false">Carousels</button>
-  <button type="button" id="v-plan" aria-pressed="false">Plan</button>
+  <button type="button" id="v-today" aria-pressed="true" aria-label="Command Center">Command</button>
+  <button type="button" id="v-videos" aria-pressed="false" aria-label="Video Studio">Studio</button>
+  <button type="button" id="v-scripts" aria-pressed="false" aria-label="Content Library">Library</button>
+  <button type="button" id="v-car" aria-pressed="false" aria-label="Publishing and Analytics">Publish</button>
+  <button type="button" id="v-plan" aria-pressed="false" aria-label="Studio Control">Control</button>
 </nav>
 
 <style>
@@ -111,7 +111,7 @@ h1,h2,h3{margin:0;text-wrap:balance}
 .var.recm{width:100%;max-width:none;border:2px solid var(--accent-ink)}
 form.field textarea{border:1px solid var(--line);background:var(--bg);border-radius:10px;padding:10px;width:100%;font:inherit;color:inherit}
 </style>
-<section aria-label="Today" id="sec-today"><style>
+<section aria-label="Command Center" id="sec-today"><style>
 .hello{display:flex;flex-direction:column;gap:4px;margin-bottom:10px}
 .hello .kick{font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted)}
 .hello h2{font:800 30px/1.05 var(--display)}
@@ -259,7 +259,7 @@ div.player{display:flex;align-items:center;justify-content:center;background:var
 .sz .b{left:0;right:0;bottom:0;height:22%}
 .sz .r{top:10%;bottom:22%;right:0;width:12%}
 </style>
-<section aria-label="Videos" id="sec-videos" hidden><div class="list" id="list"></div></section>
+<section aria-label="Video Studio" id="sec-videos" hidden><div class="list" id="list"></div></section>
 
 <style>
 .script p{margin:0}
@@ -275,7 +275,7 @@ div.player{display:flex;align-items:center;justify-content:center;background:var
 .debrief span{font-size:12px;font-weight:700;letter-spacing:.03em;text-transform:uppercase;color:var(--muted)}
 .try{margin:0;padding-left:20px;font-size:15px;display:flex;flex-direction:column;gap:4px}
 </style>
-<section aria-label="Scripts" id="sec-scripts" hidden>
+<section aria-label="Content Library" id="sec-scripts" hidden>
   <div class="seg" role="group" aria-label="Which scripts" style="margin-bottom:12px"><button type="button" id="sm-film" aria-pressed="true">To film</button><button type="button" id="sm-lib" aria-pressed="false">Library</button></div>
   <label for="lib-q" id="lib-wrap" hidden style="display:none;font-size:14px;font-weight:500;margin-bottom:12px">Search what you've made<input id="lib-q" maxlength="60" placeholder="collections, car, medical" autocomplete="off" style="border:1px solid var(--line);background:var(--panel);border-radius:10px;padding:12px;min-height:46px;width:100%;display:block;margin-top:4px"></label>
   <div class="list" id="scripts"></div>
@@ -462,8 +462,8 @@ div.player{display:flex;align-items:center;justify-content:center;background:var
 .hooks small{display:block;font-size:12px;font-weight:700;letter-spacing:.03em;text-transform:uppercase;opacity:.75}
 .fixes{margin:0;padding-left:20px;font-size:15px;display:flex;flex-direction:column;gap:4px}
 </style>
-<section aria-label="Carousels" id="sec-car" hidden><div class="list" id="cars"></div></section>
-<section aria-label="Plan" id="sec-plan" hidden>
+<section aria-label="Publishing and Analytics" id="sec-car" hidden><div class="list" id="cars"></div></section>
+<section aria-label="Studio Control" id="sec-plan" hidden>
 <details class="box" id="learn" open style="margin-bottom:12px"><summary>Learn from this</summary>
   <p class="meta">Send a post, Reel, YouTube video or tutorial you want your system to learn from: hook lists, CapCut or editing tips, script and storytelling, marketing and Instagram growth, carousels, filming tips, or a video whose look you want copied. It reads it, sorts every lesson into the right place, and you tap Add.</p>
   <form id="lr-form" class="field">
@@ -2772,5 +2772,54 @@ details.box>summary:active,.todo:active,.card .head:active{transform:scale(.992)
 .director-version{padding:9px 10px;border-left:2px solid #B89A55;background:rgba(255,255,255,.035);border-radius:0 8px 8px 0}
 .director-version b{display:block;color:#F3EBDD;font-size:12px;margin-bottom:3px}
 .director-version p{margin:4px 0 0;line-height:1.35}
-</style></body>
+</style>
+<style id="aob-studio-redesign-batch">
+:root{color-scheme:dark;--bg:#0e0f12;--panel:#17191e;--ink:#f2eee7;--muted:#aaa8aa;--line:#303139;--accent:#71283f;--on-accent:#fff7f1;--accent-ink:#e2a9b8;--gold:#d5b877;--you:#f0ce7b;--you-bg:#302819;--ok:#82c7a0;--shadow-soft:0 12px 34px rgba(0,0,0,.22);--shadow-lift:0 18px 46px rgba(0,0,0,.34);--radius-card:16px}
+html{scroll-behavior:smooth;background:var(--bg)}
+body{background:radial-gradient(ellipse at 50% -22%,rgba(113,40,63,.22),transparent 55%),var(--bg);color:var(--ink);line-height:1.48}
+main{max-width:1180px;padding:26px 22px calc(112px + env(safe-area-inset-bottom,0px));gap:18px}
+.top{padding:8px 2px 12px;border-bottom:1px solid var(--line)}
+.top:before{content:"AOB  /  CREATIVE INTELLIGENCE";display:block;margin-bottom:8px;color:var(--gold);font-size:10px;font-weight:700;letter-spacing:.19em}
+.top h1{font-size:clamp(29px,4vw,40px);letter-spacing:-.035em}
+.top p{color:var(--muted)}
+.hello{background:linear-gradient(140deg,#202127,#17191e 68%,#211921);border-color:#3a3038;box-shadow:var(--shadow-soft)}
+.card,.box,.todo,.opt,.st-team{border-color:var(--line);box-shadow:var(--shadow-soft)}
+.card{border-radius:var(--radius-card)}
+.card:hover{border-color:#57404a;box-shadow:var(--shadow-lift)}
+.views{width:min(100% - 24px,900px);background:rgba(23,25,30,.94);border-color:#3a3b43;box-shadow:0 14px 40px rgba(0,0,0,.42)}
+.views button{min-height:50px;font-size:12px;font-weight:700;letter-spacing:.01em}
+.views button[aria-pressed="true"]{background:linear-gradient(135deg,#7d2b46,#552032);color:#fff8f2;box-shadow:0 4px 14px rgba(113,40,63,.35)}
+.btn{background:linear-gradient(135deg,#7d2b46,#622139);box-shadow:0 5px 15px rgba(113,40,63,.18)}
+.btn.ghost,.seg button{background:var(--panel);border-color:var(--line);color:var(--ink)}
+.seg button[aria-pressed="true"],.st-tabs button[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:#fff8f2}
+.pill,.chip,.opt,.views,.todo,.box,.card{transition:border-color .18s ease,box-shadow .18s ease,background-color .18s ease}
+.pipe{gap:7px}
+.pipe button{background:var(--panel);border-color:var(--line)}
+.pipe button.hot{background:var(--you-bg)}
+#sec-today{display:grid;grid-template-columns:minmax(0,1.18fr) minmax(280px,.82fr);align-content:start;gap:12px}
+#sec-today>.hello,#sec-today>#quickidea,#sec-today>#todoadd,#sec-today>#dash2,#sec-today>#dx-goal,#sec-today>#install-box,#sec-today>#howto{grid-column:1/-1}
+#sec-today>#dash,#sec-today>#today{min-width:0;align-self:start}
+#sec-videos #list,#sec-car #cars{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));align-items:start;gap:14px}
+#sec-videos .card,#sec-car .card{min-width:0}
+#scripts{min-width:0}
+#status{padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--panel)}
+:focus-visible{outline-color:var(--gold);outline-offset:3px}
+@media(max-width:720px){
+ main{padding:18px 14px calc(104px + env(safe-area-inset-bottom,0px));gap:14px}
+ #sec-today{display:flex;flex-direction:column;gap:10px}
+ .views{left:8px;right:8px;bottom:calc(8px + env(safe-area-inset-bottom,0px));width:auto;padding:4px;gap:2px}
+ .views button{min-width:0;min-height:48px;padding:5px 1px;font-size:10px;letter-spacing:-.025em}
+ .views button[aria-pressed="true"]{border-radius:11px}
+ #sec-videos #list,#sec-car #cars{display:flex;flex-direction:column}
+ #undo{bottom:calc(66px + env(safe-area-inset-bottom,0px))}
+ .hello{padding:18px 16px}
+ .top:before{font-size:9px}
+}
+@media(min-width:1100px){
+ .views{position:sticky;top:10px;bottom:auto;z-index:55;width:100%;max-width:none;margin:0;padding:5px}
+ .views button{min-height:46px;font-size:13px}
+ #sec-today{grid-template-columns:minmax(0,1.25fr) minmax(320px,.75fr)}
+}
+</style>
+</body>
 </html>
