@@ -966,7 +966,7 @@ function h(tag,attrs,kids){var e=document.createElement(tag);if(attrs)for(var k 
   (kids||[]).forEach(function(c){if(c)e.appendChild(typeof c==="string"?document.createTextNode(c):c)});return e}
 function blob(id){return typeof id==="string"&&/^https:\/\//.test(id)?id:((window.labBlob&&window.labBlob(id))||"/_blob/"+id)}
 function stageIndex(s){for(var i=0;i<STAGES.length;i++)if(STAGES[i][0]===s)return i;return 0}
-function needsDirectorRetry(v){if(!v||v.source==="personal"||!v.upload||!v.upload.done)return false;var age=Date.now()-Date.parse(v.updatedAt||0);return v.directorStatus==="needs_retry"||(v.directorStatus==="analyzing"&&age>3*60000)}
+function needsDirectorRetry(v){if(!v||v.source==="personal"||!v.upload||!v.upload.done)return false;return !v.directorStatus||v.directorStatus==="needs_retry"||v.directorStatus==="analyzing"||(!v.directorPlan&&v.directorStatus==="ready")}
 function needsYou(v){return (v.turn==="you"&&v.stage!=="posted"&&v.stage!=="dropped")||needsDirectorRetry(v)}
 function mmss(t){t=Math.max(0,Math.round(Number(t)||0));return Math.floor(t/60)+":"+("0"+t%60).slice(-2)}
 function parseTime(s){s=String(s||"").trim();if(!s)return 0;var p=s.split(":");var n=p.length>1?Number(p[0])*60+Number(p[1]):Number(p[0]);return isFinite(n)&&n>=0?Math.min(n,5400):null}
