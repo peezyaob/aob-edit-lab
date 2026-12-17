@@ -1052,6 +1052,7 @@ function reviewSection(v,tIn,xIn){var list=previewList(v),jobs=Array.isArray(v.d
   if(vid)vid._btn=pin;
   return {vid:vid,el:h("div",{class:"field"},[
     h("span",{class:"label",text:list.length?"Watch the edit":sourceFresh?"Watch your uploaded clip":"Your uploaded clip"}),
+    directorAudioSection(v),
     !list.length&&sourceFresh?h("p",{class:"meta",text:"This is your original saved upload, not an edited version. It stays available while AI Director treatments are prepared."}):null,
     !list.length&&sourcePreviewBusy[v.id]?h("p",{class:"meta",text:"Opening your saved original clip…"}):null,
     !list.length&&sourcePreviewError[v.id]?h("p",{class:"meta",text:"The upload is still saved. Preview could not load: "+sourcePreviewError[v.id]}):null,
