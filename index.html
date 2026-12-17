@@ -752,6 +752,8 @@ img,video{max-width:100%}
           onError:function(e){rej(e)},onProgress:function(a,b){if(onProg)onProg(a,b)},onSuccess:function(){res()}});up.start()})})})
     .then(function(){return sb.rpc("lab_finish_upload",{p_id:vid})}).then(function(r){if(r.error)throw r.error;return {id:vid,bytes:Number(r.data)||file.size}})};
   function toDataUrl(blob){return new Promise(function(resolve,reject){var reader=new FileReader();reader.onload=function(){resolve(String(reader.result||""))};reader.onerror=function(){reject(reader.error||new Error("Could not read video frame"))};reader.readAsDataURL(blob)})}
+  window.labDeleteVideo=function(cardId){
+    return sb.functions.invoke("lab-delete",{body:{cardId:cardId}}).then(function(r){if(r.error){var e=r.error,ctx=e&&e.context;if(ctx&&typeof ctx.json==="function")return ctx.json().then(function(j){throw new Error(j&&j.error||"That did not delete. Try again.")},function(){throw new Error("That did not delete. Try again.")});throw new Error("That did not delete. Check your connection and try again.")}if(!r.data||!r.data.ok)throw new Error(r.data&&r.data.error||"That did not delete. Try again.");return r.data})};
   window.labDirectorAnalyze=function(input){
     return Promise.all((input.frames||[]).slice(0,6).map(toDataUrl)).then(function(frames){
       return sb.functions.invoke("aob-ai-director",{body:{action:"analyze",title:input.title,script:input.script,duration:input.duration,frames:frames,contentVideoId:input.contentVideoId,layouts:input.layouts,effects:input.effects,visuals:input.visuals,styles:input.styles}});
@@ -2002,7 +2004,8 @@ var stageText=needsDirectorRetry(v)?"Retry needed":v.directorStatus==="ready"&&v
     debriefSection(v),
     h("div",{class:"field"},[h("span",{class:"label",text:"Notes at the exact second"}),noteList,addNote]),
     actions,
-    ex?null:h("button",{class:"btn ghost",type:"button",onclick:function(){if(open["del-"+v.id]){var cp=Object.assign({},v);delete cp.id;Promise.resolve(db.doc("videos/"+v.id).delete()).then(function(){offerUndo("videos/"+v.id,null,"Card removed.",cp)},function(){say("That did not delete. Check your connection and try again.")})}else{open["del-"+v.id]=true;render(true)}}},[open["del-"+v.id]?"Tap again to remove this card":"Remove from the Lab"])]));
+    ex?null:h("button",{class:"btn ghost",type:"button",onclick:function(){if(open["del-"+v.id]){var cp=Object.assign({},v);delete cp.id;Promise.resolve(db.doc("videos/"+v.id).delete()).then(function(){offerUndo("videos/"+v.id,null,"Card removed.",cp)},function(){say("That did not delete. Check your connection and try again.")})}else{open["del-"+v.id]=true;render(true)}}},[open["del-"+v.id]?"Tap again to remove this card":"Remove from the Lab"]),
+    ex||!(v.engineId||(v.upload&&v.upload.id))?null:h("button",{class:"btn ghost",type:"button",style:"color:#9b2c3a",onclick:function(){if(!window.labDeleteVideo){say("Sign in first, then try again.");return}if(!open["delf-"+v.id]){open["delf-"+v.id]=true;render(true);setTimeout(function(){if(open["delf-"+v.id]){open["delf-"+v.id]=false;render()}},6000);return}open["delf-"+v.id]=false;say("Deleting.");window.labDeleteVideo(v.id).then(function(d){say("Deleted. The clip and "+(d&&d.removed?d.removed+" file"+(d.removed===1?"":"s"):"its files")+" are gone for good.")},function(e){say(String(e&&e.message||"That did not delete. Try again."));render(true)})}},[open["delf-"+v.id]?"Tap again to delete the clip and all its edits for good":"Delete video and files"])]));
   /* Keep status, player, version choices, upload and primary actions visible.
      Group secondary controls into one disclosure row. Data and handlers stay intact. */
   var body=el.querySelector(".body");
