@@ -1011,7 +1011,7 @@ function doUndo(){var u=lastUndo;if(!u||!db)return;lastUndo=null;$("undo").hidde
   Promise.resolve(pr).then(function(){say("Undone.");render(true);renderScripts(true)},function(){say("That could not be undone. Check your connection and change it back by hand.")})}
 function save(v,patch){ if(!db||isEx(v))return Promise.resolve();
   var pv=snapPrev(v,patch),quiet=!!patch.pickedVariant||!!patch.sentAt;patch.updatedAt=new Date().toISOString();
-  return db.doc("videos/"+v.id).update(patch).then(function(){if(window.labDirectorFeedback)window.labDirectorFeedback(v.id,v,patch).catch(function(e){console.warn("Director feedback was not recorded",e)});if(!quiet)offerUndo("videos/"+v.id,pv,"Saved.")}).catch(function(){say("That change did not save. Check your connection and try again.")}) }
+  return db.doc("videos/"+v.id).update(patch).then(function(){if(window.labDirectorFeedback)window.labDirectorFeedback(v.id,v,patch).catch(function(e){console.warn("Director feedback was not recorded",e)});if(!quiet)offerUndo("videos/"+v.id,pv,"Saved.");return true}).catch(function(){say("That change did not save. Check your connection and try again.")}) }
 
 function cutSection(v){var c=cuts[v.id];if(!c||!Array.isArray(c.lines)||!c.lines.length)return null;
   var ex=isEx(v),can=v.stage==="cut",kept=0,total=0;
@@ -1424,17 +1424,65 @@ function suggestSection(v,ex){var g=v.suggest;if(!g||typeof g!=="object")return 
     edits.length?h("p",{class:"label",text:"Edit ideas"}):null,
     edits.length?h("ul",{class:"try"},edits.map(function(t){return h("li",{text:String(t)})})):null,
     miss.length?h("p",{class:"meta",text:"Next time, film: "+miss.map(String).join(" ")}):null,
-    (can&&edits.length)?h("p",{class:"meta",text:"Want one of these edits? Pin it as a note under the video and send it."}):null,
-    v.directorPlan&&Array.isArray(v.directorPlan.versions)?h("details",{class:"opt director-treatments"},[h("summary",{text:"Compare treatments"}),h("div",{class:"director-versions"},v.directorPlan.versions.map(function(d,i){return h("div",{class:"director-version"},[
-      h("b",{text:(i===0?"Recommended · ":"Alternative · ")+String(d.name||"Version "+(i+1))}),
-      h("span",{class:"meta",text:String(d.styleName||"")+" · "+String(d.color==="grade"?"Light grade":"Original color")}),
-      h("p",{class:"meta",text:String(d.why||"")}),
-      d.sound?h("p",{class:"meta",text:"Sound: "+String(d.sound)}):null,
-      d.audioRationale?h("p",{class:"meta",text:"Audio choice: "+String(d.audioRationale)}):null,
-      h("p",{class:"meta",text:[d.captionStyle,d.pacing,d.transitions,d.motion].filter(Boolean).join(" · ").slice(0,420)}),
-      can?h("button",{class:"btn"+(i===0?" ghost":""),type:"button",onclick:function(){var patch={layout:d.styleId,color:d.color||"original",hookFx:d.hookFx||"",visuals:d.visuals||[]};save(v,patch).then(function(){say("Applied "+String(d.name||"treatment")+". Your choice will guide future recommendations.")})}},[i===0?"Reapply recommended":"Use this treatment"]):null
-    ])}))]):null,
-    h("p",{class:"meta",text:"The Director applies its best-fit treatment automatically. Change anything you want; those changes improve its next recommendation."})])}
+    (can&&edits.length)?h("p",{class:"meta",text:"Want one of these edits? Pin it as a note under the video and send it."}):null])}
+// Comparison is read-only until a treatment is explicitly applied.
+var comparisonState=new Map();
+function comparison(v,ex){
+  var plans=v.directorPlan&&v.directorPlan.versions;
+  if(!Array.isArray(plans)||!plans.length)return null;
+  var key=JSON.stringify([v.id,v.upload&&v.upload.id]);
+  var state=comparisonState.get(key)||{expanded:false,axis:0};
+  comparisonState.set(key,state);
+  var rows=[
+    ["Look",function(d){return [d.styleName||d.styleId,d.color==="grade"?"Light grade":"Original color"].filter(Boolean).join(" · ")}],
+    ["Pacing",function(d){return [d.pacing,d.transitions,d.motion].filter(Boolean).join(" · ")}],
+    ["Captions",function(d){return d.captionStyle}],
+    ["Sound",function(d){return [d.sound,d.audioRationale].filter(Boolean).join(" · ")}],
+    ["Why",function(d){return d.why}]
+  ].filter(function(row){return plans.some(function(d){return d&&row[1](d)})});
+  state.axis=Math.min(state.axis,rows.length-1);
+  var panel=h("details",{class:"opt director-treatments",open:state.expanded},[h("summary",{text:"Compare treatments"})]);
+  panel.addEventListener("toggle",function(){if(panel.isConnected)state.expanded=panel.open});
+  var tabs=h("div",{class:"compare-tabs",role:"group","aria-label":"Compare by"});
+  var grid=h("div",{class:"director-versions"});
+  panel.appendChild(tabs);panel.appendChild(grid);
+  var can=v.stage!=="posted"&&v.stage!=="variants"&&!ex;
+  var clips=previewList(v);
+  function clean(x){return String(x||"").trim().toLowerCase()}
+  plans.forEach(function(d,i){
+    if(!d)return;
+    var title=d.name||"Version "+(i+1);
+    var matches=clips.filter(function(c){return c[3]&&clean(c[1])===clean(d.name)});
+    var unique=matches.length===1&&plans.filter(function(other){return other&&clean(other.name)===clean(d.name)}).length===1;
+    var preview=unique?h("button",{type:"button",class:"btn ghost",onclick:function(){
+      var project=$("project-"+v.id);
+      var button=project.querySelectorAll('[aria-label="Version"] button')[clips.indexOf(matches[0])];
+      if(button){state.expanded=panel.open;button.click()}
+      var player=$("project-"+v.id).querySelector(".szw video");
+      if(player){player.scrollIntoView({block:"center"});player.focus({preventScroll:true})}
+    }},["Preview"]):null;
+    var apply=can&&d.styleId?h("button",{class:"btn",type:"button",onclick:function(){
+      var patch={layout:d.styleId,color:d.color||"original",hookFx:d.hookFx||"",visuals:d.visuals||[]};
+      this.disabled=true;
+      var button=this;
+      save(v,patch).then(function(ok){button.disabled=false;if(ok===true)say("Applied "+title+".")})
+    }},["Apply style"]):null;
+    grid.appendChild(h("div",{class:"director-version"},[
+      h("small",{text:i===0?"01  /  Recommended":"0"+(i+1)+"  /  Alternative"}),
+      h("b",{text:String(title)}),
+      h("p",{class:"meta",text:""}),
+      preview||apply?h("div",{class:"actions"},[preview,apply]):null
+    ]));
+  });
+  function show(n){
+    state.axis=n;
+    Array.from(tabs.children).forEach(function(btn,j){btn.setAttribute("aria-pressed",String(j===n))});
+    plans.filter(Boolean).forEach(function(d,j){grid.children[j].querySelector("p").textContent=rows[n]&&rows[n][1](d)||"Not specified"});
+  }
+  rows.forEach(function(row,n){tabs.appendChild(h("button",{type:"button",onclick:function(){show(n)}},[row[0]]))});
+  show(state.axis);
+  return panel;
+}
 var SECS={cut:"The cut",color:"Color",style:"Style",hook:"Hook effect",word:"Big word",visuals:"Visuals",cover:"Cover",stories:"Stories",caption:"Caption"};
 var BASE_WHAT={full:"You full frame with punch-ins, pop-up graphics beside your face and captions low.",split:"Graphics or proof on top, your face on the bottom, captions on the seam.",raw:"Hook banner, a clean tight cut and captions. Little or no other motion."};
 function layName(id){var n="";layouts().forEach(function(l){if(l[0]===id)n=l[1]});return n||id}
@@ -2161,6 +2209,7 @@ var stageText=v.directorStatus==="analyzing"&&Date.now()-Date.parse(v.updatedAt)
       h("p",{class:"para",text:"This draft uses "+String(v.draft.styleName||"your normal style")+(v.draft.fxName?" with the "+String(v.draft.fxName)+" hook":"")+". Swap the color, style or hook effect below, pin notes under the video, then tap Redo the draft. Happy with it? Tap Looks good and the Editor makes your three versions."})]):null,
     (v.stage==="dropped"&&v.source!=="personal"&&!ex)?seg("Show me a draft first",[["on","Yes, draft first"],["off","No, go straight to 3 versions"]],v.draftFirst?"on":"off",function(c){save(v,{draftFirst:c==="on"})},false):null,
     followSection(v),
+    comparison(v,ex),
     suggestSection(v,ex),
     checkSection(v,ex),
     colorSection(v,ex),
@@ -2190,9 +2239,8 @@ var stageText=v.directorStatus==="analyzing"&&Date.now()-Date.parse(v.updatedAt)
   if(body){
     var more=h("details",{class:"studio-more"},[h("summary",{text:"Edit settings and notes"})]);
     Array.prototype.slice.call(body.children).forEach(function(node){
-      var primary=node.classList.contains("director-retry")||node.classList.contains("statusbox")||node.classList.contains("actions")||node.classList.contains("vars")||node.classList.contains("player")||!!node.querySelector(".player")||!!node.querySelector('input[type="file"]');
-      var compare=node.querySelector(".director-treatments");
-      if(compare)body.insertBefore(compare,node);
+      var primary=node.classList.contains("director-treatments")||node.classList.contains("director-retry")||node.classList.contains("statusbox")||node.classList.contains("actions")||node.classList.contains("vars")||node.classList.contains("player")||!!node.querySelector(".player")||!!node.querySelector('input[type="file"]');
+
       if(!primary){if(node.querySelector(".addnote")&&(xIn.value||tIn.value))more.open=true;more.appendChild(node)}
     });
     if(more.children.length>1){var actionsNode=body.querySelector(":scope > .actions");if(actionsNode)body.insertBefore(more,actionsNode);else body.appendChild(more)}
@@ -3062,5 +3110,22 @@ main .views button b{top:0;right:0;max-width:30px;overflow:hidden}
 #st-body .st-grp[open]{padding-bottom:12px}
 @media(max-width:365px){#dash .pipe span{font-size:11px}}
 </style>
-</body>
+<style>
+#sec-videos #list{grid-template-columns:minmax(0,1fr)}
+#sec-videos #list>.card{width:100%;max-width:100%;min-width:0}
+.director-treatments .director-versions{grid-template-columns:minmax(0,1fr)}
+@media(min-width:760px){#sec-videos #list{grid-template-columns:repeat(2,minmax(0,1fr))}.director-treatments .director-versions{grid-template-columns:repeat(3,minmax(0,1fr))}}
+.director-treatments .compare-tabs{display:flex;flex-wrap:wrap;gap:3px;border-bottom:1px solid var(--line)}
+.compare-tabs button{flex:1;min-height:44px;border:none;background:none;font-size:12px;padding:0 4px;color:var(--muted)}
+.compare-tabs [aria-pressed=true]{box-shadow:inset 0 -2px var(--gold);color:var(--gold);font-weight:700}
+.director-treatments .director-version{min-width:0;overflow-wrap:anywhere;display:flex;flex-direction:column;gap:5px;border-left-color:var(--line)}
+.director-version:first-child{border-left-color:var(--gold)}
+.director-version small{color:var(--gold);font-size:10px;text-transform:uppercase;letter-spacing:.09em}
+.director-version b{font-size:15px}
+.director-version .actions{margin-top:auto;padding-top:5px}
+.director-version .actions .btn{padding:8px;font-size:13px}
+.director-treatments .director-versions{align-items:stretch}
+.director-treatments>summary:after{content:"+";float:right;color:var(--gold)}
+.director-treatments[open]>summary:after{content:"−"}
+</style></body>
 </html>
