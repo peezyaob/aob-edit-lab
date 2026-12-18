@@ -601,6 +601,13 @@ div.player{display:flex;align-items:center;justify-content:center;background:var
     <button class="btn" type="submit" id="up-btn">Get my AI picks</button>
     <p class="para" id="up-say" role="status"></p>
   </form>
+  <details class="box" id="shot-timeline"><summary>Build a shot list</summary>
+    <p class="meta">Arrange local clips, trim each shot and set its volume. Export the list for the Studio assembly tool.</p>
+    <label class="field">Add clips<input type="file" id="shot-files" accept="video/*" multiple></label>
+    <ol id="shot-list"></ol>
+    <button type="button" class="btn ghost" id="shot-save" disabled>Export shot list</button>
+    <p role="status" class="meta" id="shot-status"></p>
+  </details>
   <div class="field" style="margin-top:14px;border-top:1px solid var(--line);padding-top:12px">
     <p><b>Where the full video goes.</b> To get a clip edited, upload the file in your Drop Box. If you made a card in the Lab first, type its code (like LAB 7K2P) in the Drop Box note so the Editor uses your choices.</p>
     <a class="btn link" id="up-drop" rel="noopener" target="_blank" href="https://fdcaugbezpkwortcfeph.supabase.co/functions/v1/content-engine?a=drop&s=7bdcc8b5f5dbed815f66d44b480d3d5c">Open the Drop Box to upload a video</a>
@@ -888,6 +895,85 @@ document.getElementById("up-file").addEventListener("change",function(){
     title.dataset.fromFile=title.value;
   }
 });
+(function localShotTimeline(){
+  var picker=document.getElementById("shot-files"),rows=document.getElementById("shot-list");
+  var status=document.getElementById("shot-status"),save=document.getElementById("shot-save");
+  var shots=[],busy=false;
+  function draw(){
+    rows.replaceChildren();
+    save.disabled=busy||!shots.length;
+    shots.forEach(function(shot,index){
+      var row=document.createElement("li"),title=document.createElement("strong");
+      row.className="field";title.textContent=(index+1)+". "+shot.file;row.append(title);
+      function field(label,key,max){
+        var wrap=document.createElement("label"),input=document.createElement("input");
+        wrap.textContent=label;input.type="number";input.min="0";input.max=String(max);
+        input.step="any";input.value=shot[key];input.required=true;
+        input.oninput=function(){shot[key]=input.valueAsNumber;status.textContent=""};
+        wrap.append(input);row.append(wrap);
+      }
+      field("Start (seconds)","start",shot.duration);
+      field("End (seconds)","end",shot.duration);
+      field("Audio gain (1 = original)","gain",2);
+      function action(label,disabled,fn){
+        var b=document.createElement("button");b.type="button";b.className="btn ghost";
+        b.textContent=label;b.disabled=disabled||busy;b.onclick=fn;row.append(b);
+      }
+      function move(to){shots.splice(index,1);shots.splice(to,0,shot);draw()}
+      action("Move up",index===0,function(){move(index-1)});
+      action("Move down",index===shots.length-1,function(){move(index+1)});
+      action("Remove shot",false,function(){shots.splice(index,1);draw()});
+      rows.append(row);
+    });
+  }
+  function duration(file){
+    return new Promise(function(resolve,reject){
+      var video=document.createElement("video"),url=URL.createObjectURL(file);
+      var timer=setTimeout(function(){finish(false)},15000);
+      function finish(ok){
+        var seconds=video.duration;
+        clearTimeout(timer);video.onloadedmetadata=null;video.onerror=null;
+        video.removeAttribute("src");video.load();URL.revokeObjectURL(url);
+        if(ok&&Number.isFinite(seconds)&&seconds>0)resolve(seconds);
+        else reject(new Error("Could not read "+file.name));
+      }
+      video.onloadedmetadata=function(){finish(video.videoWidth>0)};
+      video.onerror=function(){finish(false)};video.preload="metadata";video.src=url;
+    });
+  }
+  picker.onchange=async function(){
+    var files=Array.from(picker.files);picker.value="";
+    if(shots.length+files.length>32){status.textContent="Choose up to 32 shots.";return}
+    busy=true;picker.disabled=true;draw();
+    try{
+      var additions=[];
+      for(var file of files){
+        var match=shots.concat(additions).find(function(s){return s.file===file.name});
+        if(match&&(match.size!==file.size||match.modified!==file.lastModified))
+          throw new Error("Give different clips distinct filenames before adding them.");
+        var length=await duration(file);
+        additions.push({file:file.name,size:file.size,modified:file.lastModified,start:0,end:length,duration:length,gain:1});
+      }
+      shots.push.apply(shots,additions);status.textContent=shots.length+" shots in sequence.";
+    }catch(err){status.textContent=err.message}
+    finally{busy=false;picker.disabled=false;draw()}
+  };
+  save.onclick=function(){
+    var total=0;
+    for(var shot of shots){
+      if(!(shot.start>=0&&shot.end<=shot.duration&&shot.end-shot.start>=1/30&&shot.gain>=0&&shot.gain<=2)){
+        status.textContent="Check the trim and gain for "+shot.file+".";return;
+      }
+      total+=shot.end-shot.start;
+    }
+    if(total>600){status.textContent="Trim the sequence to ten minutes or less.";return}
+    var manifest=shots.map(function(s){return {file:s.file,start:s.start,end:s.end,gain:s.gain}});
+    var blob=new Blob([JSON.stringify(manifest,null,2)],{type:"application/json"});
+    var url=URL.createObjectURL(blob),link=document.createElement("a");
+    link.href=url;link.download="shots.json";link.click();setTimeout(function(){URL.revokeObjectURL(url)},30000);
+    status.textContent="Shot list exported. Keep it with the original files.";
+  };
+})();
 function upGo(e){e.preventDefault();var out=$("up-say"),btn=$("up-btn"),title=$("up-title").value.trim(),sid=$("up-script").value,vid=$("up-video").value;if(upBusy)return;
   function tell(t){out.textContent=t;try{out.scrollIntoView({block:"nearest"})}catch(x){}}
   var sc=scripts.filter(function(x){return x.id===sid})[0]||null,tv=videos.filter(function(x){return x.id===vid})[0]||null;
