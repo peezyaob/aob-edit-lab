@@ -967,15 +967,17 @@ cuts._example={lines:[
 var $=function(id){return document.getElementById(id)};
 var directorFetchAt={},directorFetchBusy={},directorSignedAt={};
 var sourcePreviewUrl={},sourcePreviewAt={},sourcePreviewBusy={},sourcePreviewError={};
-function refreshDirectorRenders(v){
+function refreshDirectorRenders(v,manual){
   if(!window.labDirectorRenders||!v||!v.upload||!v.upload.id||!v.directorPlan)return;
   var id=String(v.upload.id),now=Date.now();
-  if(directorFetchBusy[id]||now-(directorFetchAt[id]||0)<12000)return;
+  if(directorFetchBusy[id]){if(manual)say("Already checking playback links.");return}
+  if(!manual&&now-(directorFetchAt[id]||0)<12000)return;
   directorFetchBusy[id]=true;directorFetchAt[id]=now;
   window.labDirectorRenders(id).then(function(data){
+    if(!v.upload||String(v.upload.id)!==id)return;
     var old=Array.isArray(v.directorRenders)?v.directorRenders:[],oldBy={};
     old.forEach(function(x){if(x&&x.id)oldBy[x.id]=x});
-    var signedFresh=now-(directorSignedAt[id]||0)>50*60*1000;
+    var signedFresh=manual||now-(directorSignedAt[id]||0)>50*60*1000;
     var next=(Array.isArray(data.renders)?data.renders:[]).map(function(x){
       var prior=oldBy[x.id]||{};
       if(x.status==="completed"&&prior.output_url&&!signedFresh)x.output_url=prior.output_url;
@@ -983,8 +985,13 @@ function refreshDirectorRenders(v){
     });
     if(next.some(function(x){return x.status==="completed"&&x.output_url})&&signedFresh)directorSignedAt[id]=now;
     var signature=function(a){return JSON.stringify((a||[]).map(function(x){return [x.id,x.status,x.version_name,x.error,x.output_url||null]}))};
-    if(signature(old)!==signature(next)){v.directorRenders=next;render(false)}
-  }).catch(function(e){console.warn("Director render status unavailable",e)}).then(function(){directorFetchBusy[id]=false},function(){directorFetchBusy[id]=false});
+    if(manual&&!next.length&&old.length){say("No new playback links yet. Try again shortly.");return}
+    if(manual||signature(old)!==signature(next)){
+      v.directorRenders=next;
+      if(manual)say("Playback links checked.");
+      render(false);
+    }
+  }).catch(function(e){if(manual)say("Could not refresh playback. Check your connection and retry.");console.warn("Director render status unavailable",e)}).then(function(){directorFetchBusy[id]=false},function(){directorFetchBusy[id]=false});
 }
 function h(tag,attrs,kids){var e=document.createElement(tag);if(attrs)for(var k in attrs){var v=attrs[k];if(v==null||v===false)continue;if(k==="class")e.className=v;else if(k==="text")e.textContent=v;else if(k.slice(0,2)==="on")e.addEventListener(k.slice(2),v);else e.setAttribute(k,v===true?"":v)}
   (kids||[]).forEach(function(c){if(c)e.appendChild(typeof c==="string"?document.createTextNode(c):c)});return e}
@@ -1048,7 +1055,7 @@ function boardSection(v){var b=boards[v.id];if(!b||!Array.isArray(b.beats)||!b.b
         x.ok===false?h("form",{onsubmit:function(e){e.preventDefault();put(i,{note:noteIn.value.trim()})}},[noteIn,h("button",{class:"btn ghost",type:"submit",disabled:!can},["Save"])]):null])])}))])}
 
 function previewList(v){var out=[],ok=function(x){return typeof x==="string"&&/^[A-Za-z0-9_-]{6,200}$/.test(x)},jobs=Array.isArray(v.directorRenders)?v.directorRenders:[];
-  if(jobs.length){jobs.forEach(function(p,i){if(p&&p.status==="completed"&&isHttps(p.output_url))out.push([p.output_url,String(p.version_name||("Director version "+(i+1))),"AI Director treatment"])});
+  if(jobs.length){jobs.forEach(function(p,i){if(p&&p.status==="completed"&&isHttps(p.output_url))out.push([p.output_url,String(p.version_name||("Director version "+(i+1))),"AI Director treatment",String(p.id||p.version_name||i)])});
     return out}
   if(Array.isArray(v.previews))v.previews.forEach(function(p,i){if(p&&ok(p.id))out.push([p.id,String(p.label||("Version "+(i+1))),String(p.what||"")])});
   else if(ok(v.preview))out.push([v.preview,"Edit",""]);
@@ -1058,34 +1065,55 @@ function okId(x){return typeof x==="string"&&/^[A-Za-z0-9_-]{6,200}$/.test(x)}
 function getPlayer(v,id,poster){var k=v.id+"/"+id;if(!players[k]){var el=h("video",{class:"player",controls:true,playsinline:true,preload:poster?"none":"metadata",poster:poster?blob(poster):null,src:blob(id)});
     el.addEventListener("timeupdate",function(){if(el._btn)el._btn.textContent="Pin a note at "+mmss(el.currentTime)});
     el.addEventListener("pause",function(){if(pending)setTimeout(render,0)});
-    el.addEventListener("error",function(){say("That video would not load. Ask the editor to send it again.")});players[k]=el}
+    el.addEventListener("error",function(){if(el.isConnected)say("Playback failed. Refresh playback if available, or reopen this project.")});players[k]=el}
   return players[k]}
+var reviewDrafts=new Map();
 function reviewSection(v,tIn,xIn){var list=previewList(v),jobs=Array.isArray(v.directorRenders)?v.directorRenders:[],pendingJobs=jobs.filter(function(x){return x&&x.status!=="completed"&&x.status!=="failed"}),failedJobs=jobs.filter(function(x){return x&&x.status==="failed"}),hasSavedSource=!!(v.upload&&v.upload.done&&v.upload.id);if(!list.length&&!v.demoPlayer&&!jobs.length&&!v.directorPlan&&!hasSavedSource)return null;
   var queuedJobs=jobs.filter(function(x){return x&&x.status==="queued"}),renderingJobs=jobs.filter(function(x){return x&&x.status==="rendering"});
-  var ex=isEx(v),i=Math.min(sel[v.id]||0,Math.max(0,list.length-1)),cur=list[i];
-  var sourceUrl=sourcePreviewUrl[v.id],sourceFresh=sourceUrl&&Date.now()-(sourcePreviewAt[v.id]||0)<8*60*1000;
-  if(!list.length&&!sourceFresh&&hasSavedSource&&!ex&&!sourcePreviewBusy[v.id]&&window.labDirectorSource){
-    sourcePreviewBusy[v.id]=true;sourcePreviewError[v.id]="";
-    window.labDirectorSource(v.upload.id).then(function(url){sourcePreviewUrl[v.id]=url;sourcePreviewAt[v.id]=Date.now();sourcePreviewError[v.id]="";render(false)},function(e){sourcePreviewError[v.id]=String(e&&e.message||"The saved original could not be opened.");render(false)}).then(function(){sourcePreviewBusy[v.id]=false});
+  var sourceKey=JSON.stringify([v.id,v.upload&&v.upload.id]);
+  var ex=isEx(v),i=Math.max(0,list.findIndex(function(row){return (row[3]||row[0])===sel[sourceKey]})),cur=list[i];
+  if(cur)sel[sourceKey]=cur[3]||cur[0];
+  var draftKey=JSON.stringify([sourceKey,cur?sel[sourceKey]:null]);
+  var draft=reviewDrafts.get(draftKey);
+  if(draft&&(v.notes||[]).some(function(n){return n.t===parseTime(draft.time)&&n.text===draft.text.trim()})){reviewDrafts.delete(draftKey);draft=null}
+  if(draft){
+    tIn.value=draft.time;xIn.value=draft.text;
   }
-  if(sourceUrl&&!sourceFresh){delete sourcePreviewUrl[v.id];sourceUrl=null}
+  function remember(){
+    if(!tIn.value&&!xIn.value)reviewDrafts.delete(draftKey);
+    else reviewDrafts.set(draftKey,{time:tIn.value,text:xIn.value});
+  }
+  tIn.addEventListener("input",remember);xIn.addEventListener("input",remember);
+  var sourceUrl=sourcePreviewUrl[sourceKey],sourceFresh=sourceUrl&&Date.now()-(sourcePreviewAt[sourceKey]||0)<8*60*1000;
+  if(!list.length&&!sourceFresh&&!sourcePreviewError[sourceKey]&&hasSavedSource&&!ex&&!sourcePreviewBusy[sourceKey]&&window.labDirectorSource){
+    sourcePreviewBusy[sourceKey]=true;sourcePreviewError[sourceKey]="";
+    window.labDirectorSource(v.upload.id).then(function(url){sourcePreviewUrl[sourceKey]=url;sourcePreviewAt[sourceKey]=Date.now();sourcePreviewError[sourceKey]="";render(false)},function(e){sourcePreviewError[sourceKey]=String(e&&e.message||"The saved original could not be opened.");render(false)}).then(function(){sourcePreviewBusy[sourceKey]=false});
+  }
+  if(sourceUrl&&!sourceFresh){delete sourcePreviewUrl[sourceKey];sourceUrl=null}
   var vid=cur?getPlayer(v,cur[0]):(!list.length&&sourceFresh?getPlayer(v,sourceUrl):null);
-  var pin=h("button",{class:"btn ghost",type:"button",disabled:!vid,onclick:function(){vid.pause();tIn.value=mmss(vid.currentTime);xIn.focus()}},["Pin a note at "+mmss(vid?vid.currentTime:0)]);
+  var pin=h("button",{class:"btn ghost",type:"button",disabled:!vid||ex,onclick:function(){vid.pause();tIn.value=mmss(vid.currentTime);remember();var tools=xIn.closest("details");if(tools)tools.open=true;xIn.focus()}},["Pin a note at "+mmss(vid?vid.currentTime:0)]);
   if(vid)vid._btn=pin;
-  return {vid:vid,el:h("div",{class:"field"},[
+  var canRefresh=hasSavedSource&&!ex&&(list.length?jobs.length&&window.labDirectorRenders&&v.directorPlan:window.labDirectorSource);
+  var refresh=canRefresh?h("button",{class:"btn ghost",type:"button",onclick:function(){
+    this.focus();
+    if(vid){vid.pause();if(vid.error)delete players[v.id+"/"+(cur?cur[0]:sourceUrl)]}
+    if(list.length){refreshDirectorRenders(v,true);return}
+    delete sourcePreviewUrl[sourceKey];delete sourcePreviewError[sourceKey];render(true)
+  }},["Refresh playback"]):null;
+  return {vid:vid,draftKey:draftKey,el:h("div",{class:"field"},[
     h("span",{class:"label",text:list.length?"Watch the edit":sourceFresh?"Watch your uploaded clip":"Your uploaded clip"}),
     directorAudioSection(v),
     !list.length&&sourceFresh?h("p",{class:"meta",text:"Original upload"}):null,
-    !list.length&&sourcePreviewBusy[v.id]?h("p",{class:"meta",text:"Opening your saved original clip…"}):null,
-    !list.length&&sourcePreviewError[v.id]?h("p",{class:"meta",text:"The upload is still saved. Preview could not load: "+sourcePreviewError[v.id]}):null,
+    !list.length&&sourcePreviewBusy[sourceKey]?h("p",{class:"meta",text:"Opening your saved original clip…"}):null,
+    !list.length&&sourcePreviewError[sourceKey]?h("p",{class:"meta",text:"The upload is still saved. Preview could not load: "+sourcePreviewError[sourceKey]}):null,
     jobs.length?h("p",{class:"meta",text:list.length+" of 3 Director versions ready"+(queuedJobs.length?" · "+queuedJobs.length+" queued":"")+(renderingJobs.length?" · "+renderingJobs.length+" rendering":"")+(failedJobs.length?" · "+failedJobs.length+" failed":"")}):v.directorPlan?h("p",{class:"meta",text:"AI Director picked your treatments. Waiting for the render jobs to appear."}):null,
     failedJobs.length?h("p",{class:"meta",text:failedJobs.map(function(x){return String(x.version_name||"Version")+" failed"+(x.error?": "+String(x.error):"")}).join(" · ")}):null,
     !list.length&&!pendingJobs.length&&jobs.length?h("p",{class:"meta",text:"No playable Director output is available yet. Check the render status above."}):null,
-    list.length>1?h("div",{class:"seg",role:"group","aria-label":"Version"},list.map(function(p,n){return h("button",{type:"button","aria-pressed":String(n===i),onclick:function(){if(vid)vid.pause();sel[v.id]=n;render(true)}},[p[1]])})):null,
+    list.length>1?h("div",{class:"seg",role:"group","aria-label":"Version"},list.map(function(p,n){return h("button",{type:"button","aria-pressed":String(n===i),onclick:function(){if(vid)vid.pause();sel[sourceKey]=p[3]||p[0];render(true)}},[p[1]])})):null,
     cur&&cur[2]?h("p",{class:"meta",text:cur[2]}):null,
-    h("div",{class:"szw"},[vid||h("div",{class:"player",text:sourcePreviewBusy[v.id]?"Opening your saved clip…":sourcePreviewError[v.id]?"Your saved clip is still stored. Preview unavailable.":"Your video preview will appear here."}),open["sz-"+v.id]?h("div",{class:"sz","aria-hidden":"true"},[h("i",{class:"t"}),h("i",{class:"b"}),h("i",{class:"r"})]):null]),
+    h("div",{class:"szw"},[vid||h("div",{class:"player",text:sourcePreviewBusy[sourceKey]?"Opening your saved clip…":sourcePreviewError[sourceKey]?"Your saved clip is still stored. Preview unavailable.":"Your video preview will appear here."}),open["sz-"+v.id]?h("div",{class:"sz","aria-hidden":"true"},[h("i",{class:"t"}),h("i",{class:"b"}),h("i",{class:"r"})]):null]),
     open["sz-"+v.id]?h("p",{class:"meta",text:"Red areas are where Instagram puts its own buttons and labels. Text and graphics should stay out of them."}):null,
-    pin,
+    h("div",{class:"actions review-actions"},[pin,refresh]),
     h("button",{class:"btn ghost",type:"button","aria-pressed":String(!!open["sz-"+v.id]),onclick:function(){open["sz-"+v.id]=!open["sz-"+v.id];render(true)}},[open["sz-"+v.id]?"Hide the safe zone":"Show the safe zone"]),
     list.length>1&&v.stage==="review"?h("button",{class:"btn"+(v.pickedVersion===cur[1]?"":" ghost"),type:"button",onclick:function(){save(v,{pickedVersion:cur[1]})}},[v.pickedVersion===cur[1]?"You picked "+cur[1]:"Go with "+cur[1]]):null])}}
 
@@ -2093,7 +2121,7 @@ function statusBox(v){if(isEx(v))return null;var e=edState(),notes=Array.isArray
 function card(v){var ex=isEx(v),you=needsYou(v),si=stageIndex(v.stage),notes=Array.isArray(v.notes)?v.notes:[];
   var meta=[KIND[v.kind]||"Video"];if(v.lengthSec)meta.push(mmss(v.lengthSec));if(v.source==="personal")meta.push("Personal, never posted");
   var pill=v.stage==="posted"?h("span",{class:"pill done",text:"Posted"}):you?h("span",{class:"pill you",text:"Your move"}):v.stage==="dropped"&&!v.engineId?h("span",{class:"pill",text:v.directorStatus==="analyzing"?"AI Director working":v.upload&&v.upload.done?"Awaiting Editor":"Awaiting clip"}):h("span",{class:"pill",text:"Editor working"});
-var stageText=needsDirectorRetry(v)?"Retry needed":v.directorStatus==="ready"&&v.stage==="dropped"?"AI Director ready":v.stage==="review"&&v.turn==="you"&&!previewList(v).length?"Preparing draft":STAGES[si][1];
+var stageText=v.directorStatus==="analyzing"&&Date.now()-Date.parse(v.updatedAt)<180000?"Analyzing":needsDirectorRetry(v)?"Retry needed":v.directorStatus==="ready"&&v.stage==="dropped"?"AI Director ready":v.stage==="review"&&v.turn==="you"&&!previewList(v).length?"Preparing draft":STAGES[si][1];
   var head=h("button",{class:"head",type:"button","aria-expanded":String(isOpen(v)),onclick:function(){open[v.id]=!isOpen(v);render(true)}},[
     h("div",{class:"row"},[pill,h("span",{class:"pill",text:stageText}),ex?h("span",{class:"pill ex",text:"Example"}):null]),
     h("span",{class:"title",text:v.title||"Untitled video"}),
@@ -2165,7 +2193,7 @@ var stageText=needsDirectorRetry(v)?"Retry needed":v.directorStatus==="ready"&&v
       var primary=node.classList.contains("director-retry")||node.classList.contains("statusbox")||node.classList.contains("actions")||node.classList.contains("vars")||node.classList.contains("player")||!!node.querySelector(".player")||!!node.querySelector('input[type="file"]');
       var compare=node.querySelector(".director-treatments");
       if(compare)body.insertBefore(compare,node);
-      if(!primary)more.appendChild(node);
+      if(!primary){if(node.querySelector(".addnote")&&(xIn.value||tIn.value))more.open=true;more.appendChild(node)}
     });
     if(more.children.length>1){var actionsNode=body.querySelector(":scope > .actions");if(actionsNode)body.insertBefore(more,actionsNode);else body.appendChild(more)}
   }
