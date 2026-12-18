@@ -1,0 +1,1356 @@
+{
+  "generatedAt": "2026-12-18T23:06:49.003Z",
+  "sources": [
+    "index.html catalogs (HOOKFX, VIS, COLORS, BASE_LAYOUTS)",
+    "peezyaob/aob-dispute scripts/render_director_jobs.py"
+  ],
+  "statusKey": {
+    "working": "has a real execution path in the renderer",
+    "approximate": "renders, but simpler than the name promises",
+    "catalog-only": "offered in the page/Director but the renderer ignores it",
+    "unavailable": "no execution path; must not be shown as ready"
+  },
+  "counts": {
+    "working": 19,
+    "approximate": 23,
+    "catalog-only": 5,
+    "unavailable": 9
+  },
+  "tools": [
+    {
+      "supportedContent": [
+        "talking-head",
+        "educational"
+      ],
+      "provider": "native-ffmpeg",
+      "authStatus": "not-required",
+      "estCostUsd": 0,
+      "external": false,
+      "preview": "render-job MP4 (signed URL)",
+      "render": "director-renderer.yml → scripts/render_director_jobs.py (GitHub Actions, peezyaob/aob-dispute)",
+      "fallback": "render without this element",
+      "qc": "none (no automated check of the rendered file yet)",
+      "id": "hookfx.bar",
+      "name": "Highlight bar",
+      "category": "hook-effect",
+      "description": "Small italic line, big caps, and a color bar wipes in behind the key line.",
+      "status": "working",
+      "notes": "",
+      "inputs": [
+        "hook text"
+      ],
+      "params": [
+        "hookFx id"
+      ]
+    },
+    {
+      "supportedContent": [
+        "talking-head",
+        "educational"
+      ],
+      "provider": "native-ffmpeg",
+      "authStatus": "not-required",
+      "estCostUsd": 0,
+      "external": false,
+      "preview": "render-job MP4 (signed URL)",
+      "render": "director-renderer.yml → scripts/render_director_jobs.py (GitHub Actions, peezyaob/aob-dispute)",
+      "fallback": "render without this element",
+      "qc": "none (no automated check of the rendered file yet)",
+      "id": "hookfx.behind",
+      "name": "Behind the head",
+      "category": "hook-effect",
+      "description": "A giant word sits behind your head.",
+      "status": "approximate",
+      "notes": "Big translucent word placed high on frame; no subject segmentation, so it does not actually sit behind the head.",
+      "inputs": [
+        "hook text"
+      ],
+      "params": [
+        "hookFx id"
+      ]
+    },
+    {
+      "supportedContent": [
+        "talking-head",
+        "educational"
+      ],
+      "provider": "native-ffmpeg",
+      "authStatus": "not-required",
+      "estCostUsd": 0,
+      "external": false,
+      "preview": "render-job MP4 (signed URL)",
+      "render": "director-renderer.yml → scripts/render_director_jobs.py (GitHub Actions, peezyaob/aob-dispute)",
+      "fallback": "render without this element",
+      "qc": "none (no automated check of the rendered file yet)",
+      "id": "hookfx.slam",
+      "name": "Big word slam",
+      "category": "hook-effect",
+      "description": "The hook lands one huge word at a time.",
+      "status": "working",
+      "notes": "",
+      "inputs": [
+        "hook text"
+      ],
+      "params": [
+        "hookFx id"
+      ]
+    },
+    {
+      "supportedContent": [
+        "talking-head",
+        "educational"
+      ],
+      "provider": "native-ffmpeg",
+      "authStatus": "not-required",
+      "estCostUsd": 0,
+      "external": false,
+      "preview": "render-job MP4 (signed URL)",
+      "render": "director-renderer.yml → scripts/render_director_jobs.py (GitHub Actions, peezyaob/aob-dispute)",
+      "fallback": "render without this element",
+      "qc": "none (no automated check of the rendered file yet)",
+      "id": "hookfx.burst",
+      "name": "Fast burst",
+      "category": "hook-effect",
+      "description": "Five flash cuts, then the title lands on you.",
+      "status": "working",
+      "notes": "",
+      "inputs": [
+        "hook text"
+      ],
+      "params": [
+        "hookFx id"
+      ]
+    },
+    {
+      "supportedContent": [
+        "talking-head",
+        "educational"
+      ],
+      "provider": "native-ffmpeg",
+      "authStatus": "not-required",
+      "estCostUsd": 0,
+      "external": false,
+      "preview": "render-job MP4 (signed URL)",
+      "render": "director-renderer.yml → scripts/render_director_jobs.py (GitHub Actions, peezyaob/aob-dispute)",
+      "fallback": "render without this element",
+      "qc": "none (no automated check of the rendered file yet)",
+      "id": "hookfx.card",
+      "name": "Proof card",
+      "category": "hook-effect",
+      "description": "A card pops in beside your head.",
+      "status": "working",
+      "notes": "",
+      "inputs": [
+        "hook text"
+      ],
+      "params": [
+        "hookFx id"
+      ]
+    },
+    {
+      "supportedContent": [
+        "talking-head",
+        "educational"
+      ],
+      "provider": "native-ffmpeg",
+      "authStatus": "not-required",
+      "estCostUsd": 0,
+      "external": false,
+      "preview": "render-job MP4 (signed URL)",
+      "render": "director-renderer.yml → scripts/render_director_jobs.py (GitHub Actions, peezyaob/aob-dispute)",
+      "fallback": "render without this element",
+      "qc": "none (no automated check of the rendered file yet)",
+      "id": "hookfx.doodle",
+      "name": "Handwritten arrow",
+      "category": "hook-effect",
+      "description": "A handwritten note and arrow draw on.",
+      "status": "approximate",
+      "notes": "Drawn as text/box shapes, not a hand-drawn stroke animation.",
+      "inputs": [
+        "hook text"
+      ],
+      "params": [
+        "hookFx id"
+      ]
+    },
+    {
+      "supportedContent": [
+        "talking-head",
+        "educational"
+      ],
+      "provider": "native-ffmpeg",
+      "authStatus": "not-required",
+      "estCostUsd": 0,
+      "external": false,
+      "preview": "render-job MP4 (signed URL)",
+      "render": "director-renderer.yml → scripts/render_director_jobs.py (GitHub Actions, peezyaob/aob-dispute)",
+      "fallback": "render without this element",
+      "qc": "none (no automated check of the rendered file yet)",
+      "id": "hookfx.replay",
+      "name": "Replay card",
+      "category": "hook-effect",
+      "description": "Opens on a card of the payoff moment, then cuts to you.",
+      "status": "working",
+      "notes": "",
+      "inputs": [
+        "hook text"
+      ],
+      "params": [
+        "hookFx id"
+      ]
+    },
+    {
+      "supportedContent": [
+        "talking-head",
+        "educational"
+      ],
+      "provider": "native-ffmpeg",
+      "authStatus": "not-required",
+      "estCostUsd": 0,
+      "external": false,
+      "preview": "render-job MP4 (signed URL)",
+      "render": "director-renderer.yml → scripts/render_director_jobs.py (GitHub Actions, peezyaob/aob-dispute)",
+      "fallback": "render without this element",
+      "qc": "none (no automated check of the rendered file yet)",
+      "id": "hookfx.zoom",
+      "name": "Zoom through",
+      "category": "hook-effect",
+      "description": "The camera punches through a word and lands on your face.",
+      "status": "approximate",
+      "notes": "Text-and-scale move; no tracked punch-through.",
+      "inputs": [
+        "hook text"
+      ],
+      "params": [
+        "hookFx id"
+      ]
+    },
+    {
+      "supportedContent": [
+        "talking-head",
+        "educational"
+      ],
+      "provider": "native-ffmpeg",
+      "authStatus": "not-required",
+      "estCostUsd": 0,
+      "external": false,
+      "preview": "render-job MP4 (signed URL)",
+      "render": "director-renderer.yml → scripts/render_director_jobs.py (GitHub Actions, peezyaob/aob-dispute)",
+      "fallback": "render without this element",
+      "qc": "none (no automated check of the rendered file yet)",
+      "id": "hookfx.split",
+      "name": "Before and after",
+      "category": "hook-effect",
+      "description": "The screen splits: the wrong way and the right way.",
+      "status": "working",
+      "notes": "",
+      "inputs": [
+        "hook text"
+      ],
+      "params": [
+        "hookFx id"
+      ]
+    },
+    {
+      "supportedContent": [
+        "talking-head",
+        "educational"
+      ],
+      "provider": "native-ffmpeg",
+      "authStatus": "not-required",
+      "estCostUsd": 0,
+      "external": false,
+      "preview": "render-job MP4 (signed URL)",
+      "render": "director-renderer.yml → scripts/render_director_jobs.py (GitHub Actions, peezyaob/aob-dispute)",
+      "fallback": "render without this element",
+      "qc": "none (no automated check of the rendered file yet)",
+      "id": "hookfx.count",
+      "name": "Countdown",
+      "category": "hook-effect",
+      "description": "A big number counts beside you as you say the hook.",
+      "status": "working",
+      "notes": "",
+      "inputs": [
+        "hook text"
+      ],
+      "params": [
+        "hookFx id"
+      ]
+    },
+    {
+      "supportedContent": [
+        "talking-head",
+        "educational"
+      ],
+      "provider": "native-ffmpeg",
+      "authStatus": "not-required",
+      "estCostUsd": 0,
+      "external": false,
+      "preview": "render-job MP4 (signed URL)",
+      "render": "director-renderer.yml → scripts/render_director_jobs.py (GitHub Actions, peezyaob/aob-dispute)",
+      "fallback": "render without this element",
+      "qc": "none (no automated check of the rendered file yet)",
+      "id": "hookfx.typeswap",
+      "name": "Type swap",
+      "category": "hook-effect",
+      "description": "Your hook stays put but its lettering changes look on every beat.",
+      "status": "working",
+      "notes": "",
+      "inputs": [
+        "hook text"
+      ],
+      "params": [
+        "hookFx id"
+      ]
+    },
+    {
+      "supportedContent": [
+        "talking-head",
+        "educational"
+      ],
+      "provider": "native-ffmpeg",
+      "authStatus": "not-required",
+      "estCostUsd": 0,
+      "external": false,
+      "preview": "render-job MP4 (signed URL)",
+      "render": "director-renderer.yml → scripts/render_director_jobs.py (GitHub Actions, peezyaob/aob-dispute)",
+      "fallback": "render without this element",
+      "qc": "none (no automated check of the rendered file yet)",
+      "id": "hookfx.stamp",
+      "name": "Stamp slam",
+      "category": "hook-effect",
+      "description": "A big rubber stamp like DENIED slams onto the screen on your key word.",
+      "status": "working",
+      "notes": "",
+      "inputs": [
+        "hook text"
+      ],
+      "params": [
+        "hookFx id"
+      ]
+    },
+    {
+      "supportedContent": [
+        "talking-head",
+        "educational"
+      ],
+      "provider": "native-ffmpeg",
+      "authStatus": "not-required",
+      "estCostUsd": 0,
+      "external": false,
+      "preview": "render-job MP4 (signed URL)",
+      "render": "director-renderer.yml → scripts/render_director_jobs.py (GitHub Actions, peezyaob/aob-dispute)",
+      "fallback": "render without this element",
+      "qc": "none (no automated check of the rendered file yet)",
+      "id": "visual.pinned",
+      "name": "Pinned notes",
+      "category": "visual",
+      "group": "Behind you",
+      "description": "Paper notes pin up on the wall around you, one at a time.",
+      "status": "approximate",
+      "notes": "Rendered as ffmpeg boxes/text; not a designed motion graphic.",
+      "inputs": [
+        "hook text or label"
+      ],
+      "params": [
+        "visual id"
+      ]
+    },
+    {
+      "supportedContent": [
+        "talking-head",
+        "educational"
+      ],
+      "provider": "native-ffmpeg",
+      "authStatus": "not-required",
+      "estCostUsd": 0,
+      "external": false,
+      "preview": "render-job MP4 (signed URL)",
+      "render": "director-renderer.yml → scripts/render_director_jobs.py (GitHub Actions, peezyaob/aob-dispute)",
+      "fallback": "render without this element",
+      "qc": "none (no automated check of the rendered file yet)",
+      "id": "visual.window",
+      "name": "Report window",
+      "category": "visual",
+      "group": "Behind you",
+      "description": "A mock app or report window opens behind your head, with a highlight moving across it.",
+      "status": "approximate",
+      "notes": "Rendered as ffmpeg boxes/text; not a designed motion graphic.",
+      "inputs": [
+        "hook text or label"
+      ],
+      "params": [
+        "visual id"
+      ]
+    },
+    {
+      "supportedContent": [
+        "talking-head",
+        "educational"
+      ],
+      "provider": "native-ffmpeg",
+      "authStatus": "not-required",
+      "estCostUsd": 0,
+      "external": false,
+      "preview": "render-job MP4 (signed URL)",
+      "render": "director-renderer.yml → scripts/render_director_jobs.py (GitHub Actions, peezyaob/aob-dispute)",
+      "fallback": "render without this element",
+      "qc": "none (no automated check of the rendered file yet)",
+      "id": "visual.magazine",
+      "name": "Magazine cover",
+      "category": "visual",
+      "group": "Behind you",
+      "description": "A magazine masthead behind you with three teaser lines, like you're on the cover.",
+      "status": "approximate",
+      "notes": "Rendered as ffmpeg boxes/text; not a designed motion graphic.",
+      "inputs": [
+        "hook text or label"
+      ],
+      "params": [
+        "visual id"
+      ]
+    },
+    {
+      "supportedContent": [
+        "talking-head",
+        "educational"
+      ],
+      "provider": "native-ffmpeg",
+      "authStatus": "not-required",
+      "estCostUsd": 0,
+      "external": false,
+      "preview": "render-job MP4 (signed URL)",
+      "render": "director-renderer.yml → scripts/render_director_jobs.py (GitHub Actions, peezyaob/aob-dispute)",
+      "fallback": "render without this element",
+      "qc": "none (no automated check of the rendered file yet)",
+      "id": "visual.checklist",
+      "name": "Checklist card",
+      "category": "visual",
+      "group": "On top",
+      "description": "A short list beside you that ticks off one item at a time.",
+      "status": "approximate",
+      "notes": "Rendered as ffmpeg boxes/text; not a designed motion graphic.",
+      "inputs": [
+        "hook text or label"
+      ],
+      "params": [
+        "visual id"
+      ]
+    },
+    {
+      "supportedContent": [
+        "talking-head",
+        "educational"
+      ],
+      "provider": "native-ffmpeg",
+      "authStatus": "not-required",
+      "estCostUsd": 0,
+      "external": false,
+      "preview": "render-job MP4 (signed URL)",
+      "render": "director-renderer.yml → scripts/render_director_jobs.py (GitHub Actions, peezyaob/aob-dispute)",
+      "fallback": "render without this element",
+      "qc": "none (no automated check of the rendered file yet)",
+      "id": "visual.step",
+      "name": "Step label",
+      "category": "visual",
+      "group": "On top",
+      "description": "A small numbered pill that names the step you're on.",
+      "status": "approximate",
+      "notes": "Rendered as ffmpeg boxes/text; not a designed motion graphic.",
+      "inputs": [
+        "hook text or label"
+      ],
+      "params": [
+        "visual id"
+      ]
+    },
+    {
+      "supportedContent": [
+        "talking-head",
+        "educational"
+      ],
+      "provider": "native-ffmpeg",
+      "authStatus": "not-required",
+      "estCostUsd": 0,
+      "external": false,
+      "preview": "render-job MP4 (signed URL)",
+      "render": "director-renderer.yml → scripts/render_director_jobs.py (GitHub Actions, peezyaob/aob-dispute)",
+      "fallback": "render without this element",
+      "qc": "none (no automated check of the rendered file yet)",
+      "id": "visual.sticky",
+      "name": "Sticky note",
+      "category": "visual",
+      "group": "On top",
+      "description": "One line from the video on a sticky note in the corner.",
+      "status": "approximate",
+      "notes": "Rendered as ffmpeg boxes/text; not a designed motion graphic.",
+      "inputs": [
+        "hook text or label"
+      ],
+      "params": [
+        "visual id"
+      ]
+    },
+    {
+      "supportedContent": [
+        "talking-head",
+        "educational"
+      ],
+      "provider": "native-ffmpeg",
+      "authStatus": "not-required",
+      "estCostUsd": 0,
+      "external": false,
+      "preview": "render-job MP4 (signed URL)",
+      "render": "director-renderer.yml → scripts/render_director_jobs.py (GitHub Actions, peezyaob/aob-dispute)",
+      "fallback": "render without this element",
+      "qc": "none (no automated check of the rendered file yet)",
+      "id": "visual.chat",
+      "name": "Prompt and reply",
+      "category": "visual",
+      "group": "Screen moments",
+      "description": "A chat window types out a real question, then the answers appear.",
+      "status": "approximate",
+      "notes": "Rendered as ffmpeg boxes/text; not a designed motion graphic.",
+      "inputs": [
+        "hook text or label"
+      ],
+      "params": [
+        "visual id"
+      ]
+    },
+    {
+      "supportedContent": [
+        "talking-head",
+        "educational"
+      ],
+      "provider": "native-ffmpeg",
+      "authStatus": "not-required",
+      "estCostUsd": 0,
+      "external": false,
+      "preview": "render-job MP4 (signed URL)",
+      "render": "director-renderer.yml → scripts/render_director_jobs.py (GitHub Actions, peezyaob/aob-dispute)",
+      "fallback": "render without this element",
+      "qc": "none (no automated check of the rendered file yet)",
+      "id": "visual.click",
+      "name": "Click-through",
+      "category": "visual",
+      "group": "Screen moments",
+      "description": "A small browser page loads, the cursor clicks, and it confirms.",
+      "status": "approximate",
+      "notes": "Rendered as ffmpeg boxes/text; not a designed motion graphic.",
+      "inputs": [
+        "hook text or label"
+      ],
+      "params": [
+        "visual id"
+      ]
+    },
+    {
+      "supportedContent": [
+        "talking-head",
+        "educational"
+      ],
+      "provider": "native-ffmpeg",
+      "authStatus": "not-required",
+      "estCostUsd": 0,
+      "external": false,
+      "preview": "render-job MP4 (signed URL)",
+      "render": "director-renderer.yml → scripts/render_director_jobs.py (GitHub Actions, peezyaob/aob-dispute)",
+      "fallback": "render without this element",
+      "qc": "none (no automated check of the rendered file yet)",
+      "id": "visual.walkthrough",
+      "name": "Page walkthrough",
+      "category": "visual",
+      "group": "Screen moments",
+      "description": "A page scrolls and clicks on its own, like a screen recording.",
+      "status": "approximate",
+      "notes": "Rendered as ffmpeg boxes/text; not a designed motion graphic.",
+      "inputs": [
+        "hook text or label"
+      ],
+      "params": [
+        "visual id"
+      ]
+    },
+    {
+      "supportedContent": [
+        "talking-head",
+        "educational"
+      ],
+      "provider": "native-ffmpeg",
+      "authStatus": "not-required",
+      "estCostUsd": 0,
+      "external": false,
+      "preview": "render-job MP4 (signed URL)",
+      "render": "director-renderer.yml → scripts/render_director_jobs.py (GitHub Actions, peezyaob/aob-dispute)",
+      "fallback": "render without this element",
+      "qc": "none (no automated check of the rendered file yet)",
+      "id": "visual.commentbar",
+      "name": "Comment bar",
+      "category": "visual",
+      "group": "Comment to get it",
+      "description": "Your keyword types into a comment box, sends and posts.",
+      "status": "approximate",
+      "notes": "Rendered as ffmpeg boxes/text; not a designed motion graphic.",
+      "inputs": [
+        "hook text or label"
+      ],
+      "params": [
+        "visual id"
+      ]
+    },
+    {
+      "supportedContent": [
+        "talking-head",
+        "educational"
+      ],
+      "provider": "native-ffmpeg",
+      "authStatus": "not-required",
+      "estCostUsd": 0,
+      "external": false,
+      "preview": "render-job MP4 (signed URL)",
+      "render": "director-renderer.yml → scripts/render_director_jobs.py (GitHub Actions, peezyaob/aob-dispute)",
+      "fallback": "render without this element",
+      "qc": "none (no automated check of the rendered file yet)",
+      "id": "visual.commentthread",
+      "name": "Comment thread",
+      "category": "visual",
+      "group": "Comment to get it",
+      "description": "Your caption, a viewer's keyword comment, then your reply.",
+      "status": "catalog-only",
+      "notes": "Listed in the page and offered to the Director; renderer ignores it.",
+      "inputs": [
+        "hook text or label"
+      ],
+      "params": [
+        "visual id"
+      ]
+    },
+    {
+      "supportedContent": [
+        "talking-head",
+        "educational"
+      ],
+      "provider": "native-ffmpeg",
+      "authStatus": "not-required",
+      "estCostUsd": 0,
+      "external": false,
+      "preview": "render-job MP4 (signed URL)",
+      "render": "director-renderer.yml → scripts/render_director_jobs.py (GitHub Actions, peezyaob/aob-dispute)",
+      "fallback": "render without this element",
+      "qc": "none (no automated check of the rendered file yet)",
+      "id": "visual.keywordpill",
+      "name": "Keyword pill",
+      "category": "visual",
+      "group": "Comment to get it",
+      "description": "One big pill with your keyword.",
+      "status": "approximate",
+      "notes": "Rendered as ffmpeg boxes/text; not a designed motion graphic.",
+      "inputs": [
+        "hook text or label"
+      ],
+      "params": [
+        "visual id"
+      ]
+    },
+    {
+      "supportedContent": [
+        "talking-head",
+        "educational"
+      ],
+      "provider": "native-ffmpeg",
+      "authStatus": "not-required",
+      "estCostUsd": 0,
+      "external": false,
+      "preview": "render-job MP4 (signed URL)",
+      "render": "director-renderer.yml → scripts/render_director_jobs.py (GitHub Actions, peezyaob/aob-dispute)",
+      "fallback": "render without this element",
+      "qc": "none (no automated check of the rendered file yet)",
+      "id": "visual.email",
+      "name": "Email arrives",
+      "category": "visual",
+      "group": "Delivered",
+      "description": "An email notification lands with your freebie's name and cover.",
+      "status": "catalog-only",
+      "notes": "Listed in the page and offered to the Director; renderer ignores it.",
+      "inputs": [
+        "hook text or label"
+      ],
+      "params": [
+        "visual id"
+      ]
+    },
+    {
+      "supportedContent": [
+        "talking-head",
+        "educational"
+      ],
+      "provider": "native-ffmpeg",
+      "authStatus": "not-required",
+      "estCostUsd": 0,
+      "external": false,
+      "preview": "render-job MP4 (signed URL)",
+      "render": "director-renderer.yml → scripts/render_director_jobs.py (GitHub Actions, peezyaob/aob-dispute)",
+      "fallback": "render without this element",
+      "qc": "none (no automated check of the rendered file yet)",
+      "id": "visual.dm",
+      "name": "DM arrives",
+      "category": "visual",
+      "group": "Delivered",
+      "description": "Typing dots, then your message with the freebie and a link.",
+      "status": "catalog-only",
+      "notes": "Listed in the page and offered to the Director; renderer ignores it.",
+      "inputs": [
+        "hook text or label"
+      ],
+      "params": [
+        "visual id"
+      ]
+    },
+    {
+      "supportedContent": [
+        "talking-head",
+        "educational"
+      ],
+      "provider": "native-ffmpeg",
+      "authStatus": "not-required",
+      "estCostUsd": 0,
+      "external": false,
+      "preview": "render-job MP4 (signed URL)",
+      "render": "director-renderer.yml → scripts/render_director_jobs.py (GitHub Actions, peezyaob/aob-dispute)",
+      "fallback": "render without this element",
+      "qc": "none (no automated check of the rendered file yet)",
+      "id": "visual.inbox",
+      "name": "Inbox fan-out",
+      "category": "visual",
+      "group": "Delivered",
+      "description": "The email lands, then every page of the freebie fans out.",
+      "status": "catalog-only",
+      "notes": "Listed in the page and offered to the Director; renderer ignores it.",
+      "inputs": [
+        "hook text or label"
+      ],
+      "params": [
+        "visual id"
+      ]
+    },
+    {
+      "supportedContent": [
+        "talking-head",
+        "educational"
+      ],
+      "provider": "native-ffmpeg",
+      "authStatus": "not-required",
+      "estCostUsd": 0,
+      "external": false,
+      "preview": "render-job MP4 (signed URL)",
+      "render": "director-renderer.yml → scripts/render_director_jobs.py (GitHub Actions, peezyaob/aob-dispute)",
+      "fallback": "render without this element",
+      "qc": "none (no automated check of the rendered file yet)",
+      "id": "visual.statement",
+      "name": "Statement",
+      "category": "visual",
+      "group": "Full screen",
+      "description": "One big line fills the screen with a marker highlight.",
+      "status": "approximate",
+      "notes": "Rendered as ffmpeg boxes/text; not a designed motion graphic.",
+      "inputs": [
+        "hook text or label"
+      ],
+      "params": [
+        "visual id"
+      ]
+    },
+    {
+      "supportedContent": [
+        "talking-head",
+        "educational"
+      ],
+      "provider": "native-ffmpeg",
+      "authStatus": "not-required",
+      "estCostUsd": 0,
+      "external": false,
+      "preview": "render-job MP4 (signed URL)",
+      "render": "director-renderer.yml → scripts/render_director_jobs.py (GitHub Actions, peezyaob/aob-dispute)",
+      "fallback": "render without this element",
+      "qc": "none (no automated check of the rendered file yet)",
+      "id": "visual.equation",
+      "name": "Equation",
+      "category": "visual",
+      "group": "Full screen",
+      "description": "A plus B equals C, stacked as three blocks.",
+      "status": "approximate",
+      "notes": "Rendered as ffmpeg boxes/text; not a designed motion graphic.",
+      "inputs": [
+        "hook text or label"
+      ],
+      "params": [
+        "visual id"
+      ]
+    },
+    {
+      "supportedContent": [
+        "talking-head",
+        "educational"
+      ],
+      "provider": "native-ffmpeg",
+      "authStatus": "not-required",
+      "estCostUsd": 0,
+      "external": false,
+      "preview": "render-job MP4 (signed URL)",
+      "render": "director-renderer.yml → scripts/render_director_jobs.py (GitHub Actions, peezyaob/aob-dispute)",
+      "fallback": "render without this element",
+      "qc": "none (no automated check of the rendered file yet)",
+      "id": "visual.beforeafter",
+      "name": "Before and after",
+      "category": "visual",
+      "group": "Full screen",
+      "description": "The old way gets crossed out over the new way.",
+      "status": "catalog-only",
+      "notes": "Listed in the page and offered to the Director; renderer ignores it.",
+      "inputs": [
+        "hook text or label"
+      ],
+      "params": [
+        "visual id"
+      ]
+    },
+    {
+      "supportedContent": [
+        "talking-head",
+        "educational"
+      ],
+      "provider": "native-ffmpeg",
+      "authStatus": "not-required",
+      "estCostUsd": 0,
+      "external": false,
+      "preview": "render-job MP4 (signed URL)",
+      "render": "director-renderer.yml → scripts/render_director_jobs.py (GitHub Actions, peezyaob/aob-dispute)",
+      "fallback": "render without this element",
+      "qc": "none (no automated check of the rendered file yet)",
+      "id": "visual.board",
+      "name": "Lesson board",
+      "category": "visual",
+      "group": "Full screen",
+      "description": "A full color board with a step label, a big title and a simple diagram while you keep talking.",
+      "status": "approximate",
+      "notes": "Rendered as ffmpeg boxes/text; not a designed motion graphic.",
+      "inputs": [
+        "hook text or label"
+      ],
+      "params": [
+        "visual id"
+      ]
+    },
+    {
+      "supportedContent": [
+        "talking-head",
+        "educational"
+      ],
+      "provider": "native-ffmpeg",
+      "authStatus": "not-required",
+      "estCostUsd": 0,
+      "external": false,
+      "preview": "render-job MP4 (signed URL)",
+      "render": "director-renderer.yml → scripts/render_director_jobs.py (GitHub Actions, peezyaob/aob-dispute)",
+      "fallback": "render without this element",
+      "qc": "none (no automated check of the rendered file yet)",
+      "id": "visual.papercut",
+      "name": "Paper cut-outs",
+      "category": "visual",
+      "group": "Effects",
+      "description": "You get a white cut-out edge and torn paper pieces land around you.",
+      "status": "approximate",
+      "notes": "Rendered as ffmpeg boxes/text; not a designed motion graphic.",
+      "inputs": [
+        "hook text or label"
+      ],
+      "params": [
+        "visual id"
+      ]
+    },
+    {
+      "supportedContent": [
+        "talking-head",
+        "educational"
+      ],
+      "provider": "native-ffmpeg",
+      "authStatus": "not-required",
+      "estCostUsd": 0,
+      "external": false,
+      "preview": "render-job MP4 (signed URL)",
+      "render": "director-renderer.yml → scripts/render_director_jobs.py (GitHub Actions, peezyaob/aob-dispute)",
+      "fallback": "render without this element",
+      "qc": "none (no automated check of the rendered file yet)",
+      "id": "visual.phonefan",
+      "name": "Phone fan",
+      "category": "visual",
+      "group": "Effects",
+      "description": "Three or four phone screens fan out beside you.",
+      "status": "approximate",
+      "notes": "Rendered as ffmpeg boxes/text; not a designed motion graphic.",
+      "inputs": [
+        "hook text or label"
+      ],
+      "params": [
+        "visual id"
+      ]
+    },
+    {
+      "supportedContent": [
+        "talking-head",
+        "educational"
+      ],
+      "provider": "native-ffmpeg",
+      "authStatus": "not-required",
+      "estCostUsd": 0,
+      "external": false,
+      "preview": "render-job MP4 (signed URL)",
+      "render": "director-renderer.yml → scripts/render_director_jobs.py (GitHub Actions, peezyaob/aob-dispute)",
+      "fallback": "render without this element",
+      "qc": "none (no automated check of the rendered file yet)",
+      "id": "visual.scribble",
+      "name": "Scribble marks",
+      "category": "visual",
+      "group": "Effects",
+      "description": "Hand-drawn circles, underlines and arrows mark what you point at.",
+      "status": "approximate",
+      "notes": "Rendered as ffmpeg boxes/text; not a designed motion graphic.",
+      "inputs": [
+        "hook text or label"
+      ],
+      "params": [
+        "visual id"
+      ]
+    },
+    {
+      "supportedContent": [
+        "talking-head",
+        "educational"
+      ],
+      "provider": "native-ffmpeg",
+      "authStatus": "not-required",
+      "estCostUsd": 0,
+      "external": false,
+      "preview": "render-job MP4 (signed URL)",
+      "render": "director-renderer.yml → scripts/render_director_jobs.py (GitHub Actions, peezyaob/aob-dispute)",
+      "fallback": "render without this element",
+      "qc": "none (no automated check of the rendered file yet)",
+      "id": "visual.chatframe",
+      "name": "Chat frame",
+      "category": "visual",
+      "group": "Effects",
+      "description": "Your video plays inside a chat window, like it was sent in a message.",
+      "status": "approximate",
+      "notes": "Rendered as ffmpeg boxes/text; not a designed motion graphic.",
+      "inputs": [
+        "hook text or label"
+      ],
+      "params": [
+        "visual id"
+      ]
+    },
+    {
+      "supportedContent": [
+        "talking-head",
+        "educational"
+      ],
+      "provider": "native-ffmpeg",
+      "authStatus": "not-required",
+      "estCostUsd": 0,
+      "external": false,
+      "preview": "render-job MP4 (signed URL)",
+      "render": "director-renderer.yml → scripts/render_director_jobs.py (GitHub Actions, peezyaob/aob-dispute)",
+      "fallback": "render without this element",
+      "qc": "none (no automated check of the rendered file yet)",
+      "id": "visual.pullback",
+      "name": "Pullback wall",
+      "category": "visual",
+      "group": "Effects",
+      "description": "The shot pulls back to show every earlier moment as a wall of small screens.",
+      "status": "approximate",
+      "notes": "Rendered as ffmpeg boxes/text; not a designed motion graphic.",
+      "inputs": [
+        "hook text or label"
+      ],
+      "params": [
+        "visual id"
+      ]
+    },
+    {
+      "supportedContent": [
+        "talking-head",
+        "educational"
+      ],
+      "provider": "native-ffmpeg",
+      "authStatus": "not-required",
+      "estCostUsd": 0,
+      "external": false,
+      "preview": "render-job MP4 (signed URL)",
+      "render": "director-renderer.yml → scripts/render_director_jobs.py (GitHub Actions, peezyaob/aob-dispute)",
+      "fallback": "render without this element",
+      "qc": "none (no automated check of the rendered file yet)",
+      "id": "family.signature",
+      "name": "signature",
+      "category": "render-family",
+      "description": "Overall look/pacing preset in the renderer",
+      "status": "working",
+      "inputs": [
+        "source clip"
+      ],
+      "params": [
+        "renderFamily"
+      ],
+      "notes": ""
+    },
+    {
+      "supportedContent": [
+        "talking-head",
+        "educational"
+      ],
+      "provider": "native-ffmpeg",
+      "authStatus": "not-required",
+      "estCostUsd": 0,
+      "external": false,
+      "preview": "render-job MP4 (signed URL)",
+      "render": "director-renderer.yml → scripts/render_director_jobs.py (GitHub Actions, peezyaob/aob-dispute)",
+      "fallback": "render without this element",
+      "qc": "none (no automated check of the rendered file yet)",
+      "id": "family.impact",
+      "name": "impact",
+      "category": "render-family",
+      "description": "Overall look/pacing preset in the renderer",
+      "status": "working",
+      "inputs": [
+        "source clip"
+      ],
+      "params": [
+        "renderFamily"
+      ],
+      "notes": ""
+    },
+    {
+      "supportedContent": [
+        "talking-head",
+        "educational"
+      ],
+      "provider": "native-ffmpeg",
+      "authStatus": "not-required",
+      "estCostUsd": 0,
+      "external": false,
+      "preview": "render-job MP4 (signed URL)",
+      "render": "director-renderer.yml → scripts/render_director_jobs.py (GitHub Actions, peezyaob/aob-dispute)",
+      "fallback": "render without this element",
+      "qc": "none (no automated check of the rendered file yet)",
+      "id": "family.cinematic",
+      "name": "cinematic",
+      "category": "render-family",
+      "description": "Overall look/pacing preset in the renderer",
+      "status": "working",
+      "inputs": [
+        "source clip"
+      ],
+      "params": [
+        "renderFamily"
+      ],
+      "notes": ""
+    },
+    {
+      "supportedContent": [
+        "talking-head",
+        "educational"
+      ],
+      "provider": "native-ffmpeg",
+      "authStatus": "not-required",
+      "estCostUsd": 0,
+      "external": false,
+      "preview": "render-job MP4 (signed URL)",
+      "render": "director-renderer.yml → scripts/render_director_jobs.py (GitHub Actions, peezyaob/aob-dispute)",
+      "fallback": "render without this element",
+      "qc": "none (no automated check of the rendered file yet)",
+      "id": "family.explainer",
+      "name": "explainer",
+      "category": "render-family",
+      "description": "Overall look/pacing preset in the renderer",
+      "status": "working",
+      "inputs": [
+        "source clip"
+      ],
+      "params": [
+        "renderFamily"
+      ],
+      "notes": ""
+    },
+    {
+      "supportedContent": [
+        "talking-head",
+        "educational"
+      ],
+      "provider": "native-ffmpeg",
+      "authStatus": "not-required",
+      "estCostUsd": 0,
+      "external": false,
+      "preview": "render-job MP4 (signed URL)",
+      "render": "director-renderer.yml → scripts/render_director_jobs.py (GitHub Actions, peezyaob/aob-dispute)",
+      "fallback": "render without this element",
+      "qc": "none (no automated check of the rendered file yet)",
+      "id": "family.raw",
+      "name": "raw",
+      "category": "render-family",
+      "description": "Overall look/pacing preset in the renderer",
+      "status": "working",
+      "inputs": [
+        "source clip"
+      ],
+      "params": [
+        "renderFamily"
+      ],
+      "notes": ""
+    },
+    {
+      "supportedContent": [
+        "talking-head",
+        "educational"
+      ],
+      "provider": "native-ffmpeg",
+      "authStatus": "not-required",
+      "estCostUsd": 0,
+      "external": false,
+      "preview": "render-job MP4 (signed URL)",
+      "render": "director-renderer.yml → scripts/render_director_jobs.py (GitHub Actions, peezyaob/aob-dispute)",
+      "fallback": "render without this element",
+      "qc": "none (no automated check of the rendered file yet)",
+      "id": "color.original",
+      "name": "Original phone color",
+      "category": "color",
+      "description": "Original phone color",
+      "status": "working",
+      "notes": "",
+      "inputs": [
+        "source clip"
+      ],
+      "params": [
+        "color"
+      ]
+    },
+    {
+      "supportedContent": [
+        "talking-head",
+        "educational"
+      ],
+      "provider": "native-ffmpeg",
+      "authStatus": "not-required",
+      "estCostUsd": 0,
+      "external": false,
+      "preview": "render-job MP4 (signed URL)",
+      "render": "director-renderer.yml → scripts/render_director_jobs.py (GitHub Actions, peezyaob/aob-dispute)",
+      "fallback": "render without this element",
+      "qc": "none (no automated check of the rendered file yet)",
+      "id": "color.grade",
+      "name": "Light grade",
+      "category": "color",
+      "description": "Light grade",
+      "status": "approximate",
+      "notes": "Single fixed light grade; no exposure/skin analysis.",
+      "inputs": [
+        "source clip"
+      ],
+      "params": [
+        "color"
+      ]
+    },
+    {
+      "supportedContent": [
+        "talking-head",
+        "educational"
+      ],
+      "provider": "native-ffmpeg",
+      "authStatus": "not-required",
+      "estCostUsd": 0,
+      "external": false,
+      "preview": "render-job MP4 (signed URL)",
+      "render": "director-renderer.yml → scripts/render_director_jobs.py (GitHub Actions, peezyaob/aob-dispute)",
+      "fallback": "render without this element",
+      "qc": "none (no automated check of the rendered file yet)",
+      "id": "captions.whisper",
+      "name": "Auto captions (faster-whisper)",
+      "category": "captions",
+      "description": "Transcribes on the render worker and burns timed cues with drawtext",
+      "status": "working",
+      "notes": "Phrase cues, not word-by-word highlight; no existing-caption detection.",
+      "inputs": [
+        "source audio"
+      ],
+      "params": [
+        "captionStyle"
+      ]
+    },
+    {
+      "supportedContent": [
+        "talking-head",
+        "educational"
+      ],
+      "provider": "native-ffmpeg",
+      "authStatus": "not-required",
+      "estCostUsd": 0,
+      "external": false,
+      "preview": "render-job MP4 (signed URL)",
+      "render": "director-renderer.yml → scripts/render_director_jobs.py (GitHub Actions, peezyaob/aob-dispute)",
+      "fallback": "render without this element",
+      "qc": "none (no automated check of the rendered file yet)",
+      "id": "audio.dialogue-clean",
+      "name": "Dialogue cleanup",
+      "category": "audio",
+      "description": "highpass/lowpass, afftdn denoise, compressor, loudnorm -14 LUFS, limiter",
+      "status": "working",
+      "notes": "Chosen by keywords in the Director's 'sound' text.",
+      "inputs": [
+        "source audio"
+      ],
+      "params": [
+        "sound"
+      ]
+    },
+    {
+      "supportedContent": [
+        "talking-head",
+        "educational"
+      ],
+      "provider": "anthropic",
+      "authStatus": "configured (app_secrets.anthropic)",
+      "estCostUsd": null,
+      "external": true,
+      "preview": "n/a",
+      "render": "n/a",
+      "fallback": "render without this element",
+      "qc": "none (no automated check of the rendered file yet)",
+      "id": "director.analyze",
+      "name": "AI Director plan",
+      "category": "intelligence",
+      "description": "6 sampled stills + script → 3 treatments via claude-sonnet-5-5",
+      "status": "working",
+      "notes": "Sees 6 frames only; no audio/transcript at plan time. Model is Sonnet 5.5, not the Opus 5.5 you asked for.",
+      "inputs": [
+        "frames",
+        "script",
+        "catalogs"
+      ],
+      "params": []
+    },
+    {
+      "supportedContent": [
+        "talking-head",
+        "educational"
+      ],
+      "provider": "anthropic",
+      "authStatus": "configured",
+      "estCostUsd": null,
+      "external": true,
+      "preview": "n/a",
+      "render": "n/a",
+      "fallback": "render without this element",
+      "qc": "none (no automated check of the rendered file yet)",
+      "id": "director.audio-refine",
+      "name": "Audio refine pass",
+      "category": "intelligence",
+      "description": "Whisper transcript + waveform signals refine captions/pacing/sound",
+      "status": "working",
+      "notes": "Runs from the render worker.",
+      "inputs": [
+        "transcript",
+        "waveform stats"
+      ],
+      "params": []
+    },
+    {
+      "id": "planned.remotion",
+      "name": "Remotion motion graphics",
+      "category": "planned",
+      "status": "unavailable",
+      "notes": "Not installed anywhere; AGENTS.md forbids npm in this repo.",
+      "external": false,
+      "provider": null,
+      "authStatus": "none"
+    },
+    {
+      "id": "planned.higgsfield",
+      "name": "Higgsfield AI VFX",
+      "category": "planned",
+      "status": "unavailable",
+      "notes": "No API account/credentials checked; paid.",
+      "external": true,
+      "provider": null,
+      "authStatus": "none"
+    },
+    {
+      "id": "planned.runway",
+      "name": "Runway video-to-video",
+      "category": "planned",
+      "status": "unavailable",
+      "notes": "No credentials; paid.",
+      "external": true,
+      "provider": null,
+      "authStatus": "none"
+    },
+    {
+      "id": "planned.blender",
+      "name": "Blender 3D",
+      "category": "planned",
+      "status": "unavailable",
+      "notes": "No worker.",
+      "external": false,
+      "provider": null,
+      "authStatus": "none"
+    },
+    {
+      "id": "planned.subject-seg",
+      "name": "Subject segmentation / tracking (MediaPipe)",
+      "category": "planned",
+      "status": "unavailable",
+      "notes": "Not installed on worker.",
+      "external": false,
+      "provider": null,
+      "authStatus": "none"
+    },
+    {
+      "id": "planned.beat-detect",
+      "name": "Beat/BPM/section detection (librosa)",
+      "category": "planned",
+      "status": "unavailable",
+      "notes": "Renderer reports an approximate BPM only.",
+      "external": false,
+      "provider": null,
+      "authStatus": "none"
+    },
+    {
+      "id": "planned.multicam-sync",
+      "name": "Multi-take audio sync",
+      "category": "planned",
+      "status": "unavailable",
+      "notes": "No multi-clip upload; one clip per video.",
+      "external": false,
+      "provider": null,
+      "authStatus": "none"
+    },
+    {
+      "id": "planned.existing-edit-detect",
+      "name": "Existing caption/text detection (OCR)",
+      "category": "planned",
+      "status": "unavailable",
+      "notes": "Not built.",
+      "external": false,
+      "provider": null,
+      "authStatus": "none"
+    },
+    {
+      "id": "planned.timeline",
+      "name": "Editable timeline",
+      "category": "planned",
+      "status": "unavailable",
+      "notes": "Not built; page has section cards + undo.",
+      "external": false,
+      "provider": null,
+      "authStatus": "none"
+    }
+  ]
+}
