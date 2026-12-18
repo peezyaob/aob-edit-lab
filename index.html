@@ -602,10 +602,14 @@ div.player{display:flex;align-items:center;justify-content:center;background:var
     <p class="para" id="up-say" role="status"></p>
   </form>
   <details class="box" id="shot-timeline"><summary>Build a shot list</summary>
-    <p class="meta">Arrange local clips, trim each shot and set its volume. Export the list for the Studio assembly tool.</p>
+    <p class="meta">Arrange local clips, trim each shot and set its volume. Build an MP4 on this device or export the shot list.</p>
     <label class="field">Add clips<input type="file" id="shot-files" accept="video/*" multiple></label>
     <ol id="shot-list"></ol>
     <button type="button" class="btn ghost" id="shot-save" disabled>Export shot list</button>
+    <button type="button" class="btn" id="shot-build" disabled>Build sequence MP4</button>
+    <button type="button" class="btn ghost" id="shot-cancel" hidden>Cancel build</button>
+    <video id="shot-preview" class="player" playsinline controls hidden></video>
+    <button type="button" class="btn" id="shot-use" hidden>Use sequence for upload</button>
     <p role="status" class="meta" id="shot-status"></p>
   </details>
   <div class="field" style="margin-top:14px;border-top:1px solid var(--line);padding-top:12px">
@@ -901,7 +905,7 @@ document.getElementById("up-file").addEventListener("change",function(){
   var shots=[],busy=false;
   function draw(){
     rows.replaceChildren();
-    save.disabled=busy||!shots.length;
+    save.disabled=build.disabled=busy||!shots.length;
     shots.forEach(function(shot,index){
       var row=document.createElement("li"),title=document.createElement("strong");
       row.className="field";title.textContent=(index+1)+". "+shot.file;row.append(title);
@@ -909,7 +913,7 @@ document.getElementById("up-file").addEventListener("change",function(){
         var wrap=document.createElement("label"),input=document.createElement("input");
         wrap.textContent=label;input.type="number";input.min="0";input.max=String(max);
         input.step="any";input.value=shot[key];input.required=true;
-        input.oninput=function(){shot[key]=input.valueAsNumber;status.textContent=""};
+        input.disabled=busy;input.oninput=function(){discard();shot[key]=input.valueAsNumber;status.textContent=""};
         wrap.append(input);row.append(wrap);
       }
       field("Start (seconds)","start",shot.duration);
@@ -919,10 +923,10 @@ document.getElementById("up-file").addEventListener("change",function(){
         var b=document.createElement("button");b.type="button";b.className="btn ghost";
         b.textContent=label;b.disabled=disabled||busy;b.onclick=fn;row.append(b);
       }
-      function move(to){shots.splice(index,1);shots.splice(to,0,shot);draw()}
+      function move(to){discard();shots.splice(index,1);shots.splice(to,0,shot);draw()}
       action("Move up",index===0,function(){move(index-1)});
       action("Move down",index===shots.length-1,function(){move(index+1)});
-      action("Remove shot",false,function(){shots.splice(index,1);draw()});
+      action("Remove shot",false,function(){discard();shots.splice(index,1);draw()});
       rows.append(row);
     });
   }
@@ -952,13 +956,13 @@ document.getElementById("up-file").addEventListener("change",function(){
         if(match&&(match.size!==file.size||match.modified!==file.lastModified))
           throw new Error("Give different clips distinct filenames before adding them.");
         var length=await duration(file);
-        additions.push({file:file.name,size:file.size,modified:file.lastModified,start:0,end:length,duration:length,gain:1});
+        additions.push({source:file,file:file.name,size:file.size,modified:file.lastModified,start:0,end:length,duration:length,gain:1});
       }
-      shots.push.apply(shots,additions);status.textContent=shots.length+" shots in sequence.";
+      discard();shots.push.apply(shots,additions);status.textContent=shots.length+" shots in sequence.";
     }catch(err){status.textContent=err.message}
     finally{busy=false;picker.disabled=false;draw()}
   };
-  save.onclick=function(){
+  function validShots(){
     var total=0;
     for(var shot of shots){
       if(!(shot.start>=0&&shot.end<=shot.duration&&shot.end-shot.start>=1/30&&shot.gain>=0&&shot.gain<=2)){
@@ -967,11 +971,132 @@ document.getElementById("up-file").addEventListener("change",function(){
       total+=shot.end-shot.start;
     }
     if(total>600){status.textContent="Trim the sequence to ten minutes or less.";return}
+    return shots.length>0;
+  }
+  save.onclick=function(){
+    if(!validShots())return;
     var manifest=shots.map(function(s){return {file:s.file,start:s.start,end:s.end,gain:s.gain}});
     var blob=new Blob([JSON.stringify(manifest,null,2)],{type:"application/json"});
     var url=URL.createObjectURL(blob),link=document.createElement("a");
     link.href=url;link.download="shots.json";link.click();setTimeout(function(){URL.revokeObjectURL(url)},30000);
     status.textContent="Shot list exported. Keep it with the original files.";
+  };
+  var build=document.getElementById("shot-build"),cancel=document.getElementById("shot-cancel");
+  var preview=document.getElementById("shot-preview"),use=document.getElementById("shot-use");
+  var built=null,controller=null;
+  function discard(){
+    built=null;
+    if(preview.src){preview.pause();URL.revokeObjectURL(preview.src);preview.removeAttribute("src");preview.load()}
+    preview.hidden=true;use.hidden=true;
+  }
+  cancel.onclick=function(){if(controller)controller.abort()};
+  use.onclick=function(){
+    var input=document.getElementById("up-file");
+    if(!built||input.disabled)return;
+    try{
+      var transfer=new DataTransfer();transfer.items.add(built);input.files=transfer.files;
+      if(input.files[0]!==built&&(!input.files[0]||input.files[0].name!==built.name))throw new Error();
+    }catch(err){
+      var link=document.createElement("a");link.href=preview.src;link.download=built.name;link.click();
+      status.textContent="Choose the downloaded sequence in the upload form.";return;
+    }
+    input.dispatchEvent(new Event("change",{bubbles:true}));
+    status.textContent="Sequence selected for upload. Review the title and project above before submitting.";
+    document.getElementById("up-title").focus();
+  };
+  build.onclick=async function(){
+    if(busy||!validShots())return;
+    var Context=window.AudioContext||window.webkitAudioContext;
+    var mime=window.MediaRecorder&&["video/mp4;codecs=avc1,mp4a.40.2","video/mp4"].find(function(t){return MediaRecorder.isTypeSupported(t)});
+    if(!mime||!Context||!HTMLCanvasElement.prototype.captureStream){
+      status.textContent="This browser cannot encode MP4. Export the shot list for the Studio assembly tool.";return;
+    }
+    discard();busy=true;picker.disabled=true;draw();cancel.hidden=false;
+    controller=new AbortController();
+    var signal=controller.signal,ctx,stream,recorder,video,url,frame,watchdog,audio;
+    var chunks=[],canvas=document.createElement("canvas");
+    canvas.width=1080;canvas.height=1920;
+    var paint=canvas.getContext("2d",{alpha:false});
+    function onHide(){if(document.hidden)controller.abort()}
+    function waitEvent(target,name,start,ms){
+      return new Promise(function(resolve,reject){
+        var timer=setTimeout(function(){finish(new Error("The clip stopped responding."))},ms);
+        function finish(error){
+          clearTimeout(timer);target.removeEventListener(name,ok);target.removeEventListener("error",fail);
+          signal.removeEventListener("abort",abort);error?reject(error):resolve();
+        }
+        function ok(){finish()}
+        function fail(){finish(new Error("The browser could not process this clip."))}
+        function abort(){finish(new Error("Sequence build stopped."))}
+        if(signal.aborted){abort();return}
+        target.addEventListener(name,ok);target.addEventListener("error",fail);signal.addEventListener("abort",abort);
+        try{start()}catch(e){finish(e)}
+      });
+    }
+    function releaseVideo(){
+      cancelAnimationFrame(frame);clearTimeout(watchdog);
+      if(audio){audio.disconnect();audio=null}
+      if(video){video.pause();video.removeAttribute("src");video.load();video=null}
+      if(url){URL.revokeObjectURL(url);url=null}
+    }
+    try{
+      document.addEventListener("visibilitychange",onHide);
+      ctx=new Context();await ctx.resume();
+      var mix=ctx.createMediaStreamDestination(),gain=ctx.createGain();gain.connect(mix);
+      stream=canvas.captureStream(30);stream.addTrack(mix.stream.getAudioTracks()[0]);
+      recorder=new MediaRecorder(stream,{mimeType:mime,videoBitsPerSecond:6000000});
+      recorder.ondataavailable=function(e){if(e.data.size)chunks.push(e.data)};
+      recorder.onerror=function(){controller.abort()};
+      for(var i=0;i<shots.length;i++){
+        var shot=shots[i];
+        status.textContent="Building shot "+(i+1)+" of "+shots.length+". Keep this tab open.";
+        video=document.createElement("video");video.playsInline=true;video.preload="auto";
+        url=URL.createObjectURL(shot.source);
+        await waitEvent(video,"loadeddata",function(){video.src=url},15000);
+        if(shot.start>0)await waitEvent(video,"seeked",function(){video.currentTime=shot.start},15000);
+        audio=ctx.createMediaElementSource(video);audio.connect(gain);gain.gain.value=shot.gain;
+        var scale=Math.min(canvas.width/video.videoWidth,canvas.height/video.videoHeight);
+        var w=video.videoWidth*scale,h=video.videoHeight*scale;
+        function picture(){paint.fillStyle="black";paint.fillRect(0,0,canvas.width,canvas.height);paint.drawImage(video,(canvas.width-w)/2,(canvas.height-h)/2,w,h)}
+        picture();
+        await waitEvent(recorder,i?"resume":"start",function(){if(i)recorder.resume();else recorder.start(1000)},5000);
+        await new Promise(function(resolve,reject){
+          var settled=false;
+          function finish(err){
+            if(settled)return;settled=true;
+            cancelAnimationFrame(frame);clearTimeout(watchdog);signal.removeEventListener("abort",abort);
+            video.onended=null;video.onerror=null;video.pause();err?reject(err):resolve();
+          }
+          function abort(){finish(new Error("Sequence build stopped."))}
+          function tick(){
+            if(settled)return;
+            if(video.currentTime>=shot.end){finish();return}
+            picture();frame=requestAnimationFrame(tick);
+          }
+          if(signal.aborted){abort();return}
+          signal.addEventListener("abort",abort);video.onended=function(){finish()};
+          video.onerror=function(){finish(new Error("Clip playback failed."))};
+          watchdog=setTimeout(abort,15000+1000*(shot.end-shot.start));
+          video.play().then(tick,function(){finish(new Error("Could not play "+shot.file))});
+        });
+        if(i+1<shots.length)await waitEvent(recorder,"pause",function(){recorder.pause()},5000);
+        releaseVideo();
+      }
+      await waitEvent(recorder,"stop",function(){recorder.stop()},10000);
+      if(!chunks.length)throw new Error("No video was produced.");
+      var file=new File(chunks,"Studio sequence "+Date.now()+".mp4",{type:"video/mp4"});
+      await duration(file);
+      if(signal.aborted)throw new Error("Sequence build stopped.");
+      built=file;preview.src=URL.createObjectURL(file);preview.hidden=false;use.hidden=false;
+      status.textContent="Sequence ready. Review playback before selecting it for upload.";
+    }catch(err){status.textContent=err.message}
+    finally{
+      document.removeEventListener("visibilitychange",onHide);releaseVideo();
+      if(recorder&&recorder.state!=="inactive")recorder.stop();
+      if(stream)stream.getTracks().forEach(function(track){track.stop()});
+      if(ctx)ctx.close().catch(function(){});
+      busy=false;controller=null;picker.disabled=false;cancel.hidden=true;draw();
+    }
   };
 })();
 function upGo(e){e.preventDefault();var out=$("up-say"),btn=$("up-btn"),title=$("up-title").value.trim(),sid=$("up-script").value,vid=$("up-video").value;if(upBusy)return;
