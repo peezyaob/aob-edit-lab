@@ -1099,7 +1099,8 @@ function playbackCheck(video,button,isRender){
   playbackChecks.add(video);
   var label=isRender?"Edited video":"Original upload",oldText=button.textContent;
   var oldMuted=video.muted,oldTime=video.currentTime,wasPlaying=!video.paused&&!video.ended;
-  var start=video.ended?0:oldTime,done=false;
+  var start=video.ended?0:oldTime,done=false,frameId=null;
+  var canCheckFrames=typeof video.requestVideoFrameCallback==="function";
   function finish(ok){
     if(done)return;
     done=true;
@@ -1107,6 +1108,7 @@ function playbackCheck(video,button,isRender){
     video.removeEventListener("timeupdate",progress);
     video.removeEventListener("ended",progress);
     video.removeEventListener("error",failed);
+    if(frameId!==null)video.cancelVideoFrameCallback(frameId);
     playbackChecks.delete(video);
     video.pause();
     try{video.currentTime=oldTime}catch(e){}
@@ -1117,7 +1119,12 @@ function playbackCheck(video,button,isRender){
     say(ok?label+" playback verified.":label+" playback could not be verified.");
   }
   function progress(){
-    if(!video.seeking&&video.videoWidth>0&&video.videoHeight>0&&video.currentTime>start)finish(true);
+    if(!canCheckFrames&&!video.seeking&&video.videoWidth>0&&video.videoHeight>0&&video.currentTime>start)finish(true);
+  }
+  function watchFrame(now,frame){
+    if(done)return;
+    if(!video.seeking&&video.videoWidth>0&&frame.mediaTime>start){finish(true);return}
+    frameId=video.requestVideoFrameCallback(watchFrame);
   }
   function failed(){finish(false)}
   button.disabled=true;
@@ -1129,6 +1136,7 @@ function playbackCheck(video,button,isRender){
   video.addEventListener("error",failed);
   try{
     if(video.ended)video.currentTime=0;
+    if(canCheckFrames)frameId=video.requestVideoFrameCallback(watchFrame);
     video.play().catch(failed);
   }catch(e){failed()}
 }
