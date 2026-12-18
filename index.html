@@ -858,13 +858,28 @@ document.getElementById("up-file").addEventListener("change",function(){
   if(!window.labUpload){upFile();return}
   var file=this.files[0];
   $("up-say").textContent="";
-  if(file&&!$("up-title").value)$("up-title").value=file.name.replace(/\.[^.]+$/,"").replace(/[_-]+/g," ").slice(0,90);
+  var title=$("up-title");
+  if(file&&(!title.value||title.value===title.dataset.fromFile)){
+    title.value=file.name.replace(/\.[^.]+$/,"").replace(/[_-]+/g," ").slice(0,90);
+    title.dataset.fromFile=title.value;
+  }
 });
 function upGo(e){e.preventDefault();var out=$("up-say"),btn=$("up-btn"),title=$("up-title").value.trim(),sid=$("up-script").value,vid=$("up-video").value;if(upBusy)return;
   function tell(t){out.textContent=t;try{out.scrollIntoView({block:"nearest"})}catch(x){}}
   var sc=scripts.filter(function(x){return x.id===sid})[0]||null,tv=videos.filter(function(x){return x.id===vid})[0]||null;
-  if(!tv&&sid)tv=videos.filter(function(x){return String(x.scriptId||"")===String(sid)&&x.stage!=="posted"&&x.source!=="personal"})[0]||null;if(!title&&tv)title=String(tv.title||"");if(!title&&sc)title=String(sc.title||"");if(!title){tell("Type what the clip is about first.");try{$("up-title").focus()}catch(x){}return}
-  if(window.labUpload){var f0=$("up-file").files[0];if(!f0){tell("Pick your clip first.");return}if(!db){tell("Sign in first, then try again.");return}upBusy=true;btn.disabled=true;upDirect(title,sc,tv,sid,f0,tell).catch(function(){tell("Could not link this clip. Check the connection and retry.")}).then(function(){upBusy=false;btn.disabled=false;fillUp()});return}
+  if(window.labUpload&&vid&&!tv){tell("This project is unavailable. Choose a project again.");return}
+  if(!tv&&sid)tv=videos.filter(function(x){return !(window.labUpload&&x.upload&&x.upload.done)&&String(x.scriptId||"")===String(sid)&&x.stage!=="posted"&&x.source!=="personal"})[0]||null;if(!title&&tv)title=String(tv.title||"");if(!title&&sc)title=String(sc.title||"");if(!title){tell("Type what the clip is about first.");try{$("up-title").focus()}catch(x){}return}
+  if(window.labUpload){var f0=$("up-file").files[0];if(!f0){tell("Pick your clip first.");return}if(!db){tell("Sign in first, then try again.");return}if(upSending){tell("Wait for the current upload or analysis to finish.");return}
+    if(tv&&tv.upload&&tv.upload.done){
+      open[tv.id]=true;filter="all";go("videos","project-"+tv.id);
+      say("This project already has footage. Retry analysis here or start a new project for a different clip.");
+      return;
+    }
+    var fields=Array.from($("upform").elements).filter(function(el){return !el.disabled});
+    upBusy=true;fields.forEach(function(el){el.disabled=true});
+    upDirect(title,sc,tv,sid,f0,tell).catch(function(){tell("Could not link this clip. Check the connection and retry.")}).then(function(){
+      upBusy=false;fields.forEach(function(el){el.disabled=false});fillUp()
+    });return}
   if(!upFrames.length&&!sc){tell("Pick a clip above, or match a script, so there is something to judge.");return}
   if(!db){tell("Sign in first, then try again.");return}
   upBusy=true;btn.disabled=true;btn.textContent="Looking at your footage...";tell("Working. This takes about 20 seconds. Stay on this page.");
@@ -884,7 +899,7 @@ function upGo(e){e.preventDefault();var out=$("up-say"),btn=$("up-btn"),title=$(
           throw err})})})})
   .then(function(g){if(typeof g==="string"){try{g=JSON.parse(g.replace(/^[^{]*/,"").replace(/[^}]*$/,""))}catch(x){g=null}}
     var sg=upClean(g);if(!sg)throw {code:"shape"};if(hadImg&&!usedImg)sg.imgWhy=imgWhy;if(hadImg&&!usedImg)sg.seen=("Judged from your script and title only, the stills could not be sent. "+sg.seen).slice(0,600);var now=new Date().toISOString();
-    if(!tv){var nt=norm(title);tv=videos.filter(function(x){return x.stage==="dropped"&&!x.engineId&&x.source!=="personal"&&norm(x.title)===nt})[0]||null}
+    if(!tv){var nt=norm(title);tv=videos.filter(function(x){return x.stage==="dropped"&&!x.engineId&&!(x.upload&&x.upload.done)&&x.source!=="personal"&&norm(x.title)===nt})[0]||null}
     var up0={suggest:sg,sugKept:{},updatedAt:now};if(sid&&tv&&!tv.scriptId)up0.scriptId=sid;
     var w=tv?db.doc("videos/"+tv.id).update(up0).then(function(){return {id:tv.id,code:tv.code}})
       :(function(){var code=newCode();return db.collection("videos").add({title:title.slice(0,90),kind:(sc&&sc.kind)||"straight",source:"aob",stage:"dropped",turn:"editor",color:"",layout:"full",code:code,draftFirst:true,notes:[],suggest:sg,scriptId:sid||"",job:(sc&&sc.job)||"",topic:(sc&&sc.topic)||"",createdAt:now,updatedAt:now}).then(function(ref){return {id:ref&&ref.id,code:code}})})();
@@ -1641,8 +1656,12 @@ function sendClip(v,file,tell){
   if(upSending){tell("Another clip is still uploading. Wait for it to finish.");return Promise.resolve(false)}
   if(!/^video\//.test(file.type||"video/")&&!/\.(mov|mp4|m4v)$/i.test(file.name||"")){tell("That is not a video file. Pick a clip from your camera roll.");return Promise.resolve(false)}
   if(v.upload&&v.upload.done&&v.upload.name===String(file.name||"").slice(0,120)&&Number(v.upload.size)===file.size){tell("This same clip is already uploaded for this video.");return Promise.resolve(false)}
+  var pendingFile=pendingClipUploads[v.id];
+  if(pendingFile&&pendingFile.file!==file){
+    tell("A transfer is waiting to be saved. Open Projects and tap Finish saving on this video.");return Promise.resolve(false)
+  }
   var code=v.code||newCode();upSending=v.id;tell("Starting the upload. Keep this screen open.");
-  return (pendingClipUploads[v.id]?Promise.resolve(pendingClipUploads[v.id]):window.labUpload(file,String(v.title||file.name||"Clip"),"LAB "+code,function(a,b){tell("Uploading "+Math.floor(100*a/Math.max(1,b))+"% of "+mb(b)+". Keep this screen open.")}).then(function(r){pendingClipUploads[v.id]=r;return r}))
+  return (pendingFile?Promise.resolve(pendingFile.result):Promise.resolve().then(function(){return window.labUpload(file,String(v.title||file.name||"Clip"),"LAB "+code,function(a,b){tell("Uploading "+Math.floor(100*a/Math.max(1,b))+"% of "+mb(b)+". Keep this screen open.")})}).then(function(r){pendingClipUploads[v.id]={result:r,file:file};return r}))
     .then(function(r){var now=new Date().toISOString(),upload={id:r.id,name:String(file.name||"").slice(0,120),size:file.size,bytes:r.bytes,at:now,done:true};return db.doc("videos/"+v.id).update({code:code,sentAt:now,upload:upload,updatedAt:now}).then(function(){delete pendingClipUploads[v.id];delete selectedClipFiles[v.id];v.upload=upload;tell("Upload complete. AI Director is reviewing the footage. Keep this screen open for about a minute.");return db.doc("videos/"+v.id).update({directorStatus:"analyzing",directorError:"",updatedAt:new Date().toISOString()}).catch(function(){}).then(function(){return runDirectorForVideo(v,file,tell)}).catch(function(e){var msg=String(e&&e.message||"").slice(0,180);return db.doc("videos/"+v.id).update({directorStatus:"needs_retry",directorError:msg,updatedAt:new Date().toISOString()}).catch(function(){}).then(function(){v.directorStatus="needs_retry";v.directorError=msg;v.updatedAt=new Date().toISOString();tell("Clip uploaded safely. AI Director could not finish this pass: "+msg+". Your upload is intact; try again from this video.")})}).then(function(){upSending=null;render(true);return true})})})
     .catch(function(e){upSending=null;tell("The upload did not finish"+(e&&e.message?": "+String(e.message).slice(0,140):".")+" Nothing was marked as sent. Your clip is still selected in this tab; tap Retry upload without picking it again.");return false})}
 function runDirectorForVideo(v,file,tell){
@@ -1671,17 +1690,20 @@ function runDirectorForVideo(v,file,tell){
   });
 }
 function directorRetryBox(v,ex){
-  var stuck=v.directorStatus==="analyzing"&&upSending!==v.id&&Date.now()-Date.parse(v.updatedAt||0)>3*60000;
+  var started=Date.parse(v.updatedAt||"");
+  var stuck=v.directorStatus==="analyzing"&&upSending!==v.id&&(!isFinite(started)||Date.now()-started>=180000);
   var busy=upSending===v.id;
   var freshAnalyzing=v.directorStatus==="analyzing"&&!stuck&&!busy;
   var unstarted=!v.directorStatus||(!v.directorPlan&&v.directorStatus==="ready");
   if(ex||v.source==="personal"||!v.upload||!v.upload.done||!(busy||freshAnalyzing||unstarted||v.directorStatus==="needs_retry"||stuck))return null;
-  return h("div",{class:"field director-retry"},[
+  var panel=h("div",{class:"field director-retry"},[
     h("span",{class:"label",text:busy?"AI Director is retrying your saved clip":freshAnalyzing?"AI Director is analyzing your uploaded clip":unstarted?"AI Director has not analyzed this upload yet":"AI Director needs another pass"}),
     h("p",{class:"meta",text:busy?"Your original upload is still saved. AI Director is analyzing that saved copy; do not upload the clip again.":freshAnalyzing?"Your clip is uploaded and analysis is in progress. Keep the Lab open; the retry control will activate if analysis stalls.":String(v.directorError||(stuck?"The Director stopped before it finished. Your uploaded clip is saved; retry will use that saved copy.":"Your uploaded clip is saved. Retry will analyze it without uploading it again."))}),
     h("button",{class:"btn",type:"button",disabled:busy||freshAnalyzing,onclick:function(){
       if(!v.upload||!v.upload.id){say("The saved upload reference is missing. Upload the clip again to restore it.");return}
-      upSending=v.id;var tell=function(t){upMsg[v.id]=t;say(t)};
+      if(upSending||upBusy){say("Another clip is in progress.");return}
+      upSending=v.id;this.disabled=true;this.textContent="Retrying saved clip…";
+      var tell=function(t){upMsg[v.id]=t;say(t)};
       tell("Opening your saved clip for AI Director analysis…");
       db.doc("videos/"+v.id).update({directorStatus:"analyzing",directorError:"",updatedAt:new Date().toISOString()}).then(function(){
         return window.labDirectorSource(v.upload.id);
@@ -1696,22 +1718,39 @@ function directorRetryBox(v,ex){
       }).then(function(){upSending=null;render(true);},function(e){upSending=null;var detail=String(e&&e.message||e||"unknown database error").slice(0,180);console.error("[AOB Edit Lab] Director retry failed",e);say("Retry could not finish: "+detail+". Your saved upload remains unchanged.");render(true);});
     }},[busy?"Retrying saved clip…":freshAnalyzing?"Analysis in progress…":"Retry AI Director"])
   ]);
+  if(freshAnalyzing)setTimeout(function(){
+    if(panel.isConnected&&v.directorStatus==="analyzing"&&upSending!==v.id){
+      var replacement=directorRetryBox(v,ex);
+      if(replacement)panel.replaceWith(replacement)
+    }
+  },Math.min(180100,Math.max(100,started+180100-Date.now())));
+  return panel;
 }
 function upDirect(title,sc,tv,sid,file,tell){var now=new Date().toISOString();
-  if(!tv){var nt=norm(title);tv=videos.filter(function(x){return x.stage==="dropped"&&!x.engineId&&x.source!=="personal"&&norm(x.title)===nt})[0]||null}
+  if(!tv){var nt=norm(title);tv=videos.filter(function(x){return x.stage==="dropped"&&!x.engineId&&!(x.upload&&x.upload.done)&&x.source!=="personal"&&norm(x.title)===nt})[0]||null}
   var get=tv?Promise.resolve(tv):(function(){var o={title:title.slice(0,90),kind:(sc&&sc.kind)||"straight",source:"aob",stage:"dropped",turn:"editor",color:"",layout:"full",code:newCode(),draftFirst:true,notes:[],scriptId:sid||"",job:(sc&&sc.job)||"",topic:(sc&&sc.topic)||"",createdAt:now,updatedAt:now};return db.collection("videos").add(o).then(function(ref){o.id=ref.id;return o})})();
   return get.then(function(v){var link=Promise.resolve();if(sid&&!v.scriptId){v.scriptId=sid;link=db.doc("videos/"+v.id).update({scriptId:sid})}return link.then(function(){open[v.id]=true;filter="all";return sendClip(v,file,tell).then(function(ok){
+    if(ok){
+      $("upform").reset();
+      $("up-title").value="";
+      $("up-script").value="";
+      $("up-video").value="";
+    }
     if(ok&&view==="videos"&&currentShelf.el.contains($("upform"))){
-      $("up-file").value="";
       say($("up-say").textContent);
       workspace("videos");
-      window.scrollTo(0,0);
+      requestAnimationFrame(function(){
+        var project=$("project-"+v.id);
+        if(project&&project.offsetWidth)project.scrollIntoView({block:"start"});
+      });
     }
     render(true)
   })})},function(){tell("The video card did not save. Check your connection and try again.")})}
 function directBox(v,s){var inp=h("input",{type:"file",accept:"video/*","aria-label":"Your clip"}),busy=upSending===v.id;
   function tell(t){upMsg[v.id]=t;var e=document.getElementById("upsay-"+v.id);if(e)e.textContent=t}
-  var uploadBtn=h("button",{class:"btn",type:"button",disabled:busy,onclick:function(){var f=(inp.files&&inp.files[0])||selectedClipFiles[v.id];if(!f){tell("Pick your clip first.");return}selectedClipFiles[v.id]=f;sendClip(v,f,tell).then(function(){render(true)})}},[selectedClipFiles[v.id]?"Retry upload":s.k==="up"||s.k==="bad"?"Upload a different clip":"Upload this clip"]);
+  var awaiting=pendingClipUploads[v.id];
+  if(awaiting)inp.hidden=true;
+  var uploadBtn=h("button",{class:"btn",type:"button",disabled:busy,onclick:function(){var f=awaiting?awaiting.file:(inp.files&&inp.files[0])||selectedClipFiles[v.id];if(!f){tell("Pick your clip first.");return}selectedClipFiles[v.id]=f;sendClip(v,f,tell).then(function(){render(true)})}},[awaiting?"Finish saving":selectedClipFiles[v.id]?"Retry upload":s.k==="up"||s.k==="bad"?"Upload a different clip":"Upload this clip"]);
   inp.addEventListener("change",function(){if(inp.files&&inp.files[0]){selectedClipFiles[v.id]=inp.files[0];uploadBtn.textContent="Upload this clip";tell("Clip selected. If the upload fails, retry here without choosing the file again.")}});
   var form=h("div",{class:"field"},[inp,uploadBtn]);
   return h("div",{class:"codebox",id:"upbox-"+v.id},[
