@@ -1093,10 +1093,45 @@ function getPlayer(v,id,poster){var k=v.id+"/"+id;if(!players[k]){var el=h("vide
     el.addEventListener("error",function(){if(el.isConnected)say("Playback failed. Refresh playback if available, or reopen this project.")});players[k]=el}
   return players[k]}
 var reviewDrafts=new Map();
-function playbackCheck(video,button){if(!video||!button)return;var oldText=button.textContent,oldMuted=video.muted,oldTime=video.currentTime||0,done=false;button.disabled=true;button.textContent="Checking…";video.muted=true;video.pause();try{video.currentTime=0}catch(e){}
-  function finish(ok){if(done)return;done=true;clearTimeout(timer);video.pause();try{video.currentTime=oldTime}catch(e){}video.muted=oldMuted;button.disabled=false;button.textContent=oldText;say(ok?"Playback check passed. The render loaded and played in this browser.":"Playback check could not confirm this render. Try the player controls or ask the Editor to resend it.")}
-  var timer=setTimeout(function(){finish(false)},8000);video.addEventListener("error",function(){finish(false)},{once:true});video.addEventListener("playing",function(){setTimeout(function(){finish(video.currentTime>0||video.readyState>=3)},1100)},{once:true});
-  try{if(video.readyState<2)video.load();var p=video.play();if(p&&p.catch)p.catch(function(){finish(false)})}catch(e){finish(false)}}
+var playbackChecks=new WeakSet();
+function playbackCheck(video,button,isRender){
+  if(!video||!button||playbackChecks.has(video))return;
+  playbackChecks.add(video);
+  var label=isRender?"Edited video":"Original upload",oldText=button.textContent;
+  var oldMuted=video.muted,oldTime=video.currentTime,wasPlaying=!video.paused&&!video.ended;
+  var start=video.ended?0:oldTime,done=false;
+  function finish(ok){
+    if(done)return;
+    done=true;
+    clearTimeout(timer);
+    video.removeEventListener("timeupdate",progress);
+    video.removeEventListener("ended",progress);
+    video.removeEventListener("error",failed);
+    playbackChecks.delete(video);
+    video.pause();
+    try{video.currentTime=oldTime}catch(e){}
+    video.muted=oldMuted;
+    if(wasPlaying)video.play().catch(function(){});
+    button.disabled=false;
+    button.textContent=oldText;
+    say(ok?label+" playback verified.":label+" playback could not be verified.");
+  }
+  function progress(){
+    if(!video.seeking&&video.videoWidth>0&&video.videoHeight>0&&video.currentTime>start)finish(true);
+  }
+  function failed(){finish(false)}
+  button.disabled=true;
+  button.textContent="Checking…";
+  video.muted=true;
+  var timer=setTimeout(failed,8000);
+  video.addEventListener("timeupdate",progress);
+  video.addEventListener("ended",progress);
+  video.addEventListener("error",failed);
+  try{
+    if(video.ended)video.currentTime=0;
+    video.play().catch(failed);
+  }catch(e){failed()}
+}
 function activitySection(v){var events=[],seen={};function add(when,label){var t=new Date(when||"").getTime();if(!isFinite(t))return;var key=t+"/"+label;if(seen[key])return;seen[key]=true;events.push({t:t,label:label})}
   add(v.createdAt,"Clip added");if(v.upload&&v.upload.done)add(v.upload.at||v.sentAt,"Upload completed");if(v.directorPlan)add(v.directorPlan.at,"Director plan saved");add(v.sentAt,"Sent to the Editor");
   var a=v.approved&&typeof v.approved==="object"?v.approved:{};[["cut","Cut approved"],["storyboard","Storyboard approved"],["review","Draft approved"],["variants","Version approved"]].forEach(function(x){add(a[x[0]],x[1])});add(v.fixRequested,"Review notes sent");add(v.redraft,"Revision requested");
@@ -1127,7 +1162,7 @@ function reviewSection(v,tIn,xIn){var list=previewList(v),jobs=Array.isArray(v.d
   if(sourceUrl&&!sourceFresh){delete sourcePreviewUrl[sourceKey];sourceUrl=null}
   var vid=cur?getPlayer(v,cur[0]):(!list.length&&sourceFresh?getPlayer(v,sourceUrl):null);
   var pin=h("button",{class:"btn ghost",type:"button",disabled:!vid||ex,onclick:function(){vid.pause();tIn.value=mmss(vid.currentTime);remember();var tools=xIn.closest("details");if(tools)tools.open=true;xIn.focus()}},["Pin a note at "+mmss(vid?vid.currentTime:0)]);
-  var checkButton=h("button",{class:"btn ghost",type:"button",disabled:!vid,onclick:function(e){playbackCheck(vid,e.currentTarget)}},["Check playback"]);
+  var checkButton=h("button",{class:"btn ghost",type:"button",disabled:!vid,onclick:function(e){playbackCheck(vid,e.currentTarget,!!cur)}},["Check playback"]);
   if(vid)vid._btn=pin;
   var canRefresh=hasSavedSource&&!ex&&(list.length?jobs.length&&window.labDirectorRenders&&v.directorPlan:window.labDirectorSource);
   var refresh=canRefresh?h("button",{class:"btn ghost",type:"button",onclick:function(){
@@ -1142,7 +1177,7 @@ function reviewSection(v,tIn,xIn){var list=previewList(v),jobs=Array.isArray(v.d
     !list.length&&sourceFresh?h("p",{class:"meta",text:"Original upload"}):null,
     !list.length&&sourcePreviewBusy[sourceKey]?h("p",{class:"meta",text:"Opening your saved original clip…"}):null,
     !list.length&&sourcePreviewError[sourceKey]?h("p",{class:"meta",text:"The upload is still saved. Preview could not load: "+sourcePreviewError[sourceKey]}):null,
-    jobs.length?h("p",{class:"meta",text:list.length+" of 3 Director versions ready"+(queuedJobs.length?" · "+queuedJobs.length+" queued":"")+(renderingJobs.length?" · "+renderingJobs.length+" rendering":"")+(failedJobs.length?" · "+failedJobs.length+" failed":"")}):v.directorPlan?h("p",{class:"meta",text:"AI Director picked your treatments. Waiting for the render jobs to appear."}):null,
+    jobs.length?h("p",{class:"meta",text:list.length+" Director preview"+(list.length===1?"":"s")+" attached"+(queuedJobs.length?" · "+queuedJobs.length+" queued":"")+(renderingJobs.length?" · "+renderingJobs.length+" rendering":"")+(failedJobs.length?" · "+failedJobs.length+" failed":"")}):v.directorPlan?h("p",{class:"meta",text:"AI Director picked your treatments. Waiting for the render jobs to appear."}):null,
     failedJobs.length?h("p",{class:"meta",text:failedJobs.map(function(x){return String(x.version_name||"Version")+" failed"+(x.error?": "+String(x.error):"")}).join(" · ")}):null,
     !list.length&&!pendingJobs.length&&jobs.length?h("p",{class:"meta",text:"No playable Director output is available yet. Check the render status above."}):null,
     list.length>1?h("div",{class:"seg",role:"group","aria-label":"Version"},list.map(function(p,n){return h("button",{type:"button","aria-pressed":String(n===i),onclick:function(){if(vid)vid.pause();sel[sourceKey]=p[3]||p[0];render(true)}},[p[1]])})):null,
