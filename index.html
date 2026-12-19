@@ -1567,6 +1567,11 @@ function say(msg){var s=$("status");s.textContent=msg||"";s.hidden=!msg}
 
 var lastUndo=null,undoTimer=null;
 function snapPrev(obj,patch){var p={};Object.keys(patch).forEach(function(k){if(k==="updatedAt")return;p[k]=obj[k]===undefined?null:obj[k]});return p}
+// Delete with a second tap and an Undo (owner, 2026-12-18). Restores the whole document on Undo.
+function trashBtn(path,item,label,done){var b=h("button",{class:"btn ghost",type:"button"},[label]);
+  b.onclick=function(){if(!db)return;if(b.getAttribute("data-armed")!=="1"){b.setAttribute("data-armed","1");b.textContent="Tap again to delete";setTimeout(function(){if(b.isConnected&&!b.disabled){b.removeAttribute("data-armed");b.textContent=label}},6000);return}
+    b.disabled=true;var cp=Object.assign({},item);delete cp.id;Promise.resolve(db.doc(path).delete()).then(function(){offerUndo(path,null,done,cp)},function(){b.disabled=false;b.removeAttribute("data-armed");b.textContent=label;say("That did not delete. Check your connection and try again.")})};
+  return b}
 function offerUndo(path,prev,label,whole){lastUndo={path:path,prev:prev,whole:whole||null};$("undo-say").textContent=label;$("undo").hidden=false;clearTimeout(undoTimer);undoTimer=setTimeout(function(){$("undo").hidden=true;lastUndo=null},30000)}
 function doUndo(){var u=lastUndo;if(!u||!db)return;lastUndo=null;$("undo").hidden=true;clearTimeout(undoTimer);var d=db.doc(u.path),pr;
   try{if(u.whole){pr=d.set?d.set(u.whole):Promise.reject(new Error("no set"))}else{u.prev.updatedAt=new Date().toISOString();pr=d.update(u.prev)}}catch(e){pr=Promise.reject(e)}
@@ -2393,7 +2398,7 @@ function msgEl(m){var lines=(Array.isArray(m.lines)?m.lines:[]).filter(Boolean).
     lk.length?h("div",{class:"actions"},lk.map(function(l){return h("a",{class:"btn link",href:l.url,rel:"noopener",target:"_blank"},[String(l.label||"Open")])})):null,
     qs.length?h("form",{class:"field",onsubmit:function(e){e.preventDefault();if(!db)return;var out={};areas.forEach(function(t,i){out[i]=t.value.trim()});db.doc("inbox/"+m.id).update({answers:out,answeredAt:new Date().toISOString(),read:true}).then(function(){say("Saved. Your team reads it on its next run.")},function(){say("That did not save. Check your connection and try again.")})}},
       qs.map(function(q,i){return h("label",{class:"field"},[h("span",{class:"label",text:String(q)}),areas[i]])}).concat([h("button",{class:"btn ghost",type:"submit"},[m.answeredAt?"Update my answers":"Send my answers"])])):null,
-    m.read?null:h("div",{class:"actions"},[h("button",{class:"btn ghost",type:"button",onclick:function(){if(db)db.doc("inbox/"+m.id).update({read:true}).catch(function(){})}},["Mark as read"])])])}
+    h("div",{class:"actions"},[m.read?null:h("button",{class:"btn ghost",type:"button",onclick:function(){if(db)db.doc("inbox/"+m.id).update({read:true}).catch(function(){})}},["Mark as read"]),trashBtn("inbox/"+m.id,m,"Delete message","Message deleted.")])])}
 /* ---- One record per piece of content. Built from what is already saved; nothing is copied. ---- */
 function norm(s){return String(s||"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim()}
 function recStage(r){var v=r.video,s=r.script;
@@ -2754,7 +2759,8 @@ function renderCars(){renderToday();var box=$("cars");box.textContent="";
           (!c.reel.approved&&isHttps(c.reel.approveUrl))?h("a",{class:"btn link",href:c.reel.approveUrl,rel:"noopener",onclick:function(){if(db){var r=Object.assign({},c.reel);r.approved=new Date().toISOString();db.doc("carousels/"+c.id).update({reel:r,updatedAt:new Date().toISOString()}).catch(function(){})}}},["Approve this Reel"]):null])]):null,
       h("div",{class:"actions"},[cap?copyBtn(cap,"Copy caption"):null,
         isHttps(c.link)?h("a",{class:"btn ghost link",href:c.link,rel:"noopener"},["Open the review page"]):null,
-        (!picked&&isHttps(cur.pickUrl))?h("a",{class:"btn link",href:cur.pickUrl,rel:"noopener",onclick:function(){if(db)db.doc("carousels/"+c.id).update({pickedVersion:key,updatedAt:new Date().toISOString()}).catch(function(){})}},["Post this one"]):null])])]))})}
+        (!picked&&isHttps(cur.pickUrl))?h("a",{class:"btn link",href:cur.pickUrl,rel:"noopener",onclick:function(){if(db)db.doc("carousels/"+c.id).update({pickedVersion:key,updatedAt:new Date().toISOString()}).catch(function(){})}},["Post this one"]):null,
+        trashBtn("carousels/"+c.id,c,"Delete carousel","Carousel deleted.")])])]))})}
 
 function renderPlan(){renderToday();if(view!=="plan"&&view!=="scripts"&&view!=="car")return;var cca=document.activeElement;if(!(cca&&$("ccal").contains(cca)))renderCC();renderTeam();
   var cb=$("cal");cb.textContent="";var up=cal&&Array.isArray(cal.upcoming)?cal.upcoming.filter(function(x){return x&&x.at&&!isNaN(new Date(x.at))}):[];
@@ -2772,7 +2778,8 @@ function renderPlan(){renderToday();if(view!=="plan"&&view!=="scripts"&&view!=="
   var vb=$("vault");vb.textContent="";if(!vault.length)vb.appendChild(h("p",{class:"empty",text:"Nothing on hold."}));
   vault.forEach(function(x){vb.appendChild(h("article",{class:"card"},[h("div",{class:"body",style:"border-top:0"},[h("span",{class:"title",text:String(x.title||"Old video")}),x.note?h("span",{class:"meta",text:String(x.note)}):null,
     x.status==="released"?h("span",{class:"pill done",text:"Released. Look for it on the Videos tab"}):x.release?h("span",{class:"pill you",text:"Requested. The Editor picks it up next run"}):
-    h("button",{class:"btn ghost",type:"button",onclick:function(){if(db)db.doc("vault/"+x.id).update({release:true,requestedAt:new Date().toISOString()}).catch(function(){say("That did not save. Check your connection and try again.")})}},["Release this one for three versions"])])]))});
+    h("button",{class:"btn ghost",type:"button",onclick:function(){if(db)db.doc("vault/"+x.id).update({release:true,requestedAt:new Date().toISOString()}).catch(function(){say("That did not save. Check your connection and try again.")})}},["Release this one for three versions"]),
+    trashBtn("vault/"+x.id,x,"Delete from the vault","Removed from the vault.")])]))});
   var bb=$("broll"),q=$("broll-q").value.trim().toLowerCase();bb.textContent="";
   var hits=broll.filter(function(x){return !q||(String(x.desc||"")+" "+(Array.isArray(x.tags)?x.tags.join(" "):"")).toLowerCase().indexOf(q)>-1});
   if(!broll.length)bb.appendChild(h("p",{class:"empty",text:"No clips yet."}));else if(!hits.length)bb.appendChild(h("p",{class:"empty",text:"No clip matches that."}));
@@ -3150,6 +3157,7 @@ function stAi(box){var st=hfDoc&&hfDoc.status||null,bal=st&&typeof st.credits===
       row.push(h("button",{class:"btn",type:"button",disabled:short?true:null,text:short?"Not enough credits ("+cr+")":"Approve ("+cr+" credits)",onclick:function(){if(short)return;aiSave(r.id,{status:"approved",approvedCredits:cr,approvedAt:new Date().toISOString()},"Approved. Your team makes it on its next check.")}}))}
     if(s==="suggested"||s==="quoted"||s==="approved")row.push(h("button",{class:"btn ghost",type:"button",text:"Skip",onclick:function(){aiSave(r.id,{status:"skipped"},"Skipped. Nothing will be made.")}}));
     if(s==="done"||s==="failed"||s==="skipped")row.push(h("button",{class:"btn ghost",type:"button",text:"Ask again",onclick:function(){aiSave(r.id,{status:"suggested",credits:null,note:"Asked again"},"Asked again. It gets a new price on the next check.")}}));
+    if(s!=="approved"&&s!=="making")row.push(trashBtn("higgsfield/"+r.id,r,"Delete","AI clip request deleted."));
     if(row.length)kids.push(h("div",{class:"row"},row));box.appendChild(h("div",{class:"ai-req"},kids))})}
 function renderStudio(){var box=$("st-body");if(!box)return;[["house","st-house"],["rot","st-rot"],["team","st-team"],["learn","st-learn"],["guides","st-guides"],["ai","st-ai"]].forEach(function(p){var b=$(p[1]);if(b)b.setAttribute("aria-pressed",String(stTab===p[0]))});
   var a=document.activeElement;if(a&&box.contains(a)&&(a.tagName==="INPUT"||a.tagName==="TEXTAREA"||a.tagName==="SELECT"))return;
