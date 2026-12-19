@@ -49,3 +49,10 @@ Peezy approved a "Your studio" box at the top of the Plan tab: House style (edit
 - Rules in `profile/style.rules` may carry an optional `group` (one of: Style and look, Hooks, Captions, Cutting and pacing, Sound, Versions and posting, Hard rules) and `added`/`edited` dates. Keep `{label, value}` as is; the Editor and AI Director read these rules before every video.
 - The page reads table `lab_style_history` (select only, owner RLS) for the rotation view. Never write it from the page.
 - Video links (Dec 16 2026): for Instagram, TikTok and YouTube links, `lab-learn` reads the caption and spoken words through Firecrawl providers (key in the Supabase secret FIRECRAWL_API_KEY, never in this repo) and may answer `{needFrames, videoUrl, prep}`. The page then takes stills from that copied video and calls `lab-learn` again with `frames` and `prep`. Copies live under `reels/lab/learn/`.
+
+## Approved Guides and AI clips (2026-12-18)
+Peezy approved two more tabs in Your studio on Dec 18 2026.
+- Guides (read-only): shows the Lab documents `profile/colorgrade`, `profile/musicvideo` and `profile/higgsfield`. Never write them from the page; the team and Claude keep them.
+- AI clips: new collection `higgsfield`, one document per requested clip: `{title, ask, kind (cutaway|background|restyle|other), duration, aspect, by ("Peezy" or a teammate), why?, videoId?, status, credits?, model?, quoteAt?, approvedCredits?, approvedAt?, result? {url, jobId}, note?, at, updatedAt}`.
+- Status flow: `suggested` (asked for, no price yet) → `quoted` (the Higgsfield runner task priced it) → `approved` (Peezy tapped Approve; `approvedCredits` is the price he saw) → `making` → `done` or `failed`; `skipped` at any point before making. Only Peezy's tap in the page sets `approved`. The page never calls Higgsfield and never spends credits; the scheduled Higgsfield runner does, and only for `approved` documents whose new quote is at or below `approvedCredits`.
+- The page reads the balance from `profile/higgsfield.status` (written by the runner).
