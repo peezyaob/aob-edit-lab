@@ -16,6 +16,8 @@ export type Video = {
   id: string; title?: string; stage?: string; turn?: string; source?: string;
   directorStatus?: string; directorError?: string; directorPlan?: DirectorPlan;
   upload?: { id?: string; done?: boolean; name?: string };
+  debrief?: Partial<Record<"views" | "saves" | "shares" | "follows" | "comments" | "avgWatch" | "skipRate" | "kept", number | string | null>> &
+    { source?: string; at?: string; read?: string; tryNext?: string[] };
   updatedAt?: string; createdAt?: string;
 };
 

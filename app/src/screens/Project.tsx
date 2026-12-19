@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { loadRenderReview, type SourceTranscript, type Assessment, type RenderRow, type Treatment, type Video } from "../lib/labDocs";
 import { tool, isReady } from "../lib/registry";
 import { statusOf } from "./Projects";
+import { ProjectDebrief } from "./ProjectDebrief";
 import { TranscriptReview } from "./TranscriptReview";
 import { CinematicEffects, OpenInResolve } from "./Extras";
 
@@ -83,6 +84,7 @@ function ProjectDetail({ video, onBack }: { video: Video; onBack: () => void }) 
       {uploadId && video.directorPlan && <button className="link" disabled={renders === null && !rErr} onClick={() => setRefresh(n => n + 1)}>Refresh render status</button>}
       <AssessmentPanel assessment={assessment && Object.keys(assessment).length ? assessment : video.directorPlan?.assessment} />
       <TranscriptReview video={video} latest={latestTranscript} />
+      <ProjectDebrief video={video} />
       {versions.length ? <h3>AI Director treatments</h3> : <p className="meta">The AI Director hasn't planned this video yet.</p>}
       <ol className="treatments">
         {versions.map((t, i) => {
