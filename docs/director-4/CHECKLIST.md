@@ -3,7 +3,31 @@
 Branch: `director-4`. Production (lab.aobcg.com, `main`) is unchanged.
 Legend: ✅ done and checked · 🟡 partial · ⬜ not started · ⛔ blocked (needs a decision or credentials)
 
-## Report — 2026-12-18
+## Report — 2026-12-18 (2)
+
+**Your decisions:** Option B (real app) · `reels` stays public · Sonnet 5.5 first, Opus 5.5 as backup · renders start on upload.
+
+**Completed**
+- ✅ Opus backup + render-on-upload: aob-dispute PR #336 (not deployed)
+- ✅ Option B foundation: React + TypeScript + Vite app in `app/`, served at `/next/`. Classic page still at `/`, byte-identical.
+- ✅ New app (read-only): sign-in (same login as the classic Lab), projects list with real statuses, project screen with playback, three treatments, and registry warnings
+- ✅ AGENTS.md and netlify.toml updated for Option B
+
+**Tested**
+- ✅ `npm run typecheck` and `npm run build` pass. Classic `index.html` is unchanged in the build output.
+- ✅ Sign-in screen at 390px: no errors, all tap targets 48px, no sideways scroll
+- ✅ Model backup logic tested with a fake provider (5 cases)
+- ✅ All 6 real Director treatments checked against the registry: none use a broken effect. "Behind the head" and "Zoom through" are approximations.
+- ⬜ Signed-in screens not tested yet (needs your login on a preview)
+
+**Blocked (your call)**
+- ⛔ GitHub token for render-on-upload (`GITHUB_RENDER_DISPATCH_TOKEN`)
+- ⛔ Deploy `aob-ai-director` after PR #336 is merged
+- ⛔ Higgsfield / Runway API accounts and budgets
+
+**Additional costs:** Netlify will now run a ~1-minute build on each deploy (it had no build step before). PR #336 runs one `app-quality` check.
+
+## Report — 2026-12-18 (1)
 
 **Completed**
 - ✅ Phase A audit: real upload → Director → render → playback path traced across both repos and Supabase (`CAPABILITY_INVENTORY.md`)
@@ -13,7 +37,6 @@ Legend: ✅ done and checked · 🟡 partial · ⬜ not started · ⛔ blocked (
 - ✅ Registry statuses checked against renderer branches by script and by reading the code (not by rendering — no paid or Actions runs were used)
 
 **Blocked (your call)**
-- ⛔ Architecture choice A / B / C (inventory §7) — this decides how everything else is built
 - ⛔ Make the `reels` footage bucket private (touches locked storage code)
 - ⛔ Sonnet 5.5 → Opus 5.5 for the Director (higher cost per video)
 - ⛔ Render worker: keep GitHub Actions cron, or move to an on-demand trigger (faster renders, fewer wasted runs)

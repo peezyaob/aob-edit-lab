@@ -49,3 +49,12 @@ Peezy approved a "Your studio" box at the top of the Plan tab: House style (edit
 - Rules in `profile/style.rules` may carry an optional `group` (one of: Style and look, Hooks, Captions, Cutting and pacing, Sound, Versions and posting, Hard rules) and `added`/`edited` dates. Keep `{label, value}` as is; the Editor and AI Director read these rules before every video.
 - The page reads table `lab_style_history` (select only, owner RLS) for the rotation view. Never write it from the page.
 - Video links (Dec 16 2026): for Instagram, TikTok and YouTube links, `lab-learn` reads the caption and spoken words through Firecrawl providers (key in the Supabase secret FIRECRAWL_API_KEY, never in this repo) and may answer `{needFrames, videoUrl, prep}`. The page then takes stills from that copied video and calls `lab-learn` again with `frames` and `prep`. Copies live under `reels/lab/learn/`.
+
+## Approved Option B: the Lab becomes a real app (2026-12-18)
+Peezy chose to rebuild the Lab as a full app (AI Director 4.0, `docs/director-4/`). This replaces the "one file, no build step, no npm" rule for new work only:
+- The new app lives in `app/` (React 18 + TypeScript + Vite). `npm run build` puts it in `dist/next/` and copies the classic `index.html` to `dist/` byte-for-byte. The classic page stays the live Lab at `/` until the new app reaches parity. Then `/` switches over with Peezy's approval.
+- Every rule in "What you must never change" still applies to the new app: same `lab_docs` collections, ids, fields and meanings, same Supabase project and publishable key, same buttons saving the same things. The AI team must not notice the switch.
+- The new app starts read-only. Each write path is ported one screen at a time and checked against what the classic page saves.
+- `docs/director-4/tool-registry.json` lists every editing tool and its real status. Nothing that isn't `working` or `approximate` may be shown as ready.
+- Brand for the new app: Barlow Condensed ExtraBold headings and DM Sans body, from the Director 4.0 brief. Same cream, charcoal, burgundy and gold, with brighter burgundy and gold accents where contrast needs it.
+- Still no GitHub Actions in this repo. `npm run typecheck` and `npm run build` run locally before pushing.
