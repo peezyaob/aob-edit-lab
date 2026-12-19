@@ -7,6 +7,7 @@ import math
 import os
 import pathlib
 import re
+import shutil
 import subprocess
 import tempfile
 import urllib.request
@@ -604,9 +605,36 @@ def main():
     claimed = request({"action": "claim"})
     jobs = claimed.get("jobs", [])
     print(f"Claimed {len(jobs)} Director treatment job(s).")
-    failures = 0
     audio_refined = set()
     analyses = {}
+    joined = {}  # several clips in one upload: joined once per video, reused by its other versions
+    join_dir = tempfile.mkdtemp(prefix="aob-join-")
+    try:
+        _render_jobs(jobs, audio_refined, analyses, joined, join_dir)
+    finally:
+        shutil.rmtree(join_dir, ignore_errors=True)
+
+
+def get_source(job, source, joined, join_dir):
+    """Fetch the job's source video to `source`, joining several uploaded clips first if needed."""
+    info = job.get("source") or {}
+    join = info.get("join")
+    if not join:
+        download(info["url"], source)
+        return
+    video_id = str(job.get("content_video_id") or "")
+    if video_id not in joined:
+        from director_join import join_from_urls
+        work = tempfile.mkdtemp(prefix="video-", dir=join_dir)
+        path = join_from_urls(list(join["parts"]), work, download)
+        upload(join["uploadUrl"], path)
+        print(f"Joined {len(join['parts'])} clips into one source for {video_id}.")
+        joined[video_id] = path
+    shutil.copyfile(joined[video_id], source)
+
+
+def _render_jobs(jobs, audio_refined, analyses, joined, join_dir):
+    failures = 0
     for job in jobs:
         jid = job["id"]
         try:
@@ -614,7 +642,7 @@ def main():
                 source = os.path.join(td, "source.mp4")
                 output = os.path.join(td, "render.mp4")
                 report_stage(job, "analyzing")
-                download(job["source"]["url"], source)
+                get_source(job, source, joined, join_dir)
                 video_id = str(job.get("content_video_id") or "")
                 analysis, footage = None, None
                 try:

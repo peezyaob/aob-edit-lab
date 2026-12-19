@@ -1,0 +1,95 @@
+#!/usr/bin/env python3
+"""Joining several uploaded clips into one source (owner, 2026-12-19)."""
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+os.environ["DIRECTOR_RENDER_URL"] = "https://example.invalid/functions/v1/aob-director-render"
+os.environ["DIRECTOR_RENDER_TOKEN"] = "synthetic-test-token"
+
+import director_join  # noqa: E402
+import render_director_jobs as worker  # noqa: E402
+
+
+def make(path, size, seconds, audio=True, rotate=None):
+    cmd = ["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", f"testsrc=size={size}:rate=24:duration={seconds}"]
+    if audio:
+        cmd += ["-f", "lavfi", "-i", f"sine=frequency=330:duration={seconds}"]
+    cmd += ["-c:v", "libx264", "-pix_fmt", "yuv420p"]
+    if audio:
+        cmd += ["-c:a", "aac"]
+    if rotate is None:
+        subprocess.run(cmd + [path], check=True)
+        return
+    raw = path + ".raw.mov"  # a phone clip: stored sideways, shown upright by its rotation flag
+    subprocess.run(cmd + [raw], check=True)
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-display_rotation", str(rotate), "-i", raw, "-c", "copy", path], check=True)
+    os.remove(raw)
+
+
+def probe(path):
+    return json.loads(subprocess.check_output([
+        "ffprobe", "-v", "error", "-show_entries", "stream=codec_type,width,height,avg_frame_rate,nb_frames:format=duration",
+        "-of", "json", path], text=True))
+
+
+def main():
+    with tempfile.TemporaryDirectory() as td:
+        a = os.path.join(td, "a.mov")
+        b = os.path.join(td, "b.mp4")
+        c = os.path.join(td, "c.mov")
+        make(a, "540x960", 2)                  # vertical with sound: sets the size
+        make(b, "1280x720", 1.5, audio=False)  # sideways, no sound: padded, silent track added
+        make(c, "960x540", 1, rotate=90)       # phone rotation flag
+        out = director_join.join_clips([a, b, c], os.path.join(td, "joined.mp4"), td)
+        info = probe(out)
+        video = next(s for s in info["streams"] if s["codec_type"] == "video")
+        audio = [s for s in info["streams"] if s["codec_type"] == "audio"]
+        duration = float(info["format"]["duration"])
+        assert (video["width"], video["height"]) == (540, 960), video
+        num, den = (int(x) for x in video["avg_frame_rate"].split("/"))
+        assert 29.5 <= num / den <= 30.5, video
+        assert abs(int(video["nb_frames"]) - 135) <= 3, video  # 4.5 s at 30 fps
+        assert len(audio) == 1, "joined clip must keep one audio track"
+        assert abs(duration - 4.5) < 0.35, duration
+        assert sorted(os.listdir(td)) == ["a.mov", "b.mp4", "c.mov", "joined-parts.txt", "joined.mp4"], os.listdir(td)
+        print(f"join_clips: 3 clips -> 540x960 @30fps, {duration:.2f}s, audio kept")
+
+        assert director_join.display_size(c) == (540, 960), director_join.display_size(c)
+        try:
+            director_join.join_clips([a], os.path.join(td, "x.mp4"), td)
+            raise AssertionError("one clip must be refused")
+        except ValueError:
+            pass
+
+        # The worker joins once per video, uploads the joined file, and reuses it for the other versions.
+        uploads, downloads = [], []
+        real_download, real_upload = worker.download, worker.upload
+        try:
+            worker.download = lambda url, target: (downloads.append(url), shutil.copyfile(url, target))
+            worker.upload = lambda url, path: uploads.append((url, os.path.getsize(path)))
+            joined, join_dir = {}, tempfile.mkdtemp(dir=td)
+            job = {"content_video_id": "v1", "source": {"url": None, "join": {"parts": [a, b], "uploadUrl": "slot"}}}
+            first, second = os.path.join(td, "s1.mp4"), os.path.join(td, "s2.mp4")
+            worker.get_source(job, first, joined, join_dir)
+            worker.get_source(job, second, joined, join_dir)
+            assert downloads == [a, b], downloads
+            assert len(uploads) == 1 and uploads[0][0] == "slot" and uploads[0][1] > 0, uploads
+            assert os.path.getsize(first) == os.path.getsize(second) > 0
+            plain = os.path.join(td, "s3.mp4")
+            worker.get_source({"content_video_id": "v2", "source": {"url": a}}, plain, joined, join_dir)
+            assert downloads[-1] == a and len(uploads) == 1
+        finally:
+            worker.download, worker.upload = real_download, real_upload
+        print("get_source: joins once, uploads the joined clip once, reuses it; single clips unchanged")
+    print("OK test_director_join")
+
+
+if __name__ == "__main__":
+    main()

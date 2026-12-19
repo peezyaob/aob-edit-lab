@@ -598,7 +598,7 @@ div.player{display:flex;align-items:center;justify-content:center;background:var
   <h2 id="up-h">Upload a clip, get AI picks</h2>
   <p>Pick a clip from your phone. The Lab looks at stills from it, reads the script you match it to, and suggests your best styles, hook effect, visuals and edits right away. The clip itself stays on your phone here: you still send the full file through the Drop Box so the Editor can cut it.</p>
   <form id="upform">
-    <label for="up-file">Your clip<input id="up-file" type="file" accept="video/*"></label>
+    <label for="up-file">Your clip, or several clips<input id="up-file" type="file" accept="video/*" multiple></label>
     <div id="up-frames" hidden></div>
     <label for="up-title">What is it about?<input id="up-title" maxlength="90" placeholder="Why your dispute got denied" autocomplete="off"></label>
     <details class="up-song"><summary>Music video? Add the song (optional)</summary>
@@ -812,6 +812,15 @@ img,video{max-width:100%}
           metadata:{bucketName:"reels",objectName:row.path,contentType:file.type||(ext==="mov"?"video/quicktime":"video/mp4"),cacheControl:"3600"},
           onError:function(e){rej(e)},onProgress:function(a,b){if(onProg)onProg(a,b)},onSuccess:function(){res()}});up.start()})})})
     .then(function(){return sb.rpc("lab_finish_upload",{p_id:vid})}).then(function(r){if(r.error)throw r.error;return {id:vid,bytes:Number(r.data)||file.size}})};
+  /* Several clips for one video (owner, 2026-12-19). labUpload above stays the single-clip path.
+     Each clip goes to its own part file in the order picked; the render worker joins them. */
+  window.labUploadClips=function(files,title,note,onProg){var exts=files.map(function(f){return ((/\.([A-Za-z0-9]+)$/.exec(f.name||"")||[])[1]||(/quicktime/.test(f.type||"")?"mov":"mp4")).toLowerCase()}),vid=null,total=files.reduce(function(a,f){return a+(f.size||0)},0),doneBytes=0;
+    return sb.rpc("lab_new_upload_parts",{p_title:title,p_exts:exts,p_note:note}).then(function(r){if(r.error)throw r.error;var row=Array.isArray(r.data)?r.data[0]:r.data;if(!row||!row.id||!Array.isArray(row.parts)||row.parts.length!==files.length)throw new Error("Could not start the upload.");vid=row.id;
+      return sb.auth.getSession().then(function(s){if(!s.data||!s.data.session)throw new Error("Sign in again, then retry.");var tok=s.data.session.access_token;
+        return files.reduce(function(chain,file,i){return chain.then(function(){return new Promise(function(res,rej){var up=new tus.Upload(file,{endpoint:URL_+"/storage/v1/upload/resumable",retryDelays:[0,3000,5000,10000,20000],headers:{authorization:"Bearer "+tok,apikey:KEY,"x-upsert":"false"},uploadDataDuringCreation:true,removeFingerprintOnSuccess:true,chunkSize:6*1024*1024,
+          metadata:{bucketName:"reels",objectName:row.parts[i],contentType:file.type||(exts[i]==="mov"?"video/quicktime":"video/mp4"),cacheControl:"3600"},
+          onError:function(e){rej(e)},onProgress:function(a){if(onProg)onProg(doneBytes+a,total,i+1,files.length)},onSuccess:function(){doneBytes+=file.size||0;res()}});up.start()})})},Promise.resolve())})})
+    .then(function(){return sb.rpc("lab_finish_upload_parts",{p_id:vid})}).then(function(r){if(r.error)throw r.error;return {id:vid,bytes:Number(r.data)||total}})};
   function toDataUrl(blob){return new Promise(function(resolve,reject){var reader=new FileReader();reader.onload=function(){resolve(String(reader.result||""))};reader.onerror=function(){reject(reader.error||new Error("Could not read video frame"))};reader.readAsDataURL(blob)})}
   window.labDeleteVideo=function(cardId){
     return sb.functions.invoke("lab-delete",{body:{cardId:cardId}}).then(function(r){if(r.error){var e=r.error,ctx=e&&e.context;if(ctx&&typeof ctx.json==="function")return ctx.json().then(function(j){throw new Error(j&&j.error||"That did not delete. Try again.")},function(){throw new Error("That did not delete. Try again.")});throw new Error("That did not delete. Check your connection and try again.")}if(!r.data||!r.data.ok)throw new Error(r.data&&r.data.error||"That did not delete. Try again.");return r.data})};
@@ -875,6 +884,14 @@ function grabFrames(file,n){return new Promise(function(res,rej){var ownsUrl=typ
   v.addEventListener("loadedmetadata",function(){if(!(isFinite(v.duration)&&v.duration>0)){fin(new Error("The selected video has no readable duration. Export it as MP4 (H.264) and retry."));return}if(v.readyState>=2)begin()});
   v.addEventListener("loadeddata",begin);v.addEventListener("canplay",begin);
   document.body.appendChild(v);v.src=url;try{v.load()}catch(e){fin(new Error("The browser could not open the selected video: "+String(e&&e.message||e).slice(0,120)))}})}
+/* One clip or several (owner, 2026-12-19): several are joined, in this order, into one video. */
+function clipList(f){return Array.isArray(f)?f:[f]}
+function clipName(f){var a=clipList(f);return a.length>1?a.length+" clips: "+String(a[0].name||""):String(a[0].name||"")}
+function clipSize(f){return clipList(f).reduce(function(t,x){return t+(Number(x.size)||0)},0)}
+function clipOrder(list){return Array.from(list).sort(function(a,b){return (a.lastModified||0)-(b.lastModified||0)||String(a.name||"").localeCompare(String(b.name||""),undefined,{numeric:true})})}
+function pickedClips(input){var a=input.files?clipOrder(input.files):[];return a.length>1?a.slice(0,10):a[0]||null}
+function grabClipFrames(f,n){var a=clipList(f);if(a.length===1)return grabFrames(a[0],n);var per=Math.max(1,Math.ceil(n/a.length)),all=[],len=0;
+  return a.reduce(function(p,x){return p.then(function(){return grabFrames(x,per).then(function(r){all.push(r.frames);len+=r.len||0})})},Promise.resolve()).then(function(){var flat=[].concat.apply([],all),k=Math.min(n,flat.length),out=[];for(var i=0;i<k;i++)out.push(flat[Math.floor(i*flat.length/k)]);return {frames:out,len:len}})}
 function upPrompt(title,sc,mode){var L=[];
   L.push("You are the edit director for Peezy, who makes short vertical Instagram Reels teaching credit repair and business credit to everyday people (AOB Capital Group). He just uploaded a raw phone clip. "+(mode==="each"?"The attached images are "+upFrames.length+" stills taken evenly across the clip, in order.":mode==="sheet"?"The attached image is one contact sheet of "+upFrames.length+" stills taken evenly across the clip, numbered in order, left to right and top to bottom.":"No stills could be sent, so judge from the script and title only and say so in seen.")+" Clip length: "+(upLen?Math.round(upLen)+" seconds":"unknown")+". Title: "+title+".");
   var rec=[];videos.slice().sort(function(a,b){return String(b.createdAt||"").localeCompare(String(a.createdAt||""))}).slice(0,5).forEach(function(x){[x.layout,x.used&&x.used.layout,x.draft&&x.draft.layout].concat((x.suggest&&Array.isArray(x.suggest.picks)?x.suggest.picks:[]).map(function(p){return p&&p.layout})).forEach(function(id){if(id&&rec.indexOf(String(id))<0)rec.push(String(id))})});
@@ -917,8 +934,8 @@ function upAsk(sm,title,sc,imgs){var o={modelTier:"default",cache:false};if(imgs
 document.getElementById("upform").addEventListener("submit",upGo);
 document.getElementById("up-file").addEventListener("change",function(){
   if(!window.labUpload){upFile();return}
-  var file=this.files[0];
-  $("up-say").textContent="";
+  var file=clipOrder(this.files)[0];
+  $("up-say").textContent=this.files.length>1?Math.min(10,this.files.length)+" clips selected. They're joined into one video in the order you filmed them.":"";
   var title=$("up-title");
   if(file&&(!title.value||title.value===title.dataset.fromFile)){
     title.value=file.name.replace(/\.[^.]+$/,"").replace(/[_-]+/g," ").slice(0,90);
@@ -1432,7 +1449,7 @@ function upGo(e){e.preventDefault();var out=$("up-say"),btn=$("up-btn"),title=$(
   var sc=scripts.filter(function(x){return x.id===sid})[0]||null,tv=videos.filter(function(x){return x.id===vid})[0]||null;
   if(window.labUpload&&vid&&!tv){tell("This project is unavailable. Choose a project again.");return}
   if(!tv&&sid)tv=videos.filter(function(x){return !(window.labUpload&&x.upload&&x.upload.done)&&String(x.scriptId||"")===String(sid)&&x.stage!=="posted"&&x.source!=="personal"})[0]||null;if(!title&&tv)title=String(tv.title||"");if(!title&&sc)title=String(sc.title||"");if(!title){tell("Type what the clip is about first.");try{$("up-title").focus()}catch(x){}return}
-  if(window.labUpload){var f0=$("up-file").files[0];if(!f0){tell("Pick your clip first.");return}if(!db){tell("Sign in first, then try again.");return}if(upSending){tell("Wait for the current upload or analysis to finish.");return}
+  if(window.labUpload){var f0=pickedClips($("up-file"));if(!f0){tell("Pick your clip first.");return}if(!db){tell("Sign in first, then try again.");return}if(upSending){tell("Wait for the current upload or analysis to finish.");return}
     if(tv&&tv.upload&&tv.upload.done){
       open[tv.id]=true;filter="all";go("videos","project-"+tv.id);
       say("This project already has footage. Retry analysis here or start a new project for a different clip.");
@@ -2432,22 +2449,22 @@ function mb(n){n=Number(n)||0;return (n/1048576).toFixed(n>10485760?0:1)+" MB"}
 var upSending=null,upMsg={},selectedClipFiles={},pendingClipUploads={};
 function sendClip(v,file,tell){
   if(upSending){tell("Another clip is still uploading. Wait for it to finish.");return Promise.resolve(false)}
-  if(!/^video\//.test(file.type||"video/")&&!/\.(mov|mp4|m4v)$/i.test(file.name||"")){tell("That is not a video file. Pick a clip from your camera roll.");return Promise.resolve(false)}
-  if(v.upload&&v.upload.done&&v.upload.name===String(file.name||"").slice(0,120)&&Number(v.upload.size)===file.size){tell("This same clip is already uploaded for this video.");return Promise.resolve(false)}
+  if(clipList(file).some(function(f){return !/^video\//.test(f.type||"video/")&&!/\.(mov|mp4|m4v)$/i.test(f.name||"")})){tell(clipList(file).length>1?"One of those is not a video file. Pick clips from your camera roll.":"That is not a video file. Pick a clip from your camera roll.");return Promise.resolve(false)}
+  if(v.upload&&v.upload.done&&v.upload.name===clipName(file).slice(0,120)&&Number(v.upload.size)===clipSize(file)){tell("This same clip is already uploaded for this video.");return Promise.resolve(false)}
   var pendingFile=pendingClipUploads[v.id];
   if(pendingFile&&pendingFile.file!==file){
     tell("A transfer is waiting to be saved. Open Projects and tap Finish saving on this video.");return Promise.resolve(false)
   }
   var code=v.code||newCode();upSending=v.id;tell("Starting the upload. Keep this screen open.");
-  return (pendingFile?Promise.resolve(pendingFile.result):Promise.resolve().then(function(){return window.labUpload(file,String(v.title||file.name||"Clip"),"LAB "+code,function(a,b){tell("Uploading "+Math.floor(100*a/Math.max(1,b))+"% of "+mb(b)+". Keep this screen open.")})}).then(function(r){pendingClipUploads[v.id]={result:r,file:file};return r}))
-    .then(function(r){var now=new Date().toISOString(),upload={id:r.id,name:String(file.name||"").slice(0,120),size:file.size,bytes:r.bytes,at:now,done:true};return db.doc("videos/"+v.id).update({code:code,sentAt:now,upload:upload,updatedAt:now}).then(function(){delete pendingClipUploads[v.id];delete selectedClipFiles[v.id];v.upload=upload;tell("Upload complete. AI Director is reviewing the footage. Keep this screen open for about a minute.");return db.doc("videos/"+v.id).update({directorStatus:"analyzing",directorError:"",updatedAt:new Date().toISOString()}).catch(function(){}).then(function(){return runDirectorForVideo(v,file,tell)}).catch(function(e){var msg=String(e&&e.message||"").slice(0,180);return db.doc("videos/"+v.id).update({directorStatus:"needs_retry",directorError:msg,updatedAt:new Date().toISOString()}).catch(function(){}).then(function(){v.directorStatus="needs_retry";v.directorError=msg;v.updatedAt=new Date().toISOString();tell("Clip uploaded safely. AI Director could not finish this pass: "+msg+". Your upload is intact; try again from this video.")})}).then(function(){upSending=null;render(true);return true})})})
+  return (pendingFile?Promise.resolve(pendingFile.result):Promise.resolve().then(function(){return (Array.isArray(file)?window.labUploadClips:window.labUpload)(file,String(v.title||clipName(file)||"Clip"),"LAB "+code,function(a,b,i,n){tell((n>1?"Uploading clip "+i+" of "+n+": ":"Uploading ")+Math.floor(100*a/Math.max(1,b))+"% of "+mb(b)+". Keep this screen open.")})}).then(function(r){pendingClipUploads[v.id]={result:r,file:file};return r}))
+    .then(function(r){var now=new Date().toISOString(),upload={id:r.id,name:clipName(file).slice(0,120),size:clipSize(file),bytes:r.bytes,at:now,done:true};return db.doc("videos/"+v.id).update({code:code,sentAt:now,upload:upload,updatedAt:now}).then(function(){delete pendingClipUploads[v.id];delete selectedClipFiles[v.id];v.upload=upload;tell("Upload complete. AI Director is reviewing the footage. Keep this screen open for about a minute.");return db.doc("videos/"+v.id).update({directorStatus:"analyzing",directorError:"",updatedAt:new Date().toISOString()}).catch(function(){}).then(function(){return runDirectorForVideo(v,file,tell)}).catch(function(e){var msg=String(e&&e.message||"").slice(0,180);return db.doc("videos/"+v.id).update({directorStatus:"needs_retry",directorError:msg,updatedAt:new Date().toISOString()}).catch(function(){}).then(function(){v.directorStatus="needs_retry";v.directorError=msg;v.updatedAt=new Date().toISOString();tell("Clip uploaded safely. AI Director could not finish this pass: "+msg+". Your upload is intact; try again from this video.")})}).then(function(){upSending=null;render(true);return true})})})
     .catch(function(e){upSending=null;tell("The upload did not finish"+(e&&e.message?": "+String(e.message).slice(0,140):".")+" Nothing was marked as sent. Your clip is still selected in this tab; tap Retry upload without picking it again.");return false})}
 function runDirectorForVideo(v,file,tell){
-  return grabFrames(file,6).then(function(result){
+  return grabClipFrames(file,6).then(function(result){
     if(!result.frames||!result.frames.length)throw new Error("This phone could not read stills from the clip. Open the Lab in Safari (iPhone) or Safari or Chrome (Mac), pick the same clip again here and tap Retry.");
     var sc=scripts.filter(function(x){return String(x.id)===String(v.scriptId||"")})[0]||null;
     var cat={
-      title:String(v.title||file.name||"Untitled video"),
+      title:String(v.title||(typeof file==="string"?"":clipName(file))||"Untitled video"),
       contentVideoId:v.upload&&v.upload.id||"",
       script:sc?scriptText(sc).join("\n").slice(0,4500):"",
       duration:result.len||0,
@@ -2524,16 +2541,17 @@ function upDirect(title,sc,tv,sid,file,tell){var now=new Date().toISOString();
     }
     render(true)
   })})},function(){tell("The video card did not save. Check your connection and try again.")})}
-function directBox(v,s){var inp=h("input",{type:"file",accept:"video/*","aria-label":"Your clip"}),busy=upSending===v.id;
+function directBox(v,s){var inp=h("input",{type:"file",accept:"video/*",multiple:true,"aria-label":"Your clip, or several clips"}),busy=upSending===v.id;
   function tell(t){upMsg[v.id]=t;var e=document.getElementById("upsay-"+v.id);if(e)e.textContent=t}
   var awaiting=pendingClipUploads[v.id];
   if(awaiting)inp.hidden=true;
-  var uploadBtn=h("button",{class:"btn",type:"button",disabled:busy,onclick:function(){var f=awaiting?awaiting.file:(inp.files&&inp.files[0])||selectedClipFiles[v.id];if(!f){tell("Pick your clip first.");return}selectedClipFiles[v.id]=f;sendClip(v,f,tell).then(function(){render(true)})}},[awaiting?"Finish saving":selectedClipFiles[v.id]?"Retry upload":s.k==="up"||s.k==="bad"?"Upload a different clip":"Upload this clip"]);
-  inp.addEventListener("change",function(){if(inp.files&&inp.files[0]){selectedClipFiles[v.id]=inp.files[0];uploadBtn.textContent="Upload this clip";tell("Clip selected. If the upload fails, retry here without choosing the file again.")}});
+  var uploadBtn=h("button",{class:"btn",type:"button",disabled:busy,onclick:function(){var f=awaiting?awaiting.file:pickedClips(inp)||selectedClipFiles[v.id];if(!f){tell("Pick your clip first.");return}selectedClipFiles[v.id]=f;sendClip(v,f,tell).then(function(){render(true)})}},[awaiting?"Finish saving":selectedClipFiles[v.id]?"Retry upload":s.k==="up"||s.k==="bad"?"Upload a different clip":Array.isArray(selectedClipFiles[v.id])?"Upload these clips":"Upload this clip"]);
+  inp.addEventListener("change",function(){var f=pickedClips(inp);if(f){selectedClipFiles[v.id]=f;var n=clipList(f).length;uploadBtn.textContent=n>1?"Upload these "+n+" clips":"Upload this clip";
+    tell(n>1?n+" clips selected. They're joined into one video in the order you filmed them"+(inp.files.length>10?" (the first 10)":"")+": "+clipList(f).map(function(x){return x.name}).join(", ")+". If the upload fails, retry here without choosing them again.":"Clip selected. If the upload fails, retry here without choosing the file again.")}});
   var form=h("div",{class:"field"},[inp,uploadBtn]);
   return h("div",{class:"codebox",id:"upbox-"+v.id},[
     h("b",{text:s.k==="up"?"Clip uploaded":s.k==="bad"?"The Editor has not started":"Next: upload the clip"}),
-    h("p",{text:s.k==="wait"||s.k==="sent"?"Pick the clip from your phone. It goes straight to the Editor, attached to this video. Your original stays on your phone.":s.t}),
+    h("p",{text:s.k==="wait"||s.k==="sent"?"Pick the clip from your phone, or pick several and they're joined into one video in the order you filmed them. It goes straight to the Editor, attached to this video. Your originals stay on your phone.":s.t}),
     h("p",{class:"meta",id:"upsay-"+v.id,role:"status",text:upMsg[v.id]||(selectedClipFiles[v.id]?"Clip is still selected in this tab. Retry without choosing it again; it clears if you close or reload this page.":"")}),
     s.k==="up"?h("details",{class:"opt"},[h("summary",{text:"Wrong clip? Upload a different one"}),form]):form])}
 function uploadBox(v){var s=upInfo(v);if(!s||s.k==="ok")return null;if(window.labUpload&&!isEx(v))return directBox(v,s);var code="LAB "+String(v.code);
