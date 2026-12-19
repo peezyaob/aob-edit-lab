@@ -3,6 +3,23 @@
 Branch: `director-4`. Production (lab.aobcg.com, `main`) is unchanged.
 Legend: ✅ done and checked · 🟡 partial · ⬜ not started · ⛔ blocked (needs a decision or credentials)
 
+## Report — 2026-12-18 (5): worker live, Phase A batch
+
+**Completed**
+- ✅ Render worker hosted (Peezy set up the server and the worker key). The queue is checked every 20 s and every check succeeds.
+- ✅ The tool list is published with the Lab build at `/next/tool-registry.json`
+- ✅ AI Director reads that list and only offers effects and visuals that are `working` or `approximate`. Approximate ones are offered with a note on what really renders. If the list can't be read, nothing is filtered.
+- ✅ Classic Lab: the 5 visuals the renderer ignores are marked "not in renders yet" and are no longer offered by the AI. Saved picks still work.
+
+**Tested**
+- ✅ Filter checked against the real tool list: catalog-only visuals dropped, approximate notes added, nothing dropped if the list is missing
+- ✅ `npm run typecheck`, `npm run build`, classic page script syntax check; classic `index.html` copied to `dist/` byte-for-byte
+- ⬜ First live render on the new worker: upload one test clip in the Lab
+
+**Next**
+- Flip the worker tools (behind the head, Blender titles, analysis, Resolve export) to `working` once a live render shows them
+- One project record, real render-stage progress
+
 ## Report — 2026-12-18 (4): do all
 
 **Completed**
@@ -98,12 +115,12 @@ Legend: ✅ done and checked · 🟡 partial · ⬜ not started · ⛔ blocked (
 
 ## Phase A — Foundation
 - ✅ Audit existing application
-- 🟡 Tool registry — data file done; Director and page don't read it yet
-- ⬜ Hide/flag catalog-only effects so nothing fake is shown as ready
+- ✅ Tool registry — published with the build and read by the Director and the new app
+- ✅ Hide/flag catalog-only effects so nothing fake is shown as ready
 - ⬜ Repair: `reels` bucket public → private + signed URLs
 - ⬜ One canonical project record (today: `lab_docs` video card + `content_videos` row + `director_render_jobs`)
 - ⬜ Job recovery: on-demand render trigger, real stage progress
-- ⬜ Upgrade Director architecture to read the registry
+- 🟡 Upgrade Director architecture to read the registry (effects and visuals done; styles still from the page)
 
 ## Phase B — Intelligence
 - ⬜ Transcript + audio in the Director's first pass (today: 6 stills only)

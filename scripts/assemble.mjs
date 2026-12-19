@@ -5,4 +5,6 @@ for (const f of classic) {
   if (!existsSync(f)) throw new Error(`Classic file missing: ${f}`);
   cpSync(f, `dist/${f}`);
 }
+// The tool list is published so the AI Director reads the same statuses the app shows.
+cpSync("docs/director-4/tool-registry.json", "dist/next/tool-registry.json");
 console.log("Classic Lab copied to dist/; new Lab is at dist/next/");

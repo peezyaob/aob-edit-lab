@@ -883,7 +883,7 @@ function upPrompt(title,sc,mode){var L=[];
   L.push("Study the stills: how many spots and angles, seated or standing, how much empty space is above and beside his head, the light, the background, props or screens in view, his energy. Then pick what this footage can really carry.");
   L.push("STYLES (id | name | what it is | what footage it needs):\n"+BASE_LAYOUTS.map(function(l){return l[0]+" | "+l[1]+" | "+BASE_WHAT[l[0]]+" | any talking clip"}).concat(styles.map(function(x){return x.id+" | "+String(x.name||"")+" | "+String(x.what||"").slice(0,140)+" | "+(Array.isArray(x.film)?x.film.join(" "):"").slice(0,160)})).join("\n"));
   L.push("HOOK EFFECTS for the first 3 seconds (id | name | what):\n"+HOOKFX.filter(function(f){return f[0]}).map(function(f){return f[0]+" | "+f[1]+" | "+f[2]}).join("\n"));
-  var vl=[];VIS.forEach(function(g){g[1].forEach(function(x){vl.push(x[0]+" | "+x[1]+" | "+x[2])})});L.push("VISUALS that can appear during the video (id | name | what):\n"+vl.join("\n"));
+  var vl=[];VIS.forEach(function(g){g[1].forEach(function(x){if(!NOT_IN_RENDERS[x[0]])vl.push(x[0]+" | "+x[1]+" | "+x[2])})});L.push("VISUALS that can appear during the video (id | name | what):\n"+vl.join("\n"));
   L.push("Rules: only suggest a style whose footage needs this clip meets. Never suggest anything that shows a real client's document, name or numbers, or promises a result. Write in plain, direct words a busy person reads once. No dashes as punctuation.");
   L.push('Answer with JSON only, in exactly this shape: {"seen":"2 or 3 sentences on what you saw in the stills and script that drove your choices","color":"original or grade","colorWhy":"one sentence","hookWord":"one word he would say in the hook, 24 characters or fewer, in caps","wordWhy":"one sentence","picks":[{"layout":"a style id","hookFx":"a hook effect id","visuals":["up to 4 visual ids"],"why":"one sentence tied to something you saw"}],"edits":[{"section":"cut or color or style or hook or visuals or cover or caption","text":"one specific edit idea"}],"missing":["a shot a better style would have needed, or leave the list empty"]}. Give exactly 3 picks, best first, each with a different style. Give 4 to 6 edits with at least one for cut, one for cover and one for caption.');
   return L.join("\n\n")}
@@ -1573,6 +1573,11 @@ function say(msg){var s=$("status");s.textContent=msg||"";s.hidden=!msg}
 
 var lastUndo=null,undoTimer=null;
 function snapPrev(obj,patch){var p={};Object.keys(patch).forEach(function(k){if(k==="updatedAt")return;p[k]=obj[k]===undefined?null:obj[k]});return p}
+// Delete with a second tap and an Undo (owner, 2026-12-18). Restores the whole document on Undo.
+function trashBtn(path,item,label,done){var b=h("button",{class:"btn ghost",type:"button"},[label]);
+  b.onclick=function(){if(!db)return;if(b.getAttribute("data-armed")!=="1"){b.setAttribute("data-armed","1");b.textContent="Tap again to delete";setTimeout(function(){if(b.isConnected&&!b.disabled){b.removeAttribute("data-armed");b.textContent=label}},6000);return}
+    b.disabled=true;var cp=Object.assign({},item);delete cp.id;Promise.resolve(db.doc(path).delete()).then(function(){offerUndo(path,null,done,cp)},function(){b.disabled=false;b.removeAttribute("data-armed");b.textContent=label;say("That did not delete. Check your connection and try again.")})};
+  return b}
 function offerUndo(path,prev,label,whole){lastUndo={path:path,prev:prev,whole:whole||null};$("undo-say").textContent=label;$("undo").hidden=false;clearTimeout(undoTimer);undoTimer=setTimeout(function(){$("undo").hidden=true;lastUndo=null},30000)}
 function doUndo(){var u=lastUndo;if(!u||!db)return;lastUndo=null;$("undo").hidden=true;clearTimeout(undoTimer);var d=db.doc(u.path),pr;
   try{if(u.whole){pr=d.set?d.set(u.whole):Promise.reject(new Error("no set"))}else{u.prev.updatedAt=new Date().toISOString();pr=d.update(u.prev)}}catch(e){pr=Promise.reject(e)}
@@ -1990,14 +1995,18 @@ var VIS=[["Behind you",[["pinned","Pinned notes","Paper notes pin up on the wall
 ["Delivered",[["email","Email arrives","An email notification lands with your freebie's name and cover."],["dm","DM arrives","Typing dots, then your message with the freebie and a link."],["inbox","Inbox fan-out","The email lands, then every page of the freebie fans out."]]],
 ["Full screen",[["statement","Statement","One big line fills the screen with a marker highlight."],["equation","Equation","A plus B equals C, stacked as three blocks."],["beforeafter","Before and after","The old way gets crossed out over the new way."],["board","Lesson board","A full color board with a step label, a big title and a simple diagram while you keep talking."]]],
 ["Effects",[["papercut","Paper cut-outs","You get a white cut-out edge and torn paper pieces land around you."],["phonefan","Phone fan","Three or four phone screens fan out beside you."],["scribble","Scribble marks","Hand-drawn circles, underlines and arrows mark what you point at."],["chatframe","Chat frame","Your video plays inside a chat window, like it was sent in a message."],["pullback","Pullback wall","The shot pulls back to show every earlier moment as a wall of small screens."]]]];
+// Visuals the renderer does not draw yet (docs/director-4/tool-registry.json, status catalog-only).
+// They stay pickable so saved choices keep working, but are flagged and never offered by the AI.
+var NOT_IN_RENDERS={commentthread:1,email:1,dm:1,inbox:1,beforeafter:1};
 var visLast={};
 function visSection(v,ex){if(v.source==="personal"||v.stage==="posted")return null;var cur=Array.isArray(v.visuals)?v.visuals.slice():[],last=visLast[v.id],info=null;
   VIS.forEach(function(g){g[1].forEach(function(x){if(x[0]===last)info=x})});
   var kids=[h("span",{class:"label",text:"Visuals for this edit"+(cur.length?" ("+cur.length+" picked)":"")})];
   VIS.forEach(function(g){kids.push(h("span",{class:"g",text:g[0]}));kids.push(h("div",{class:"chips",role:"group","aria-label":g[0]},g[1].map(function(x){var on=cur.indexOf(x[0])>=0;
-    return h("button",{type:"button","aria-pressed":String(on),disabled:ex,onclick:function(){visLast[v.id]=x[0];var c=cur.slice(),i=c.indexOf(x[0]);if(i>=0)c.splice(i,1);else c.push(x[0]);if(c.length>6){say("Six visuals is plenty for one Reel. Take one off first.");return}say("");save(v,{visuals:c})}},[x[1]])})))});
+    return h("button",{type:"button","aria-pressed":String(on),disabled:ex,onclick:function(){visLast[v.id]=x[0];var c=cur.slice(),i=c.indexOf(x[0]);if(i>=0)c.splice(i,1);else c.push(x[0]);if(c.length>6){say("Six visuals is plenty for one Reel. Take one off first.");return}say("");save(v,{visuals:c})}},[x[1]+(NOT_IN_RENDERS[x[0]]?" (not in renders yet)":"")])})))});
   kids.push(h("p",{class:"meta",text:info?info[1]+": "+info[2]:(cur.length?"The Editor uses the ones you picked where your words call for them.":"Pick up to six, or leave it empty and the Editor chooses up to four that fit.")}));
   kids.push(h("p",{class:"meta",text:"Comment thread and the three Delivered visuals only show once your keyword is marked Tested in the Plan tab."}));
+  kids.push(h("p",{class:"meta",text:"Marked \"not in renders yet\": you can still pick it, but the rendered video skips it for now."}));
   var tp=sugTop(v);kids.push(sugBox(v,"visuals",function(){var c=cur.slice();(tp.visuals||[]).forEach(function(x){if(typeof x==="string"&&c.indexOf(x)<0)c.push(x)});return save(v,{visuals:c.slice(0,6)})},ex));
   var f=h("div",{class:"field vl"},kids);f.id="sec-visuals-"+v.id;return f}
 function okDate(x){return typeof x==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(x)}
@@ -2395,7 +2404,7 @@ function msgEl(m){var lines=(Array.isArray(m.lines)?m.lines:[]).filter(Boolean).
     lk.length?h("div",{class:"actions"},lk.map(function(l){return h("a",{class:"btn link",href:l.url,rel:"noopener",target:"_blank"},[String(l.label||"Open")])})):null,
     qs.length?h("form",{class:"field",onsubmit:function(e){e.preventDefault();if(!db)return;var out={};areas.forEach(function(t,i){out[i]=t.value.trim()});db.doc("inbox/"+m.id).update({answers:out,answeredAt:new Date().toISOString(),read:true}).then(function(){say("Saved. Your team reads it on its next run.")},function(){say("That did not save. Check your connection and try again.")})}},
       qs.map(function(q,i){return h("label",{class:"field"},[h("span",{class:"label",text:String(q)}),areas[i]])}).concat([h("button",{class:"btn ghost",type:"submit"},[m.answeredAt?"Update my answers":"Send my answers"])])):null,
-    m.read?null:h("div",{class:"actions"},[h("button",{class:"btn ghost",type:"button",onclick:function(){if(db)db.doc("inbox/"+m.id).update({read:true}).catch(function(){})}},["Mark as read"])])])}
+    h("div",{class:"actions"},[m.read?null:h("button",{class:"btn ghost",type:"button",onclick:function(){if(db)db.doc("inbox/"+m.id).update({read:true}).catch(function(){})}},["Mark as read"]),trashBtn("inbox/"+m.id,m,"Delete message","Message deleted.")])])}
 /* ---- One record per piece of content. Built from what is already saved; nothing is copied. ---- */
 function norm(s){return String(s||"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim()}
 function recStage(r){var v=r.video,s=r.script;
@@ -2441,7 +2450,7 @@ function runDirectorForVideo(v,file,tell){
       frames:result.frames,
       layouts:layouts().map(function(x){return {id:x[0],name:x[1],what:layWhat(x[0])}}),
       effects:HOOKFX.filter(function(x){return x[0]}).map(function(x){return {id:x[0],name:x[1],what:x[2]}}),
-      visuals:(function(){var out=[];VIS.forEach(function(g){g[1].forEach(function(x){out.push({id:x[0],name:x[1],what:x[2]})})});return out})(),
+      visuals:(function(){var out=[];VIS.forEach(function(g){g[1].forEach(function(x){if(!NOT_IN_RENDERS[x[0]])out.push({id:x[0],name:x[1],what:x[2]})})});return out})(),
       styles:styles.map(function(x){return {id:x.id,name:x.name,what:x.what,film:x.film,rules:x.rules}})
     };
     return window.labDirectorAnalyze(cat).then(function(result){
@@ -2756,7 +2765,8 @@ function renderCars(){renderToday();var box=$("cars");box.textContent="";
           (!c.reel.approved&&isHttps(c.reel.approveUrl))?h("a",{class:"btn link",href:c.reel.approveUrl,rel:"noopener",onclick:function(){if(db){var r=Object.assign({},c.reel);r.approved=new Date().toISOString();db.doc("carousels/"+c.id).update({reel:r,updatedAt:new Date().toISOString()}).catch(function(){})}}},["Approve this Reel"]):null])]):null,
       h("div",{class:"actions"},[cap?copyBtn(cap,"Copy caption"):null,
         isHttps(c.link)?h("a",{class:"btn ghost link",href:c.link,rel:"noopener"},["Open the review page"]):null,
-        (!picked&&isHttps(cur.pickUrl))?h("a",{class:"btn link",href:cur.pickUrl,rel:"noopener",onclick:function(){if(db)db.doc("carousels/"+c.id).update({pickedVersion:key,updatedAt:new Date().toISOString()}).catch(function(){})}},["Post this one"]):null])])]))})}
+        (!picked&&isHttps(cur.pickUrl))?h("a",{class:"btn link",href:cur.pickUrl,rel:"noopener",onclick:function(){if(db)db.doc("carousels/"+c.id).update({pickedVersion:key,updatedAt:new Date().toISOString()}).catch(function(){})}},["Post this one"]):null,
+        trashBtn("carousels/"+c.id,c,"Delete carousel","Carousel deleted.")])])]))})}
 
 function renderPlan(){renderToday();if(view!=="plan"&&view!=="scripts"&&view!=="car")return;var cca=document.activeElement;if(!(cca&&$("ccal").contains(cca)))renderCC();renderTeam();
   var cb=$("cal");cb.textContent="";var up=cal&&Array.isArray(cal.upcoming)?cal.upcoming.filter(function(x){return x&&x.at&&!isNaN(new Date(x.at))}):[];
@@ -2774,7 +2784,8 @@ function renderPlan(){renderToday();if(view!=="plan"&&view!=="scripts"&&view!=="
   var vb=$("vault");vb.textContent="";if(!vault.length)vb.appendChild(h("p",{class:"empty",text:"Nothing on hold."}));
   vault.forEach(function(x){vb.appendChild(h("article",{class:"card"},[h("div",{class:"body",style:"border-top:0"},[h("span",{class:"title",text:String(x.title||"Old video")}),x.note?h("span",{class:"meta",text:String(x.note)}):null,
     x.status==="released"?h("span",{class:"pill done",text:"Released. Look for it on the Videos tab"}):x.release?h("span",{class:"pill you",text:"Requested. The Editor picks it up next run"}):
-    h("button",{class:"btn ghost",type:"button",onclick:function(){if(db)db.doc("vault/"+x.id).update({release:true,requestedAt:new Date().toISOString()}).catch(function(){say("That did not save. Check your connection and try again.")})}},["Release this one for three versions"])])]))});
+    h("button",{class:"btn ghost",type:"button",onclick:function(){if(db)db.doc("vault/"+x.id).update({release:true,requestedAt:new Date().toISOString()}).catch(function(){say("That did not save. Check your connection and try again.")})}},["Release this one for three versions"]),
+    trashBtn("vault/"+x.id,x,"Delete from the vault","Removed from the vault.")])]))});
   var bb=$("broll"),q=$("broll-q").value.trim().toLowerCase();bb.textContent="";
   var hits=broll.filter(function(x){return !q||(String(x.desc||"")+" "+(Array.isArray(x.tags)?x.tags.join(" "):"")).toLowerCase().indexOf(q)>-1});
   if(!broll.length)bb.appendChild(h("p",{class:"empty",text:"No clips yet."}));else if(!hits.length)bb.appendChild(h("p",{class:"empty",text:"No clip matches that."}));
@@ -3152,6 +3163,7 @@ function stAi(box){var st=hfDoc&&hfDoc.status||null,bal=st&&typeof st.credits===
       row.push(h("button",{class:"btn",type:"button",disabled:short?true:null,text:short?"Not enough credits ("+cr+")":"Approve ("+cr+" credits)",onclick:function(){if(short)return;aiSave(r.id,{status:"approved",approvedCredits:cr,approvedAt:new Date().toISOString()},"Approved. Your team makes it on its next check.")}}))}
     if(s==="suggested"||s==="quoted"||s==="approved")row.push(h("button",{class:"btn ghost",type:"button",text:"Skip",onclick:function(){aiSave(r.id,{status:"skipped"},"Skipped. Nothing will be made.")}}));
     if(s==="done"||s==="failed"||s==="skipped")row.push(h("button",{class:"btn ghost",type:"button",text:"Ask again",onclick:function(){aiSave(r.id,{status:"suggested",credits:null,note:"Asked again"},"Asked again. It gets a new price on the next check.")}}));
+    if(s!=="approved"&&s!=="making")row.push(trashBtn("higgsfield/"+r.id,r,"Delete","AI clip request deleted."));
     if(row.length)kids.push(h("div",{class:"row"},row));box.appendChild(h("div",{class:"ai-req"},kids))})}
 function renderStudio(){var box=$("st-body");if(!box)return;[["house","st-house"],["rot","st-rot"],["team","st-team"],["learn","st-learn"],["guides","st-guides"],["ai","st-ai"]].forEach(function(p){var b=$(p[1]);if(b)b.setAttribute("aria-pressed",String(stTab===p[0]))});
   var a=document.activeElement;if(a&&box.contains(a)&&(a.tagName==="INPUT"||a.tagName==="TEXTAREA"||a.tagName==="SELECT"))return;

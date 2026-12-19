@@ -71,3 +71,6 @@ Peezy approved these on Dec 18 2026.
 - `tools/mvfx/` holds the Editor's music video scripts (beat map and beat-synced effects). The page never runs them. Rules live in the Lab doc `profile/fxkit`.
 - The upload form has an optional "Add the song" box. It saves `songTitle` and `lyrics` on the video document. The Editor uses these words for captions and only times them; empty means not given.
 - AI clips has one more kind, `angles`: new camera angles of one frame (Higgsfield model `3d_jutsu_angles`). Same status flow and approval rules as the other kinds.
+
+## Approved delete buttons (2026-12-18)
+Peezy asked for a way to delete Lab items that had no delete. Carousels, inbox messages, vault items and AI clip requests now have a "Delete" button: tap twice, then Undo puts the whole document back for 30 seconds. It deletes only that `lab_docs` document, never files in storage. AI clip requests can't be deleted while `approved` or `making`, so the Higgsfield runner never loses a paid job mid-way.
