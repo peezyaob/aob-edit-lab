@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { loadRenderReview, type SourceTranscript, type Assessment, type RenderRow, type Treatment, type Video } from "../lib/labDocs";
+import { loadRenderReview, renderLine, type SourceTranscript, type Assessment, type RenderRow, type Treatment, type Video } from "../lib/labDocs";
 import { tool, isReady } from "../lib/registry";
 import { statusOf } from "./Projects";
 import { ProjectDebrief } from "./ProjectDebrief";
@@ -95,7 +95,7 @@ function ProjectDetail({ video, onBack }: { video: Video; onBack: () => void }) 
               <div className="th"><b>{t.name || `Version ${i + 1}`}</b>{i === 0 ? <span className="pill">Recommended</span> : null}</div>
               <p className="meta">{[t.styleName, t.renderFamily, t.color].filter(Boolean).join(" · ")}</p>
               {t.why ? <p>{t.why}</p> : null}
-              <p className="meta">Render: {r ? r.status : "not queued"}{r?.error ? ` — ${r.error}` : ""}</p>
+              <p className="meta">Render: {renderLine(r)}{r?.error ? ` — ${r.error}` : ""}</p>
               {issues.length ? <ul className="issues">{issues.map((x) => <li key={x}>{x}</li>)}</ul> : null}
             </li>
           );
