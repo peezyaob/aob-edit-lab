@@ -1,0 +1,328 @@
+import { createClient } from "jsr:@supabase/supabase-js@2";
+import { createRemoteJWKSet, jwtVerify } from "npm:jose@5.9.6";
+
+const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
+const SERVICE_ROLE = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+// The Lab backend lives in peezyaob/aob-edit-lab (moved from aob-dispute, owner 2026-12-19).
+// Used for the GitHub backup workflow's sign-in and as the label inside job leases.
+const REPOSITORY = "peezyaob/aob-edit-lab";
+const ALLOWED_REFS = new Set([
+  "refs/heads/feature/ai-director-editor-handoff",
+  "refs/heads/main",
+]);
+const jwks = createRemoteJWKSet(new URL("https://token.actions.githubusercontent.com/.well-known/jwks"));
+const cors = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "authorization, apikey, content-type",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+};
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { ...cors, "content-type": "application/json" } });
+
+type WorkerAuth = { kind: "oidc" } | { kind: "worker" } | { kind: "lease"; jobId: string };
+// Cloud render worker (owner, 2026-12-18): a long random key stored only in the Supabase
+// secret DIRECTOR_WORKER_KEY and on the worker. Unset = this login is off.
+const WORKER_KEY = Deno.env.get("DIRECTOR_WORKER_KEY") || "";
+async function sameSecret(a: string, b: string): Promise<boolean> {
+  // Compare HMAC digests so the check takes the same time whatever the input.
+  const key = await crypto.subtle.importKey("raw", crypto.getRandomValues(new Uint8Array(32)),
+    { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const [x, y] = await Promise.all([a, b].map((v) => crypto.subtle.sign("HMAC", key, new TextEncoder().encode(v))));
+  const ua = new Uint8Array(x), ub = new Uint8Array(y);
+  let diff = 0;
+  for (let i = 0; i < ua.length; i++) diff |= ua[i] ^ ub[i];
+  return diff === 0;
+}
+const WORKER_ACTIONS = new Set(["claim", "preflight", "fx-claim"]);
+async function leaseKey() {
+  return await crypto.subtle.importKey("raw", new TextEncoder().encode(SERVICE_ROLE),
+    { name: "HMAC", hash: "SHA-256" }, false, ["sign", "verify"]);
+}
+function b64url(bytes: Uint8Array) {
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/=/g, "").replace(/\+/g, "-").replace(/\//g, "_");
+}
+function fromB64url(value: string) {
+  const normalized = value.replace(/-/g, "+").replace(/_/g, "/");
+  const padded = normalized + "=".repeat((4 - normalized.length % 4) % 4);
+  return Uint8Array.from(atob(padded), c => c.charCodeAt(0));
+}
+async function issueLease(jobId: string) {
+  const payload = b64url(new TextEncoder().encode(JSON.stringify({
+    aud: "aob-director-render", repo: REPOSITORY, jobId, exp: Math.floor(Date.now() / 1000) + 2 * 60 * 60,
+  })));
+  const signature = await crypto.subtle.sign("HMAC", await leaseKey(), new TextEncoder().encode(payload));
+  return payload + "." + b64url(new Uint8Array(signature));
+}
+async function verifyLease(token: string, jobId: string): Promise<boolean> {
+  try {
+    const [payloadPart, signaturePart] = token.split(".");
+    if (!payloadPart || !signaturePart) return false;
+    const payload = JSON.parse(new TextDecoder().decode(fromB64url(payloadPart)));
+    const valid = await crypto.subtle.verify("HMAC", await leaseKey(), fromB64url(signaturePart), new TextEncoder().encode(payloadPart));
+    return valid && payload.aud === "aob-director-render" && payload.repo === REPOSITORY &&
+      payload.jobId === jobId && Number(payload.exp) > Math.floor(Date.now() / 1000);
+  } catch { return false; }
+}
+async function authorized(req: Request, action: string, jobId: string): Promise<WorkerAuth | null> {
+  const token = (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
+  if (!token) return null;
+  try {
+    const { payload } = await jwtVerify(token, jwks, {
+      issuer: "https://token.actions.githubusercontent.com",
+      audience: "aob-director-render",
+    });
+    const expectedWorkflow = `${REPOSITORY}/.github/workflows/director-renderer.yml@${String(payload.ref || "")}`;
+    if (payload.repository === REPOSITORY &&
+      typeof payload.ref === "string" && ALLOWED_REFS.has(payload.ref) &&
+      (payload.event_name === "workflow_dispatch" || payload.event_name === "schedule") &&
+      payload.workflow_ref === expectedWorkflow) {
+      return action === "claim" || action === "preflight" ? { kind: "oidc" } : null;
+    }
+  } catch { /* try the cloud worker key, then the job-scoped lease, below */ }
+  if (WORKER_KEY.length >= 32 && WORKER_ACTIONS.has(action) && await sameSecret(token, WORKER_KEY)) {
+    return { kind: "worker" };
+  }
+  if ((action === "complete" || action === "fail" || action === "stage" || action === "audio-refine" || action === "fx-complete" || action === "fx-fail") && await verifyLease(token, jobId)) {
+    return { kind: "lease", jobId };
+  }
+  return null;
+}
+
+const STAGES = new Set(["waiting", "analyzing", "transcribing", "directing", "effects", "cutting", "rendering", "uploading"]);
+
+Deno.serve(async (req) => {
+  if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
+  if (req.method !== "POST") return json({ error: "POST required" }, 405);
+  let body: Record<string, unknown>;
+  try {
+    body = await req.json();
+    if (!body || typeof body !== "object" || Array.isArray(body)) throw new Error("object required");
+  } catch {
+    return json({ error: "invalid JSON body" }, 400);
+  }
+
+  const action = String(body.action || "");
+  const jobId = String(body.jobId || "");
+  const auth = await authorized(req, action, jobId);
+  if (!auth) return json({ error: "unauthorized" }, 401);
+  if ((action === "claim" || action === "fx-claim") && auth.kind !== "oidc" && auth.kind !== "worker") {
+    return json({ error: "Worker authorization required to claim jobs" }, 403);
+  }
+  if ((action === "complete" || action === "fail" || action === "stage" || action === "audio-refine" || action === "fx-complete" || action === "fx-fail") &&
+    (auth.kind !== "lease" || auth.jobId !== jobId)) {
+    return json({ error: "job-scoped worker lease required" }, 403);
+  }
+
+  const admin = createClient(SUPABASE_URL, SERVICE_ROLE, { auth: { persistSession: false } });
+
+  try {
+    if (action === "preflight") {
+      // Read-only health check: never claims, updates, downloads, or renders a job.
+      const [queued, rendering, completed, failed, sourceBucket, outputBucket, fxConfirmed] = await Promise.all([
+        admin.from("director_render_jobs").select("id", { count: "exact", head: true }).eq("status", "queued"),
+        admin.from("director_render_jobs").select("id", { count: "exact", head: true }).eq("status", "rendering"),
+        admin.from("director_render_jobs").select("id", { count: "exact", head: true }).eq("status", "completed"),
+        admin.from("director_render_jobs").select("id", { count: "exact", head: true }).eq("status", "failed"),
+        admin.storage.getBucket("reels"),
+        admin.storage.getBucket("director-renders"),
+        admin.from("director_fx_jobs").select("id", { count: "exact", head: true }).eq("status", "confirmed"),
+      ]);
+      const queryError = [queued, rendering, completed, failed].find((result) => result.error)?.error;
+      if (queryError) throw queryError;
+      const bucketError = sourceBucket.error || outputBucket.error;
+      if (bucketError) throw bucketError;
+      return json({
+        ok: true,
+        mode: "preflight",
+        readOnly: true,
+        queue: {
+          queued: queued.count || 0,
+          rendering: rendering.count || 0,
+          completed: completed.count || 0,
+          failed: failed.count || 0,
+          fxConfirmed: fxConfirmed.count || 0,
+        },
+        buckets: { source: !!sourceBucket.data, output: !!outputBucket.data },
+      });
+    }
+
+    if (action === "claim") {
+      const staleBefore = new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString();
+      const { error: retryError } = await admin.from("director_render_jobs")
+        .update({ status: "queued", updated_at: new Date().toISOString(), error: "Previous worker lease expired; retrying." })
+        .eq("status", "rendering").lt("attempts", 3).lt("updated_at", staleBefore);
+      if (retryError) throw retryError;
+      const { error: exhaustError } = await admin.from("director_render_jobs")
+        .update({ status: "failed", updated_at: new Date().toISOString(), error: "Worker lease expired after the retry limit." })
+        .eq("status", "rendering").gte("attempts", 3).lt("updated_at", staleBefore);
+      if (exhaustError) throw exhaustError;
+      const { data: queued, error } = await admin
+        .from("director_render_jobs")
+        .select("id,content_video_id,version_index,version_name,plan_snapshot,attempts")
+        .eq("status", "queued")
+        .lt("attempts", 3)
+        .order("created_at", { ascending: true })
+        .limit(3);
+      if (error) throw error;
+
+      const jobs = [];
+      for (const job of queued || []) {
+        const { data: claimed, error: claimError } = await admin
+          .from("director_render_jobs")
+          .update({ status: "rendering", attempts: Number(job.attempts || 0) + 1, updated_at: new Date().toISOString(), error: null, stage: "waiting", stage_at: new Date().toISOString() })
+          .eq("id", job.id)
+          .eq("status", "queued")
+          .select("id,content_video_id,version_index,version_name,plan_snapshot")
+          .maybeSingle();
+        if (claimError) throw claimError;
+        if (!claimed) continue;
+
+        const { data: video, error: videoError } = await admin
+          .from("content_videos")
+          .select("id,source_path,title,kind")
+          .eq("id", claimed.content_video_id)
+          .maybeSingle();
+        if (videoError) throw videoError;
+        if (!video?.source_path || video.source_path.endsWith("/")) {
+          await admin.from("director_render_jobs").update({
+            status: "failed", error: "A single source video file is required for Director rendering.", updated_at: new Date().toISOString(),
+          }).eq("id", claimed.id).eq("status", "rendering");
+          continue;
+        }
+
+        const { data: source, error: sourceError } = await admin.storage.from("reels").createSignedUrl(video.source_path, 7200);
+        if (sourceError || !source?.signedUrl) throw sourceError || new Error("Could not sign source video");
+        const outputPath = `director-outputs/${claimed.content_video_id}/${claimed.id}.mp4`;
+        const { data: upload, error: uploadError } = await admin.storage.from("director-renders").createSignedUploadUrl(outputPath, { upsert: true });
+        if (uploadError || !upload?.signedUrl) throw uploadError || new Error("Could not create output upload URL");
+
+        // DaVinci Resolve timeline (optional finishing): one per video, made with treatment 1.
+        let resolve: { path: string; uploadUrl: string } | null = null;
+        if (Number(claimed.version_index) === 0) {
+          const resolvePath = `director-outputs/${claimed.content_video_id}/resolve.fcpxml`;
+          const { data: r } = await admin.storage.from("director-renders").createSignedUploadUrl(resolvePath, { upsert: true });
+          if (r?.signedUrl) resolve = { path: resolvePath, uploadUrl: r.signedUrl };
+        }
+        jobs.push({
+          ...claimed,
+          source: { url: source.signedUrl, title: video.title, kind: video.kind },
+          output: { path: outputPath, uploadUrl: upload.signedUrl, resolve },
+          workerToken: await issueLease(claimed.id),
+        });
+      }
+      return json({ jobs });
+    }
+
+    if (action === "audio-refine") {
+      const response = await fetch(`${SUPABASE_URL}/functions/v1/aob-ai-director`, {
+        method: "POST",
+        headers: {
+          "Authorization": `Bearer ${SERVICE_ROLE}`,
+          "apikey": SERVICE_ROLE,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ ...body, action: "audio-refine" }),
+      });
+      const payload = await response.json().catch(() => ({ error: "Audio refinement returned an invalid response" }));
+      return json(payload, response.status);
+    }
+
+    // Paid cinematic effects (owner, 2026-12-18): only jobs he confirmed at a shown price.
+    if (action === "fx-claim") {
+      const { data: rows, error } = await admin.from("director_fx_jobs")
+        .select("id,content_video_id,provider,model,seconds,prompt,quote_usd,start_seconds")
+        .eq("status", "confirmed").order("confirmed_at", { ascending: true }).limit(2);
+      if (error) throw error;
+      const jobs = [];
+      for (const row of rows || []) {
+        const { data: claimed } = await admin.from("director_fx_jobs")
+          .update({ status: "running", updated_at: new Date().toISOString() })
+          .eq("id", row.id).eq("status", "confirmed").select("id").maybeSingle();
+        if (!claimed) continue;
+        const { data: video } = await admin.from("content_videos").select("source_path").eq("id", row.content_video_id).maybeSingle();
+        const { data: src } = video?.source_path
+          ? await admin.storage.from("reels").createSignedUrl(video.source_path, 7200) : { data: null };
+        const outputPath = `fx-outputs/${row.content_video_id}/${row.id}.mp4`;
+        const { data: up, error: upError } = await admin.storage.from("director-renders").createSignedUploadUrl(outputPath, { upsert: true });
+        if (upError || !up?.signedUrl || !src?.signedUrl) {
+          await admin.from("director_fx_jobs").update({ status: "failed", error: "Could not open the clip or the output slot.", updated_at: new Date().toISOString() }).eq("id", row.id);
+          continue;
+        }
+        jobs.push({ ...row, source: { url: src.signedUrl }, output: { path: outputPath, uploadUrl: up.signedUrl },
+          workerToken: await issueLease(row.id) });
+      }
+      return json({ jobs });
+    }
+
+    if (action === "fx-complete" || action === "fx-fail") {
+      const id = String(body.jobId || "");
+      if (!/^[0-9a-f-]{36}$/i.test(id)) return json({ error: "valid jobId required" }, 400);
+      const { data: row } = await admin.from("director_fx_jobs").select("id,content_video_id,status").eq("id", id).maybeSingle();
+      if (!row || row.status !== "running") return json({ error: "effect is not running" }, 409);
+      if (action === "fx-fail") {
+        // A failed paid call is not retried automatically: he decides whether to pay again.
+        await admin.from("director_fx_jobs").update({ status: "failed", error: String(body.error || "Effect failed").slice(0, 500),
+          charged: body.charged === true, updated_at: new Date().toISOString() }).eq("id", id);
+        return json({ ok: true });
+      }
+      const expected = `fx-outputs/${row.content_video_id}/${row.id}.mp4`;
+      if (body.outputPath !== expected) return json({ error: "output path mismatch" }, 400);
+      await admin.from("director_fx_jobs").update({ status: "completed", output_path: expected, charged: true,
+        provider_task: String(body.providerTask || "").slice(0, 120), completed_at: new Date().toISOString(),
+        updated_at: new Date().toISOString() }).eq("id", id);
+      return json({ ok: true, outputPath: expected });
+    }
+
+    if (action === "stage") {
+      // Progress only: which step this render is on. Also counts as a heartbeat for the lease.
+      const stage = String(body.stage || "");
+      if (!STAGES.has(stage)) return json({ error: "unknown stage" }, 400);
+      const now = new Date().toISOString();
+      const { error } = await admin.from("director_render_jobs")
+        .update({ stage, stage_at: now, updated_at: now }).eq("id", jobId).eq("status", "rendering");
+      if (error) throw error;
+      return json({ ok: true });
+    }
+
+    if (action === "complete" || action === "fail") {
+      const id = String(body.jobId || "");
+      if (!/^[0-9a-f-]{36}$/i.test(id)) return json({ error: "valid jobId required" }, 400);
+      const { data: job, error: readError } = await admin
+        .from("director_render_jobs")
+        .select("id,content_video_id,status,attempts")
+        .eq("id", id)
+        .maybeSingle();
+      if (readError) throw readError;
+      if (!job || job.status !== "rendering") return json({ error: "job is not currently rendering" }, 409);
+
+      if (action === "fail") {
+        const message = String(body.error || "Render failed").slice(0, 500);
+        const { error } = await admin.from("director_render_jobs")
+          .update({ status: Number(job.attempts || 0) < 3 ? "queued" : "failed", error: message, updated_at: new Date().toISOString(), stage: null, stage_at: null })
+          .eq("id", id).eq("status", "rendering");
+        if (error) throw error;
+        return json({ ok: true });
+      }
+
+      const expectedPath = `director-outputs/${job.content_video_id}/${job.id}.mp4`;
+      if (body.outputPath !== expectedPath) return json({ error: "output path mismatch" }, 400);
+      const { data: files, error: listError } = await admin.storage.from("director-renders")
+        .list(`director-outputs/${job.content_video_id}`, { search: `${job.id}.mp4`, limit: 5 });
+      if (listError) throw listError;
+      if (!(files || []).some((f) => f.name === `${job.id}.mp4`)) return json({ error: "render output is not present in storage" }, 409);
+      const { error } = await admin.from("director_render_jobs").update({
+        status: "completed", output_path: expectedPath, output_url: null,
+        error: null, completed_at: new Date().toISOString(), updated_at: new Date().toISOString(), stage: null, stage_at: null,
+      }).eq("id", id).eq("status", "rendering");
+      if (error) throw error;
+      return json({ ok: true, outputPath: expectedPath });
+    }
+
+    return json({ error: "action must be preflight, claim, stage, complete, fail, fx-claim, fx-complete or fx-fail" }, 400);
+  } catch (error) {
+    console.error("director render worker:", error);
+    return json({ error: String(error).slice(0, 400) }, 500);
+  }
+});

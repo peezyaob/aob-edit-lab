@@ -1,0 +1,23 @@
+# AOB render worker (cloud). Build from the repo root:
+#   docker build -f worker/Dockerfile -t aob-render-worker .
+# Run (values come from the host's secret settings, never from this file):
+#   DIRECTOR_RENDER_URL=https://fdcaugbezpkwortcfeph.supabase.co/functions/v1/aob-director-render
+#   DIRECTOR_RENDER_TOKEN=<same value as the Supabase secret DIRECTOR_WORKER_KEY>
+#   RUNWAYML_API_SECRET / HF_KEY only if paid effects are on
+FROM python:3.12-slim
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      ffmpeg blender curl fonts-dejavu-core libgl1 libegl1 libglib2.0-0 \
+    && rm -rf /var/lib/apt/lists/*
+WORKDIR /app
+COPY worker/requirements.txt worker/requirements.txt
+RUN pip install --no-cache-dir -r worker/requirements.txt
+COPY worker/ worker/
+COPY scripts/render_director_jobs.py scripts/director_cloud.py scripts/director_scenes.py \
+     scripts/director_subject_framing.py scripts/director_transcription.py scripts/
+RUN sh worker/fetch_models.sh
+ENV DIRECTOR_AUTO_CAPTIONS=1 DIRECTOR_WHISPER_MODEL=small DIRECTOR_WHISPER_DEVICE=cpu \
+    DIRECTOR_WHISPER_COMPUTE_TYPE=int8 DIRECTOR_WHISPER_CPU_THREADS=2 \
+    DIRECTOR_SCENE_TRANSITIONS=1 DIRECTOR_SCENE_THRESHOLD=0.32 DIRECTOR_SCENE_MIN_GAP=0.9 \
+    DIRECTOR_SCENE_MAX_CUTS=7 DIRECTOR_SUBJECT_FRAMING=1 DIRECTOR_ANALYSIS=1 DIRECTOR_REAL_BEHIND=1 \
+    DIRECTOR_POLL_SECONDS=20 PYTHONUNBUFFERED=1
+CMD ["python", "scripts/render_director_jobs.py", "--loop"]

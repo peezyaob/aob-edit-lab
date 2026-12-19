@@ -1,0 +1,917 @@
+import { createClient } from "jsr:@supabase/supabase-js@2";
+
+type ScoreKey = "hook" | "retention" | "visual" | "audio" | "cta";
+type ScoreItem = { score: number; evidence: string; next: string };
+function reviewTranscript(plan: any) {
+  const text = typeof plan?.audio?.transcript === "string" ? plan.audio.transcript.slice(0, 12000) : "";
+  for (const treatment of Array.isArray(plan?.versions) ? plan.versions : []) {
+    if (!Array.isArray(treatment?.captionCues)) continue;
+    const cues = treatment.captionCues.slice(0, 500).flatMap((cue: any) =>
+      cue && Number.isFinite(cue.start) && Number.isFinite(cue.end) && cue.start >= 0 && cue.end > cue.start &&
+      typeof cue.text === "string" && cue.text.trim() ?
+        [{ start: cue.start, end: cue.end, text: cue.text.trim().slice(0, 180) }] : []);
+    if (cues.length) return { text, cues };
+  }
+  return text ? { text, cues: [] } : null;
+}
+
+function scoreItems(raw: unknown, keys: ScoreKey[]): Partial<Record<ScoreKey, ScoreItem>> {
+  const result: Partial<Record<ScoreKey, ScoreItem>> = {};
+  if (!raw || typeof raw !== "object") return result;
+  for (const key of keys) {
+    const item = (raw as Record<string, Partial<ScoreItem>>)[key];
+    if (!item || typeof item.score !== "number" || !Number.isInteger(item.score) || Number(item.score) < 0 || Number(item.score) > 100) continue;
+    if (typeof item.evidence !== "string" || !item.evidence.trim() || typeof item.next !== "string" || !item.next.trim()) continue;
+    result[key] = { score: item.score, evidence: item.evidence.trim().slice(0, 180), next: item.next.trim().slice(0, 180) };
+  }
+  return result;
+}
+
+const URL = Deno.env.get("SUPABASE_URL")!;
+const ANON = Deno.env.get("SUPABASE_ANON_KEY")!;
+const SERVICE = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+
+// Sonnet 5.5 is the Director's main model. Opus 5.5 is used only when Sonnet is
+// unavailable (rate limited, overloaded, server error, or not offered to this key).
+const DIRECTOR_MODELS = ["claude-sonnet-5-5", "claude-opus-5-5"];
+const FALLBACK_STATUSES = new Set([404, 408, 429, 500, 502, 503, 504, 529]);
+async function callClaude(apiKey: string, body: Record<string, unknown>): Promise<{ response: Response; raw: any; model: string }> {
+  let last: { response: Response; raw: any; model: string } | null = null;
+  let lastError: unknown = null;
+  for (const model of DIRECTOR_MODELS) {
+    try {
+      const response = await fetch("https://api.anthropic.com/v1/messages", {
+        method: "POST",
+        headers: { "x-api-key": apiKey, "anthropic-version": "2023-06-01", "content-type": "application/json" },
+        body: JSON.stringify({ ...body, model }),
+      });
+      const raw = await response.json().catch(() => ({}));
+      last = { response, raw, model };
+      if (response.ok || !FALLBACK_STATUSES.has(response.status)) return last;
+      console.warn("[aob-ai-director] model unavailable, trying backup", { model, status: response.status });
+    } catch (e) {
+      lastError = e;
+      console.warn("[aob-ai-director] model request failed, trying backup", { model });
+    }
+  }
+  if (last) return last;
+  throw lastError instanceof Error ? lastError : new Error("The AI provider could not be reached.");
+}
+
+// Start the render worker as soon as jobs are queued, instead of waiting for the
+// schedule. Needs the Supabase secret GITHUB_RENDER_DISPATCH_TOKEN (a fine-grained
+// token limited to peezyaob/aob-edit-lab with Actions: read and write). Without it,
+// the scheduled run still picks the jobs up, so nothing breaks.
+async function startRenderWorker(): Promise<boolean> {
+  // The cloud worker checks the queue itself; no GitHub run needed (owner, 2026-12-18).
+  if (Deno.env.get("DIRECTOR_CLOUD_WORKER") === "1") return true;
+  const token = Deno.env.get("GITHUB_RENDER_DISPATCH_TOKEN");
+  if (!token) return false;
+  try {
+    const res = await fetch("https://api.github.com/repos/peezyaob/aob-edit-lab/actions/workflows/director-renderer.yml/dispatches", {
+      method: "POST",
+      headers: { authorization: `Bearer ${token}`, accept: "application/vnd.github+json", "x-github-api-version": "2022-11-28", "content-type": "application/json" },
+      body: JSON.stringify({ ref: "main", inputs: { mode: "render", confirm: "RENDER" } }),
+    });
+    if (!res.ok) console.error("[aob-ai-director] render dispatch refused", { status: res.status });
+    return res.ok;
+  } catch {
+    console.error("[aob-ai-director] render dispatch failed");
+    return false;
+  }
+}
+const allowedOrigins = new Set([
+  "https://aob-edit-lab.netlify.app",
+  "https://lab.aobcg.com",
+  "https://deploy-preview-1--aob-edit-lab.netlify.app",
+  "https://deploy-preview-8--aob-edit-lab.netlify.app",
+]);
+// Style rotation (Peezy, Dec 16 2026): never reuse a style used on the last RECENT_VIDEOS videos,
+// and never fall back to the plain full / split / raw trio.
+const RECENT_VIDEOS = 5;
+const BASIC_TRIO = ["full", "split", "raw"];
+const FAMILIES = ["signature", "impact", "cinematic", "explainer", "raw"];
+const cors = (origin: string) => {
+  const isLabPreview = /^https:\/\/deploy-preview-\d+--aob-edit-lab\.netlify\.app$/.test(origin);
+  return {
+    ...(allowedOrigins.has(origin) || isLabPreview ? { "Access-Control-Allow-Origin": origin } : {}),
+    "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+    "Access-Control-Allow-Methods": "POST, OPTIONS",
+    "Vary": "Origin",
+  };
+};
+
+
+async function verifyDirectorWorkerLease(token: string, jobId: string): Promise<boolean> {
+  try {
+    const [payloadPart, signaturePart] = token.split(".");
+    if (!payloadPart || !signaturePart) return false;
+    const decode = (value: string) => {
+      const normalized = value.replace(/-/g, "+").replace(/_/g, "/");
+      return Uint8Array.from(atob(normalized + "=".repeat((4 - normalized.length % 4) % 4)), c => c.charCodeAt(0));
+    };
+    const payload = JSON.parse(new TextDecoder().decode(decode(payloadPart)));
+    const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(SERVICE), { name: "HMAC", hash: "SHA-256" }, false, ["verify"]);
+    const valid = await crypto.subtle.verify("HMAC", key, decode(signaturePart), new TextEncoder().encode(payloadPart));
+    return valid && payload.aud === "aob-director-render" && payload.repo === "peezyaob/aob-edit-lab" &&
+      payload.jobId === jobId && Number(payload.exp) > Math.floor(Date.now() / 1000);
+  } catch { return false; }
+}
+
+async function styleMemory(admin: any) {
+  const byVideo = new Map<string, { ref: string; styles: string[]; at: number }>();
+  const counts = new Map<string, number>();
+  const lastUsed = new Map<string, number>();
+  const { data: hist, error: historyError } = await admin.from("lab_style_history")
+    .select("video_ref,style_id,created_at").order("created_at", { ascending: false }).limit(300);
+  if (historyError) throw new Error("Could not load AI Director style history: " + historyError.message);
+  for (const h of hist ?? []) {
+    const ref = String(h.video_ref || "");
+    const id = String(h.style_id || "");
+    if (!ref || !id) continue;
+    const t = new Date(h.created_at).getTime() || 0;
+    let video = byVideo.get(ref);
+    if (!video) {
+      video = { ref, styles: [], at: t };
+      byVideo.set(ref, video);
+    }
+    video.at = Math.max(video.at, t);
+    if (!video.styles.includes(id)) {
+      video.styles.push(id);
+      counts.set(id, (counts.get(id) ?? 0) + 1);
+    }
+    if (!lastUsed.has(id) || (lastUsed.get(id) ?? 0) < t) lastUsed.set(id, t);
+  }
+
+  // Cards and Director history refer to the same upload UUID, not the Lab card's document ID.
+  // Merge them before sorting so a retry or later edit never counts one video twice.
+  const { data: cards, error: cardsError } = await admin.from("lab_docs").select("id,data,updated_at")
+    .eq("collection", "videos").order("updated_at", { ascending: false }).limit(12);
+  if (cardsError) throw new Error("Could not load recent Edit Lab style choices: " + cardsError.message);
+  for (const c of cards ?? []) {
+    const d = c.data ?? {};
+    const ids = new Set<string>();
+    for (const x of [d.layout, d?.used?.layout, d?.draft?.layout]) if (x) ids.add(String(x));
+    for (const p of Array.isArray(d?.suggest?.picks) ? d.suggest.picks : []) if (p?.layout) ids.add(String(p.layout));
+    if (!ids.size) continue;
+    const cardRef = String(d?.upload?.id || c.id);
+    const legacyRef = String(c.id);
+    let video = byVideo.get(cardRef) || byVideo.get(legacyRef);
+    const t = new Date(c.updated_at).getTime() || 0;
+    if (!video) {
+      video = { ref: cardRef, styles: [], at: t };
+      byVideo.set(cardRef, video);
+    } else if (video.ref !== cardRef) {
+      byVideo.delete(video.ref);
+      video.ref = cardRef;
+      byVideo.set(cardRef, video);
+    }
+    video.at = Math.max(video.at, t);
+    for (const id of ids) {
+      if (!video.styles.includes(id)) {
+        video.styles.push(id);
+        counts.set(id, (counts.get(id) ?? 0) + 1);
+      }
+      if (!lastUsed.has(id) || (lastUsed.get(id) ?? 0) < t) lastUsed.set(id, t);
+    }
+  }
+
+  const ordered = [...byVideo.values()].sort((a, b) => b.at - a.at);
+  const recent = new Set<string>();
+  for (const video of ordered.slice(0, RECENT_VIDEOS)) for (const id of video.styles) recent.add(id);
+  return {
+    recent, counts, lastUsed,
+    recentVideos: ordered.slice(0, 12).map(({ ref, styles }) => ({ ref, styles })),
+  };
+}
+
+
+// What the cloud worker measured on the footage (faces, caption space, cuts, pauses, hits).
+// Numbers only, clamped; never free text from the clip.
+function footageSignals(raw: any) {
+  if (!raw || typeof raw !== "object") return null;
+  const n = (v: any, lo: number, hi: number) => Number.isFinite(Number(v)) ? Math.max(lo, Math.min(hi, Number(v))) : null;
+  const bands = ["below-face", "above-face", "lower-third", "lower-middle"];
+  return {
+    captionBand: bands.includes(String(raw.captionBand)) ? String(raw.captionBand) : null,
+    faceCoverage: n(raw.faceCoverage, 0, 1),
+    faceCenterX: n(raw.faceCenterX, 0, 1),
+    faceCenterY: n(raw.faceCenterY, 0, 1),
+    shotChanges: n(raw.shotChanges, 0, 200),
+    pauseSecondsCuttable: n(raw.pauseSecondsCuttable, 0, 600),
+    emphasisHits: (Array.isArray(raw.emphasisHits) ? raw.emphasisHits : []).slice(0, 40)
+      .map((x: any) => n(x, 0, 3600)).filter((x: any) => x !== null),
+    bpm: n(raw.bpm, 30, 260),
+    lufs: n(raw.lufs, -70, 5),
+    behindHeadPossible: raw.behindHeadPossible === true,
+  };
+}
+
+// Paid effects (owner, 2026-12-18): tap-only, price shown first, monthly cap.
+// Runway list prices (Dec 2026, $ per output second). Higgsfield prices come from the
+// FX_HIGGSFIELD_PRICES secret, e.g. {"kling/v2.1/pro/image-to-video":0.10}; unset = not offered.
+const FX_RUNWAY: Record<string, { perSec: number; min: number; label: string }> = {
+  aleph2: { perSec: 0.28, min: 0.56, label: "Restyle this shot (Runway Aleph)" },
+  "gen4.5": { perSec: 0.12, min: 0.24, label: "New B-roll from a prompt (Runway Gen-4.5)" },
+};
+function fxPrices() {
+  const list: { provider: string; model: string; perSec: number; min: number; label: string }[] = [];
+  for (const [model, p] of Object.entries(FX_RUNWAY)) list.push({ provider: "runway", model, ...p });
+  try {
+    const hf = JSON.parse(Deno.env.get("FX_HIGGSFIELD_PRICES") || "{}");
+    for (const [model, perSec] of Object.entries(hf)) {
+      if (Number(perSec) > 0) list.push({ provider: "higgsfield", model, perSec: Number(perSec), min: Number(perSec), label: `Cinematic effect (Higgsfield ${model})` });
+    }
+  } catch { /* bad JSON = Higgsfield not offered */ }
+  return list;
+}
+const FX_CAP = Math.max(0, Number(Deno.env.get("FX_MONTHLY_CAP_USD") || "20"));
+async function fxSpentThisMonth(admin: any) {
+  const start = new Date(); start.setUTCDate(1); start.setUTCHours(0, 0, 0, 0);
+  const { data, error } = await admin.from("director_fx_jobs").select("quote_usd,status,charged")
+    .gte("created_at", start.toISOString()).in("status", ["running", "completed", "failed"]);
+  if (error) throw error;
+  return (data || []).filter((r: any) => r.status !== "failed" || r.charged)
+    .reduce((sum: number, r: any) => sum + Number(r.quote_usd || 0), 0);
+}
+
+// Tool registry (Edit Lab docs/director-4/tool-registry.json, published with the Lab build).
+// The Director only offers effects and visuals the renderer really draws: "working" or
+// "approximate". If the list can't be read, nothing is filtered and the old behavior stays.
+const REGISTRY_URL = Deno.env.get("LAB_TOOL_REGISTRY_URL") || "https://lab.aobcg.com/next/tool-registry.json";
+let registryCache: { at: number; status: Map<string, { status: string; notes: string }> } | null = null;
+async function toolRegistry(): Promise<Map<string, { status: string; notes: string }> | null> {
+  if (registryCache && Date.now() - registryCache.at < 5 * 60 * 1000) return registryCache.status;
+  try {
+    const res = await fetch(REGISTRY_URL, { signal: AbortSignal.timeout(2500) });
+    if (!res.ok) throw new Error("status " + res.status);
+    const data = await res.json();
+    const status = new Map<string, { status: string; notes: string }>();
+    for (const t of Array.isArray(data?.tools) ? data.tools : []) {
+      if (t && typeof t.id === "string" && typeof t.status === "string") status.set(t.id, { status: t.status, notes: String(t.notes || "").slice(0, 160) });
+    }
+    if (!status.size) throw new Error("empty list");
+    registryCache = { at: Date.now(), status };
+    return status;
+  } catch (e) {
+    console.warn("[aob-ai-director] tool registry unavailable; offering the full catalog", { message: String(e).slice(0, 120) });
+    return registryCache?.status ?? null;
+  }
+}
+const READY = new Set(["working", "approximate"]);
+function registryFilter(items: any[], prefix: string, reg: Map<string, { status: string; notes: string }> | null) {
+  if (!reg) return items;
+  const out: any[] = [];
+  for (const x of items) {
+    const entry = reg.get(prefix + "." + String(x.id));
+    if (entry && !READY.has(entry.status)) continue; // catalog-only or unavailable: never offered
+    const simpler = entry?.status === "approximate" && entry.notes ? ` (renders simpler: ${entry.notes})` : "";
+    out.push({ ...x, what: (String(x.what || "") + simpler).slice(0, 320) });
+  }
+  return out;
+}
+
+const allowedFields = new Set([
+  "layout", "color", "hookFx", "visuals", "pickedVariant", "variants",
+  "caption", "cover", "cuts", "storyboard"
+]);
+
+Deno.serve(async (req: Request) => {
+  const origin = req.headers.get("Origin") || "";
+  const reply = (body: unknown, status = 200) =>
+    new Response(JSON.stringify(body), { status, headers: { ...cors(origin), "Content-Type": "application/json" } });
+  if (req.method === "OPTIONS") return new Response("ok", { headers: cors(origin) });
+  if (req.method !== "POST") return reply({ error: "Method not allowed" }, 405);
+  try {
+
+    const body = await req.json();
+    const action = String(body?.action || "");
+    if (action === "audio-refine") {
+      const jobId = String(body.jobId || "");
+      const workerToken = (req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
+      if (!/^[0-9a-f-]{36}$/i.test(jobId) || (workerToken !== SERVICE && !await verifyDirectorWorkerLease(workerToken, jobId))) return reply({ error: "Valid internal Director worker authorization required" }, 401);
+      const admin = createClient(URL, SERVICE, { auth: { persistSession: false, autoRefreshToken: false } });
+      const { data: job, error: jobError } = await admin.from("director_render_jobs").select("id,content_video_id,status").eq("id", jobId).maybeSingle();
+      if (jobError) throw jobError;
+      if (!job || job.status !== "rendering") return reply({ error: "Audio refinement requires a claimed render job" }, 409);
+      const transcript = String(body.transcript || "").slice(0, 12000);
+      const rawSignals = body.signals && typeof body.signals === "object" ? body.signals : {};
+      const signals = {
+        language: String(rawSignals.language || "").slice(0, 40),
+        speechRateWpm: Math.max(0, Math.min(400, Number(rawSignals.speechRateWpm) || 0)),
+        speechDurationSeconds: Math.max(0, Math.min(3600, Number(rawSignals.speechDurationSeconds) || 0)),
+        pauseCount: Math.max(0, Math.min(500, Number(rawSignals.pauseCount) || 0)),
+        audioPresent: rawSignals.audioPresent === true,
+        hasSpeech: rawSignals.hasSpeech === true,
+        averageLevelDbfs: rawSignals.averageLevelDbfs == null || !Number.isFinite(Number(rawSignals.averageLevelDbfs)) ? null : Math.max(-96, Math.min(0, Number(rawSignals.averageLevelDbfs))),
+        peakLevelDbfs: rawSignals.peakLevelDbfs == null || !Number.isFinite(Number(rawSignals.peakLevelDbfs)) ? null : Math.max(-96, Math.min(0, Number(rawSignals.peakLevelDbfs))),
+        dynamicRangeDb: rawSignals.dynamicRangeDb == null || !Number.isFinite(Number(rawSignals.dynamicRangeDb)) ? null : Math.max(0, Math.min(96, Number(rawSignals.dynamicRangeDb))),
+        estimatedBpm: rawSignals.estimatedBpm == null || !Number.isFinite(Number(rawSignals.estimatedBpm)) ? null : Math.max(40, Math.min(240, Number(rawSignals.estimatedBpm))),
+        beatConfidence: Number.isFinite(Number(rawSignals.beatConfidence)) ? Math.max(0, Math.min(1, Number(rawSignals.beatConfidence))) : 0,
+        silenceCount: Math.max(0, Math.min(500, Number(rawSignals.silenceCount) || 0)),
+        energyProfile: String(rawSignals.energyProfile || "").slice(0, 180),
+        notes: String(rawSignals.notes || "").slice(0, 500),
+        footage: footageSignals(rawSignals.footage),
+      };
+      const cues = (Array.isArray(body.cues) ? body.cues : []).slice(0, 500).filter((x: any) => x && typeof x.text === "string" && Number.isFinite(Number(x.start)) && Number.isFinite(Number(x.end)) && Number(x.start) >= 0 && Number(x.end) > Number(x.start)).map((x: any) => ({ start: Number(x.start), end: Number(x.end), text: String(x.text).slice(0, 180) }));
+      const { data: video, error: videoError } = await admin.from("content_videos").select("id,director_plan").eq("id", job.content_video_id).maybeSingle();
+      if (videoError) throw videoError;
+      const current = video?.director_plan;
+      if (!current || !Array.isArray(current.versions) || current.versions.length !== 3) return reply({ error: "A complete three-treatment plan is required" }, 409);
+      if (!transcript && !signals.audioPresent) {
+        const audio = { transcript: "", signals, analyzed: true, note: "No source audio detected." };
+        const plan = { ...current, audio };
+        const { error } = await admin.from("content_videos").update({ director_plan: plan, director_updated_at: new Date().toISOString() }).eq("id", job.content_video_id);
+        if (error) throw error;
+        return reply({ ok: true, transcript: "", signals, versions: current.versions.map((v: any) => ({ ...v, captionCues: cues })) });
+      }
+      const { data: secret, error: secretError } = await admin.from("app_secrets").select("value").eq("name", "anthropic").single();
+      if (secretError || !secret?.value) throw new Error("The server-side AI provider key is not configured.");
+      const offered = current.catalog && typeof current.catalog === "object" ? current.catalog : null;
+      const effectIdsOk = new Set<string>((Array.isArray(offered?.effects) ? offered.effects : []).map((x: any) => String(x.id)));
+      const visualIdsOk = new Set<string>((Array.isArray(offered?.visuals) ? offered.visuals : []).map((x: any) => String(x.id)));
+      const catalogNote = offered
+        ? "You may swap hookFx (one effect ID) and visuals (up to four visual IDs) when the words or footage call for something better, but only from this catalog: " + JSON.stringify({ effects: offered.effects, visuals: offered.visuals })
+        : "Keep each treatment's hookFx and visuals exactly as they are (no catalog was saved with this plan).";
+      const clipEnd = Math.max(0, ...cues.map((c: any) => c.end), Number(signals.speechDurationSeconds) || 0);
+      const timedLines = cues.slice(0, 160).map((c: any) => `[${c.start.toFixed(1)}-${c.end.toFixed(1)}] ${c.text}`).join("\n").slice(0, 9000);
+      const prompt = [
+        "You are AOB's AI Director taking a second look at three short-form video treatments, now with the real transcript (timed lines), measured audio and measured footage. The first plan was made from six still frames only.",
+        "Use the Whisper transcript and measured source-waveform signals as evidence. Do not invent words, claims, music, instruments, genre, sound effects, speakers, or emotions. A BPM value is only an approximate repeating-pulse estimate; do not treat it as certain when confidence is low. Use loudness, dynamic range, silence count, and the opening/middle/ending energy profile to shape sound treatment and pacing. If the transcript is empty, do not invent dialogue or a hook word.",
+        "Never change styleId, renderFamily, color or cover. Refine sound, captionStyle, pacing, transitions, motion, hookWord and audioRationale from the evidence.",
+        catalogNote,
+        "MOMENTS: for each treatment, give up to 6 moments [{\"at\":seconds,\"until\":seconds,\"visual\":\"a visual ID from that treatment's visuals\",\"why\":\"the words said then\"}]. Place each while the matching words are actually said (use the timed lines), 1.5 to 6 seconds long, never overlapping for the same visual, and never during the first 1.5 seconds (the hook). Use FOOTAGE emphasisHits and shotChanges to land them on real beats. Omit moments you cannot ground in the transcript.",
+        "Keep all three treatments distinct. hookWord must be grounded in the transcript or empty.",
+        'Also include an assessment object. audio: integer score 0–100 with evidence and next, only if the measurements support it. Now that you have the real words, you may also rescore hook, retention and cta the same way (score, evidence, next; each observation and edit under 14 words; never forecast views). Omit anything unsupported.',
+        'Return strict JSON only: {"assessment":{},"versions":[{"styleId":"same exact ID","sound":"...","captionStyle":"...","pacing":"...","transitions":"...","motion":"...","hookWord":"...","hookFx":"catalog ID or same as before","visuals":["catalog IDs"],"moments":[{"at":0,"until":0,"visual":"ID","why":"..."}],"audioRationale":"..."}]}',
+        "TIMED TRANSCRIPT LINES (seconds):", timedLines || "No intelligible speech detected.", "AUDIO SIGNAL ANALYSIS:", JSON.stringify(signals), "CURRENT TREATMENTS:", JSON.stringify(current.versions.map((v: any) => { const { captionCues, ...rest } = v || {}; return rest; }))
+      ].join("\n\n");
+      const { response, raw } = await callClaude(String(secret.value), { max_tokens: 6000, messages: [{ role: "user", content: prompt }] });
+      if (!response.ok) throw new Error("Audio refinement failed (" + response.status + "): " + String(raw?.error?.message || "Provider error").slice(0, 200));
+      const answer = (raw?.content || []).filter((x: any) => x.type === "text").map((x: any) => x.text).join("\n");
+      let refined: any;
+      try {
+        // Anthropic may wrap valid JSON in prose or Markdown fences. Extract the first
+        // complete JSON object without truncating braces inside quoted text.
+        const source = answer.replace(/```(?:json)?/gi, "").trim();
+        const objectStart = source.indexOf("{");
+        if (objectStart < 0) throw new Error("No JSON object was returned.");
+        let depth = 0;
+        let inString = false;
+        let escaped = false;
+        let objectEnd = -1;
+        for (let i = objectStart; i < source.length; i++) {
+          const ch = source[i];
+          if (inString) {
+            if (escaped) escaped = false;
+            else if (ch === "\\") escaped = true;
+            else if (ch === '"') inString = false;
+            continue;
+          }
+          if (ch === '"') inString = true;
+          else if (ch === "{") depth++;
+          else if (ch === "}" && --depth === 0) { objectEnd = i + 1; break; }
+        }
+        if (objectEnd < 0) throw new Error("The JSON object was incomplete.");
+        refined = JSON.parse(source.slice(objectStart, objectEnd));
+      } catch (error) {
+        console.error("[aob-ai-director] audio refinement JSON parse failed", {
+          message: String(error).slice(0, 180),
+          responseLength: answer.length,
+        });
+        throw new Error("The audio-aware Director returned an unreadable refinement.");
+      }
+      if (!Array.isArray(refined.versions) || refined.versions.length !== 3) throw new Error("Audio refinement did not return all three treatments.");
+      // Effects/visuals may change only within the saved catalog; moments must point at a chosen
+      // visual, sit inside the clip and avoid the hook. Anything else falls back to the first plan.
+      const secondLookPicks = (original: any, candidate: any) => {
+        const hookFx = offered && typeof candidate.hookFx === "string" && (candidate.hookFx === "" || effectIdsOk.has(candidate.hookFx))
+          ? candidate.hookFx : String(original.hookFx || "");
+        const picked = offered && Array.isArray(candidate.visuals)
+          ? [...new Set(candidate.visuals.map((x: any) => String(x)).filter((id: string) => visualIdsOk.has(id)))].slice(0, 4) as string[]
+          : (Array.isArray(original.visuals) ? original.visuals : []);
+        const visualsOut = picked;
+        const fxName = hookFx === String(original.hookFx || "") ? String(original.fxName || "")
+          : String((offered?.effects || []).find((x: any) => String(x.id) === hookFx)?.name || "");
+        const allowed = new Set(visualsOut.map((x: any) => String(x)));
+        const limit = clipEnd > 0 ? clipEnd + 0.5 : 3600;
+        const moments = (Array.isArray(candidate.moments) ? candidate.moments : [])
+          .map((m: any) => ({ at: Number(m?.at), until: Number(m?.until), visual: String(m?.visual || ""), why: String(m?.why || "").slice(0, 120) }))
+          .filter((m: any) => allowed.has(m.visual) && Number.isFinite(m.at) && Number.isFinite(m.until) &&
+            m.at >= 1.5 && m.until > m.at && m.until - m.at >= 1 && m.until - m.at <= 8 && m.until <= limit)
+          .sort((a: any, b: any) => a.at - b.at)
+          .filter((m: any, i: number, all: any[]) => !all.slice(0, i).some((p: any) => p.visual === m.visual && p.until > m.at))
+          .slice(0, 6)
+          .map((m: any) => ({ ...m, at: Math.round(m.at * 100) / 100, until: Math.round(m.until * 100) / 100 }));
+        return { hookFx, fxName, visuals: visualsOut, moments };
+      };
+      const versions = current.versions.map((original: any) => {
+        const candidate = refined.versions.find((x: any) => String(x.styleId || "") === String(original.styleId || ""));
+        if (!candidate) throw new Error("Audio refinement changed or omitted a treatment identity.");
+        return { ...original, captionCues: cues,
+          sound: String(candidate.sound || original.sound || "").slice(0, 220),
+          captionStyle: String(candidate.captionStyle || original.captionStyle || "").slice(0, 220),
+          pacing: String(candidate.pacing || original.pacing || "").slice(0, 220),
+          transitions: String(candidate.transitions || original.transitions || "").slice(0, 220),
+          motion: String(candidate.motion || original.motion || "").slice(0, 280),
+          hookWord: transcript ? String(candidate.hookWord || original.hookWord || "").slice(0, 24) : "",
+          ...secondLookPicks(original, candidate),
+          audioRationale: String(candidate.audioRationale || "").slice(0, 240) };
+      });
+      const audio = { transcript, signals, analyzed: true, analyzedAt: new Date().toISOString() };
+      const assessment = { ...scoreItems(current.assessment, ["hook", "retention", "visual", "cta"]), ...scoreItems(refined.assessment, transcript ? ["hook", "retention", "cta"] : []), ...scoreItems(refined.assessment, signals.audioPresent ? ["audio"] : []) };
+      const plan = { ...current, versions, audio, assessment };
+      const { error: saveError } = await admin.from("content_videos").update({ director_plan: plan, director_updated_at: audio.analyzedAt }).eq("id", job.content_video_id);
+      if (saveError) throw saveError;
+      const { data: related, error: relatedError } = await admin.from("director_render_jobs").select("id,version_index").eq("content_video_id", job.content_video_id).in("status", ["queued", "rendering"]);
+      if (relatedError) throw relatedError;
+      for (const row of related || []) {
+        const version = versions[Number(row.version_index)];
+        if (!version) continue;
+        const { error } = await admin.from("director_render_jobs").update({ plan_snapshot: { ...version, directorSeen: plan.seen, recommended: Number(row.version_index) === 0 }, updated_at: new Date().toISOString() }).eq("id", row.id).in("status", ["queued", "rendering"]);
+        if (error) throw error;
+      }
+      return reply({ ok: true, transcript, signals, versions });
+    }
+    const auth = req.headers.get("Authorization") || "";
+    const token = auth.replace(/^Bearer\s+/i, "");
+    if (!token || token === auth) return reply({ error: "Sign in required" }, 401);
+
+    const userClient = createClient(URL, ANON, {
+      global: { headers: { Authorization: auth } },
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+    const { data: userData, error: userError } = await userClient.auth.getUser(token);
+    const user = userData?.user;
+    if (userError || !user?.id || !user.email) return reply({ error: "Session is not valid" }, 401);
+
+    // Call the explicit security-definer gate; an RLS-filtered empty table read is not an authorization check.
+    const { data: isLabAdmin, error: gateError } = await userClient.rpc("is_lab_admin");
+    if (gateError || isLabAdmin !== true) return reply({ error: "This account is not authorized for AOB Edit Lab" }, 403);
+
+    const admin = createClient(URL, SERVICE, { auth: { persistSession: false, autoRefreshToken: false } });
+    if (action === "source-url") {
+      const contentVideoId = String(body.contentVideoId || "");
+      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(contentVideoId)) return reply({ error: "A valid uploaded video reference is required" }, 400);
+      const { data: source, error: sourceError } = await admin
+        .from("content_videos")
+        .select("id,source_path,status")
+        .eq("id", contentVideoId)
+        .maybeSingle();
+      if (sourceError) throw sourceError;
+      const sourcePath = String(source?.source_path || "");
+      const allowedPath = ["mp4", "mov", "m4v"].some((ext) => sourcePath === `incoming/${contentVideoId}/source.${ext}`);
+      if (!source || !allowedPath) return reply({ error: "The saved upload could not be found. You may need to upload the clip again." }, 404);
+      const { data: signed, error: signedError } = await admin.storage.from("reels").createSignedUrl(sourcePath, 10 * 60);
+      if (signedError || !signed?.signedUrl) throw new Error("Could not open the saved upload for analysis: " + (signedError?.message || "No playback link returned"));
+      return reply({ ok: true, sourceUrl: signed.signedUrl, sourceStatus: source.status });
+    }
+    if (action === "style_memory") {
+      const mem = await styleMemory(admin);
+      return reply({ ok: true, recent: [...mem.recent], recentVideos: RECENT_VIDEOS });
+    }
+    const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    if (action === "fx-prices") {
+      const spent = await fxSpentThisMonth(admin);
+      return reply({ ok: true, options: fxPrices(), capUsd: FX_CAP, spentUsd: Math.round(spent * 100) / 100 });
+    }
+    if (action === "fx-quote") {
+      const contentVideoId = String(body.contentVideoId || "");
+      if (!uuidRe.test(contentVideoId)) return reply({ error: "A valid uploaded video reference is required" }, 400);
+      const opt = fxPrices().find((o) => o.provider === body.provider && o.model === body.model);
+      if (!opt) return reply({ error: "That effect isn't available yet." }, 400);
+      const seconds = Math.round(Number(body.seconds));
+      const startSeconds = Math.max(0, Number(body.startSeconds) || 0);
+      const prompt = String(body.prompt || "").trim().slice(0, 1000);
+      if (!(seconds >= 1 && seconds <= 30)) return reply({ error: "Pick 1 to 30 seconds." }, 400);
+      if (prompt.length < 3) return reply({ error: "Describe the effect in a few words." }, 400);
+      const usd = Math.round(Math.max(opt.min, opt.perSec * seconds) * 100) / 100;
+      const { data: row, error } = await admin.from("director_fx_jobs").insert({
+        content_video_id: contentVideoId, provider: opt.provider, model: opt.model, seconds,
+        start_seconds: startSeconds, prompt, quote_usd: usd, created_by: user.id,
+      }).select("id,quote_usd").single();
+      if (error) throw error;
+      const spent = await fxSpentThisMonth(admin);
+      return reply({ ok: true, quoteId: row.id, usd: Number(row.quote_usd), label: opt.label,
+        capUsd: FX_CAP, spentUsd: Math.round(spent * 100) / 100, fitsBudget: spent + usd <= FX_CAP });
+    }
+    if (action === "fx-confirm" || action === "fx-cancel") {
+      const quoteId = String(body.quoteId || "");
+      if (!uuidRe.test(quoteId)) return reply({ error: "Unknown price quote" }, 400);
+      if (action === "fx-cancel") {
+        await admin.from("director_fx_jobs").update({ status: "cancelled", updated_at: new Date().toISOString() })
+          .eq("id", quoteId).eq("status", "quoted");
+        return reply({ ok: true });
+      }
+      const { data: q, error: qError } = await admin.from("director_fx_jobs").select("id,quote_usd,status,created_at").eq("id", quoteId).maybeSingle();
+      if (qError) throw qError;
+      if (!q || q.status !== "quoted") return reply({ error: "This price is no longer open. Get a new price." }, 409);
+      if (Date.now() - new Date(q.created_at).getTime() > 30 * 60 * 1000) return reply({ error: "This price expired. Get a new price." }, 409);
+      if (Number(body.usd) !== Number(q.quote_usd)) return reply({ error: "The price changed. Get a new price." }, 409);
+      const spent = await fxSpentThisMonth(admin);
+      if (spent + Number(q.quote_usd) > FX_CAP) return reply({ error: `That would go over your $${FX_CAP} monthly effects budget.` }, 402);
+      const { error } = await admin.from("director_fx_jobs").update({ status: "confirmed", confirmed_at: new Date().toISOString(), updated_at: new Date().toISOString() })
+        .eq("id", quoteId).eq("status", "quoted");
+      if (error) throw error;
+      return reply({ ok: true, status: "confirmed" });
+    }
+    if (action === "fx-list") {
+      const contentVideoId = String(body.contentVideoId || "");
+      if (!uuidRe.test(contentVideoId)) return reply({ error: "A valid uploaded video reference is required" }, 400);
+      const { data, error } = await admin.from("director_fx_jobs")
+        .select("id,provider,model,seconds,prompt,quote_usd,status,error,output_path,created_at")
+        .eq("content_video_id", contentVideoId).neq("status", "quoted").neq("status", "cancelled")
+        .order("created_at", { ascending: false }).limit(10);
+      if (error) throw error;
+      const items = [];
+      for (const r of data || []) {
+        let url = null;
+        if (r.status === "completed" && r.output_path) {
+          const { data: signed } = await admin.storage.from("director-renders").createSignedUrl(r.output_path, 3600);
+          url = signed?.signedUrl || null;
+        }
+        items.push({ ...r, output_path: undefined, url });
+      }
+      return reply({ ok: true, items });
+    }
+    if (action === "resolve-link") {
+      const contentVideoId = String(body.contentVideoId || "");
+      if (!uuidRe.test(contentVideoId)) return reply({ error: "A valid uploaded video reference is required" }, 400);
+      const { data: video } = await admin.from("content_videos").select("source_path").eq("id", contentVideoId).maybeSingle();
+      const { data: timeline } = await admin.storage.from("director-renders")
+        .createSignedUrl(`director-outputs/${contentVideoId}/resolve.fcpxml`, 3600, { download: "aob-timeline.fcpxml" });
+      if (!timeline?.signedUrl) return reply({ error: "The Resolve timeline is made with the first render. It isn't ready yet." }, 404);
+      const ext = String(video?.source_path || "").split(".").pop() || "mp4";
+      const { data: clip } = video?.source_path
+        ? await admin.storage.from("reels").createSignedUrl(video.source_path, 3600, { download: `aob-source.${ext}` }) : { data: null };
+      return reply({ ok: true, timelineUrl: timeline.signedUrl, clipUrl: clip?.signedUrl || null });
+    }
+    if (action === "render-status") {
+      const contentVideoId = String(body.contentVideoId || "");
+      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(contentVideoId)) return reply({ error: "A valid uploaded video reference is required" }, 400);
+      // Only expose render jobs for clips created through the Edit Lab's authenticated upload RPC.
+      const { data: source, error: sourceError } = await admin
+        .from("content_videos")
+        .select("id,source_path,status,director_plan")
+        .eq("id", contentVideoId)
+        .maybeSingle();
+      if (sourceError) throw sourceError;
+      const sourcePath = String(source?.source_path || "");
+      const allowedPath = ["mp4", "mov", "m4v"].some((ext) => sourcePath === `incoming/${contentVideoId}/source.${ext}`);
+      if (!source || !allowedPath) return reply({ error: "That Edit Lab upload was not found" }, 404);
+      const { data: jobs, error: jobsError } = await admin
+        .from("director_render_jobs")
+        .select("id,version_index,version_name,status,error,attempts,completed_at,output_path,stage,stage_at")
+        .eq("content_video_id", contentVideoId)
+        .order("version_index");
+      if (jobsError) throw jobsError;
+      const renders = await Promise.all((jobs || []).map(async (job: any) => {
+        let output_url: string | null = null;
+        if (job.status === "completed" && job.output_path) {
+          const { data: signed, error: signedError } = await admin.storage
+            .from("director-renders")
+            .createSignedUrl(job.output_path, 60 * 60);
+          if (signedError) throw new Error("Could not create a private Director playback link: " + signedError.message);
+          output_url = signed?.signedUrl ?? null;
+        }
+        return {
+          id: job.id,
+          version_index: job.version_index,
+          version_name: job.version_name,
+          status: job.status,
+          error: job.error ? String(job.error).slice(0, 240) : null,
+          attempts: job.attempts,
+          completed_at: job.completed_at,
+          stage: job.status === "rendering" ? job.stage ?? null : null,
+          stage_at: job.status === "rendering" ? job.stage_at ?? null : null,
+          output_url,
+        };
+      }));
+      return reply({ ok: true, contentVideoId, sourceStatus: source.status, renders, transcript: reviewTranscript(source.director_plan), assessment: scoreItems(source.director_plan?.assessment, ["hook", "retention", "visual", "audio", "cta"]) });
+    }
+
+    if (action === "feedback") {
+      const videoId = String(body.videoId || "").slice(0, 180);
+      if (!videoId) return reply({ error: "Video reference is required" }, 400);
+      const before = body.before && typeof body.before === "object" ? body.before : {};
+      const after = body.after && typeof body.after === "object" ? body.after : {};
+      const event = ["accepted_version", "rejected_version", "liked_style", "disliked_style"].includes(body.event)
+        ? body.event : "user_edit";
+      const rows = [];
+      for (const field of Object.keys(after)) {
+        if (!allowedFields.has(field)) continue;
+        const a = JSON.stringify(before[field] ?? null);
+        const b = JSON.stringify(after[field] ?? null);
+        if (a === b) continue;
+        rows.push({
+          user_id: user.id, video_id: videoId, event, field,
+          before_value: before[field] === undefined ? null : before[field],
+          after_value: after[field] === undefined ? null : after[field],
+          source: "lab-ui",
+          context: { editor: "aob-ai-director", eventAt: new Date().toISOString() },
+        });
+      }
+      if (!rows.length) return reply({ ok: true, recorded: 0 });
+      const { error } = await admin.from("lab_director_feedback").insert(rows.slice(0, 16));
+      if (error) throw error;
+      return reply({ ok: true, recorded: Math.min(rows.length, 16) });
+    }
+
+    if (action !== "analyze") return reply({ error: "Unknown action" }, 400);
+    const title = String(body.title || "Untitled video").slice(0, 120);
+    const script = String(body.script || "").slice(0, 4500);
+    const audioTranscript = String(body.audioTranscript || "").slice(0, 12000);
+    const audioSignalsRaw = body.audioSignals && typeof body.audioSignals === "object" ? body.audioSignals : {};
+    const audioSignals = {
+      language: String(audioSignalsRaw.language || "").slice(0, 40),
+      speechRateWpm: Number.isFinite(Number(audioSignalsRaw.speechRateWpm)) ? Math.max(0, Math.min(400, Number(audioSignalsRaw.speechRateWpm))) : null,
+      speechDurationSeconds: Number.isFinite(Number(audioSignalsRaw.speechDurationSeconds)) ? Math.max(0, Math.min(3600, Number(audioSignalsRaw.speechDurationSeconds))) : null,
+      pauseCount: Number.isFinite(Number(audioSignalsRaw.pauseCount)) ? Math.max(0, Math.min(500, Number(audioSignalsRaw.pauseCount))) : null,
+      audioPresent: audioSignalsRaw.audioPresent === true,
+      notes: String(audioSignalsRaw.notes || "").slice(0, 500),
+    };
+    const duration = Math.max(0, Math.min(3600, Number(body.duration) || 0));
+    const frames = Array.isArray(body.frames) ? body.frames.slice(0, 6) : [];
+    if (!frames.length) return reply({ error: "No readable video frames were provided. Please reselect the clip and try again." }, 422);
+    const layouts = Array.isArray(body.layouts) ? body.layouts.slice(0, 40) : [];
+    const effects = Array.isArray(body.effects) ? body.effects.slice(0, 60) : [];
+    const visuals = Array.isArray(body.visuals) ? body.visuals.slice(0, 80) : [];
+    // Always load the full style library server-side, so the Director never works from a short list.
+    const { data: libRows, error: libraryError } = await admin.from("lab_docs").select("id,data").eq("collection", "styles").limit(200);
+    if (libraryError) throw new Error("Could not load the Director style library: " + libraryError.message);
+    const styleMapIn = new Map<string, any>();
+    for (const r of libRows ?? []) styleMapIn.set(String(r.id), { id: String(r.id), ...(r.data ?? {}) });
+    for (const x of (Array.isArray(body.styles) ? body.styles.slice(0, 80) : [])) if (x?.id) styleMapIn.set(String(x.id), { ...(styleMapIn.get(String(x.id)) ?? {}), ...x });
+    const styles = [...styleMapIn.values()];
+    const registry = await toolRegistry();
+    const catalog = {
+      layouts: layouts.map((x: any) => ({ id: String(x.id), name: String(x.name || x.id), what: String(x.what || "").slice(0, 180) })),
+      effects: registryFilter(effects.map((x: any) => ({ id: String(x.id), name: String(x.name || x.id), what: String(x.what || "").slice(0, 150) })), "hookfx", registry),
+      visuals: registryFilter(visuals.map((x: any) => ({ id: String(x.id), name: String(x.name || x.id), what: String(x.what || "").slice(0, 150) })), "visual", registry),
+      styles: styles.map((x: any) => ({ id: String(x.id), name: String(x.name || x.id), what: String(x.what || "").slice(0, 180), film: Array.isArray(x.film) ? x.film.slice(0, 4) : [], rules: Array.isArray(x.rules) ? x.rules.slice(0, 4) : [] })),
+    };
+    const { data: feedback, error: feedbackError } = await admin
+      .from("lab_director_feedback")
+      .select("event,field,before_value,after_value,context,created_at")
+      .eq("user_id", user.id)
+      .order("created_at", { ascending: false })
+      .limit(80);
+    if (feedbackError) throw feedbackError;
+
+    const mem = await styleMemory(admin);
+    const styleById = new Map<string, any>(
+      catalog.layouts.concat(catalog.styles).map((x: any): [string, any] => [String(x.id), x])
+    );
+    const allIds: string[] = [...styleById.keys()];
+    const fresh = allIds.filter((id) => !mem.recent.has(id));
+    // Only enforce the rotation when the library has enough unused styles to choose from.
+    const enforce = fresh.length >= 3;
+    const neverUsed = fresh.filter((id) => !mem.counts.has(id));
+
+    const { data: secret, error: secretError } = await admin
+      .from("app_secrets").select("value").eq("name", "anthropic").single();
+    if (secretError || !secret?.value) throw new Error("The server-side AI provider key is not configured.");
+    const prompt = (extra: string) => `You are AOB's autonomous short-form video creative director for AOB Capital Group. Analyze the supplied ordered still frames from a real uploaded vertical video, the optional script, and creator feedback. Make the creative decisions automatically. The user should not need to choose anything.
+
+VIDEO
+Title: ${title}
+Duration seconds: ${duration || "unknown"}
+Script/transcript context: ${script || "No separate script supplied."}
+Audio transcription (from the uploaded source audio; empty means audio has not yet been transcribed): ${audioTranscript || "NOT AVAILABLE"}
+Audio signals: ${JSON.stringify(audioSignals)}
+Use the transcript only as evidence of what was actually said. Never invent words, claims, music, sound effects, or audience reactions. If audio transcription is unavailable, explicitly avoid making claims about speech, tone, or music.
+
+AVAILABLE CREATIVE CATALOG (use exact IDs only)
+${JSON.stringify(catalog)}
+
+STYLE ROTATION (the creator's rule: be creative and never repeat the same edit)
+- Styles used on the last ${RECENT_VIDEOS} videos, which you must NOT pick: ${JSON.stringify([...mem.recent])}
+- Styles never used yet, preferred when they fit the footage: ${JSON.stringify(neverUsed)}
+- Never answer with the basic trio ${JSON.stringify(BASIC_TRIO)} together. At most one of them, and only if nothing else fits.
+- Pick each style from what is actually in the frames: what is said, the creator's movement and gestures, the setting and the background. Each of the three versions gets its own style.
+
+CREATOR FEEDBACK HISTORY (newest first; treat repeated edits and accepted versions as stronger preferences than one-off changes)
+${JSON.stringify((feedback || []).slice(0, 60))}
+
+DIRECTOR RULES
+- Inspect framing, camera angle, lighting, background, movement, subject placement, visible props, shot variety, energy and empty space from the supplied frames. Treat the supplied audio transcript and signals as actual audio evidence; do not infer unheard words or sounds.
+- Recommend exactly THREE genuinely distinct edit treatments, each with a DIFFERENT style/layout ID and a DIFFERENT renderFamily selected from signature, impact, cinematic, explainer, raw. Different means a different visual language and editing approach, not just a color swap.
+- Make each pair of treatments operationally different in at least three of these dimensions: caption design, pacing, transitions, sound treatment, motion/animation, and cover composition. Do not reuse the same generic instructions with only the style name changed.
+- Never leave a required treatment field blank. Each version needs at least two concrete, executable editorInstructions grounded in the supplied footage and the selected style.
+- Version 1 is the best overall fit and the default recommendation. Versions 2 and 3 must explore meaningfully different creative directions that are still achievable from this footage.
+- For each version specify: exact styleId, hook effect ID, up to four visual IDs, color treatment, caption treatment, pacing, transitions, sound design, graphic/animation direction, cover direction, and concise rationale grounded in the footage.
+- Use effects and visuals only from the provided catalog. If an item does not fit, omit it. Do not invent IDs.
+- If footage is a single talking-head angle, do not prescribe fake second-camera footage or B-roll as if it exists. Suggest optional generated overlays only where useful.
+- No fake testimonials, client documents, personal information, guaranteed credit-score results, or unsupported credit/legal claims. Keep AOB's burgundy/cream/gold identity present but do not make all three versions look alike.
+- Learn from the feedback history. Prefer choices the creator repeatedly keeps or approves; reduce patterns they repeatedly change or reject. Do not overfit to one isolated correction.
+- Provide a short list of concrete editing instructions that an editor or rendering agent can execute. Be specific about when/where animation appears, not vague adjectives.
+- Include a compact pre-publish assessment. Score hook clarity, retention potential, visual engagement and CTA clarity from 0–100 only where the supplied frames or script support a judgment. For each include one short observation and one actionable edit. Use only the keys hook, retention, visual and cta. Each entry has score, evidence and next. Omit unsupported categories. Use estimates of creative quality, never forecast views. Keep each observation and edit under 14 words.
+- Return strict JSON only. No markdown fences, no commentary.${extra}
+
+JSON SHAPE
+{
+ "seen":"2 concise sentences about the actual frames",
+ "assessment":{},
+ "recommended":1,
+ "versions":[
+  {"name":"Signature Cut","styleId":"catalog ID","styleName":"catalog name","renderFamily":"signature|impact|cinematic|explainer|raw","hookFx":"catalog ID or empty","fxName":"effect name or empty","visuals":["catalog IDs"],"color":"original or grade","colorWhy":"short reason","hookWord":"up to 24 chars","captionStyle":"specific treatment","pacing":"specific cut rhythm","transitions":"specific transition treatment","sound":"specific sound design","motion":"specific graphics and animation direction","cover":"specific cover frame and headline direction","why":"one sentence tied to footage","editorInstructions":["specific instruction"]},
+  {"name":"Alternative Cut","styleId":"different catalog ID", "...":"same fields"},
+  {"name":"Experimental Cut","styleId":"third different catalog ID", "...":"same fields"}
+ ],
+ "missing":["only shots that would materially improve future footage"],
+ "creatorSignals":["short preference signals inferred from repeated feedback; empty if none"]
+}`;
+    const images: any[] = [];
+    for (const raw of frames) {
+      const data = String(raw || "");
+      const match = data.match(/^data:image\/(jpeg|jpg|png|webp);base64,([A-Za-z0-9+/=]+)$/);
+      if (!match) continue;
+      const media = match[1] === "jpg" ? "image/jpeg" : `image/${match[1]}`;
+      images.push({ type: "image", source: { type: "base64", media_type: media, data: match[2] } });
+    }
+    if (!images.length) return reply({ error: "The video frames could not be prepared for analysis." }, 422);
+    let modelUsed = DIRECTOR_MODELS[0];
+    const ask = async (extra: string) => {
+      const { response, raw, model } = await callClaude(String(secret.value), { max_tokens: 12000, messages: [{ role: "user", content: [{ type: "text", text: prompt(extra) }, ...images] }] });
+      modelUsed = model;
+      if (!response.ok) throw new Error(`AI analysis failed (${response.status}): ${String(raw?.error?.message || "Provider error").slice(0, 220)}`);
+      if (raw?.stop_reason === "max_tokens") throw new Error("The AI Director response was cut off before all three treatments were complete.");
+      const text = (raw?.content || []).filter((x: any) => x.type === "text").map((x: any) => x.text).join("\n");
+      try { return JSON.parse(text.replace(/^\s*```(?:json)?\s*/i, "").replace(/\s*```\s*$/, "")); }
+      catch { throw new Error("The AI Director returned an unreadable plan. Please try again."); }
+    };
+
+    const effectIds = new Set(catalog.effects.map((x: any) => x.id));
+    const visualIds = new Set(catalog.visuals.map((x: any) => x.id));
+    const cleanVersions = (result: any) => {
+      const seenIds = new Set<string>();
+      const seenFamilies = new Set<string>();
+      let trio = 0;
+      const out: any[] = [];
+      for (const v of (Array.isArray(result?.versions) ? result.versions : []).slice(0, 3)) {
+        const styleId = String(v.styleId || "");
+        const renderFamily = String(v.renderFamily || "").toLowerCase();
+        if (!styleById.has(styleId) || seenIds.has(styleId) || !FAMILIES.includes(renderFamily) || seenFamilies.has(renderFamily)) continue;
+        const requiredText = ["captionStyle", "pacing", "transitions", "sound", "motion", "cover", "why"];
+        if (requiredText.some((key) => typeof v[key] !== "string" || String(v[key]).trim().length < 12)) continue;
+        const instructions = (Array.isArray(v.editorInstructions) ? v.editorInstructions : [])
+          .filter((x: any) => typeof x === "string" && x.trim().length >= 8).slice(0, 8);
+        if (instructions.length < 2) continue;
+        if (enforce && mem.recent.has(styleId)) continue;
+        if (BASIC_TRIO.includes(styleId)) { if (trio >= 1) continue; trio++; }
+        seenIds.add(styleId);
+        seenFamilies.add(renderFamily);
+        const fx = effectIds.has(String(v.hookFx || "")) ? String(v.hookFx) : "";
+        const visualPicks = (Array.isArray(v.visuals) ? v.visuals : []).filter((id: any) => visualIds.has(String(id))).slice(0, 4);
+        const style = styleById.get(styleId) as any;
+        out.push({
+          name: String(v.name || ["Signature Cut", "Alternative Cut", "Experimental Cut"][out.length]).slice(0, 40),
+          styleId, styleName: String(style.name || v.styleName || styleId).slice(0, 60),
+          renderFamily,
+          hookFx: fx, fxName: fx ? String(catalog.effects.find((x: any) => x.id === fx)?.name || "") : "",
+          visuals: visualPicks,
+          color: v.color === "grade" ? "grade" : "original",
+          colorWhy: String(v.colorWhy || "").slice(0, 180),
+          hookWord: String(v.hookWord || "").slice(0, 24),
+          captionStyle: String(v.captionStyle || "").slice(0, 220),
+          pacing: String(v.pacing || "").slice(0, 220),
+          transitions: String(v.transitions || "").slice(0, 220),
+          sound: String(v.sound || "").slice(0, 220),
+          motion: String(v.motion || "").slice(0, 280),
+          cover: String(v.cover || "").slice(0, 220),
+          why: String(v.why || "").slice(0, 260),
+          editorInstructions: instructions.map((x: any) => String(x).slice(0, 240)),
+        });
+      }
+      return out;
+    };
+
+    console.log("[director] start", JSON.stringify({ frames: images.length, styles: catalog.styles.length, layouts: catalog.layouts.length, recent: mem.recent.size, enforce }));
+    let result = await ask("");
+    let clean = cleanVersions(result);
+    if (clean.length < 3) {
+      // One retry that names exactly what was wrong.
+      console.log("[director] retry", JSON.stringify({ kept: clean.length }));
+      result = await ask(`\n- YOUR LAST ANSWER BROKE THE RULES. Return exactly three complete treatments. Every treatment must have non-empty captionStyle, pacing, transitions, sound, motion, cover, why, and at least two concrete editorInstructions. Pick three different style IDs, each with a different renderFamily, none in the used-recently list and not more than one of ${JSON.stringify(BASIC_TRIO)}. Choose from: ${JSON.stringify(fresh.filter((id) => !BASIC_TRIO.includes(id)))}`);
+      clean = cleanVersions(result);
+    }
+    if (clean.length < 3) {
+      // Last resort: fill with the least recently used styles so the creator still gets three different looks.
+      const used = new Set(clean.map((v) => v.styleId));
+      const famLeft = FAMILIES.filter((f) => !clean.some((v) => v.renderFamily === f));
+      const fill = (enforce ? fresh : allIds).filter((id) => !used.has(id) && !BASIC_TRIO.includes(id))
+        .sort((a, b) => (mem.lastUsed.get(a) ?? 0) - (mem.lastUsed.get(b) ?? 0));
+      for (const id of fill) {
+        if (clean.length >= 3 || !famLeft.length) break;
+        const st = styleById.get(id) as any;
+        const rules = Array.isArray(st?.rules) ? st.rules.map((x: any) => String(x)) : [];
+        const family = famLeft.shift()!;
+        const styleName = String(st?.name || id);
+        const ruleDirection = rules.join(" ").slice(0, 220);
+        const familyPacing = family === "impact" ? "Open on the strongest visual beat, then use tight purposeful cuts without rushing speech."
+          : family === "cinematic" ? "Use measured pacing, longer holds on expressive moments, and deliberate pauses."
+          : family === "explainer" ? "Organize the message into clear visual beats with enough hold time to read each point."
+          : family === "raw" ? "Keep the delivery natural and minimally interrupted; retain authentic pauses."
+          : "Use a confident, polished rhythm with clean emphasis on the strongest moments.";
+        clean.push({
+          name: ["Signature Cut", "Alternative Cut", "Experimental Cut"][clean.length], styleId: id, styleName,
+          renderFamily: family,
+          hookFx: "", fxName: "", visuals: [], color: "original", colorWhy: "Preserve natural source color unless the footage benefits from a restrained grade.", hookWord: "",
+          captionStyle: "Use high-contrast, mobile-readable captions with restrained AOB burgundy, cream, and gold accents; keep text inside vertical safe areas.",
+          pacing: familyPacing,
+          transitions: family === "cinematic" ? "Use restrained fades only at natural scene boundaries; otherwise keep clean cuts."
+            : family === "impact" ? "Use sharp cuts on real movement or speech emphasis; avoid decorative transitions."
+            : "Use clean cuts and subtle motion only where it clarifies the message.",
+          sound: "Preserve the original dialogue; apply conservative voice clarity and loudness leveling only. Do not add or invent music or sound effects.",
+          motion: ruleDirection || `Apply the ${styleName} visual language with restrained, legible motion that does not obscure the subject.`,
+          cover: "Choose the clearest expressive frame; use a short, accurate headline with strong contrast and no unsupported claims.",
+          why: `The ${styleName} direction provides a distinct ${family} treatment while preserving the authenticity of the source footage.`,
+          editorInstructions: [...rules.slice(0, 5), "Keep captions readable and within vertical safe areas.", "Preserve original dialogue and never fabricate B-roll, documents, or claims."].slice(0, 8).map((x: string) => x.slice(0, 240)),
+        });
+      }
+      console.log("[director] filled", JSON.stringify({ total: clean.length }));
+    }
+    if (clean.length !== 3) throw new Error("The AI Director could not produce three distinct, valid treatments. Please try again.");
+    const plan = {
+      version: 2, status: "ready", analyzedAt: new Date().toISOString(), model: modelUsed,
+      assessment: scoreItems(result.assessment, ["hook", "retention", "visual", "cta"]),
+      seen: String(result.seen || "").slice(0, 500), recommended: 0,
+      audio: { transcript: audioTranscript, signals: audioSignals, analyzed: Boolean(audioTranscript || audioSignals.audioPresent) },
+      versions: clean, missing: (Array.isArray(result.missing) ? result.missing : []).slice(0, 4).map((x: any) => String(x).slice(0, 180)),
+      creatorSignals: (Array.isArray(result.creatorSignals) ? result.creatorSignals : []).slice(0, 8).map((x: any) => String(x).slice(0, 140)),
+      feedbackEventsUsed: (feedback || []).length,
+      rotation: { avoided: [...mem.recent], recentVideos: RECENT_VIDEOS, enforced: enforce },
+      // What the second look may choose from: the same registry-filtered effects and visuals.
+      catalog: {
+        effects: catalog.effects.map((x: any) => ({ id: x.id, name: x.name, what: String(x.what || "").slice(0, 200) })),
+        visuals: catalog.visuals.map((x: any) => ({ id: x.id, name: x.name, what: String(x.what || "").slice(0, 200) })),
+      },
+    };
+    const contentVideoId = String(body.contentVideoId || "");
+    if (contentVideoId) {
+      if (!/^[0-9a-f-]{36}$/i.test(contentVideoId)) throw new Error("The incoming video reference is invalid.");
+      const { data: linkedVideo, error: linkError } = await admin
+        .from("content_videos")
+        .update({ director_plan: plan, director_status: "ready", director_updated_at: plan.analyzedAt })
+        .eq("id", contentVideoId)
+        .select("id")
+        .maybeSingle();
+      if (linkError) throw new Error("The Editor handoff could not be saved: " + linkError.message);
+      if (!linkedVideo) throw new Error("The uploaded video could not be found in the Editor queue.");
+      const jobs = clean.map((version: any, version_index: number) => ({
+        content_video_id: contentVideoId,
+        version_index,
+        version_name: version.name,
+        plan_snapshot: { ...version, directorSeen: plan.seen, recommended: version_index === 0 },
+        status: "queued",
+      }));
+      // Insert-only conflict handling is deliberate: rerunning Director must never
+      // reset a completed or currently-rendering job back to queued. Missing rows
+      // are safely backfilled on retry; existing job snapshots/statuses are preserved.
+      const { error: queueError } = await admin.from("director_render_jobs")
+        .upsert(jobs, { onConflict: "content_video_id,version_index", ignoreDuplicates: true });
+      if (queueError) throw new Error("The Director plan was saved, but render jobs could not be queued: " + queueError.message);
+
+      // Refresh only jobs that are still queued. A worker may claim a row between
+      // this analysis and the update, so the status predicate prevents overwriting
+      // an in-flight snapshot; completed and failed jobs are left untouched.
+      for (const job of jobs) {
+        const { error: refreshError } = await admin.from("director_render_jobs")
+          .update({
+            version_name: job.version_name,
+            plan_snapshot: job.plan_snapshot,
+            updated_at: plan.analyzedAt,
+          })
+          .eq("content_video_id", contentVideoId)
+          .eq("version_index", job.version_index)
+          .eq("status", "queued");
+        if (refreshError) throw new Error("The Director plan was saved, but queued render jobs could not be refreshed: " + refreshError.message);
+      }
+      await startRenderWorker();
+    }
+    // Remember what this video used so the next videos rotate away from it.
+    const ref = String(body.labVideoId || contentVideoId || body.videoId || title).slice(0, 180);
+    await admin.from("lab_style_history").delete().eq("video_ref", ref).eq("source", "ai-director");
+    const { error: histError } = await admin.from("lab_style_history").insert(clean.map((v: any) => ({ video_ref: ref, style_id: v.styleId, version_name: v.name, source: "ai-director" })));
+    if (histError) console.error("[director] style history not saved:", histError.message);
+    const first = clean[0];
+    const suggest = {
+      at: plan.analyzedAt, by: "ai-director", seen: plan.seen,
+      color: first.color, colorWhy: first.colorWhy, hookWord: first.hookWord,
+      picks: clean.map((v: any) => ({
+        layout: v.styleId, styleName: v.styleName, hookFx: v.hookFx, fxName: v.fxName,
+        visuals: v.visuals, color: v.color, why: v.why,
+      })),
+      edits: first.editorInstructions.map((text: string) => ({ section: "style", text })),
+      missing: plan.missing,
+    };
+    return reply({ ok: true, directorPlan: plan, suggest, defaultTreatment: first });
+  } catch (e) {
+    const error = e instanceof Error ? e : new Error(String(e));
+    console.error("[aob-ai-director] request failed", {
+      name: error.name,
+      message: String(error.message || "Unknown error").slice(0, 420),
+    });
+    return reply({ error: String(error.message || "Unknown error").slice(0, 420) }, 500);
+  }
+});
