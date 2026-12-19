@@ -919,6 +919,24 @@ document.getElementById("up-file").addEventListener("change",function(){
       field("Start (seconds)","start",shot.duration);
       field("End (seconds)","end",shot.duration);
       field("Audio gain (1 = original)","gain",2);
+      var layers=document.createElement("details"),summary=document.createElement("summary");
+      summary.textContent="Creative layers";layers.append(summary);row.append(layers);
+      function choice(label,key,options){
+        var wrap=document.createElement("label"),select=document.createElement("select");
+        wrap.className="field";wrap.append(label);
+        options.forEach(function(pair){select.add(new Option(pair[1],pair[0]))});
+        select.value=shot[key]||options[0][0];select.disabled=busy;
+        select.onchange=function(){discard();shot[key]=select.value};
+        wrap.append(select);layers.append(wrap);
+      }
+      choice("Framing","framing",[["fit","Keep full frame"],["fill","Fill vertical frame"]]);
+      choice("Camera motion","motion",[["still","Still"],["push","Slow push in"],["pull","Slow pull back"]]);
+      choice("Color","grade",[["original","Original color"],["mono","Black and white"]]);
+      var captionLabel=document.createElement("label"),caption=document.createElement("input");
+      captionLabel.className="field";captionLabel.append("On-screen caption");
+      caption.maxLength=32;caption.placeholder="Up to 32 characters";caption.value=shot.caption||"";
+      caption.disabled=busy;caption.oninput=function(){discard();shot.caption=caption.value};
+      captionLabel.append(caption);layers.append(captionLabel);
       function action(label,disabled,fn){
         var b=document.createElement("button");b.type="button";b.className="btn ghost";
         b.textContent=label;b.disabled=disabled||busy;b.onclick=fn;row.append(b);
@@ -975,7 +993,7 @@ document.getElementById("up-file").addEventListener("change",function(){
   }
   save.onclick=function(){
     if(!validShots())return;
-    var manifest=shots.map(function(s){return {file:s.file,start:s.start,end:s.end,gain:s.gain}});
+    var manifest=shots.map(function(s){return {file:s.file,start:s.start,end:s.end,gain:s.gain,framing:s.framing||"fit",motion:s.motion||"still",grade:s.grade||"original",caption:s.caption||""}});
     var blob=new Blob([JSON.stringify(manifest,null,2)],{type:"application/json"});
     var url=URL.createObjectURL(blob),link=document.createElement("a");
     link.href=url;link.download="shots.json";link.click();setTimeout(function(){URL.revokeObjectURL(url)},30000);
@@ -1055,9 +1073,24 @@ document.getElementById("up-file").addEventListener("change",function(){
         await waitEvent(video,"loadeddata",function(){video.src=url},15000);
         if(shot.start>0)await waitEvent(video,"seeked",function(){video.currentTime=shot.start},15000);
         audio=ctx.createMediaElementSource(video);audio.connect(gain);gain.gain.value=shot.gain;
-        var scale=Math.min(canvas.width/video.videoWidth,canvas.height/video.videoHeight);
-        var w=video.videoWidth*scale,h=video.videoHeight*scale;
-        function picture(){paint.fillStyle="black";paint.fillRect(0,0,canvas.width,canvas.height);paint.drawImage(video,(canvas.width-w)/2,(canvas.height-h)/2,w,h)}
+        var fit=shot.framing==="fill"?Math.max:Math.min;
+        var scale=fit(canvas.width/video.videoWidth,canvas.height/video.videoHeight);
+        function picture(){
+          var progress=Math.max(0,Math.min(1,(video.currentTime-shot.start)/(shot.end-shot.start)));
+          var zoom=1+0.18*(shot.motion==="push"?progress:shot.motion==="pull"?1-progress:0);
+          var w=video.videoWidth*scale*zoom,h=video.videoHeight*scale*zoom;
+          paint.fillStyle="black";paint.fillRect(0,0,canvas.width,canvas.height);
+          paint.drawImage(video,(canvas.width-w)/2,(canvas.height-h)/2,w,h);
+          if(shot.grade==="mono"){
+            paint.save();paint.globalCompositeOperation="saturation";paint.fillStyle="white";
+            paint.fillRect(0,0,canvas.width,canvas.height);paint.restore();
+          }
+          if(shot.caption){
+            paint.font="bold 48px sans-serif";paint.textAlign="center";paint.textBaseline="middle";
+            paint.fillStyle="rgba(0,0,0,0.8)";paint.fillRect(54,1508,972,96);
+            paint.fillStyle="white";paint.fillText(shot.caption,540,1556,928);
+          }
+        }
         picture();
         await waitEvent(recorder,i?"resume":"start",function(){if(i)recorder.resume();else recorder.start(1000)},5000);
         await new Promise(function(resolve,reject){
