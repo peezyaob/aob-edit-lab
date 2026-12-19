@@ -21,9 +21,9 @@ Peezy's choices: keep HyperFrames (no Remotion) · heavy work on a cloud worker 
 | Rendering worker | Runs everything marked "Worker" | Cloud server + Mac backup | ~$5–25/mo | Code ready, not hosted yet |
 | Netlify | Hosts the Lab (lab.aobcg.com) | Netlify Pro | Existing | Live; auto-publish stays off |
 
-## The worker (`worker/`)
+## The worker (`peezyaob/aob-dispute` → `worker/` + `scripts/director_cloud.py`)
 
-One Python package, same code in the cloud (Dockerfile) and on the Mac (`run_mac.sh`).
+Moved next to the renderer it runs with. Same code in the cloud (`worker/Dockerfile`, runs `render_director_jobs.py --loop`) and on the Mac (`worker/run_mac.sh render-queue`).
 
 ```
 python -m aob_worker analyze clip.mp4          # faces, caption zone, shots, pauses, beats, loudness → analysis.json
@@ -43,12 +43,20 @@ Tested on a real 30-second Lab clip: analysis took 15 seconds on 2 CPU cores, fa
 - Higgsfield prices differ per model and plan, so it stays blocked until real prices are entered.
 - Runway prices are from its public price list (Dec 2026); check them before the first live run.
 
-## What's left, in order (each needs Peezy's OK)
+## Built 2026-12-18 (second pass, "do all")
 
-1. **Host the worker.** A small cloud server, about $5–25 a month. The Mac backup works now.
-2. **Let the worker take render jobs.** Today the queue (`aob-director-render`, in `aob-dispute`) only accepts GitHub Actions. It needs a worker login. That's an Edge Function change.
-3. **Turn off the GitHub Actions render schedule** once the worker is live. Faster renders and no more GitHub minutes.
-4. **Director reads `analysis.json`** instead of guessing from 6 stills: real caption placement, zoom timing and pause cuts.
-5. **Lab buttons:** "Add cinematic effect" (shows the price, he taps) and "Open in Resolve" on each video.
-6. **Runway and Higgsfield API accounts.** He creates them and adds the keys himself. A Runway Dev connector is also available in Claude.
-7. **Supabase Pro ($25/mo)** when footage storage outgrows the current plan.
+- Worker login for the render queue (`DIRECTOR_WORKER_KEY`), GitHub login still works as a backup
+- Renderer: footage analysis goes to the Director, captions placed above Instagram's buttons, real behind-the-head, Resolve timeline per video, loop mode
+- Paid effects: `director_fx_jobs` table, price → tap → run, monthly cap on the server, worker never retries a paid call
+- GitHub render schedule removed (merge only after the cloud worker is running)
+- Lab project screen: "Add a cinematic effect" and "Finish in DaVinci Resolve"
+
+## What's left (Peezy's OK or his own accounts)
+
+Server side is in aob-dispute PR #337. Steps are in `worker/DEPLOY.md` there.
+
+1. **Server:** DigitalOcean Basic 2 vCPU / 4 GB, $24/month. Needs Peezy's OK to buy.
+2. **Worker key:** Peezy types it into Supabase secrets and the server settings himself.
+3. **Go live:** apply the migration, deploy the two functions, then merge PR #337 once the worker is running.
+4. **Paid effects:** Runway and Higgsfield API keys (his own accounts) whenever he wants them.
+5. ~~Supabase Pro~~: already on Pro.

@@ -1,6 +1,0 @@
-# AOB Edit Lab render worker. FFmpeg and Blender come from the OS (see Dockerfile).
-opencv-python-headless>=4.10
-mediapipe>=0.10.30
-librosa>=0.10
-numpy>=1.26
-requests>=2.32

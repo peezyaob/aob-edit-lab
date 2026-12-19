@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { loadRenders, type RenderRow, type Treatment, type Video } from "../lib/labDocs";
 import { tool, isReady } from "../lib/registry";
 import { statusOf } from "./Projects";
+import { CinematicEffects, OpenInResolve } from "./Extras";
 
 function problems(t: Treatment): string[] {
   const out: string[] = [];
@@ -56,6 +57,9 @@ export function Project({ video, onBack }: { video: Video; onBack: () => void })
           );
         })}
       </ol>
+
+      {uploadId ? <CinematicEffects uploadId={uploadId} /> : null}
+      {uploadId && video.directorPlan ? <OpenInResolve uploadId={uploadId} /> : null}
     </section>
   );
 }

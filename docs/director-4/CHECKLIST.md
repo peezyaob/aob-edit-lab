@@ -3,6 +3,25 @@
 Branch: `director-4`. Production (lab.aobcg.com, `main`) is unchanged.
 Legend: ✅ done and checked · 🟡 partial · ⬜ not started · ⛔ blocked (needs a decision or credentials)
 
+## Report — 2026-12-18 (4): do all
+
+**Completed**
+- ✅ aob-dispute PR #337: worker login for the render queue, analysis into the Director and the render, real behind-the-head, Resolve timeline, paid effects (table + price/confirm/cap), loop mode, GitHub render schedule removed
+- ✅ Worker moved to aob-dispute `worker/` next to the renderer it runs with
+- ✅ New Lab project screen: "Add a cinematic effect" (price → tap → run) and "Finish in DaVinci Resolve"
+- ✅ Supabase is already on Pro: nothing to buy
+
+**Tested**
+- ✅ Both functions type-check. All 5 existing renderer tests plus the new cloud test pass.
+- ✅ Mocked queue, real clip: full render with analysis, real behind-the-head and captions above Instagram's buttons, Resolve upload. Checked by eye.
+- ✅ Paid-effects runner with a fake provider (no charge)
+- ⬜ Lab buttons not checked signed in (needs the functions deployed)
+
+**Blocked (your call)**
+- ⛔ Buy the DigitalOcean server ($24/mo)
+- ⛔ Worker key: you type it into Supabase and DigitalOcean
+- ⛔ Production deploy of the migration and functions, then the PR #337 merge
+
 ## Report — 2026-12-18 (3): tool stack
 
 **Your decisions:** HyperFrames stays (no Remotion) · cloud worker + Mac backup · Higgsfield/Runway only on tap with price shown · DaVinci Resolve as optional finishing. Full map in `STACK.md`.

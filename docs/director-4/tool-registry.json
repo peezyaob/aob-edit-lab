@@ -1278,24 +1278,24 @@
       "name": "Higgsfield AI VFX",
       "category": "planned",
       "status": "unavailable",
-      "notes": "Tap-only with price shown first (Peezy 2026-12-18). Code written but untested: no API key, and per-model prices must be filled in from his Higgsfield account before it will run.",
+      "notes": "Tap-only with price shown first (Peezy 2026-12-18). Code written but untested: no API key, and per-model prices must be filled in from his Higgsfield account before it will run. \"Add a cinematic effect\" on the project screen: price \u2192 tap \u2192 worker runs it; server enforces the monthly cap (FX_MONTHLY_CAP_USD).",
       "external": true,
       "provider": "higgsfield",
       "authStatus": "key-needed (HF_KEY on worker)",
       "estCostUsd": null,
-      "render": "worker/ (cloud worker + Mac backup via run_mac.sh); not deployed yet \u2192 aob_worker/paid_fx.py"
+      "render": "aob-dispute worker/ + scripts/director_cloud.py (wired into the renderer; live once the cloud worker is hosted) \u2192 aob_worker/paid_fx.py"
     },
     {
       "id": "planned.runway",
       "name": "Runway video-to-video",
       "category": "planned",
       "status": "unavailable",
-      "notes": "Tap-only with price shown first; monthly cap AOB_FX_MONTHLY_CAP_USD (default $20). Aleph 2.0 restyle ~$0.28/s (min $0.56), Gen-4 Turbo ~$0.05/s. Quote tested; no live call yet (no key).",
+      "notes": "Tap-only with price shown first; monthly cap AOB_FX_MONTHLY_CAP_USD (default $20). Aleph 2.0 restyle ~$0.28/s (min $0.56), Gen-4 Turbo ~$0.05/s. Quote tested; no live call yet (no key). \"Add a cinematic effect\" on the project screen: price \u2192 tap \u2192 worker runs it; server enforces the monthly cap (FX_MONTHLY_CAP_USD).",
       "external": true,
       "provider": "runway",
       "authStatus": "key-needed (RUNWAYML_API_SECRET on worker)",
       "estCostUsd": 0.28,
-      "render": "worker/ (cloud worker + Mac backup via run_mac.sh); not deployed yet \u2192 aob_worker/paid_fx.py"
+      "render": "aob-dispute worker/ + scripts/director_cloud.py (wired into the renderer; live once the cloud worker is hosted) \u2192 aob_worker/paid_fx.py"
     },
     {
       "id": "planned.blender",
@@ -1307,19 +1307,19 @@
       "provider": "blender",
       "authStatus": "not-required",
       "estCostUsd": 0,
-      "render": "worker/ (cloud worker + Mac backup via run_mac.sh); not deployed yet \u2192 blender/title3d.py"
+      "render": "aob-dispute worker/ + scripts/director_cloud.py (wired into the renderer; live once the cloud worker is hosted) \u2192 blender/title3d.py"
     },
     {
       "id": "planned.subject-seg",
       "name": "Subject segmentation / tracking (MediaPipe)",
       "category": "planned",
       "status": "unavailable",
-      "notes": "MediaPipe selfie matte; real 'Behind the head' tested on a real Lab clip (word hidden by the head). Replaces the approximation once the worker is deployed.",
+      "notes": "MediaPipe selfie matte; real 'Behind the head' tested on a real Lab clip (word hidden by the head). Replaces the approximation once the worker is deployed. Used automatically when the Director picks \"behind\".",
       "external": false,
       "provider": "mediapipe",
       "authStatus": "not-required",
       "estCostUsd": 0,
-      "render": "worker/ (cloud worker + Mac backup via run_mac.sh); not deployed yet \u2192 aob_worker/behind.py"
+      "render": "aob-dispute worker/ + scripts/director_cloud.py (wired into the renderer; live once the cloud worker is hosted) \u2192 aob_worker/behind.py"
     },
     {
       "id": "planned.beat-detect",
@@ -1331,7 +1331,7 @@
       "provider": "librosa",
       "authStatus": "not-required",
       "estCostUsd": 0,
-      "render": "worker/ (cloud worker + Mac backup via run_mac.sh); not deployed yet \u2192 aob_worker/audio.py"
+      "render": "aob-dispute worker/ + scripts/director_cloud.py (wired into the renderer; live once the cloud worker is hosted) \u2192 aob_worker/audio.py"
     },
     {
       "id": "planned.multicam-sync",
@@ -1372,8 +1372,8 @@
       "external": false,
       "authStatus": "not-required",
       "estCostUsd": 0,
-      "render": "worker/ (cloud worker + Mac backup via run_mac.sh); not deployed yet",
-      "notes": "Finds the face in each sampled frame; picks the caption band that avoids the face and Instagram's buttons; gives the zoom center. Tested on a real clip (face in 78% of frames)."
+      "render": "aob-dispute worker/ + scripts/director_cloud.py (wired into the renderer; live once the cloud worker is hosted)",
+      "notes": "Finds the face in each sampled frame; picks the caption band that avoids the face and Instagram's buttons; gives the zoom center. Tested on a real clip (face in 78% of frames). Renderer now places captions just above Instagram's bottom buttons using it."
     },
     {
       "id": "intelligence.shot-detect",
@@ -1384,7 +1384,7 @@
       "external": false,
       "authStatus": "not-required",
       "estCostUsd": 0,
-      "render": "worker/ (cloud worker + Mac backup via run_mac.sh); not deployed yet",
+      "render": "aob-dispute worker/ + scripts/director_cloud.py (wired into the renderer; live once the cloud worker is hosted)",
       "notes": "Finds cuts/angle changes for multi-clip and B-roll timing. Tested."
     },
     {
@@ -1396,7 +1396,7 @@
       "external": false,
       "authStatus": "not-required",
       "estCostUsd": 0,
-      "render": "worker/ (cloud worker + Mac backup via run_mac.sh); not deployed yet",
+      "render": "aob-dispute worker/ + scripts/director_cloud.py (wired into the renderer; live once the cloud worker is hosted)",
       "notes": "Finds pauses over 0.45 s and lists the parts to keep. Tested; not applied by the renderer yet."
     },
     {
@@ -1408,7 +1408,7 @@
       "external": false,
       "authStatus": "not-required",
       "estCostUsd": 0,
-      "render": "worker/ (cloud worker + Mac backup via run_mac.sh); not deployed yet",
+      "render": "aob-dispute worker/ + scripts/director_cloud.py (wired into the renderer; live once the cloud worker is hosted)",
       "notes": "Measures LUFS and true peak vs the -14 LUFS target. Tested."
     },
     {
@@ -1420,8 +1420,8 @@
       "external": false,
       "authStatus": "not-required",
       "estCostUsd": 0,
-      "render": "worker/ (cloud worker + Mac backup via run_mac.sh); not deployed yet",
-      "notes": "Optional pro finishing: timeline with pauses cut plus markers for hook, zooms and shot changes. Opens with File > Import > Timeline. File builds and validates; not yet opened in Resolve."
+      "render": "aob-dispute worker/ + scripts/director_cloud.py (wired into the renderer; live once the cloud worker is hosted)",
+      "notes": "Optional pro finishing: timeline with pauses cut plus markers for hook, zooms and shot changes. Opens with File > Import > Timeline. File builds and validates; not yet opened in Resolve. Uploaded once per video; \"Finish in DaVinci Resolve\" on the project screen downloads it."
     }
   ]
 }
