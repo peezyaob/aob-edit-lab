@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { loadRenderReview, type Assessment, type RenderRow, type Treatment, type Video } from "../lib/labDocs";
+import { loadRenderReview, type SourceTranscript, type Assessment, type RenderRow, type Treatment, type Video } from "../lib/labDocs";
 import { tool, isReady } from "../lib/registry";
 import { statusOf } from "./Projects";
 import { TranscriptReview } from "./TranscriptReview";
@@ -24,6 +24,7 @@ export function Project({ video, onBack }: { video: Video; onBack: () => void })
 function ProjectDetail({ video, onBack }: { video: Video; onBack: () => void }) {
   const [selected, setSelected] = useState("");
   const [renders, setRenders] = useState<RenderRow[] | null>(null);
+  const [latestTranscript, setLatestTranscript] = useState<SourceTranscript>();
   const [assessment, setAssessment] = useState<Assessment>();
   const [playbackError, setPlaybackError] = useState("");
   const [refresh, setRefresh] = useState(0);
@@ -34,10 +35,28 @@ function ProjectDetail({ video, onBack }: { video: Video; onBack: () => void }) 
 
   useEffect(() => {
     let current = true;
-    setRErr(""); setRenders(null); setAssessment(undefined); setPlaybackError("");
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    setRErr(""); setPlaybackError("");
     if (!uploadId || !video.directorPlan) { setRenders([]); return; }
-    loadRenderReview(uploadId).then(review => { if (current) { setRenders(review.renders); setAssessment(review.assessment); } }, e => { if (current) setRErr(String(e?.message || e)); });
-    return () => { current = false; };
+    const id = uploadId;
+    async function refreshReview(keepPlaying: boolean) {
+      try {
+        const review = await loadRenderReview(id);
+        if (!current) return;
+        setRenders(previous => review.renders.map(row => {
+          const prior = keepPlaying && previous?.find(p => p.id === row.id && p.status === "completed");
+          return prior && prior.output_url && row.output_url ? { ...row, output_url: prior.output_url } : row;
+        }));
+        setRErr(""); setAssessment(review.assessment); setLatestTranscript(review.transcript);
+        if (review.renders.some(row => ["queued","rendering"].includes(row.status))) {
+          timer = setTimeout(() => refreshReview(true), 15000);
+        }
+      } catch (error) {
+        if (current) setRErr(error instanceof Error ? error.message : "Could not refresh renders.");
+      }
+    }
+    void refreshReview(false);
+    return () => { current = false; clearTimeout(timer); };
   }, [uploadId, video.directorPlan, refresh]);
 
   const finished = (renders || []).filter((r) => r.status === "completed" && r.output_url);
@@ -59,10 +78,11 @@ function ProjectDetail({ video, onBack }: { video: Video; onBack: () => void }) 
         {playable?.output_url ? <video key={playable.output_url} src={playable.output_url} onError={() => setPlaybackError("This render could not be played.")} controls playsInline preload="metadata" /> : <p className="meta">{rErr ? "Playback unavailable: " + rErr : renders === null ? "Checking renders…" : "No finished render yet."}</p>}
       </div>
 
+      {rErr && playable && <p className="warn" role="status">Render status refresh failed. You can retry below.</p>}
       {playbackError && <p role="status" className="warn">{playbackError}</p>}
       {uploadId && video.directorPlan && <button className="link" disabled={renders === null && !rErr} onClick={() => setRefresh(n => n + 1)}>Refresh render status</button>}
       <AssessmentPanel assessment={assessment && Object.keys(assessment).length ? assessment : video.directorPlan?.assessment} />
-      <TranscriptReview video={video} />
+      <TranscriptReview video={video} latest={latestTranscript} />
       {versions.length ? <h3>AI Director treatments</h3> : <p className="meta">The AI Director hasn't planned this video yet.</p>}
       <ol className="treatments">
         {versions.map((t, i) => {

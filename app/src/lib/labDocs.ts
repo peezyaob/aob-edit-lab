@@ -27,13 +27,14 @@ export async function loadVideos(): Promise<Video[]> {
     .sort((a, b) => String(b.updatedAt || "").localeCompare(String(a.updatedAt || "")));
 }
 
+export type SourceTranscript = { text: string; cues: { start: number; end: number; text: string }[] };
 export type RenderRow = { id: string; version_index: number; version_name?: string; status: string; error?: string | null; output_url?: string | null };
 
-export async function loadRenderReview(contentVideoId: string): Promise<{ renders: RenderRow[]; assessment?: Assessment }> {
+export async function loadRenderReview(contentVideoId: string): Promise<{ renders: RenderRow[]; assessment?: Assessment; transcript?: SourceTranscript }> {
   const { data, error } = await sb.functions.invoke("aob-ai-director", { body: { action: "render-status", contentVideoId } });
   if (error) throw error;
   if (!data?.ok) throw new Error(data?.error || "Could not load renders.");
-  return { renders: Array.isArray(data.renders) ? data.renders : [], assessment: data.assessment };
+  return { renders: Array.isArray(data.renders) ? data.renders : [], assessment: data.assessment, transcript: data.transcript || undefined };
 }
 
 export async function loadSourceUrl(contentVideoId: string): Promise<string> {

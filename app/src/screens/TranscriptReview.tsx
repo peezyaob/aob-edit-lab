@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { loadSourceUrl, type Video } from "../lib/labDocs";
+import { loadSourceUrl, type Video, type SourceTranscript } from "../lib/labDocs";
 
 type Cue = { start: number; end: number; text: string };
 
@@ -15,9 +15,9 @@ export function sourceCues(video: Video): Cue[] {
   return [];
 }
 
-export function TranscriptReview({ video }: { video: Video }) {
-  const cues = sourceCues(video);
-  const transcript = video.directorPlan?.audio?.transcript;
+export function TranscriptReview({ video, latest }: { video: Video; latest?: SourceTranscript }) {
+  const cues = latest?.cues?.length ? latest.cues.slice().sort((a,b) => a.start-b.start) : sourceCues(video);
+  const transcript = latest?.text || video.directorPlan?.audio?.transcript;
   const upload = video.upload?.id;
   const [source, setSource] = useState("");
   const [loading, setLoading] = useState(false);
