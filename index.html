@@ -611,6 +611,13 @@ div.player{display:flex;align-items:center;justify-content:center;background:var
       <button type="button" class="btn ghost" id="shot-undo" disabled>Undo treatment</button>
     </details>
     <ol id="shot-list"></ol>
+    <details class="opt" id="shot-versions"><summary>Revisions and saved sequences</summary>
+      <label class="field">Revision<select id="shot-revision"><option value="movement">Add gentle movement</option><option value="quieter">Remove camera moves</option><option value="trim">Trim analyzed quiet edges</option></select></label>
+      <button type="button" class="btn ghost" id="shot-revise" disabled>Try revision</button>
+      <label class="field">Open a saved shot list<input id="shot-import" type="file" accept=".json,application/json" disabled></label>
+      <p class="meta">Add the original clips first. Opening a list restores its shot order, trims, audio and creative layers.</p>
+      <button type="button" class="btn ghost" id="shot-restore" disabled>Restore previous sequence</button>
+    </details>
     <button type="button" class="btn ghost" id="shot-save" disabled>Export shot list</button>
     <button type="button" class="btn" id="shot-build" disabled>Build sequence MP4</button>
     <button type="button" class="btn ghost" id="shot-cancel" hidden>Cancel build</button>
@@ -987,6 +994,65 @@ document.getElementById("up-file").addEventListener("change",function(){
     status.textContent=restored?"Undid "+restored+" treatment changes.":"There are no remaining treatment changes to undo.";
   };
 
+  var importFile=document.getElementById("shot-import"),restore=document.getElementById("shot-restore");
+  var revision=document.getElementById("shot-revision"),revise=document.getElementById("shot-revise");
+  var priorSequence=null;
+  function snapshot(){return shots.map(function(s){return Object.assign({},s)})}
+  function replaceSequence(next,message){
+    priorSequence=snapshot();discard();shots=next;lastChanges=[];draw();status.textContent=message;
+  }
+  restore.onclick=function(){
+    if(!priorSequence||busy)return;
+    var next=priorSequence;priorSequence=null;discard();shots=next;lastChanges=[];draw();
+    status.textContent="Previous sequence restored.";
+  };
+  function readManifest(raw){
+    if(!Array.isArray(raw)||!raw.length||raw.length>32)throw Error("Choose a shot list with 1 to 32 entries.");
+    var originals=new Map(shots.map(function(s){return [s.file,s]})),total=0;
+    var fields={framing:["fit","fill"],motion:["still","push","pull"],distance:["standard","subtle","strong"],
+      focus:["center","left","right","top","bottom"],timing:["linear","smooth"],grade:["original","mono"]};
+    return raw.map(function(row,index){
+      var item=row&&originals.get(row.file);
+      if(!item)throw Error("Add the original clip for shot "+(index+1)+" before opening the list.");
+      if(!Number.isFinite(row.start)||!Number.isFinite(row.end)||row.start<0||row.end-row.start<1/30||row.end>item.duration+0.001)
+        throw Error("Shot "+(index+1)+" has a trim outside the selected clip.");
+      var s={source:item.source,file:item.file,size:item.size,modified:item.modified,duration:item.duration,
+        start:row.start,end:Math.min(row.end,item.duration),gain:row.gain===undefined?1:row.gain,analysis:item.analysis};
+      if(!Number.isFinite(s.gain)||s.gain<0||s.gain>2)throw Error("Invalid audio gain on shot "+(index+1)+".");
+      Object.keys(fields).forEach(function(k){var value=row[k]===undefined?fields[k][0]:row[k];
+        if(!fields[k].includes(value))throw Error("Unsupported "+k+" on shot "+(index+1)+".");s[k]=value});
+      if(row.caption!==undefined&&(typeof row.caption!=="string"||row.caption.length>32))throw Error("Invalid shot caption.");
+      s.caption=row.caption||"";total+=s.end-s.start;if(total>600)throw Error("The sequence exceeds ten minutes.");
+      return s;
+    });
+  }
+  importFile.onchange=async function(){
+    var f=importFile.files[0];importFile.value="";if(!f||busy)return;
+    busy=true;picker.disabled=true;draw();
+    try{
+      if(f.size>256*1024)throw Error("Choose a Studio shot list under 256 KB.");
+      var next=readManifest(JSON.parse(await f.text()));
+      replaceSequence(next,"Shot list opened. Review the sequence before building.");
+    }catch(err){status.textContent=err instanceof SyntaxError?"The file is not a valid JSON shot list.":err.message}
+    finally{busy=false;picker.disabled=false;draw()}
+  };
+  revise.onclick=function(){
+    if(busy||!validShots())return;
+    var next=snapshot(),changed=0;
+    next.forEach(function(s,i){
+      var before=[s.motion,s.distance,s.timing,s.start,s.end].join("|");
+      if(revision.value==="quieter"){
+        if(s.motion&&s.motion!=="still")s.motion="still";
+      }else if(revision.value==="movement"){
+        s.motion=i%2?"pull":"push";s.distance="subtle";s.timing="smooth";
+      }else if(revision.value==="trim"&&s.analysis){
+        var shortened=quietTrim(s,s.analysis);if(shortened){s.start=shortened.start;s.end=shortened.end}
+      }
+      if(before!==[s.motion,s.distance,s.timing,s.start,s.end].join("|"))changed++;
+    });
+    if(!changed){status.textContent=revision.value==="trim"?"Read the audio waveforms first, or try a sequence with quiet edges.":"The sequence already uses those settings.";return}
+    replaceSequence(next,"Revised "+changed+" shot"+(changed===1?"":"s")+". Restore the previous sequence to compare.");
+  };
   function measureShotAudio(buffer){
     var bins=240,peak=new Array(bins).fill(0),channels=[];
     for(var c=0;c<buffer.numberOfChannels;c++)channels.push(buffer.getChannelData(c));
@@ -1075,7 +1141,8 @@ document.getElementById("up-file").addEventListener("change",function(){
   }
   function draw(){
     rows.replaceChildren();
-    save.disabled=build.disabled=busy||!shots.length;updateTreatment();
+    save.disabled=build.disabled=revise.disabled=revision.disabled=importFile.disabled=busy||!shots.length;
+    restore.disabled=busy||!priorSequence;updateTreatment();
     shots.forEach(function(shot,index){
       var row=document.createElement("li"),title=document.createElement("strong");
       row.className="field";title.textContent=(index+1)+". "+shot.file;row.append(title);
