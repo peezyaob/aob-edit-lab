@@ -1549,7 +1549,7 @@ function refreshDirectorRenders(v,manual){
       return x;
     });
     if(next.some(function(x){return x.status==="completed"&&x.output_url})&&signedFresh)directorSignedAt[id]=now;
-    var signature=function(a){return JSON.stringify((a||[]).map(function(x){return [x.id,x.status,x.version_name,x.error,x.output_url||null]}))};
+    var signature=function(a){return JSON.stringify((a||[]).map(function(x){return [x.id,x.status,x.version_name,x.error,x.output_url||null,x.stage||null]}))};
     if(manual&&!next.length&&old.length){say("No new playback links yet. Try again shortly.");return}
     var assessmentChanged=data.assessment&&Object.keys(data.assessment).length&&
       JSON.stringify(renderAssessments.get(id))!==JSON.stringify(data.assessment);
@@ -1694,6 +1694,10 @@ function activitySection(v){var events=[],seen={};function add(when,label){var t
   if(v.updatedAt)add(v.updatedAt,"Last updated");events.sort(function(x,y){return y.t-x.t});events=events.slice(0,10);if(!events.length)return null;
   function date(t){try{return new Intl.DateTimeFormat("en-US",{timeZone:"America/Los_Angeles",month:"short",day:"numeric",hour:"numeric",minute:"2-digit"}).format(new Date(t))}catch(e){return new Date(t).toLocaleString()}}
   return h("details",{class:"opt activity"},[h("summary",{text:"Activity · "+events.length}),h("p",{class:"meta",text:"Recent milestones from dates already saved on this clip."}),h("ol",{class:"activity-list"},events.map(function(x){return h("li",null,[h("time",{datetime:new Date(x.t).toISOString(),text:date(x.t)}),h("span",{text:x.label})])}))])}
+// Which step the render worker is on (owner, 2026-12-19). Shows the furthest-along version.
+var STAGE_LABEL={waiting:"in line",analyzing:"reading the footage",transcribing:"listening to what you said",directing:"AI Director second look",effects:"building the hook effect",cutting:"cutting long pauses",rendering:"rendering",uploading:"uploading"};
+var STAGE_ORDER=["waiting","analyzing","transcribing","directing","effects","cutting","rendering","uploading"];
+function stageNow(jobs){var best=-1;(jobs||[]).forEach(function(x){var i=STAGE_ORDER.indexOf(x&&x.stage);if(i>best)best=i});return best<0?"":STAGE_LABEL[STAGE_ORDER[best]]}
 function reviewSection(v,tIn,xIn){var list=previewList(v),jobs=Array.isArray(v.directorRenders)?v.directorRenders:[],pendingJobs=jobs.filter(function(x){return x&&x.status!=="completed"&&x.status!=="failed"}),failedJobs=jobs.filter(function(x){return x&&x.status==="failed"}),hasSavedSource=!!(v.upload&&v.upload.done&&v.upload.id);if(!list.length&&!v.demoPlayer&&!jobs.length&&!v.directorPlan&&!hasSavedSource)return null;
   var queuedJobs=jobs.filter(function(x){return x&&x.status==="queued"}),renderingJobs=jobs.filter(function(x){return x&&x.status==="rendering"});
   var sourceKey=JSON.stringify([v.id,v.upload&&v.upload.id]);
@@ -1733,7 +1737,7 @@ function reviewSection(v,tIn,xIn){var list=previewList(v),jobs=Array.isArray(v.d
     !list.length&&sourceFresh?h("p",{class:"meta",text:"Original upload"}):null,
     !list.length&&sourcePreviewBusy[sourceKey]?h("p",{class:"meta",text:"Opening your saved original clip…"}):null,
     !list.length&&sourcePreviewError[sourceKey]?h("p",{class:"meta",text:"The upload is still saved. Preview could not load: "+sourcePreviewError[sourceKey]}):null,
-    jobs.length?h("p",{class:"meta",text:list.length+" Director preview"+(list.length===1?"":"s")+" attached"+(queuedJobs.length?" · "+queuedJobs.length+" queued":"")+(renderingJobs.length?" · "+renderingJobs.length+" rendering":"")+(failedJobs.length?" · "+failedJobs.length+" failed":"")}):v.directorPlan?h("p",{class:"meta",text:"AI Director picked your treatments. Waiting for the render jobs to appear."}):null,
+    jobs.length?h("p",{class:"meta",text:list.length+" Director preview"+(list.length===1?"":"s")+" attached"+(queuedJobs.length?" · "+queuedJobs.length+" queued":"")+(renderingJobs.length?" · "+renderingJobs.length+" rendering"+(stageNow(renderingJobs)?" ("+stageNow(renderingJobs)+")":""):"")+(failedJobs.length?" · "+failedJobs.length+" failed":"")}):v.directorPlan?h("p",{class:"meta",text:"AI Director picked your treatments. Waiting for the render jobs to appear."}):null,
     failedJobs.length?h("p",{class:"meta",text:failedJobs.map(function(x){return String(x.version_name||"Version")+" failed"+(x.error?": "+String(x.error):"")}).join(" · ")}):null,
     !list.length&&!pendingJobs.length&&jobs.length?h("p",{class:"meta",text:"No playable Director output is available yet. Check the render status above."}):null,
     list.length>1?h("div",{class:"seg",role:"group","aria-label":"Version"},list.map(function(p,n){return h("button",{type:"button","aria-pressed":String(n===i),onclick:function(){if(vid)vid.pause();sel[sourceKey]=p[3]||p[0];render(true)}},[p[1]])})):null,
