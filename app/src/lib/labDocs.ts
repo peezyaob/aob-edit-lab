@@ -7,9 +7,11 @@ import { sb } from "./supabase";
 export type Treatment = {
   name?: string; styleId?: string; styleName?: string; renderFamily?: string;
   hookFx?: string; fxName?: string; visuals?: string[]; color?: string;
+  captionCues?: { start: number; end: number; text: string }[];
   captionStyle?: string; pacing?: string; transitions?: string; why?: string;
 };
-export type DirectorPlan = { status?: string; analyzedAt?: string; model?: string; versions?: Treatment[] };
+export type Assessment = Record<string, { score?: number; evidence?: string; next?: string }>;
+export type DirectorPlan = { assessment?: Assessment; status?: string; analyzedAt?: string; model?: string; audio?: { transcript?: string }; versions?: Treatment[] };
 export type Video = {
   id: string; title?: string; stage?: string; turn?: string; source?: string;
   directorStatus?: string; directorError?: string; directorPlan?: DirectorPlan;
@@ -27,9 +29,16 @@ export async function loadVideos(): Promise<Video[]> {
 
 export type RenderRow = { id: string; version_index: number; version_name?: string; status: string; error?: string | null; output_url?: string | null };
 
-export async function loadRenders(contentVideoId: string): Promise<RenderRow[]> {
+export async function loadRenderReview(contentVideoId: string): Promise<{ renders: RenderRow[]; assessment?: Assessment }> {
   const { data, error } = await sb.functions.invoke("aob-ai-director", { body: { action: "render-status", contentVideoId } });
   if (error) throw error;
   if (!data?.ok) throw new Error(data?.error || "Could not load renders.");
-  return Array.isArray(data.renders) ? data.renders : [];
+  return { renders: Array.isArray(data.renders) ? data.renders : [], assessment: data.assessment };
+}
+
+export async function loadSourceUrl(contentVideoId: string): Promise<string> {
+  const { data, error } = await sb.functions.invoke("aob-ai-director", { body: { action: "source-url", contentVideoId } });
+  if (error || !data?.ok || typeof data.sourceUrl !== "string" || !data.sourceUrl.startsWith("https://"))
+    throw new Error("Original upload unavailable.");
+  return data.sourceUrl;
 }

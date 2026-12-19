@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
-import { loadRenders, type RenderRow, type Treatment, type Video } from "../lib/labDocs";
+import { loadRenderReview, type Assessment, type RenderRow, type Treatment, type Video } from "../lib/labDocs";
 import { tool, isReady } from "../lib/registry";
 import { statusOf } from "./Projects";
+import { TranscriptReview } from "./TranscriptReview";
 import { CinematicEffects, OpenInResolve } from "./Extras";
 
 function problems(t: Treatment): string[] {
@@ -17,19 +18,31 @@ function problems(t: Treatment): string[] {
 }
 
 export function Project({ video, onBack }: { video: Video; onBack: () => void }) {
+  return <ProjectDetail key={video.id + "/" + (video.upload?.id || "")} video={video} onBack={onBack} />;
+}
+
+function ProjectDetail({ video, onBack }: { video: Video; onBack: () => void }) {
+  const [selected, setSelected] = useState("");
   const [renders, setRenders] = useState<RenderRow[] | null>(null);
+  const [assessment, setAssessment] = useState<Assessment>();
+  const [playbackError, setPlaybackError] = useState("");
+  const [refresh, setRefresh] = useState(0);
   const [rErr, setRErr] = useState("");
   const versions = video.directorPlan?.versions || [];
   const s = statusOf(video);
   const uploadId = video.upload?.id;
 
   useEffect(() => {
+    let current = true;
+    setRErr(""); setRenders(null); setAssessment(undefined); setPlaybackError("");
     if (!uploadId || !video.directorPlan) { setRenders([]); return; }
-    loadRenders(uploadId).then(setRenders, (e) => setRErr(String(e?.message || e)));
-  }, [uploadId, video.directorPlan]);
+    loadRenderReview(uploadId).then(review => { if (current) { setRenders(review.renders); setAssessment(review.assessment); } }, e => { if (current) setRErr(String(e?.message || e)); });
+    return () => { current = false; };
+  }, [uploadId, video.directorPlan, refresh]);
 
-  const playable = (renders || []).find((r) => r.status === "completed" && r.output_url);
+  const finished = (renders || []).filter((r) => r.status === "completed" && r.output_url);
 
+  const playable = finished.find(r => r.id === selected) || finished[0];
   return (
     <section>
       <button className="link" onClick={onBack}>← All projects</button>
@@ -37,10 +50,19 @@ export function Project({ video, onBack }: { video: Video; onBack: () => void })
       <p><span className={`tag ${s.tone}`}>{s.label}</span>{video.directorPlan?.model ? <span className="meta"> · planned by {video.directorPlan.model.includes("opus") ? "Opus 5.5 (backup)" : "Sonnet 5.5"}</span> : null}</p>
       {video.directorError ? <p className="warn">{video.directorError}</p> : null}
 
+      {finished.length > 1 && <label className="version-select">Review version
+        <select value={playable.id} onChange={e => { setSelected(e.target.value); setPlaybackError(""); }}>
+          {finished.map(r => <option key={r.id} value={r.id}>{r.version_name || "Version " + (r.version_index + 1)}</option>)}
+        </select>
+      </label>}
       <div className="player">
-        {playable?.output_url ? <video src={playable.output_url} controls playsInline preload="metadata" /> : <p className="meta">{rErr ? "Playback unavailable: " + rErr : renders === null ? "Checking renders…" : "No finished render yet."}</p>}
+        {playable?.output_url ? <video key={playable.output_url} src={playable.output_url} onError={() => setPlaybackError("This render could not be played.")} controls playsInline preload="metadata" /> : <p className="meta">{rErr ? "Playback unavailable: " + rErr : renders === null ? "Checking renders…" : "No finished render yet."}</p>}
       </div>
 
+      {playbackError && <p role="status" className="warn">{playbackError}</p>}
+      {uploadId && video.directorPlan && <button className="link" disabled={renders === null && !rErr} onClick={() => setRefresh(n => n + 1)}>Refresh render status</button>}
+      <AssessmentPanel assessment={assessment && Object.keys(assessment).length ? assessment : video.directorPlan?.assessment} />
+      <TranscriptReview video={video} />
       {versions.length ? <h3>AI Director treatments</h3> : <p className="meta">The AI Director hasn't planned this video yet.</p>}
       <ol className="treatments">
         {versions.map((t, i) => {
@@ -62,4 +84,21 @@ export function Project({ video, onBack }: { video: Video; onBack: () => void })
       {uploadId && video.directorPlan ? <OpenInResolve uploadId={uploadId} /> : null}
     </section>
   );
+}
+
+function AssessmentPanel({ assessment }: { assessment?: Assessment }) {
+  const categories = [["hook", "Hook clarity"], ["retention", "Retention potential"], ["visual", "Visual engagement"], ["audio", "Audio quality"], ["cta", "Call to action"]];
+  const supported = categories.flatMap(([key, label]) => {
+    const item = assessment?.[key];
+    if (!item || typeof item.score !== "number" || !Number.isInteger(item.score) || item.score < 0 || item.score > 100 ||
+        typeof item.evidence !== "string" || !item.evidence.trim() || typeof item.next !== "string" || !item.next.trim()) return [];
+    return [{ label, score: item.score, evidence: item.evidence, next: item.next }];
+  });
+  if (!supported.length) return null;
+  const average = Math.round(supported.reduce((sum, item) => sum + item.score, 0) / supported.length);
+  return <details className="transcript-review">
+    <summary>Director assessment · {average}/100</summary>
+    <p className="meta">Creative quality estimate across {supported.length} of 5 categories.</p>
+    {supported.map(item => <div key={item.label}><b>{item.label} · {item.score}/100</b><p>{item.evidence}</p><p className="meta">Next edit: {item.next}</p></div>)}
+  </details>;
 }
