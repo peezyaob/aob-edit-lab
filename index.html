@@ -987,6 +987,92 @@ document.getElementById("up-file").addEventListener("change",function(){
     status.textContent=restored?"Undid "+restored+" treatment changes.":"There are no remaining treatment changes to undo.";
   };
 
+  function measureShotAudio(buffer){
+    var bins=240,peak=new Array(bins).fill(0),channels=[];
+    for(var c=0;c<buffer.numberOfChannels;c++)channels.push(buffer.getChannelData(c));
+    var step=Math.max(1,Math.round(buffer.sampleRate*0.02)),active=[],maximum=0;
+    for(var offset=0;offset<buffer.length;offset+=step){
+      var end=Math.min(buffer.length,offset+step),loudest=0;
+      for(var data of channels){
+        var energy=0;
+        for(var j=offset;j<end;j++){var value=data[j];energy+=value*value;loudest=Math.max(loudest,Math.abs(value))}
+        if(energy/(end-offset)>=0.0001)active[Math.floor(offset/step)]=true;
+      }
+      var bin=Math.min(bins-1,Math.floor(offset*bins/buffer.length));
+      peak[bin]=Math.max(peak[bin],loudest);maximum=Math.max(maximum,loudest);
+    }
+    return {peaks:peak,maximum:maximum,active:active,window:step/buffer.sampleRate,duration:buffer.duration};
+  }
+  function quietTrim(shot,audio){
+    var first=-1,last=-1;
+    for(var i=Math.floor(shot.start/audio.window);i<Math.ceil(shot.end/audio.window);i++){
+      if(audio.active[i]){if(first<0)first=i;last=i}
+    }
+    if(first<0)return null;
+    var start=Math.max(shot.start,first*audio.window-0.15);
+    var end=Math.min(shot.end,(last+1)*audio.window+0.15);
+    if(start-shot.start<0.25)start=shot.start;
+    if(shot.end-end<0.25)end=shot.end;
+    return end-start>=1/30&&(start!==shot.start||end!==shot.end)?{start:start,end:end}:null;
+  }
+  function audioPanel(shot){
+    var panel=document.createElement("details"),heading=document.createElement("summary"),body=document.createElement("div");
+    heading.textContent="Waveform and trim";panel.className="opt";panel.append(heading,body);
+    function button(label,fn){
+      var b=document.createElement("button");b.type="button";b.className="btn ghost";b.textContent=label;b.onclick=fn;b.disabled=busy;body.append(b);return b;
+    }
+    function show(){
+      body.replaceChildren();
+      var analysis=shot.analysis;
+      if(!analysis){
+        var load=button("Read audio waveform",async function(){
+          if(shot.reading||busy)return;
+          var Offline=window.OfflineAudioContext||window.webkitOfflineAudioContext;
+          if(!Offline||shot.duration>600||shot.source.size>128*1024*1024){
+            status.textContent="Waveform analysis supports clips up to ten minutes and 128 MB on compatible browsers.";return;
+          }
+          load.disabled=true;shot.reading=true;
+          try{
+            var ctx=new Offline(1,1,8000);
+            var buffer=await ctx.decodeAudioData(await shot.source.arrayBuffer());
+            shot.analysis=measureShotAudio(buffer);
+            if(panel.isConnected)show();
+          }catch(err){status.textContent="No readable audio track was found for this clip."}
+          finally{shot.reading=false;load.disabled=busy}
+        });return;
+      }
+      var canvas=document.createElement("canvas");canvas.width=480;canvas.height=84;
+      canvas.style.cssText="display:block;width:100%;height:52px";canvas.setAttribute("aria-label","Audio waveform for "+shot.file);
+      var paint=canvas.getContext("2d");paint.fillStyle="#191919";paint.fillRect(0,0,480,84);
+      paint.fillStyle="#B89A55";analysis.peaks.forEach(function(p,i){var height=Math.max(1,78*p);paint.fillRect(i*2,(84-height)/2,2,height)});
+      body.append(canvas);
+      var label=document.createElement("label"),cursor=document.createElement("input"),time=document.createElement("span");
+      cursor.type="range";cursor.min="0";cursor.max=shot.duration;cursor.step="0.01";cursor.value=shot.start;cursor.disabled=busy;
+      function updateTime(){time.textContent="Trim marker · "+Number(cursor.value).toFixed(2)+" s"}
+      cursor.oninput=updateTime;updateTime();label.className="field";label.append(time,cursor);body.append(label);
+      function trim(start,end){
+        if(busy||!Number.isFinite(start)||!Number.isFinite(end)||start<0||end>shot.duration||end-start<1/30){
+          status.textContent="Place the start before the end, at least one frame apart.";return;
+        }
+        var previous={start:shot.start,end:shot.end};
+        discard();shot.start=start;shot.end=end;shot.undoTrim=previous;draw();
+        status.textContent="Trimmed "+shot.file+" to "+start.toFixed(2)+"–"+end.toFixed(2)+" s.";
+      }
+      button("Set start",function(){trim(Number(cursor.value),shot.end)});
+      button("Set end",function(){trim(shot.start,Number(cursor.value))});
+      button("Trim quiet edges",function(){
+        var range=quietTrim(shot,analysis);
+        if(range)trim(range.start,range.end);
+        else status.textContent="No quiet edge met the trim threshold in this selection.";
+      });
+      if(shot.undoTrim)button("Undo trim",function(){
+        var old=shot.undoTrim;discard();shot.start=old.start;shot.end=old.end;delete shot.undoTrim;draw();status.textContent="Previous trim restored.";
+      });
+    }
+    panel.open=!!shot.waveOpen;
+    panel.ontoggle=function(){shot.waveOpen=panel.open;if(panel.open)show()};
+    if(panel.open)show();return panel;
+  }
   function draw(){
     rows.replaceChildren();
     save.disabled=build.disabled=busy||!shots.length;updateTreatment();
@@ -997,12 +1083,12 @@ document.getElementById("up-file").addEventListener("change",function(){
         var wrap=document.createElement("label"),input=document.createElement("input");
         wrap.textContent=label;input.type="number";input.min="0";input.max=String(max);
         input.step="any";input.value=shot[key];input.required=true;
-        input.disabled=busy;input.oninput=function(){discard();shot[key]=input.valueAsNumber;status.textContent=""};
+        input.disabled=busy;input.oninput=function(){discard();shot[key]=input.valueAsNumber;if(key==="start"||key==="end")delete shot.undoTrim;status.textContent=""};
         wrap.append(input);row.append(wrap);
       }
       field("Start (seconds)","start",shot.duration);
       field("End (seconds)","end",shot.duration);
-      field("Audio gain (1 = original)","gain",2);
+      field("Audio gain (1 = original)","gain",2);row.append(audioPanel(shot));
       var layers=document.createElement("details"),summary=document.createElement("summary");
       summary.textContent="Creative layers";layers.append(summary);row.append(layers);
       function choice(label,key,options,parent){
@@ -1596,6 +1682,7 @@ function variantSection(v){var vs=Array.isArray(v.variants)?v.variants:[];if(!vs
       cap?h("p",{class:"cap",text:cap}):null,
       cap?h("button",{class:"btn ghost",type:"button",onclick:function(e){var b=e.currentTarget;
         try{navigator.clipboard.writeText(cap).then(function(){b.textContent="Copied";setTimeout(function(){b.textContent="Copy caption"},1500)},function(){say("Copy did not work here. Press and hold the caption to copy it.")})}catch(err){say("Copy did not work here. Press and hold the caption to copy it.")}}},["Copy caption"]):null,
+      briefPanel(v,x),
       isHttps(x.url)&&!okId(x.id)?h("a",{class:"btn ghost link",href:x.url,rel:"noopener"},["Watch this version"]):null,
       personal?null:(isHttps(x.pickUrl)&&can&&!v.pickedVariant)?h("a",{class:"btn link",href:x.pickUrl,rel:"noopener",onclick:function(){
         var p={pickedVariant:key,turn:"editor",approved:{}};p.approved.variants=new Date().toISOString();save(v,p)}},[isRec?"Approve and post this one":"Post this one"])
@@ -2057,6 +2144,54 @@ function filmDay(live){var todo=live.filter(function(x){return x.status!=="filme
   return h("div",{class:"box"},[h("h2",{text:"Film day"}),h("p",{text:"Pick a setup and the teleprompter runs every script for that spot back to back. It stops between scripts and counts you in."}),
     h("div",{class:"seg"},keys.map(function(k){return h("button",{type:"button",onclick:function(){openTp(g[k])}},[k+" · "+g[k].length])}))])}
 
+function scriptFormats(sc){
+  var hooks=hookList(sc),selected=hooks[Number(sc.hookPick||0)];
+  var openings=sc.hookPick==="all"&&hooks.length?hooks.map(function(hook){return hook.text}):
+    [selected?selected.text:sc.hook||""];
+  var body=(Array.isArray(sc.body)?sc.body:[]).filter(function(line){return typeof line==="string"&&line.trim()});
+  var formats=[];
+  openings.forEach(function(opening,i){
+    var lines=[opening].concat(body,sc.cta||"").filter(Boolean);
+    if(!lines.length)return;
+    var suffix=openings.length>1?" · hook "+(i+1):"";
+    formats.push(["Post caption"+suffix,lines.join("\n\n")]);
+    formats.push(["Carousel outline"+suffix,lines.map(function(line,index){return "Slide "+(index+1)+"\n"+line}).join("\n\n")]);
+  });
+  return formats;
+}
+function repurposeSection(sc){
+  var formats=scriptFormats(sc);if(!formats.length)return null;
+  var panel=h("details",{class:"opt"},[h("summary",{text:"Repurpose this script"})]);
+  var text=h("textarea",{readonly:true,rows:6,"aria-label":"Formatted script"});
+  var actions=h("div",{class:"actions"});
+  var select=h("select",{"aria-label":"Content format"},formats.map(function(pair,index){return h("option",{value:String(index),text:pair[0]})}));
+  function preview(){
+    var pair=formats[select.selectedIndex];text.value=pair[1];
+    actions.replaceChildren(copyBtn(pair[1],"Copy "+pair[0].toLowerCase()));
+  }
+  select.onchange=preview;panel.append(select,text,actions);preview();return panel;
+}
+function publishingBrief(v,version){
+  var sections=[["Project",v.title],["Version",version.label||version.name],
+    ["Post title",version.title],["Caption",version.caption],["Opening hook",version.hook],
+    ["Edit notes",version.what],["Planned date",okDate(v.postDate)?v.postDate:""]];
+  return sections.filter(function(entry){return typeof entry[1]==="string"&&entry[1].trim()})
+    .map(function(entry){return entry[0]+"\n"+entry[1]}).join("\n\n");
+}
+function exportText(filename,text,type){
+  var url=URL.createObjectURL(new Blob([text],{type:type}));
+  var link=document.createElement("a");link.href=url;link.download=filename;link.click();
+  setTimeout(function(){URL.revokeObjectURL(url)},30000);
+}
+function briefPanel(v,version){
+  var text=publishingBrief(v,version);
+  return h("details",{class:"opt"},[h("summary",{text:"Publishing brief"}),
+    h("p",{class:"para",style:"white-space:pre-wrap",text:text}),
+    h("div",{class:"actions"},[copyBtn(text,"Copy brief"),h("button",{class:"btn ghost",type:"button",onclick:function(){
+      exportText("publishing-brief.txt",text+"\n","text/plain;charset=utf-8");
+    }},["Download brief"])])]);
+}
+
 function scriptCard(sc){var ex=isEx(sc),filmed=sc.status==="filmed",isO=!!open["s-"+sc.id],shots=Array.isArray(sc.shots)?sc.shots:[];
   var head=h("button",{class:"head",type:"button","aria-expanded":String(isO),onclick:function(){open["s-"+sc.id]=!isO;renderScripts(true)}},[
     h("div",{class:"row"},[filmed?h("span",{class:"pill done",text:"Filmed"}):sc.approved?h("span",{class:"pill done",text:"Approved to film"}):h("span",{class:"pill you",text:"Ready to film"}),h("span",{class:"pill",text:KIND[sc.kind]||"Script"}),sc.topic?h("span",{class:"pill",text:String(sc.topic)}):null,sc.gate&&sc.gate.verdict==="FIX"?h("span",{class:"pill you",text:"Needs a look"}):null,(sc.grade&&Number(sc.grade.score)>=1&&Number(sc.grade.score)<=10)?h("span",{class:"pill",text:Math.round(Number(sc.grade.score))+"/10"}):null,ex?h("span",{class:"pill ex",text:"Example, not a real script"}):null]),
@@ -2086,7 +2221,7 @@ function scriptCard(sc){var ex=isEx(sc),filmed=sc.status==="filmed",isO=!!open["
     (function(){var q=qSection(sc,ex);return q?h("details",{class:"opt"},[h("summary",{text:"Make it more personal (optional)"}),h("p",{class:"meta",text:"This script is ready as it is. Answer only if you want your own details in it. Don rewrites it with them on his next run."}),q]):null})(),
     ex?null:recordBox(recOf("s",sc.id)),
     sc.angle?h("div",{class:"field"},[h("span",{class:"label",text:"Why this angle"}),h("p",{class:"para",text:String(sc.angle)})]):null,
-    scriptActions(sc,ex,filmed)]));
+    repurposeSection(sc),scriptActions(sc,ex,filmed)]));
   return el}
 function renderScripts(force){var box=$("scripts");
   var a=document.activeElement;if(force!==true&&a&&((a.tagName==="TEXTAREA"&&a.value!==a.defaultValue)||a.tagName==="SELECT")&&box.contains(a)){spending=true;return}
@@ -2744,9 +2879,54 @@ function render(force){
 $("list").addEventListener("focusout",function(){if(pending)setTimeout(render,0)});
 setInterval(function(){if(view==="videos")videos.forEach(function(v){if(isOpen(v)&&v.upload&&v.upload.id&&v.directorPlan)refreshDirectorRenders(v)})},15000);
 
-function renderScore(){renderScore0();var box=$("score");if(!box)return;var L=fxscores&&Array.isArray(fxscores.list)?fxscores.list.filter(function(x){return x&&x.name}):[];
+function metricNumber(value){
+  if(typeof value!=="number"&&(typeof value!=="string"||!value.trim()))return null;
+  var n=Number(value);return Number.isFinite(n)&&n>=0?n:null;
+}
+function outcomeRows(records){
+  return records.filter(function(v){return v&&v.source!=="personal"&&!isEx(v)&&v.debrief&&typeof v.debrief==="object"});
+}
+function topicOutcomes(records){
+  var topics=new Map();
+  outcomeRows(records).forEach(function(v){
+    var topic=String(v.topic||"").trim(),d=v.debrief,views=metricNumber(d.views);
+    if(!topic||views===null)return;
+    var row=topics.get(topic)||{topic:topic,posts:0,views:0,pairedViews:0,actions:0,paired:0};
+    row.posts++;row.views+=views;
+    var saves=metricNumber(d.saves),shares=metricNumber(d.shares);
+    if(views>0&&saves!==null&&shares!==null){row.actions+=saves+shares;row.pairedViews+=views;row.paired++}
+    topics.set(topic,row);
+  });
+  return Array.from(topics.values()).sort(function(a,b){return b.views-a.views||a.topic.localeCompare(b.topic)});
+}
+function debriefCsv(records){
+  var fields=["views","avgWatch","skipRate","kept","saves","shares","follows","comments"];
+  var data=[["Project","Topic","Hook type","Selected version","Debrief date","Source"].concat(fields)];
+  outcomeRows(records).forEach(function(v){var d=v.debrief;
+    data.push([v.title,v.topic,v.hookType,v.pickedVariant,d.at,d.source].concat(fields.map(function(k){return d[k]})));
+  });
+  function escapeCell(value){
+    var s=value==null?"":String(value);
+    if(/^\s*[=+@-]/.test(s)||/^[\t\r\n]/.test(s))s="'"+s;
+    return '"'+s.replace(/"/g,'""')+'"';
+  }
+  return data.map(function(row){return row.map(escapeCell).join(",")}).join("\r\n")+"\r\n";
+}
+function outcomePanel(records){
+  var measured=outcomeRows(records);if(!measured.length)return null;
+  var rows=topicOutcomes(measured);
+  return h("details",{class:"opt"},[h("summary",{text:"Topic performance and debrief export"}),
+    rows.length?h("table",{class:"score"},[h("caption",{text:"Recorded 48-hour results by topic"}),
+      h("thead",null,[h("tr",null,["Topic","Videos","Views","Saves + shares per 1,000"].map(function(s){return h("th",{text:s})}))]),
+      h("tbody",null,rows.map(function(r){return h("tr",null,[r.topic,String(r.posts),r.views.toLocaleString(),
+        r.paired?(1000*r.actions/r.pairedViews).toFixed(1)+" ("+r.paired+" videos)":"Unavailable"].map(function(s){return h("td",{text:s})}) )}))]):null,
+    h("p",{class:"meta",text:"Rates use only videos with recorded saves, shares and positive views. The export includes individual debriefs."}),
+    h("button",{class:"btn ghost",type:"button",onclick:function(){exportText("studio-debriefs.csv",debriefCsv(measured),"text/csv;charset=utf-8")}},["Download debriefs"])]);
+}
+
+function renderScore(){renderScore0();var box=$("score");if(!box)return;var outcomes=outcomePanel(videos);if(outcomes)box.appendChild(outcomes);var L=fxscores&&Array.isArray(fxscores.list)?fxscores.list.filter(function(x){return x&&x.name}):[];
   if(!L.length){box.appendChild(h("p",{class:"meta",text:"Hook effect scores show up here after Joan's Monday report has posts to count."}));return}
-  L=L.slice().sort(function(a,b){return (Number(a.skip)||999)-(Number(b.skip)||999)});
+  L=L.slice().sort(function(a,b){return (metricNumber(a.skip)??Infinity)-(metricNumber(b.skip)??Infinity)});
   box.appendChild(h("table",{class:"score"},[h("caption",{text:"By hook effect (lowest skip rate first)"}),h("thead",null,[h("tr",null,[h("th",{text:""}),h("th",{text:"Posts"}),h("th",{text:"Skip rate"}),h("th",{text:"Avg views"})])]),
     h("tbody",null,L.map(function(o){return h("tr",null,[h("td",{text:String(o.name)}),h("td",{text:String(o.posts||0)}),h("td",{text:o.skip==null?"n/a":Number(o.skip).toFixed(0)+"%"}),h("td",{text:o.views==null?"n/a":Math.round(Number(o.views)).toLocaleString()})])}))]));
   box.appendChild(h("p",{class:"meta",text:"Skip rate is how many people swiped away in the first seconds. Lower is better. Treat it as a hint until an effect has 3 or more posts."}))}
