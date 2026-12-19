@@ -506,6 +506,7 @@ div.player{display:flex;align-items:center;justify-content:center;background:var
   <div id="st-body" class="sb"></div>
 </details>
 <style>
+.up-song summary{min-height:44px;display:flex;align-items:center;font-weight:600;cursor:pointer}.up-song textarea{width:100%}
 .st-tabs{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 2px}.st-tabs button{flex:1 1 30%}
 .gd-sec{border:1px solid var(--line);border-radius:12px;padding:8px 12px;margin:8px 0}.gd-sec>summary{min-height:44px;display:flex;align-items:center;font-weight:600;cursor:pointer}
 .gd-sec h4{margin:12px 0 4px;font-size:15px}.gd-sec ul{margin:4px 0 8px;padding-left:20px}.gd-sec li{margin:4px 0}
@@ -600,6 +601,10 @@ div.player{display:flex;align-items:center;justify-content:center;background:var
     <label for="up-file">Your clip<input id="up-file" type="file" accept="video/*"></label>
     <div id="up-frames" hidden></div>
     <label for="up-title">What is it about?<input id="up-title" maxlength="90" placeholder="Why your dispute got denied" autocomplete="off"></label>
+    <details class="up-song"><summary>Music video? Add the song (optional)</summary>
+      <label for="up-song">Song title<input id="up-song" maxlength="90" placeholder="Song name" autocomplete="off"></label>
+      <label for="up-lyrics">Lyrics<textarea id="up-lyrics" rows="5" maxlength="6000" placeholder="Paste the words. The Editor times them to your voice instead of guessing over the beat."></textarea></label>
+    </details>
     <label for="up-script">Which script did you film?<select id="up-script"><option value="">No script, I freestyled it</option></select></label>
     <label for="up-video">Put the picks on<select id="up-video"><option value="">A new video card</option></select></label>
     <button class="btn" type="submit" id="up-btn">Get my AI picks</button>
@@ -1421,6 +1426,7 @@ document.getElementById("up-file").addEventListener("change",function(){
     }
   };
 })();
+function upSong(){var t=$("up-song")?$("up-song").value.trim().slice(0,90):"",l=$("up-lyrics")?$("up-lyrics").value.trim().slice(0,6000):"",o={};if(t)o.songTitle=t;if(l)o.lyrics=l;return o}
 function upGo(e){e.preventDefault();var out=$("up-say"),btn=$("up-btn"),title=$("up-title").value.trim(),sid=$("up-script").value,vid=$("up-video").value;if(upBusy)return;
   function tell(t){out.textContent=t;try{out.scrollIntoView({block:"nearest"})}catch(x){}}
   var sc=scripts.filter(function(x){return x.id===sid})[0]||null,tv=videos.filter(function(x){return x.id===vid})[0]||null;
@@ -1459,7 +1465,7 @@ function upGo(e){e.preventDefault();var out=$("up-say"),btn=$("up-btn"),title=$(
     if(!tv){var nt=norm(title);tv=videos.filter(function(x){return x.stage==="dropped"&&!x.engineId&&!(x.upload&&x.upload.done)&&x.source!=="personal"&&norm(x.title)===nt})[0]||null}
     var up0={suggest:sg,sugKept:{},updatedAt:now};if(sid&&tv&&!tv.scriptId)up0.scriptId=sid;
     var w=tv?db.doc("videos/"+tv.id).update(up0).then(function(){return {id:tv.id,code:tv.code}})
-      :(function(){var code=newCode();return db.collection("videos").add({title:title.slice(0,90),kind:(sc&&sc.kind)||"straight",source:"aob",stage:"dropped",turn:"editor",color:"",layout:"full",code:code,draftFirst:true,notes:[],suggest:sg,scriptId:sid||"",job:(sc&&sc.job)||"",topic:(sc&&sc.topic)||"",createdAt:now,updatedAt:now}).then(function(ref){return {id:ref&&ref.id,code:code}})})();
+      :(function(){var code=newCode();return db.collection("videos").add(Object.assign({title:title.slice(0,90),kind:(sc&&sc.kind)||"straight",source:"aob",stage:"dropped",turn:"editor",color:"",layout:"full",code:code,draftFirst:true,notes:[],suggest:sg,scriptId:sid||"",job:(sc&&sc.job)||"",topic:(sc&&sc.topic)||"",createdAt:now,updatedAt:now},upSong())).then(function(ref){return {id:ref&&ref.id,code:code}})})();
     return w.catch(function(){throw {code:"save"}})})
   .then(function(r){tell(hadImg&&!usedImg?"Heads up: these picks did NOT see your footage. The pictures could not be sent from this app, so they are based on your script and title only. Open the Lab in the Claude desktop app on your Mac for picks from the footage, or wait for the Editor's picks with the draft.":"Done. Your picks are on the card below, each in its own section.");if(r&&r.code)$("up-code").textContent="Last step: tap Upload this clip on the card below.";
       if(r&&r.id){open[r.id]=true;filter="all";if(view==="videos")workspace("videos");render(true);setTimeout(function(){var el=document.getElementById("sec-style-"+r.id);if(el&&el.scrollIntoView)el.scrollIntoView({behavior:"smooth",block:"center"})},500)}},
@@ -2487,7 +2493,7 @@ function directorRetryBox(v,ex){
 }
 function upDirect(title,sc,tv,sid,file,tell){var now=new Date().toISOString();
   if(!tv){var nt=norm(title);tv=videos.filter(function(x){return x.stage==="dropped"&&!x.engineId&&!(x.upload&&x.upload.done)&&x.source!=="personal"&&norm(x.title)===nt})[0]||null}
-  var get=tv?Promise.resolve(tv):(function(){var o={title:title.slice(0,90),kind:(sc&&sc.kind)||"straight",source:"aob",stage:"dropped",turn:"editor",color:"",layout:"full",code:newCode(),draftFirst:true,notes:[],scriptId:sid||"",job:(sc&&sc.job)||"",topic:(sc&&sc.topic)||"",createdAt:now,updatedAt:now};return db.collection("videos").add(o).then(function(ref){o.id=ref.id;return o})})();
+  var sg0=upSong();if(tv&&tv.id&&Object.keys(sg0).length)db.doc("videos/"+tv.id).update(sg0).catch(function(){});var get=tv?Promise.resolve(tv):(function(){var o={title:title.slice(0,90),kind:(sc&&sc.kind)||"straight",source:"aob",stage:"dropped",turn:"editor",color:"",layout:"full",code:newCode(),draftFirst:true,notes:[],scriptId:sid||"",job:(sc&&sc.job)||"",topic:(sc&&sc.topic)||"",createdAt:now,updatedAt:now};Object.assign(o,upSong());return db.collection("videos").add(o).then(function(ref){o.id=ref.id;return o})})();
   return get.then(function(v){var link=Promise.resolve();if(sid&&!v.scriptId){v.scriptId=sid;link=db.doc("videos/"+v.id).update({scriptId:sid})}return link.then(function(){open[v.id]=true;filter="all";return sendClip(v,file,tell).then(function(ok){
     if(ok){
       $("upform").reset();
@@ -3130,7 +3136,7 @@ function aiSave(id,patch,msg){if(!db)return;db.doc("higgsfield/"+id).update(Obje
 function stAi(box){var st=hfDoc&&hfDoc.status||null,bal=st&&typeof st.credits==="number"?st.credits:null;
   box.appendChild(h("p",{class:"meta",text:"Ask for an AI clip made with Higgsfield: a cutaway of something you mention, a new background, or a restyle. Your team prices it first. Nothing is made and no credits are spent until you tap Approve."}));
   box.appendChild(h("p",null,[h("b",{text:st&&st.connected?"Higgsfield connected. ":"Higgsfield not connected yet. "}),bal!=null?"Balance "+bal+" credits"+(st.checkedAt?" (checked "+String(st.checkedAt).slice(0,10)+")":"")+". ":"",st&&st.sampleQuote?String(st.sampleQuote)+".":""]));
-  var ask=h("textarea",{rows:"3",placeholder:"What should the clip show? Example: a credit report sliding across a desk, slow push in."}),kind=h("select",null,[["cutaway","Cutaway (something you mention)"],["background","New background behind me"],["restyle","Restyle one of my clips"],["other","Something else"]].map(function(o){return h("option",{value:o[0],text:o[1]})})),len=h("select",null,[["5","5 seconds"],["8","8 seconds"],["10","10 seconds"]].map(function(o){return h("option",{value:o[0],text:o[1]})}));
+  var ask=h("textarea",{rows:"3",placeholder:"What should the clip show? Example: a credit report sliding across a desk, slow push in."}),kind=h("select",null,[["cutaway","Cutaway (something you mention)"],["background","New background behind me"],["restyle","Restyle one of my clips"],["angles","New camera angles of a frame"],["other","Something else"]].map(function(o){return h("option",{value:o[0],text:o[1]})})),len=h("select",null,[["5","5 seconds"],["8","8 seconds"],["10","10 seconds"]].map(function(o){return h("option",{value:o[0],text:o[1]})}));
   box.appendChild(h("form",{class:"field",onsubmit:function(e){e.preventDefault();var t=ask.value.trim();if(!t){say("Say what the clip should show first.");return}if(!db||aiBusy)return;aiBusy=true;
       db.collection("higgsfield").add({title:t.slice(0,80),ask:t,kind:kind.value,duration:parseInt(len.value,10),aspect:"9:16",by:"Peezy",status:"suggested",at:new Date().toISOString()}).then(function(){aiBusy=false;ask.value="";say("Saved. Your team prices it on its next check and it shows here with the cost.")},function(){aiBusy=false;say("That did not save. Check your connection and try again.")})}},
     [h("label",null,["What to make",ask]),h("label",null,["Kind",kind]),h("label",null,["Length",len]),h("button",{class:"btn",type:"submit",text:"Ask for a price"})]));

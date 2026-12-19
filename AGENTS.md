@@ -65,3 +65,9 @@ Peezy approved two more tabs in Your studio on Dec 18 2026.
 - AI clips: new collection `higgsfield`, one document per requested clip: `{title, ask, kind (cutaway|background|restyle|other), duration, aspect, by ("Peezy" or a teammate), why?, videoId?, status, credits?, model?, quoteAt?, approvedCredits?, approvedAt?, result? {url, jobId}, note?, at, updatedAt}`.
 - Status flow: `suggested` (asked for, no price yet) → `quoted` (the Higgsfield runner task priced it) → `approved` (Peezy tapped Approve; `approvedCredits` is the price he saw) → `making` → `done` or `failed`; `skipped` at any point before making. Only Peezy's tap in the page sets `approved`. The page never calls Higgsfield and never spends credits; the scheduled Higgsfield runner does, and only for `approved` documents whose new quote is at or below `approvedCredits`.
 - The page reads the balance from `profile/higgsfield.status` (written by the runner).
+
+## Approved effects kit, song lyrics and camera angles (2026-12-18)
+Peezy approved these on Dec 18 2026.
+- `tools/mvfx/` holds the Editor's music video scripts (beat map and beat-synced effects). The page never runs them. Rules live in the Lab doc `profile/fxkit`.
+- The upload form has an optional "Add the song" box. It saves `songTitle` and `lyrics` on the video document. The Editor uses these words for captions and only times them; empty means not given.
+- AI clips has one more kind, `angles`: new camera angles of one frame (Higgsfield model `3d_jutsu_angles`). Same status flow and approval rules as the other kinds.
