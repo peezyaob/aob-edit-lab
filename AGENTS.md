@@ -65,3 +65,6 @@ Peezy approved two more tabs in Your studio on Dec 18 2026.
 - AI clips: new collection `higgsfield`, one document per requested clip: `{title, ask, kind (cutaway|background|restyle|other), duration, aspect, by ("Peezy" or a teammate), why?, videoId?, status, credits?, model?, quoteAt?, approvedCredits?, approvedAt?, result? {url, jobId}, note?, at, updatedAt}`.
 - Status flow: `suggested` (asked for, no price yet) → `quoted` (the Higgsfield runner task priced it) → `approved` (Peezy tapped Approve; `approvedCredits` is the price he saw) → `making` → `done` or `failed`; `skipped` at any point before making. Only Peezy's tap in the page sets `approved`. The page never calls Higgsfield and never spends credits; the scheduled Higgsfield runner does, and only for `approved` documents whose new quote is at or below `approvedCredits`.
 - The page reads the balance from `profile/higgsfield.status` (written by the runner).
+
+## Approved delete buttons (2026-12-18)
+Peezy asked for a way to delete Lab items that had no delete. Carousels, inbox messages, vault items and AI clip requests now have a "Delete" button: tap twice, then Undo puts the whole document back for 30 seconds. It deletes only that `lab_docs` document, never files in storage. AI clip requests can't be deleted while `approved` or `making`, so the Higgsfield runner never loses a paid job mid-way.
