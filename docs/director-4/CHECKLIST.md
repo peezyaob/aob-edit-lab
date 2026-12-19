@@ -3,6 +3,35 @@
 Branch: `director-4`. Production (lab.aobcg.com, `main`) is unchanged.
 Legend: ✅ done and checked · 🟡 partial · ⬜ not started · ⛔ blocked (needs a decision or credentials)
 
+## Report — 2026-12-18 (3): tool stack
+
+**Your decisions:** HyperFrames stays (no Remotion) · cloud worker + Mac backup · Higgsfield/Runway only on tap with price shown · DaVinci Resolve as optional finishing. Full map in `STACK.md`.
+
+**Completed**
+- ✅ `worker/`: one render worker for the cloud (Dockerfile) and the Mac (`run_mac.sh`)
+- ✅ Analysis: faces and caption safe zone (MediaPipe), shot changes (OpenCV), pauses and loudness (FFmpeg), beats and emphasis hits (Librosa)
+- ✅ Real "Behind the head" with a MediaPipe cut-out
+- ✅ Blender 3D hook titles, see-through .mov
+- ✅ DaVinci Resolve timeline export (FCPXML)
+- ✅ Paid effects: price quote, tap-to-confirm and monthly cap for Runway and Higgsfield
+- ✅ Registry updated with honest statuses (all new tools `unavailable` until the worker is hosted and wired in)
+
+**Tested**
+- ✅ On a real 30 s Lab clip: analysis in 15 s, face in 78% of frames, 10 zoom points, −14.2 LUFS
+- ✅ "Behind the head" still checked by eye: the word sits behind the head
+- ✅ Blender title rendered and checked by eye (~1.5 s/frame); ProRes 4444 overlay with see-through background
+- ✅ FCPXML is valid XML (1 clip, 11 markers). Not yet opened in Resolve.
+- ✅ Runway quote: 5 s Aleph restyle = $1.40. Higgsfield blocked until prices are entered.
+- ⬜ No live Runway/Higgsfield call (no keys) · worker not hosted yet
+
+**Blocked (your call)**
+- ⛔ Cloud host for the worker (~$5–25/mo)
+- ⛔ Worker login for the render queue (Edge Function change in `aob-dispute`)
+- ⛔ Runway / Higgsfield API keys (you add them on the worker)
+- ⛔ Supabase Pro ($25/mo)
+
+**Additional costs:** none. Free tools only, no paid calls, no Actions runs, no Netlify build.
+
 ## Report — 2026-12-18 (2)
 
 **Your decisions:** Option B (real app) · `reels` stays public · Sonnet 5.5 first, Opus 5.5 as backup · renders start on upload.
@@ -76,7 +105,7 @@ Legend: ✅ done and checked · 🟡 partial · ⬜ not started · ⛔ blocked (
 - ⬜ Multi-clip upload · song sync · beat/section detection · multicam · Born Peezy profile
 
 ## Phase E — Advanced VFX
-- ⛔ Higgsfield, Runway (credentials + authorization) · ⬜ tracking, 3D
+- 🟡 Higgsfield, Runway (tap-only code ready; needs keys) · 🟡 tracking (MediaPipe, tested) · 🟡 3D titles (Blender, tested)
 
 ## Phase F — Finishing
 - 🟡 Undo (cards) · 🟡 preference learning (feedback events)
