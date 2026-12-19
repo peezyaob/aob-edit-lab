@@ -615,6 +615,10 @@ div.player{display:flex;align-items:center;justify-content:center;background:var
     <button type="button" class="btn" id="shot-build" disabled>Build sequence MP4</button>
     <button type="button" class="btn ghost" id="shot-cancel" hidden>Cancel build</button>
     <video id="shot-preview" class="player" playsinline controls hidden></video>
+    <details id="shot-qc" class="opt" hidden><summary>Sequence quality check</summary>
+      <p class="meta" id="shot-measurements"></p>
+      <div id="shot-samples" style="display:flex;gap:8px"></div>
+    </details>
     <button type="button" class="btn" id="shot-use" hidden>Use sequence for upload</button>
     <p role="status" class="meta" id="shot-status"></p>
   </details>
@@ -1087,9 +1091,11 @@ document.getElementById("up-file").addEventListener("change",function(){
   };
   var build=document.getElementById("shot-build"),cancel=document.getElementById("shot-cancel");
   var preview=document.getElementById("shot-preview"),use=document.getElementById("shot-use");
+  var qc=document.getElementById("shot-qc"),samples=document.getElementById("shot-samples");
+  var measurements=document.getElementById("shot-measurements");
   var built=null,controller=null;
   function discard(){
-    built=null;
+    built=null;qc.hidden=true;qc.open=false;samples.replaceChildren();measurements.textContent="";
     if(preview.src){preview.pause();URL.revokeObjectURL(preview.src);preview.removeAttribute("src");preview.load()}
     preview.hidden=true;use.hidden=true;
   }
@@ -1136,6 +1142,37 @@ document.getElementById("up-file").addEventListener("change",function(){
         target.addEventListener(name,ok);target.addEventListener("error",fail);signal.addEventListener("abort",abort);
         try{start()}catch(e){finish(e)}
       });
+    }
+    async function inspectOutput(file,expected){
+      var probe=document.createElement("video"),source=URL.createObjectURL(file);
+      probe.muted=true;probe.playsInline=true;probe.preload="auto";
+      try{
+        await waitEvent(probe,"loadeddata",function(){probe.src=source},15000);
+        var seconds=probe.duration,width=probe.videoWidth,height=probe.videoHeight;
+        if(!Number.isFinite(seconds)||seconds<=0||!width||!height)throw new Error("The MP4 has no readable video.");
+        var frames=document.createDocumentFragment();
+        for(var part of [["Start",0.05],["Middle",0.5],["End",0.95]]){
+          var at=Math.min(seconds*part[1],Math.max(0,seconds-1/30));
+          if(Math.abs(probe.currentTime-at)>0.001){
+            await waitEvent(probe,"seeked",function(){probe.currentTime=at},8000);
+          }
+          if(probe.readyState<2)await waitEvent(probe,"loadeddata",function(){},8000);
+          var image=document.createElement("canvas");image.width=90;image.height=Math.max(1,Math.round(90*height/width));
+          image.getContext("2d").drawImage(probe,0,0,image.width,image.height);
+          var item=document.createElement("figure"),label=document.createElement("figcaption");
+          item.style.cssText="margin:0;min-width:0;flex:1";
+          image.style.cssText="width:100%;max-width:90px;height:auto";
+          label.className="meta";label.textContent=part[0]+" · "+probe.currentTime.toFixed(2)+" s";
+          item.append(image,label);frames.append(item);
+        }
+        var drift=seconds-expected;
+        measurements.textContent=width+" × "+height+" · "+expected.toFixed(2)+" s planned · "+
+          seconds.toFixed(2)+" s rendered · "+(drift>=0?"+":"")+drift.toFixed(2)+" s difference";
+        samples.replaceChildren(frames);qc.hidden=false;
+        return Math.abs(drift)>0.5||width!==1080||height!==1920;
+      }finally{
+        probe.removeAttribute("src");probe.load();URL.revokeObjectURL(source);
+      }
     }
     function releaseVideo(){
       cancelAnimationFrame(frame);clearTimeout(watchdog);
@@ -1210,10 +1247,13 @@ document.getElementById("up-file").addEventListener("change",function(){
       await waitEvent(recorder,"stop",function(){recorder.stop()},10000);
       if(!chunks.length)throw new Error("No video was produced.");
       var file=new File(chunks,"Studio sequence "+Date.now()+".mp4",{type:"video/mp4"});
-      await duration(file);
+      status.textContent="Checking the finished MP4…";
+      var expected=shots.reduce(function(sum,shot){return sum+shot.end-shot.start},0);
+      var needsReview=await inspectOutput(file,expected);
       if(signal.aborted)throw new Error("Sequence build stopped.");
       built=file;preview.src=URL.createObjectURL(file);preview.hidden=false;use.hidden=false;
-      status.textContent="Sequence ready. Review playback before selecting it for upload.";
+      qc.open=needsReview;
+      status.textContent=needsReview?"Review the timing and frame size before uploading.":"Sequence ready. Three frame samples are available for review.";
     }catch(err){status.textContent=err.message}
     finally{
       document.removeEventListener("visibilitychange",onHide);releaseVideo();
