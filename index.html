@@ -921,16 +921,22 @@ document.getElementById("up-file").addEventListener("change",function(){
       field("Audio gain (1 = original)","gain",2);
       var layers=document.createElement("details"),summary=document.createElement("summary");
       summary.textContent="Creative layers";layers.append(summary);row.append(layers);
-      function choice(label,key,options){
+      function choice(label,key,options,parent){
         var wrap=document.createElement("label"),select=document.createElement("select");
         wrap.className="field";wrap.append(label);
         options.forEach(function(pair){select.add(new Option(pair[1],pair[0]))});
         select.value=shot[key]||options[0][0];select.disabled=busy;
         select.onchange=function(){discard();shot[key]=select.value};
-        wrap.append(select);layers.append(wrap);
+        wrap.append(select);(parent||layers).append(wrap);return select;
       }
       choice("Framing","framing",[["fit","Keep full frame"],["fill","Fill vertical frame"]]);
-      choice("Camera motion","motion",[["still","Still"],["push","Slow push in"],["pull","Slow pull back"]]);
+      var motion=choice("Camera motion","motion",[["still","Still"],["push","Slow push in"],["pull","Slow pull back"]]);
+      var motionControls=document.createElement("div");layers.append(motionControls);
+      function showMotion(){motionControls.hidden=motion.value==="still"}
+      motion.addEventListener("change",showMotion);showMotion();
+      choice("Zoom distance","distance",[["standard","18%"],["subtle","8%"],["strong","35%"]],motionControls);
+      choice("Zoom toward","focus",[["center","Center"],["left","Left"],["right","Right"],["top","Top"],["bottom","Bottom"]],motionControls);
+      choice("Motion timing","timing",[["linear","Constant speed"],["smooth","Ease in and out"]],motionControls);
       choice("Color","grade",[["original","Original color"],["mono","Black and white"]]);
       var captionLabel=document.createElement("label"),caption=document.createElement("input");
       captionLabel.className="field";captionLabel.append("On-screen caption");
@@ -993,7 +999,7 @@ document.getElementById("up-file").addEventListener("change",function(){
   }
   save.onclick=function(){
     if(!validShots())return;
-    var manifest=shots.map(function(s){return {file:s.file,start:s.start,end:s.end,gain:s.gain,framing:s.framing||"fit",motion:s.motion||"still",grade:s.grade||"original",caption:s.caption||""}});
+    var manifest=shots.map(function(s){return {file:s.file,start:s.start,end:s.end,gain:s.gain,framing:s.framing||"fit",motion:s.motion||"still",distance:s.distance||"standard",focus:s.focus||"center",timing:s.timing||"linear",grade:s.grade||"original",caption:s.caption||""}});
     var blob=new Blob([JSON.stringify(manifest,null,2)],{type:"application/json"});
     var url=URL.createObjectURL(blob),link=document.createElement("a");
     link.href=url;link.download="shots.json";link.click();setTimeout(function(){URL.revokeObjectURL(url)},30000);
@@ -1077,10 +1083,16 @@ document.getElementById("up-file").addEventListener("change",function(){
         var scale=fit(canvas.width/video.videoWidth,canvas.height/video.videoHeight);
         function picture(){
           var progress=Math.max(0,Math.min(1,(video.currentTime-shot.start)/(shot.end-shot.start)));
-          var zoom=1+0.18*(shot.motion==="push"?progress:shot.motion==="pull"?1-progress:0);
+          if(shot.timing==="smooth")progress=progress*progress*(3-2*progress);
+          var distance=shot.distance==="strong"?0.35:shot.distance==="subtle"?0.08:0.18;
+          var zoom=1+distance*(shot.motion==="push"?progress:shot.motion==="pull"?1-progress:0);
           var w=video.videoWidth*scale*zoom,h=video.videoHeight*scale*zoom;
           paint.fillStyle="black";paint.fillRect(0,0,canvas.width,canvas.height);
-          paint.drawImage(video,(canvas.width-w)/2,(canvas.height-h)/2,w,h);
+          var anchorX=shot.focus==="left"?0.2:shot.focus==="right"?0.8:0.5;
+          var anchorY=shot.focus==="top"?0.2:shot.focus==="bottom"?0.8:0.5;
+          var x=(canvas.width-w)/2+(anchorX-0.5)*canvas.width*(1-zoom);
+          var y=(canvas.height-h)/2+(anchorY-0.5)*canvas.height*(1-zoom);
+          paint.drawImage(video,x,y,w,h);
           if(shot.grade==="mono"){
             paint.save();paint.globalCompositeOperation="saturation";paint.fillStyle="white";
             paint.fillRect(0,0,canvas.width,canvas.height);paint.restore();
