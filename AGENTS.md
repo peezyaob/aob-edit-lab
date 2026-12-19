@@ -58,3 +58,10 @@ Peezy chose to rebuild the Lab as a full app (AI Director 4.0, `docs/director-4/
 - `docs/director-4/tool-registry.json` lists every editing tool and its real status. Nothing that isn't `working` or `approximate` may be shown as ready.
 - Brand for the new app: Barlow Condensed ExtraBold headings and DM Sans body, from the Director 4.0 brief. Same cream, charcoal, burgundy and gold, with brighter burgundy and gold accents where contrast needs it.
 - Still no GitHub Actions in this repo. `npm run typecheck` and `npm run build` run locally before pushing.
+
+## Approved Guides and AI clips (2026-12-18)
+Peezy approved two more tabs in Your studio on Dec 18 2026.
+- Guides (read-only): shows the Lab documents `profile/colorgrade`, `profile/musicvideo` and `profile/higgsfield`. Never write them from the page; the team and Claude keep them.
+- AI clips: new collection `higgsfield`, one document per requested clip: `{title, ask, kind (cutaway|background|restyle|other), duration, aspect, by ("Peezy" or a teammate), why?, videoId?, status, credits?, model?, quoteAt?, approvedCredits?, approvedAt?, result? {url, jobId}, note?, at, updatedAt}`.
+- Status flow: `suggested` (asked for, no price yet) → `quoted` (the Higgsfield runner task priced it) → `approved` (Peezy tapped Approve; `approvedCredits` is the price he saw) → `making` → `done` or `failed`; `skipped` at any point before making. Only Peezy's tap in the page sets `approved`. The page never calls Higgsfield and never spends credits; the scheduled Higgsfield runner does, and only for `approved` documents whose new quote is at or below `approvedCredits`.
+- The page reads the balance from `profile/higgsfield.status` (written by the runner).

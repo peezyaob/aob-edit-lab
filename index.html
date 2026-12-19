@@ -502,11 +502,15 @@ div.player{display:flex;align-items:center;justify-content:center;background:var
 </details>
 <details class="box" id="studio" open style="margin-bottom:12px"><summary>Your studio</summary>
   <p class="meta">How your AI team edits and writes for you. Change a rule here and every teammate follows it from the next video.</p>
-  <div class="st-tabs" role="tablist"><button type="button" id="st-house" aria-pressed="true">House style</button><button type="button" id="st-rot" aria-pressed="false">Style rotation</button><button type="button" id="st-team" aria-pressed="false">Your team</button><button type="button" id="st-learn" aria-pressed="false">Learned</button></div>
+  <div class="st-tabs" role="tablist"><button type="button" id="st-house" aria-pressed="true">House style</button><button type="button" id="st-rot" aria-pressed="false">Style rotation</button><button type="button" id="st-team" aria-pressed="false">Your team</button><button type="button" id="st-learn" aria-pressed="false">Learned</button><button type="button" id="st-guides" aria-pressed="false">Guides</button><button type="button" id="st-ai" aria-pressed="false">AI clips</button></div>
   <div id="st-body" class="sb"></div>
 </details>
 <style>
-.st-tabs{display:flex;gap:6px;margin:4px 0 2px}
+.st-tabs{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 2px}.st-tabs button{flex:1 1 30%}
+.gd-sec{border:1px solid var(--line);border-radius:12px;padding:8px 12px;margin:8px 0}.gd-sec>summary{min-height:44px;display:flex;align-items:center;font-weight:600;cursor:pointer}
+.gd-sec h4{margin:12px 0 4px;font-size:15px}.gd-sec ul{margin:4px 0 8px;padding-left:20px}.gd-sec li{margin:4px 0}
+.ai-req{border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin:8px 0;display:flex;flex-direction:column;gap:6px}.ai-req .row{display:flex;gap:8px;flex-wrap:wrap}.ai-req .btn{min-height:44px}
+.ai-pill{display:inline-block;font-size:12px;font-weight:600;padding:2px 8px;border-radius:999px;border:1px solid var(--line);margin-left:6px}
 .st-tabs button{flex:1;min-height:44px;border:1px solid var(--line);background:var(--panel);border-radius:999px;font-weight:600;font-size:14px;color:var(--ink)}
 .st-tabs button[aria-pressed="true"]{background:var(--accent);color:var(--on-accent);border-color:var(--accent)}
 .st-grp{border-top:1px solid var(--line);padding-top:10px;margin-top:6px}
@@ -2416,10 +2420,54 @@ function stLearn(box){var pb=pbook,A=function(x){return Array.isArray(x)?x.filte
   grp("Ideas the team will try","Options used fewer than 2 times. The Editor mixes these in so your edits don't repeat.",A(pb.explore).map(function(x){return h("div",{class:"st-learn-item"},[h("span",{text:String(x.option||"")+(x.part?" ("+String(x.part)+")":"")}),x.why?h("span",{class:"meta",text:String(x.why)}):null])}));
   grp("Retired rules","Rules the Coach dropped, and why.",A(pb.retired).map(function(r){return h("div",{class:"st-learn-item"},[h("span",{text:String(r.rule||"")}),r.why?h("span",{class:"meta",text:String(r.why)}):null])}));
   if(log.length>0)grp("Night by night",null,log.slice(-7).reverse().map(function(l){return h("div",{class:"st-learn-item"},[h("span",{class:"meta",text:l.at?ago(l.at):""}),h("span",{text:String(l.line||"")})])}))}
-function renderStudio(){var box=$("st-body");if(!box)return;[["house","st-house"],["rot","st-rot"],["team","st-team"],["learn","st-learn"]].forEach(function(p){var b=$(p[1]);if(b)b.setAttribute("aria-pressed",String(stTab===p[0]))});
+var gdDocs={},hfReqs=[],hfDoc=null,aiBusy=false;
+var GD_LIST=[["colorgrade","Color grading","How the Editor grades a video when you pick a light grade, and the looks for music videos."],["musicvideo","Music video toolkit","Cuts, transitions, effects and text from the music videos you sent. Pieces marked OK for AOB can go on credit videos."],["higgsfield","Higgsfield","How your team makes AI clips with Higgsfield and keeps your credits safe."]];
+var GD_LABEL={order:"Steps in order",skin:"Skin",mood:"Color and mood",focus:"Keep the eye on you",ai:"Matching clips with AI",looks:"Named looks",autograde:"Auto grade starting point",match:"Matching every clip",recipes:"Recipes with exact settings",pacing:"Pacing",transitions:"Transitions",effects:"Effects",text:"Text and titles",openings:"Openings",filming:"Filming tips",connect:"Connecting it",credits:"Saving credits",elements:"Elements (saved characters, places, props)",prompts:"Writing the prompt",voice:"Voice and lip sync",tools:"Which tool for what",workflows:"Ways to use it",finish:"Finishing AI clips",apiTools:"What your team calls"};
+var GD_SKIP={note:1,updatedAt:1,status:1};
+function gdItem(x){if(x==null)return null;if(typeof x!=="object")return h("li",{text:String(x)});
+  var head=x.name||x.app||x.id||"",bits=[];["app","how","use","values","result","why","aob","from","steps","seen"].forEach(function(k){var v=x[k];if(v==null||v===""||k==="app"&&head===x.app)return;
+    if(k==="steps"&&Array.isArray(v)){bits.push(h("ol",null,v.map(function(t){return h("li",{text:String(t)})})));return}
+    if(k==="seen"){bits.push(h("span",{class:"meta",text:"Seen in "+v+" of the videos"}));return}
+    if(k==="aob"){bits.push(h("span",{class:"meta",text:typeof v==="boolean"?(v?"OK on AOB videos":"Music videos and personal footage only"):"For AOB: "+String(v)}));return}
+    if(k==="from"){bits.push(h("span",{class:"meta",text:"From: "+String(v)}));return}
+    bits.push(h("div",{text:String(v)}))});
+  return h("li",null,[head?h("b",{text:String(head)}):null].concat(bits))}
+function gdBlock(k,v){var kids=[h("h4",{text:GD_LABEL[k]||k})];
+  if(Array.isArray(v))kids.push(h("ul",null,v.map(gdItem)));
+  else if(v&&typeof v==="object"){var li=[];Object.keys(v).forEach(function(kk){var vv=v[kk];if(Array.isArray(vv))li.push(h("li",null,[h("b",{text:kk==="steps"?"Steps":kk==="targets"?"Targets":kk})].concat([h("ul",null,vv.map(gdItem))])));else li.push(h("li",{text:String(vv)}))});kids.push(h("ul",null,li))}
+  else kids.push(h("p",{text:String(v)}));return kids}
+function stGuides(box){box.appendChild(h("p",{class:"meta",text:"What your team learned from the videos you sent. The Editor and Don read these. Read-only here; send Claude a note to change one."}));
+  GD_LIST.forEach(function(g){var d=gdDocs[g[0]];var sec=h("details",{class:"gd-sec"},[h("summary",{text:g[1]})]);
+    sec.appendChild(h("p",{class:"meta",text:g[2]}));
+    if(!d){sec.appendChild(h("p",{class:"meta",text:"Not saved yet."}));box.appendChild(sec);return}
+    if(d.note)sec.appendChild(h("p",{text:String(d.note)}));if(d.updatedAt)sec.appendChild(h("p",{class:"meta",text:"Updated "+String(d.updatedAt).slice(0,10)}));
+    Object.keys(GD_LABEL).filter(function(k){return k in d}).concat(Object.keys(d).filter(function(k){return !(k in GD_LABEL)})).forEach(function(k){if(GD_SKIP[k])return;gdBlock(k,d[k]).forEach(function(n){sec.appendChild(n)})});box.appendChild(sec)})}
+var AI_ST={suggested:"Waiting for a price",quoted:"Needs your OK",approved:"Approved, making next",making:"Making it",done:"Ready",failed:"Didn't work",skipped:"Skipped"};
+function aiSave(id,patch,msg){if(!db)return;db.doc("higgsfield/"+id).update(Object.assign({updatedAt:new Date().toISOString()},patch)).then(function(){say(msg)},function(){say("That did not save. Check your connection and try again.")})}
+function stAi(box){var st=hfDoc&&hfDoc.status||null,bal=st&&typeof st.credits==="number"?st.credits:null;
+  box.appendChild(h("p",{class:"meta",text:"Ask for an AI clip made with Higgsfield: a cutaway of something you mention, a new background, or a restyle. Your team prices it first. Nothing is made and no credits are spent until you tap Approve."}));
+  box.appendChild(h("p",null,[h("b",{text:st&&st.connected?"Higgsfield connected. ":"Higgsfield not connected yet. "}),bal!=null?"Balance "+bal+" credits"+(st.checkedAt?" (checked "+String(st.checkedAt).slice(0,10)+")":"")+". ":"",st&&st.sampleQuote?String(st.sampleQuote)+".":""]));
+  var ask=h("textarea",{rows:"3",placeholder:"What should the clip show? Example: a credit report sliding across a desk, slow push in."}),kind=h("select",null,[["cutaway","Cutaway (something you mention)"],["background","New background behind me"],["restyle","Restyle one of my clips"],["other","Something else"]].map(function(o){return h("option",{value:o[0],text:o[1]})})),len=h("select",null,[["5","5 seconds"],["8","8 seconds"],["10","10 seconds"]].map(function(o){return h("option",{value:o[0],text:o[1]})}));
+  box.appendChild(h("form",{class:"field",onsubmit:function(e){e.preventDefault();var t=ask.value.trim();if(!t){say("Say what the clip should show first.");return}if(!db||aiBusy)return;aiBusy=true;
+      db.collection("higgsfield").add({title:t.slice(0,80),ask:t,kind:kind.value,duration:parseInt(len.value,10),aspect:"9:16",by:"Peezy",status:"suggested",at:new Date().toISOString()}).then(function(){aiBusy=false;ask.value="";say("Saved. Your team prices it on its next check and it shows here with the cost.")},function(){aiBusy=false;say("That did not save. Check your connection and try again.")})}},
+    [h("label",null,["What to make",ask]),h("label",null,["Kind",kind]),h("label",null,["Length",len]),h("button",{class:"btn",type:"submit",text:"Ask for a price"})]));
+  var list=hfReqs.slice().sort(function(a,b){return String(b.at||"").localeCompare(String(a.at||""))});
+  if(!list.length){box.appendChild(h("p",{class:"meta",text:"No clips asked for yet."}));return}
+  list.slice(0,30).forEach(function(r){var s=String(r.status||"suggested"),cr=typeof r.credits==="number"?r.credits:null,kids=[h("b",null,[String(r.title||r.ask||"AI clip"),h("span",{class:"ai-pill",text:AI_ST[s]||s})])];
+    if(r.ask&&r.ask!==r.title)kids.push(h("span",{text:String(r.ask)}));
+    kids.push(h("span",{class:"meta",text:[r.by?"Asked by "+r.by:"",r.duration?r.duration+" s":"",r.model?String(r.model):"",cr!=null?cr+" credits":"",r.at?ago(r.at):""].filter(Boolean).join(" · ")}));
+    if(r.why)kids.push(h("span",{class:"meta",text:"Why: "+String(r.why)}));
+    if(r.note)kids.push(h("span",{class:"meta",text:String(r.note)}));
+    var url=r.result&&r.result.url;if(url&&/^https:\/\//.test(url))kids.push(h("a",{href:url,target:"_blank",rel:"noopener",text:"Open the clip"}));
+    var row=[];if(s==="quoted"&&cr!=null){var short=bal!=null&&cr>bal;
+      row.push(h("button",{class:"btn",type:"button",disabled:short?true:null,text:short?"Not enough credits ("+cr+")":"Approve ("+cr+" credits)",onclick:function(){if(short)return;aiSave(r.id,{status:"approved",approvedCredits:cr,approvedAt:new Date().toISOString()},"Approved. Your team makes it on its next check.")}}))}
+    if(s==="suggested"||s==="quoted"||s==="approved")row.push(h("button",{class:"btn ghost",type:"button",text:"Skip",onclick:function(){aiSave(r.id,{status:"skipped"},"Skipped. Nothing will be made.")}}));
+    if(s==="done"||s==="failed"||s==="skipped")row.push(h("button",{class:"btn ghost",type:"button",text:"Ask again",onclick:function(){aiSave(r.id,{status:"suggested",credits:null,note:"Asked again"},"Asked again. It gets a new price on the next check.")}}));
+    if(row.length)kids.push(h("div",{class:"row"},row));box.appendChild(h("div",{class:"ai-req"},kids))})}
+function renderStudio(){var box=$("st-body");if(!box)return;[["house","st-house"],["rot","st-rot"],["team","st-team"],["learn","st-learn"],["guides","st-guides"],["ai","st-ai"]].forEach(function(p){var b=$(p[1]);if(b)b.setAttribute("aria-pressed",String(stTab===p[0]))});
   var a=document.activeElement;if(a&&box.contains(a)&&(a.tagName==="INPUT"||a.tagName==="TEXTAREA"||a.tagName==="SELECT"))return;
-  box.textContent="";if(stTab==="house")stHouse(box);else if(stTab==="rot")stRot(box);else if(stTab==="learn")stLearn(box);else stTeam(box)}
-function stWire(){var b=$("st-house");if(!b||b._w)return;b._w=1;[["house","st-house"],["rot","st-rot"],["team","st-team"],["learn","st-learn"]].forEach(function(p){$(p[1]).addEventListener("click",function(){stTab=p[0];stEdit=null;renderStudio()})});
+  box.textContent="";if(stTab==="house")stHouse(box);else if(stTab==="rot")stRot(box);else if(stTab==="learn")stLearn(box);else if(stTab==="guides")stGuides(box);else if(stTab==="ai")stAi(box);else stTeam(box)}
+function stWire(){var b=$("st-house");if(!b||b._w)return;b._w=1;[["house","st-house"],["rot","st-rot"],["team","st-team"],["learn","st-learn"],["guides","st-guides"],["ai","st-ai"]].forEach(function(p){$(p[1]).addEventListener("click",function(){stTab=p[0];stEdit=null;renderStudio()})});
   var g=$("rule-go");if(g)g.addEventListener("click",function(){stTab="house";go("plan","studio")});renderStudio()}
 var LR_NAMES={hook:"Hook templates",script:"Script and story rules",growth:"Marketing and growth",edit:"Editing rules",film:"Filming tips",style:"New edit style",hookfx:"Hook effects",visual:"Visuals",format:"Formats to film",carousel:"Carousel rules",rule:"Locked rules"};
 function lrSlug(t){return String(t||"item").toLowerCase().replace(/[^a-z0-9]+/g,"").slice(0,18)||"item"}
@@ -2558,6 +2606,8 @@ var timer=setTimeout(function(){if(!loaded)say("Your videos can't be reached yet
   db.doc("profile/growth").onSnapshot(function(sn){var d=sn.exists?sn.data():null;growthN=d&&Array.isArray(d.list)?d.list.length:0;if(stTab==="team")renderStudio()},function(){});
   coll("health",function(){},function(){if(stTab==="team")renderStudio()});
   db.doc("profile/playbook").onSnapshot(function(sn){pbook=sn.exists?sn.data():null;if(stTab==="learn")renderStudio()},function(){});
+  GD_LIST.forEach(function(g){db.doc("profile/"+g[0]).onSnapshot(function(sn){gdDocs[g[0]]=sn.exists?sn.data():null;if(g[0]==="higgsfield")hfDoc=gdDocs[g[0]];if(stTab==="guides"||stTab==="ai")renderStudio()},function(){})});
+  coll("higgsfield",function(a){hfReqs=a},function(){if(stTab==="ai")renderStudio()});
 });
 })();
 </script>
