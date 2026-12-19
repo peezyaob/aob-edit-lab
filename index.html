@@ -878,7 +878,7 @@ function upPrompt(title,sc,mode){var L=[];
   L.push("Study the stills: how many spots and angles, seated or standing, how much empty space is above and beside his head, the light, the background, props or screens in view, his energy. Then pick what this footage can really carry.");
   L.push("STYLES (id | name | what it is | what footage it needs):\n"+BASE_LAYOUTS.map(function(l){return l[0]+" | "+l[1]+" | "+BASE_WHAT[l[0]]+" | any talking clip"}).concat(styles.map(function(x){return x.id+" | "+String(x.name||"")+" | "+String(x.what||"").slice(0,140)+" | "+(Array.isArray(x.film)?x.film.join(" "):"").slice(0,160)})).join("\n"));
   L.push("HOOK EFFECTS for the first 3 seconds (id | name | what):\n"+HOOKFX.filter(function(f){return f[0]}).map(function(f){return f[0]+" | "+f[1]+" | "+f[2]}).join("\n"));
-  var vl=[];VIS.forEach(function(g){g[1].forEach(function(x){vl.push(x[0]+" | "+x[1]+" | "+x[2])})});L.push("VISUALS that can appear during the video (id | name | what):\n"+vl.join("\n"));
+  var vl=[];VIS.forEach(function(g){g[1].forEach(function(x){if(!NOT_IN_RENDERS[x[0]])vl.push(x[0]+" | "+x[1]+" | "+x[2])})});L.push("VISUALS that can appear during the video (id | name | what):\n"+vl.join("\n"));
   L.push("Rules: only suggest a style whose footage needs this clip meets. Never suggest anything that shows a real client's document, name or numbers, or promises a result. Write in plain, direct words a busy person reads once. No dashes as punctuation.");
   L.push('Answer with JSON only, in exactly this shape: {"seen":"2 or 3 sentences on what you saw in the stills and script that drove your choices","color":"original or grade","colorWhy":"one sentence","hookWord":"one word he would say in the hook, 24 characters or fewer, in caps","wordWhy":"one sentence","picks":[{"layout":"a style id","hookFx":"a hook effect id","visuals":["up to 4 visual ids"],"why":"one sentence tied to something you saw"}],"edits":[{"section":"cut or color or style or hook or visuals or cover or caption","text":"one specific edit idea"}],"missing":["a shot a better style would have needed, or leave the list empty"]}. Give exactly 3 picks, best first, each with a different style. Give 4 to 6 edits with at least one for cut, one for cover and one for caption.');
   return L.join("\n\n")}
@@ -1984,14 +1984,18 @@ var VIS=[["Behind you",[["pinned","Pinned notes","Paper notes pin up on the wall
 ["Delivered",[["email","Email arrives","An email notification lands with your freebie's name and cover."],["dm","DM arrives","Typing dots, then your message with the freebie and a link."],["inbox","Inbox fan-out","The email lands, then every page of the freebie fans out."]]],
 ["Full screen",[["statement","Statement","One big line fills the screen with a marker highlight."],["equation","Equation","A plus B equals C, stacked as three blocks."],["beforeafter","Before and after","The old way gets crossed out over the new way."],["board","Lesson board","A full color board with a step label, a big title and a simple diagram while you keep talking."]]],
 ["Effects",[["papercut","Paper cut-outs","You get a white cut-out edge and torn paper pieces land around you."],["phonefan","Phone fan","Three or four phone screens fan out beside you."],["scribble","Scribble marks","Hand-drawn circles, underlines and arrows mark what you point at."],["chatframe","Chat frame","Your video plays inside a chat window, like it was sent in a message."],["pullback","Pullback wall","The shot pulls back to show every earlier moment as a wall of small screens."]]]];
+// Visuals the renderer does not draw yet (docs/director-4/tool-registry.json, status catalog-only).
+// They stay pickable so saved choices keep working, but are flagged and never offered by the AI.
+var NOT_IN_RENDERS={commentthread:1,email:1,dm:1,inbox:1,beforeafter:1};
 var visLast={};
 function visSection(v,ex){if(v.source==="personal"||v.stage==="posted")return null;var cur=Array.isArray(v.visuals)?v.visuals.slice():[],last=visLast[v.id],info=null;
   VIS.forEach(function(g){g[1].forEach(function(x){if(x[0]===last)info=x})});
   var kids=[h("span",{class:"label",text:"Visuals for this edit"+(cur.length?" ("+cur.length+" picked)":"")})];
   VIS.forEach(function(g){kids.push(h("span",{class:"g",text:g[0]}));kids.push(h("div",{class:"chips",role:"group","aria-label":g[0]},g[1].map(function(x){var on=cur.indexOf(x[0])>=0;
-    return h("button",{type:"button","aria-pressed":String(on),disabled:ex,onclick:function(){visLast[v.id]=x[0];var c=cur.slice(),i=c.indexOf(x[0]);if(i>=0)c.splice(i,1);else c.push(x[0]);if(c.length>6){say("Six visuals is plenty for one Reel. Take one off first.");return}say("");save(v,{visuals:c})}},[x[1]])})))});
+    return h("button",{type:"button","aria-pressed":String(on),disabled:ex,onclick:function(){visLast[v.id]=x[0];var c=cur.slice(),i=c.indexOf(x[0]);if(i>=0)c.splice(i,1);else c.push(x[0]);if(c.length>6){say("Six visuals is plenty for one Reel. Take one off first.");return}say("");save(v,{visuals:c})}},[x[1]+(NOT_IN_RENDERS[x[0]]?" (not in renders yet)":"")])})))});
   kids.push(h("p",{class:"meta",text:info?info[1]+": "+info[2]:(cur.length?"The Editor uses the ones you picked where your words call for them.":"Pick up to six, or leave it empty and the Editor chooses up to four that fit.")}));
   kids.push(h("p",{class:"meta",text:"Comment thread and the three Delivered visuals only show once your keyword is marked Tested in the Plan tab."}));
+  kids.push(h("p",{class:"meta",text:"Marked \"not in renders yet\": you can still pick it, but the rendered video skips it for now."}));
   var tp=sugTop(v);kids.push(sugBox(v,"visuals",function(){var c=cur.slice();(tp.visuals||[]).forEach(function(x){if(typeof x==="string"&&c.indexOf(x)<0)c.push(x)});return save(v,{visuals:c.slice(0,6)})},ex));
   var f=h("div",{class:"field vl"},kids);f.id="sec-visuals-"+v.id;return f}
 function okDate(x){return typeof x==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(x)}
@@ -2435,7 +2439,7 @@ function runDirectorForVideo(v,file,tell){
       frames:result.frames,
       layouts:layouts().map(function(x){return {id:x[0],name:x[1],what:layWhat(x[0])}}),
       effects:HOOKFX.filter(function(x){return x[0]}).map(function(x){return {id:x[0],name:x[1],what:x[2]}}),
-      visuals:(function(){var out=[];VIS.forEach(function(g){g[1].forEach(function(x){out.push({id:x[0],name:x[1],what:x[2]})})});return out})(),
+      visuals:(function(){var out=[];VIS.forEach(function(g){g[1].forEach(function(x){if(!NOT_IN_RENDERS[x[0]])out.push({id:x[0],name:x[1],what:x[2]})})});return out})(),
       styles:styles.map(function(x){return {id:x.id,name:x.name,what:x.what,film:x.film,rules:x.rules}})
     };
     return window.labDirectorAnalyze(cat).then(function(result){
