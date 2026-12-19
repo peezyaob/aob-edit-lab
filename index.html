@@ -604,6 +604,12 @@ div.player{display:flex;align-items:center;justify-content:center;background:var
   <details class="box" id="shot-timeline"><summary>Build a shot list</summary>
     <p class="meta">Arrange local clips, trim each shot and set its volume. Build an MP4 on this device or export the shot list.</p>
     <label class="field">Add clips<input type="file" id="shot-files" accept="video/*" multiple></label>
+    <details class="opt" id="shot-director"><summary>Use a saved Director treatment</summary>
+      <label class="field">Source treatment<select id="shot-treatment"></select></label>
+      <p class="meta" id="shot-reason"></p><ul id="shot-changes"></ul>
+      <button type="button" class="btn ghost" id="shot-apply" disabled>Apply listed changes</button>
+      <button type="button" class="btn ghost" id="shot-undo" disabled>Undo treatment</button>
+    </details>
     <ol id="shot-list"></ol>
     <button type="button" class="btn ghost" id="shot-save" disabled>Export shot list</button>
     <button type="button" class="btn" id="shot-build" disabled>Build sequence MP4</button>
@@ -903,9 +909,83 @@ document.getElementById("up-file").addEventListener("change",function(){
   var picker=document.getElementById("shot-files"),rows=document.getElementById("shot-list");
   var status=document.getElementById("shot-status"),save=document.getElementById("shot-save");
   var shots=[],busy=false;
+  var treatmentBox=document.getElementById("shot-director");
+  var treatmentSelect=document.getElementById("shot-treatment"),reason=document.getElementById("shot-reason");
+  var changes=document.getElementById("shot-changes"),apply=document.getElementById("shot-apply");
+  var undo=document.getElementById("shot-undo"),lastChanges=[];
+  var available=new Map();
+  function refreshTreatments(){
+    var previous=treatmentSelect.value;
+    available.clear();treatmentSelect.replaceChildren(new Option("Choose a saved treatment",""));
+    (videos||[]).forEach(function(v){
+      var versions=v.directorPlan&&v.directorPlan.versions;
+      if(!Array.isArray(versions)||v.source==="personal"||isEx(v))return;
+      versions.forEach(function(plan,i){
+        if(!plan||typeof plan!=="object")return;
+        var key=JSON.stringify([v.id,i]);available.set(key,plan);
+        treatmentSelect.add(new Option((v.title||"Untitled video")+" · "+(plan.name||"Version "+(i+1)),key));
+      });
+    });
+    treatmentSelect.value=available.has(previous)?previous:"";
+    updateTreatment();
+  }
+  function recommendedChanges(plan){
+    var result=[];
+    function suggest(shot,key,value,label){
+      if(shot[key]!==value)result.push({shot:shot,key:key,value:value,label:label,previous:shot[key]});
+    }
+    // Only translate explicit directions understood by the local renderer.
+    var motion=String(plan.motion||"").trim().toLowerCase().replace(/[.!]$/,"");
+    var modes={"push in":"push","push-in":"push","slow push in":"push","slow push-in":"push",
+      "pull back":"pull","pull-back":"pull","slow pull back":"pull","slow pull-back":"pull",
+      "still":"still","static":"still","locked off":"still","no camera movement":"still"};
+    var color=String(plan.color||"").toLowerCase();
+    shots.forEach(function(shot,i){
+      var mode=modes[motion];
+      if(typeof mode==="string"&&mode!==(shot.motion||"still"))
+        suggest(shot,"motion",mode,"Shot "+(i+1)+" · "+({push:"Push in",pull:"Pull back",still:"Still camera"})[mode]);
+      var grade=color==="original"?"original":["monochrome","black and white"].includes(color)?"mono":null;
+      if(grade&&grade!==(shot.grade||"original"))
+        suggest(shot,"grade",grade,"Shot "+(i+1)+" · "+(grade==="mono"?"Black and white":"Original color"));
+      if(i===0&&typeof plan.hookWord==="string"&&plan.hookWord.trim())
+        suggest(shot,"caption",plan.hookWord.trim().slice(0,24),"Opening caption · "+plan.hookWord.trim().slice(0,24));
+    });
+    return result;
+  }
+  function updateTreatment(){
+    var plan=available.get(treatmentSelect.value);
+    var list=plan?recommendedChanges(plan):[];
+    reason.textContent=plan?[plan.why,plan.motion&&("Camera direction: "+plan.motion)].filter(Boolean).join(" "):
+      available.size?"Choose a treatment to see its direction.":"Saved Director treatments appear here after analysis.";
+    changes.replaceChildren();
+    list.forEach(function(change){var item=document.createElement("li");item.textContent=change.label;changes.append(item)});
+    if(plan&&!list.length)changes.textContent=shots.length?"No matching changes for these shots.":"Add clips to preview changes.";
+    apply.disabled=busy||!list.length;undo.disabled=busy||!lastChanges.length;treatmentSelect.disabled=busy;
+  }
+  treatmentBox.addEventListener("toggle",function(){if(treatmentBox.open)refreshTreatments()});
+  treatmentSelect.onchange=updateTreatment;
+  apply.onclick=function(){
+    var plan=available.get(treatmentSelect.value);if(busy||!plan)return;
+    var list=recommendedChanges(plan);if(!list.length)return;
+    discard();list.forEach(function(c){c.shot[c.key]=c.value});lastChanges=list;draw();
+    status.textContent="Applied "+list.length+" treatment changes to this sequence.";
+  };
+  undo.onclick=function(){
+    if(busy)return;
+    var restored=0;
+    lastChanges.forEach(function(c){
+      if(shots.includes(c.shot)&&c.shot[c.key]===c.value){
+        if(c.previous===undefined)delete c.shot[c.key];else c.shot[c.key]=c.previous;
+        restored++;
+      }
+    });
+    lastChanges=[];if(restored)discard();draw();
+    status.textContent=restored?"Undid "+restored+" treatment changes.":"There are no remaining treatment changes to undo.";
+  };
+
   function draw(){
     rows.replaceChildren();
-    save.disabled=build.disabled=busy||!shots.length;
+    save.disabled=build.disabled=busy||!shots.length;updateTreatment();
     shots.forEach(function(shot,index){
       var row=document.createElement("li"),title=document.createElement("strong");
       row.className="field";title.textContent=(index+1)+". "+shot.file;row.append(title);
@@ -926,7 +1006,7 @@ document.getElementById("up-file").addEventListener("change",function(){
         wrap.className="field";wrap.append(label);
         options.forEach(function(pair){select.add(new Option(pair[1],pair[0]))});
         select.value=shot[key]||options[0][0];select.disabled=busy;
-        select.onchange=function(){discard();shot[key]=select.value};
+        select.onchange=function(){discard();shot[key]=select.value;updateTreatment()};
         wrap.append(select);(parent||layers).append(wrap);return select;
       }
       choice("Framing","framing",[["fit","Keep full frame"],["fill","Fill vertical frame"]]);
@@ -941,7 +1021,7 @@ document.getElementById("up-file").addEventListener("change",function(){
       var captionLabel=document.createElement("label"),caption=document.createElement("input");
       captionLabel.className="field";captionLabel.append("On-screen caption");
       caption.maxLength=32;caption.placeholder="Up to 32 characters";caption.value=shot.caption||"";
-      caption.disabled=busy;caption.oninput=function(){discard();shot.caption=caption.value};
+      caption.disabled=busy;caption.oninput=function(){discard();shot.caption=caption.value;updateTreatment()};
       captionLabel.append(caption);layers.append(captionLabel);
       function action(label,disabled,fn){
         var b=document.createElement("button");b.type="button";b.className="btn ghost";
