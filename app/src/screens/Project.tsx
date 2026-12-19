@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { loadRenders, type RenderRow, type Treatment, type Video } from "../lib/labDocs";
+import { loadRenders, renderLine, type RenderRow, type Treatment, type Video } from "../lib/labDocs";
 import { tool, isReady } from "../lib/registry";
 import { statusOf } from "./Projects";
 import { CinematicEffects, OpenInResolve } from "./Extras";
@@ -25,7 +25,16 @@ export function Project({ video, onBack }: { video: Video; onBack: () => void })
 
   useEffect(() => {
     if (!uploadId || !video.directorPlan) { setRenders([]); return; }
-    loadRenders(uploadId).then(setRenders, (e) => setRErr(String(e?.message || e)));
+    let stop = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const check = () => loadRenders(uploadId).then((rows) => {
+      if (stop) return;
+      setRenders(rows);
+      // Keep checking while anything is still in line or rendering, so the step updates live.
+      if (rows.some((r) => r.status === "queued" || r.status === "rendering")) timer = setTimeout(check, 15000);
+    }, (e) => { if (!stop) setRErr(String(e?.message || e)); });
+    check();
+    return () => { stop = true; if (timer) clearTimeout(timer); };
   }, [uploadId, video.directorPlan]);
 
   const playable = (renders || []).find((r) => r.status === "completed" && r.output_url);
@@ -51,7 +60,7 @@ export function Project({ video, onBack }: { video: Video; onBack: () => void })
               <div className="th"><b>{t.name || `Version ${i + 1}`}</b>{i === 0 ? <span className="pill">Recommended</span> : null}</div>
               <p className="meta">{[t.styleName, t.renderFamily, t.color].filter(Boolean).join(" · ")}</p>
               {t.why ? <p>{t.why}</p> : null}
-              <p className="meta">Render: {r ? r.status : "not queued"}{r?.error ? ` — ${r.error}` : ""}</p>
+              <p className="meta">Render: {renderLine(r)}{r?.error ? ` — ${r.error}` : ""}</p>
               {issues.length ? <ul className="issues">{issues.map((x) => <li key={x}>{x}</li>)}</ul> : null}
             </li>
           );
