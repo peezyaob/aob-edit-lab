@@ -1521,6 +1521,7 @@ cuts._example={lines:[
 var $=function(id){return document.getElementById(id)};
 var directorFetchAt={},directorFetchBusy={},directorSignedAt={};
 var sourcePreviewUrl={},sourcePreviewAt={},sourcePreviewBusy={},sourcePreviewError={};
+var renderAssessments=new Map();
 function refreshDirectorRenders(v,manual){
   if(!window.labDirectorRenders||!v||!v.upload||!v.upload.id||!v.directorPlan)return;
   var id=String(v.upload.id),now=Date.now();
@@ -1540,7 +1541,10 @@ function refreshDirectorRenders(v,manual){
     if(next.some(function(x){return x.status==="completed"&&x.output_url})&&signedFresh)directorSignedAt[id]=now;
     var signature=function(a){return JSON.stringify((a||[]).map(function(x){return [x.id,x.status,x.version_name,x.error,x.output_url||null]}))};
     if(manual&&!next.length&&old.length){say("No new playback links yet. Try again shortly.");return}
-    if(manual||signature(old)!==signature(next)){
+    var assessmentChanged=data.assessment&&Object.keys(data.assessment).length&&
+      JSON.stringify(renderAssessments.get(id))!==JSON.stringify(data.assessment);
+    if(assessmentChanged)renderAssessments.set(id,data.assessment);
+    if(manual||assessmentChanged||signature(old)!==signature(next)){
       v.directorRenders=next;
       if(manual)say("Playback links checked.");
       render(false);
@@ -1710,7 +1714,7 @@ function reviewSection(v,tIn,xIn){var list=previewList(v),jobs=Array.isArray(v.d
   }},["Refresh playback"]):null;
   return {vid:vid,draftKey:draftKey,el:h("div",{class:"field"},[
     h("span",{class:"label",text:list.length?"Watch the edit":sourceFresh?"Watch your uploaded clip":"Your uploaded clip"}),
-    directorAudioSection(v),
+    contentAssessment(v),directorAudioSection(v),
     !list.length&&sourceFresh?h("p",{class:"meta",text:"Original upload"}):null,
     !list.length&&sourcePreviewBusy[sourceKey]?h("p",{class:"meta",text:"Opening your saved original clip…"}):null,
     !list.length&&sourcePreviewError[sourceKey]?h("p",{class:"meta",text:"The upload is still saved. Preview could not load: "+sourcePreviewError[sourceKey]}):null,
@@ -2005,6 +2009,19 @@ function renderCC(){var box=$("ccal");if(!box)return;box.textContent="";var rows
   box.appendChild(h("form",{class:"datef",onsubmit:function(e){e.preventDefault();var t=it.value.trim();if(!t)return;if(!db){say("Saving is not available in this view.");return}
     var o={text:t,from:"calendar",status:"new",createdAt:new Date().toISOString()};if(okDate(idt.value))o.postDate=idt.value;db.collection("ideas").add(o).then(function(){say("Added. Don turns it into a script on his next run.")},function(){say("That did not save. Check your connection and try again.")})}},[h("label",null,["Add an idea",it]),h("label",null,["Post date (optional)",idt]),h("button",{class:"btn",type:"submit"},["Add"])]))}
 function visName(id){var n=id;VIS.forEach(function(g){g[1].forEach(function(x){if(x[0]===id)n=x[1]})});return n}
+function contentAssessment(v){
+  var data=renderAssessments.get(String(v.upload&&v.upload.id))||(v.directorPlan&&v.directorPlan.assessment);
+  if(!data||typeof data!=="object")return null;
+  var metrics=[["hook","Hook clarity"],["retention","Retention potential"],["visual","Visual engagement"],["audio","Audio quality"],["cta","Call to action"]];
+  var shown=metrics.filter(function(pair){var item=data[pair[0]];return item&&Number.isInteger(item.score)&&item.score>=0&&item.score<=100&&item.evidence&&item.next});
+  if(!shown.length)return null;
+  var average=Math.round(shown.reduce(function(total,pair){return total+data[pair[0]].score},0)/shown.length);
+  return h("details",{class:"opt"},[h("summary",{text:"Director assessment · "+average+"/100"}),
+    h("p",{class:"meta",text:"Creative quality estimate across "+shown.length+" of 5 categories. Audience results depend on the published edit."}),
+    h("dl",{class:"field"},shown.flatMap(function(pair){var item=data[pair[0]];
+      return [h("dt",{text:pair[1]+" · "+item.score+"/100"}),h("dd",null,[h("p",{text:item.evidence}),h("p",{class:"meta",text:"Next edit: "+item.next})])];
+    }))]);
+}
 function directorAudioSection(v){var plan=v.directorPlan,a=plan&&plan.audio;if(!a||a.analyzed!==true)return null;
   var s=a.signals&&typeof a.signals==="object"?a.signals:{},facts=[];
   if(s.audioPresent===false)facts.push("No audio detected");
