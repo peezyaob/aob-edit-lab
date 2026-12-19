@@ -1,0 +1,44 @@
+name: Director tests
+
+# Owner, 2026-12-19: the Lab backend moved here from aob-dispute. This runs the same Director
+# checks that ran there, only on pull requests that touch the backend. No schedule.
+on:
+  pull_request:
+    paths:
+      - "supabase/functions/aob-ai-director/**"
+      - "supabase/functions/aob-director-render/**"
+      - "scripts/*director*.py"
+      - "worker/**"
+      - ".github/workflows/director-tests.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: director-tests-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  director:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Type check the Director functions
+        run: deno check --node-modules-dir=auto supabase/functions/aob-ai-director/index.ts supabase/functions/aob-director-render/index.ts
+      - name: Synthetic AI Director render regression
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg fonts-dejavu-core espeak-ng
+          python3 scripts/test_director_transcription.py
+          python3 scripts/test_director_audio.py
+          python3 -m venv /tmp/aob-director-speech-test
+          /tmp/aob-director-speech-test/bin/pip install --disable-pip-version-check faster-whisper==1.2.1 av==18.1.1
+          DIRECTOR_WHISPER_MODEL=tiny /tmp/aob-director-speech-test/bin/python scripts/test_director_transcription_model.py
+          python3 scripts/test_director_scenes.py
+          python3 scripts/test_director_subject_framing.py
+          python3 scripts/test_director_cloud.py
+          python3 scripts/test_director_renderer.py

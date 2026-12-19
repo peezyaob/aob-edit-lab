@@ -3,6 +3,9 @@
   # classic index.html, unchanged, to "/".
   publish = "dist"
   command = "npm ci && npm run build"
+  # Skip the build (and its credits) when a change only touches the Lab backend, which
+  # Netlify doesn't serve. Any page, app, docs or config change still builds.
+  ignore = "git diff --quiet $CACHED_COMMIT_REF $COMMIT_REF -- . ':(exclude)supabase' ':(exclude)worker' ':(exclude).github' ':(exclude)scripts/*.py'"
 
 [build.environment]
   NODE_VERSION = "20"

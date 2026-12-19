@@ -1,0 +1,690 @@
+#!/usr/bin/env python3
+"""Render AI Director treatments into distinct vertical edits without modifying source media."""
+from __future__ import annotations
+
+import json
+import math
+import os
+import pathlib
+import re
+import subprocess
+import tempfile
+import urllib.request
+
+
+API = os.environ["DIRECTOR_RENDER_URL"].rstrip("/")
+TOKEN = os.environ["DIRECTOR_RENDER_TOKEN"]
+FONT = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
+FONT_REG = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
+W, H = 1080, 1920
+
+
+def _director_ai_url(render_url):
+    suffix = "/aob-director-render"
+    base = str(render_url).rstrip("/")
+    if not base.endswith(suffix):
+        raise ValueError("DIRECTOR_RENDER_URL must end with /aob-director-render")
+    return base[:-len(suffix)] + "/aob-ai-director"
+
+
+AI_DIRECTOR_API = _director_ai_url(API)
+
+
+def request(payload, token=TOKEN, endpoint=API):
+    data = json.dumps(payload).encode()
+    req = urllib.request.Request(endpoint, data=data, headers={
+        "Authorization": f"Bearer {token}", "Content-Type": "application/json"
+    })
+    with urllib.request.urlopen(req, timeout=90) as response:
+        return json.loads(response.read().decode())
+
+
+def download(url, target):
+    req = urllib.request.Request(url, headers={"User-Agent": "AOB-Director-Renderer/2.0"})
+    with urllib.request.urlopen(req, timeout=300) as response, open(target, "wb") as out:
+        while True:
+            chunk = response.read(1024 * 1024)
+            if not chunk:
+                break
+            out.write(chunk)
+
+
+def upload(url, path, content_type="video/mp4"):
+    # Stream large files from disk; never load a complete Reel into memory.
+    subprocess.run([
+        "curl", "--fail", "--silent", "--show-error", "--request", "PUT",
+        "--upload-file", path,
+        "--header", f"Content-Type: {content_type}",
+        "--header", "x-upsert: true",
+        url,
+    ], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=600)
+
+
+def probe_duration(path):
+    raw = subprocess.check_output([
+        "ffprobe", "-v", "error", "-show_entries", "format=duration",
+        "-of", "default=noprint_wrappers=1:nokey=1", path
+    ], text=True).strip()
+    return max(0.1, float(raw))
+
+
+def _has_audio_stream(path):
+    raw = subprocess.check_output([
+        "ffprobe", "-v", "error", "-select_streams", "a:0",
+        "-show_entries", "stream=index", "-of", "csv=p=0", path,
+    ], text=True, stderr=subprocess.PIPE).strip()
+    return bool(raw)
+
+
+def verify_render(path, *, expect_audio):
+    """Validate the worker's delivery format and decode the finished edit before upload."""
+    try:
+        metadata = json.loads(subprocess.check_output([
+            "ffprobe", "-v", "error", "-show_entries",
+            "stream=codec_type,codec_name,width,height,duration,nb_frames",
+            "-of", "json", path,
+        ], text=True, stderr=subprocess.PIPE, timeout=60))
+        streams = metadata.get("streams", [])
+        video = next((s for s in streams if s.get("codec_type") == "video"), {})
+        audio = next((s for s in streams if s.get("codec_type") == "audio"), {})
+        if video.get("codec_name") != "h264" or (video.get("width"), video.get("height")) != (W, H):
+            raise ValueError("Expected a vertical 1080 × 1920 H.264 video.")
+        duration = float(video.get("duration", 0))
+        if not math.isfinite(duration) or duration <= 0:
+            raise ValueError("Video duration is unavailable.")
+        if expect_audio and not audio:
+            raise ValueError("The source has audio but the render has no audio track.")
+        if audio and (audio.get("codec_name") != "aac" or not float(audio.get("duration", 0)) > 0):
+            raise ValueError("The audio track is unreadable or empty.")
+        progress = subprocess.check_output([
+            "ffmpeg", "-nostdin", "-v", "error", "-xerror", "-progress", "pipe:1",
+            "-i", path, "-map", "0:v:0", "-map", "0:a:0?", "-fps_mode", "passthrough",
+            "-f", "null", "-",
+        ], text=True, stderr=subprocess.PIPE, timeout=900)
+        counts = re.findall(r"^frame=\s*(\d+)\s*$", progress, re.MULTILINE)
+        frames = int(counts[-1]) if counts else 0
+        declared = str(video.get("nb_frames", ""))
+        if frames < 1 or (declared.isdigit() and frames != int(declared)):
+            raise ValueError("The decoder did not reach every declared video frame.")
+        return frames
+    except (ValueError, subprocess.SubprocessError) as exc:
+        if isinstance(exc, subprocess.CalledProcessError):
+            raise ValueError("Output QC failed: the media decoder rejected the render.") from exc
+        raise ValueError(f"Output QC failed: {exc}") from exc
+
+
+def _write_text(tempdir, name, value):
+    path = os.path.join(tempdir, name)
+    # drawtext reads UTF-8 text files, avoiding filter-graph injection and quote escaping.
+    pathlib.Path(path).write_text(str(value or ""), encoding="utf-8")
+    return path
+
+
+def _drawtext(path, *, font=FONT, size=58, color="white", x="(w-text_w)/2",
+              y="h*0.15", enable="lt(t,3.2)", border=3):
+    return (
+        f"drawtext=fontfile={font}:textfile={path}:reload=0:"
+        f"fontcolor={color}:fontsize={size}:"
+        f"x={x}:y={y}:borderw={border}:bordercolor=black@0.42:"
+        f"enable='{enable}'"
+    )
+
+
+def _style_preset(plan, idx):
+    explicit = str(plan.get("renderFamily") or "").strip().lower()
+    if explicit in {"signature", "impact", "cinematic", "explainer", "raw"}:
+        return explicit
+    name = str(plan.get("styleName") or plan.get("name") or "").lower()
+    style_id = str(plan.get("styleId") or "").lower()
+    if style_id == "raw" or any(x in name for x in ("raw", "documentary", "authentic", "minimal")):
+        return "raw"
+    if style_id == "split" or any(x in name for x in ("split", "explainer", "lesson", "board")):
+        return "explainer"
+    if any(x in name for x in ("cinema", "film", "editorial", "story")):
+        return "cinematic"
+    if any(x in name for x in ("bold", "hype", "viral", "impact", "energetic")):
+        return "impact"
+    return ("signature", "impact", "cinematic")[idx % 3]
+
+
+def _hook_filters(effect, hook_file, idx):
+    """Map the Edit Lab's real HOOKFX IDs to distinct, executable motion treatments."""
+    effect = str(effect or "").lower()
+    hook = _drawtext(hook_file, size=66 if idx == 1 else 58)
+    if effect == "bar":
+        return [
+            "drawbox=x=110:y=270:w=860:h=8:color=0xB89A55@0.95:t=fill:enable='lt(t,3.2)'",
+            hook.replace("y=h*0.15", "y=300"),
+        ]
+    if effect == "behind":
+        return [
+            _drawtext(hook_file, size=150, color="0xB89A55@0.30", y="h*0.28", border=0),
+            _drawtext(hook_file, size=62, color="white", y="h*0.37"),
+        ]
+    if effect == "slam":
+        return [_drawtext(hook_file, size=104, y="h*0.20+abs(sin(t*8))*18", border=5)]
+    if effect == "burst":
+        return [
+            "drawbox=x=0:y=0:w=iw:h=ih:color=white@0.82:t=fill:enable='lt(mod(t,1.15),0.055)'",
+            _drawtext(hook_file, size=76, y="h*0.32", enable="lt(t,2.5)"),
+        ]
+    if effect == "card":
+        return [
+            "drawbox=x=70:y=250:w=940:h=250:color=0x191919@0.86:t=fill:enable='lt(t,3.2)'",
+            _drawtext(hook_file, size=58, y="340"),
+            "drawbox=x=70:y=250:w=940:h=5:color=0xB89A55@0.95:t=fill:enable='lt(t,3.2)'",
+        ]
+    if effect == "replay":
+        return [
+            "drawbox=x=0:y=0:w=iw:h=ih:color=0x191919@0.68:t=fill:enable='lt(t,0.9)'",
+            _drawtext(hook_file, size=78, y="h*0.42", enable="lt(t,0.9)"),
+        ]
+    if effect == "zoom":
+        return [
+            _drawtext(hook_file, size=108, y="h*0.35", enable="lt(t,1.6)"),
+            "drawbox=x=90:y=240:w=900:h=4:color=0xB89A55@0.9:t=fill:enable='lt(t,1.6)'",
+        ]
+    if effect == "split":
+        return [
+            "drawbox=x=0:y=950:w=iw:h=5:color=0xB89A55@0.95:t=fill:enable='lt(t,3.2)'",
+            _drawtext(hook_file, size=56, y="h*0.12"),
+        ]
+    if effect == "count":
+        return [
+            "drawbox=x=70:y=270:w=210:h=210:color=0x6B2438@0.92:t=fill:enable='lt(t,3)'",
+            _drawtext(hook_file, size=52, x="310", y="h*0.17", enable="lt(t,3)"),
+        ]
+    if effect == "typeswap":
+        return [
+            _drawtext(hook_file, size=72, color="0xF3EBDD", y="h*0.22"),
+            "drawbox=x=160:y=465:w=760:h=7:color=0xB89A55@0.95:t=fill:enable='lt(t,3.2)'",
+        ]
+    if effect == "stamp":
+        return [
+            "drawbox=x=120:y=250:w=840:h=250:color=0x6B2438@0.88:t=12:enable='lt(t,2.8)'",
+            _drawtext(hook_file, size=82, color="0xF3EBDD", y="340", enable="lt(t,2.8)"),
+        ]
+    if effect == "doodle":
+        return [
+            "drawbox=x=170:y=490:w=740:h=5:color=0xB89A55@0.95:t=fill:enable='lt(t,3.2)'",
+            _drawtext(hook_file, size=58, y="h*0.19"),
+        ]
+    # "behind the head" and "editor picks" fall back to a clean animated title card.
+    return [
+        "drawbox=x=80:y=250:w=920:h=190:color=0x191919@0.58:t=fill:enable='lt(t,3.2)'",
+        _drawtext(hook_file, size=58, y="310"),
+    ]
+
+
+def _visual_windows(moments):
+    """Director moments -> {visual id: [(start, end), ...]}. Only sane windows are kept."""
+    out = {}
+    for m in moments or []:
+        if not isinstance(m, dict):
+            continue
+        vid = str(m.get("visual") or "").lower()
+        try:
+            a, b = float(m.get("at")), float(m.get("until"))
+        except (TypeError, ValueError):
+            continue
+        if vid and 0 <= a < b and b - a <= 12:
+            out.setdefault(vid, []).append((a, b))
+    return out
+
+
+def _visual_filters(visuals, tempdir, hook_file, idx, moments=None):
+    """Render safe graphic interpretations of the Edit Lab visual IDs.
+
+    These are design overlays, not fabricated screenshots, testimonials, client records,
+    report data, emails, or proof. Visual concepts needing real assets are intentionally
+    represented by neutral labels rather than invented content.
+
+    When the Director supplies timed moments, each visual shows only in its windows
+    (while the matching words are said). Without moments it appears from its default
+    start to the end, as before.
+    """
+    ids = {str(x).lower() for x in (visuals or []) if isinstance(x, (str, int))}
+    windows = _visual_windows(moments)
+
+    def en(group, default):
+        spans = [w for v in sorted(group & ids) for w in windows.get(v, [])]
+        if not spans:
+            return default
+        return "+".join(f"between(t,{a:.2f},{b:.2f})" for a, b in sorted(spans))
+
+    out = []
+    if "step" in ids or "checklist" in ids:
+        e = en({"step", "checklist"}, "gte(t,2)")
+        label = _write_text(tempdir, "visual_step.txt", "STEP 01")
+        out += [
+            f"drawbox=x=65:y=1480:w=310:h=112:color=0x191919@0.82:t=fill:enable='{e}'",
+            _drawtext(label, size=38, color="0xF3EBDD", x="92", y="1515", enable=e),
+        ]
+    if "sticky" in ids or "pinned" in ids:
+        e = en({"sticky", "pinned"}, "gte(t,1.2)")
+        out += [
+            f"drawbox=x=760:y=190:w=245:h=190:color=0xB89A55@0.92:t=fill:enable='{e}'",
+            _drawtext(hook_file, size=24, color="0x191919", x="780", y="260", enable=e, border=0),
+        ]
+    if "statement" in ids or "board" in ids or "equation" in ids:
+        e = en({"statement", "board", "equation"}, "gte(t,2)")
+        out += [
+            f"drawbox=x=55:y=1570:w=970:h=5:color=0xB89A55@0.95:t=fill:enable='{e}'",
+            _drawtext(hook_file, size=46, color="0xF3EBDD", y="1600", enable=e),
+        ]
+    if "scribble" in ids:
+        e = en({"scribble"}, "gte(t,1.5)")
+        out += [
+            f"drawbox=x=145:y=520:w=790:h=7:color=0xB89A55@0.95:t=fill:enable='{e}'",
+            f"drawbox=x=145:y=520:w=7:h=130:color=0xB89A55@0.95:t=fill:enable='{e}'",
+        ]
+    if "chatframe" in ids or "chat" in ids:
+        e = en({"chatframe", "chat"}, "gte(t,2)")
+        out += [
+            f"drawbox=x=48:y=1280:w=380:h=240:color=0x191919@0.78:t=fill:enable='{e}'",
+            f"drawbox=x=48:y=1280:w=380:h=5:color=0xB89A55@0.95:t=fill:enable='{e}'",
+        ]
+    if "commentbar" in ids or "keywordpill" in ids:
+        e = en({"commentbar", "keywordpill"}, "gte(t,2)")
+        label = _write_text(tempdir, "visual_comment.txt", "JOIN THE CONVERSATION")
+        out += [
+            f"drawbox=x=90:y=1660:w=900:h=100:color=0x6B2438@0.92:t=fill:enable='{e}'",
+            _drawtext(label, size=30, color="white", y="1690", enable=e),
+        ]
+    if "phonefan" in ids or "pullback" in ids:
+        e = en({"phonefan", "pullback"}, "gte(t,2)")
+        out += [
+            f"drawbox=x=770:y=650:w=185:h=300:color=0xF3EBDD@0.72:t=8:enable='{e}'",
+            f"drawbox=x=820:y=610:w=185:h=300:color=0xB89A55@0.78:t=8:enable='{e}'",
+        ]
+    if "papercut" in ids:
+        out += [
+            "drawbox=x=0:y=0:w=28:h=ih:color=0xF3EBDD@0.85:t=fill",
+            "drawbox=x=iw-28:y=0:w=28:h=ih:color=0xF3EBDD@0.85:t=fill",
+        ]
+    if "magazine" in ids or "window" in ids or "walkthrough" in ids or "click" in ids:
+        e = en({"magazine", "window", "walkthrough", "click"}, "gte(t,1.5)")
+        label = _write_text(tempdir, "visual_window.txt", "AOB  /  KEY POINT")
+        out += [
+            f"drawbox=x=55:y=220:w=970:h=110:color=0x191919@0.82:t=fill:enable='{e}'",
+            _drawtext(label, size=34, color="0xF3EBDD", y="255", enable=e),
+        ]
+    return out
+
+
+def _caption_filter(plan, tempdir, idx, placement=None):
+    """Burn timed transcript cues using the Director's explicit caption treatment."""
+    cues = plan.get("captionCues")
+    if not isinstance(cues, list) or not cues:
+        return None
+    rows = []
+    description = str(plan.get("captionStyle") or "").strip().lower()
+    for cue in cues[:500]:
+        if not isinstance(cue, dict):
+            continue
+        try:
+            start, end = float(cue.get("start")), float(cue.get("end"))
+        except (TypeError, ValueError):
+            continue
+        text = str(cue.get("text") or "").strip()
+        if not text or start < 0 or end <= start:
+            continue
+        if "uppercase" in description or "all caps" in description:
+            text = text.upper()
+        rows.append((start, end, text[:180]))
+    if not rows:
+        return None
+
+    # Only apply clearly stated visual properties; otherwise retain the safe default.
+    alignment = 8 if any(k in description for k in ("top", "upper third", "headline area")) else (
+        5 if any(k in description for k in ("center", "middle")) else 2
+    )
+    stated_position = any(k in description for k in ("top", "upper third", "headline area", "center", "middle", "bottom"))
+    font_size = 58 if any(k in description for k in ("large", "bold", "impact", "kinetic")) else (
+        40 if any(k in description for k in ("small", "minimal", "subtle")) else (54 if idx == 1 else 46)
+    )
+    bold = -1 if any(k in description for k in ("bold", "heavy", "impact", "kinetic")) else 0
+    italic = -1 if any(k in description for k in ("italic", "editorial")) else 0
+    boxed = any(k in description for k in ("box", "boxed", "block", "pill", "highlight bar"))
+    primary = "&H00FFFFFF"
+    if "gold" in description:
+        primary = "&H00559AB8"
+    elif "burgundy" in description:
+        primary = "&H0038246B"
+    elif "cream" in description:
+        primary = "&H00DDEBF3"
+
+    ass = os.path.join(tempdir, "captions.ass")
+    border_style = 3 if boxed else 1
+    outline = 0 if boxed else 3
+    back = "&H99000000" if boxed else "&H00000000"
+    margin_v = 180 if alignment == 8 else 220
+    # No stated position: use the measured free space that avoids the face and Instagram's buttons.
+    if placement and not stated_position:
+        alignment, margin_v = placement
+    with open(ass, "w", encoding="utf-8") as f:
+        f.write("[Script Info]\nScriptType: v4.00+\nPlayResX: 1080\nPlayResY: 1920\n\n")
+        f.write("[V4+ Styles]\nFormat: Name,Fontname,Fontsize,PrimaryColour,SecondaryColour,OutlineColour,BackColour,Bold,Italic,BorderStyle,Outline,Shadow,Alignment,MarginL,MarginR,MarginV,Encoding\n")
+        f.write(f"Style: Director,DejaVu Sans,{font_size},{primary},&H000000FF,&H00191919,{back},{bold},{italic},{border_style},{outline},1,{alignment},70,70,{margin_v},1\n\n")
+        f.write("[Events]\nFormat: Layer,Start,End,Style,Name,MarginL,MarginR,MarginV,Effect,Text\n")
+        def stamp(value):
+            cs = int((value % 1) * 100)
+            total = int(value)
+            return f"{total // 3600}:{(total % 3600) // 60:02d}:{total % 60:02d}.{cs:02d}"
+        for start, end, line in rows:
+            safe = line.replace("\\", r"\\").replace("{", r"\{").replace("}", r"\}")
+            f.write(f"Dialogue: 0,{stamp(start)},{stamp(end)},Director,,0,0,0,,{safe}\n")
+    return f"subtitles=filename='{ass}':fontsdir='/usr/share/fonts/truetype/dejavu'"
+
+
+def _direction_text(plan):
+    """Combine readable Director guidance for the renderer's supported heuristics."""
+    fields = ("pacing", "motion", "transitions", "why", "cover")
+    parts = [str(plan.get(key) or "") for key in fields]
+    instructions = plan.get("editorInstructions")
+    if isinstance(instructions, list):
+        parts.extend(str(item) for item in instructions[:12] if isinstance(item, str))
+    return " ".join(parts).lower()
+
+def _audio_filters(plan, idx, speed):
+    sound = str(plan.get("sound") or "").lower()
+    filters = [f"atempo={speed}"]
+    # Process the source dialogue only; never synthesize or substitute music.
+    clarity = any(k in sound for k in (
+        "voice clarity", "clean dialogue", "podcast", "studio voice", "warm voice",
+        "voice only", "dry voice", "noise reduction", "noisy room",
+    ))
+    impact = any(k in sound for k in ("punch", "impact", "energetic", "bold"))
+    if clarity:
+        filters += ["highpass=f=75", "lowpass=f=15500"]
+        if any(k in sound for k in ("noise reduction", "noisy room")):
+            # FFmpeg's built-in spectral denoiser; conservative settings avoid aggressive gating.
+            filters += ["afftdn=nf=-25:tn=1"]
+        filters += [
+            "acompressor=threshold=0.10:ratio=2.5:attack=18:release=220:makeup=1.4",
+            "loudnorm=I=-14:TP=-1.5:LRA=11",
+        ]
+    elif impact:
+        filters += [
+            "highpass=f=65",
+            "acompressor=threshold=0.16:ratio=2.0:attack=8:release=140:makeup=1.2",
+            "loudnorm=I=-14:TP=-1.5:LRA=11",
+        ]
+    else:
+        # Gentle output leveling protects quiet dialogue without imposing a strong voice color.
+        filters += ["loudnorm=I=-14:TP=-1.5:LRA=14"]
+    if any(k in sound for k in ("no music", "voice only", "dry voice")):
+        filters += ["anull"]
+    filters += ["alimiter=limit=0.95:attack=5:release=60"]
+    filters += [f"afade=t=in:st=0:d={0.12 if idx == 1 else 0.24}"]
+    return ",".join(filters)
+
+
+def _prepare_automatic_captions(plan, source):
+    """Use source speech when the Director plan has no user-supplied timed cues."""
+    existing = plan.get("captionCues")
+    if isinstance(existing, list) and existing:
+        return
+    if str(plan.get("captionStyle") or "").strip().lower() in ("none", "off", "no captions"):
+        return
+    if os.getenv("DIRECTOR_AUTO_CAPTIONS", "1").strip().lower() in ("0", "false", "no"):
+        return
+    try:
+        from director_transcription import transcribe_caption_cues
+        cues = transcribe_caption_cues(source)
+        if cues:
+            plan["captionCues"] = cues
+            print(f"Generated {len(cues)} timed caption phrases from source speech.")
+        else:
+            print("No speech captions were detected in the source audio.")
+    except ModuleNotFoundError as exc:
+        print(f"Automatic captions unavailable (transcription dependency missing): {exc}")
+    except Exception as exc:
+        # A transcription issue must not destroy a valid visual render.
+        print(f"Automatic caption extraction failed; rendering without generated captions: {str(exc)[:240]}")
+
+
+def render(source, output, job, tempdir):
+    plan = dict(job.get("plan_snapshot") or {})
+    analysis = job.get("_analysis")
+    _prepare_automatic_captions(plan, source)
+    idx = int(job.get("version_index", 0))
+    idx = max(0, min(2, idx))
+    duration = probe_duration(source)
+    hook = str(plan.get("hookWord") or "").strip()[:24]
+    hook_file = _write_text(tempdir, "hook.txt", hook)
+    style = _style_preset(plan, idx)
+    direction = _direction_text(plan)
+
+    # Three intentional visual languages: branded signature, high-energy impact,
+    # and restrained cinematic. Director style names can further select a family.
+    if style == "raw":
+        contrast, saturation, zoom, base_speed = 1.02, 0.96, 1.035, 1.0
+        base = ["drawbox=x=70:y=70:w=940:h=3:color=0xF3EBDD@0.72:t=fill"]
+    elif style == "explainer":
+        contrast, saturation, zoom, base_speed = 1.06, 1.04, 1.07, 1.0
+        base = [
+            "drawbox=x=0:y=0:w=iw:h=230:color=0x191919@0.76:t=fill",
+            "drawbox=x=0:y=225:w=iw:h=5:color=0xB89A55@0.95:t=fill",
+        ]
+    elif style == "cinematic":
+        contrast, saturation, zoom, base_speed = 1.12, 0.82, 1.045, 0.94
+        base = [
+            "drawbox=x=0:y=0:w=iw:h=100:color=black@0.30:t=fill",
+            "drawbox=x=0:y=ih-100:w=iw:h=100:color=black@0.30:t=fill",
+            "drawbox=x=80:y=150:w=920:h=3:color=0xB89A55@0.95:t=fill",
+        ]
+    elif style == "impact":
+        contrast, saturation, zoom, base_speed = 1.16, 1.20, 1.12, 1.06
+        base = [
+            "drawbox=x=0:y=ih-390:w=iw:h=390:color=0x6B2438@0.74:t=fill",
+            "drawbox=x=0:y=ih-398:w=iw:h=8:color=0xB89A55@0.95:t=fill",
+        ]
+    else:
+        contrast, saturation, zoom, base_speed = 1.07, 1.08, 1.075, 1.0
+        base = [
+            "drawbox=x=56:y=155:w=968:h=5:color=0xB89A55@0.92:t=fill",
+            "drawbox=x=56:y=ih-190:w=968:h=2:color=0xF3EBDD@0.55:t=fill",
+        ]
+
+    if plan.get("color") != "grade":
+        contrast, saturation = 1.0, 1.0
+    if any(k in direction for k in ("fast", "quick", "snappy", "rapid", "high energy")):
+        speed = min(1.12, base_speed if base_speed > 1 else 1.06)
+    elif any(k in direction for k in ("slow", "deliberate", "measured", "calm", "cinematic")):
+        speed = 0.94 if idx == 2 else 0.97
+    else:
+        speed = base_speed
+    if duration / speed < 1:
+        speed = 1.0
+
+    crop_x = "(in_w-out_w)/2+sin(t*0.42)*30"
+    crop_y = "(in_h-out_h)/2+cos(t*0.31)*18"
+    if os.getenv("DIRECTOR_SUBJECT_FRAMING", "1").strip().lower() not in ("0", "false", "no"):
+        try:
+            from director_subject_framing import detect_subject_crop
+            subject_crop = detect_subject_crop(source, zoom=zoom)
+            if subject_crop:
+                crop_x, crop_y = subject_crop["x"], subject_crop["y"]
+        except Exception as exc:
+            print(f"Subject-aware crop unavailable; using center framing: {str(exc)[:200]}")
+    vf = [
+        f"scale=trunc(1080*{zoom}/2)*2:trunc(1920*{zoom}/2)*2:force_original_aspect_ratio=increase",
+        f"crop=1080:1920:{crop_x}:{crop_y}",
+        f"eq=contrast={contrast}:saturation={saturation}",
+    ]
+    if "monochrome" in direction or "black and white" in direction:
+        vf.append("hue=s=0")
+    if "grain" in direction or "analog texture" in direction:
+        vf.append("noise=alls=3:allf=t+u")
+    vf.extend(base)
+    effect = str(plan.get("hookFx") or "")
+    if effect.lower() == "behind" and job.get("_behind_source"):
+        effect = ""  # the word is already behind the head in the source copy
+    else:
+        vf.extend(_hook_filters(effect, hook_file, idx))
+    vf.extend(_visual_filters(plan.get("visuals"), tempdir, hook_file, idx, plan.get("moments")))
+    placement = None
+    try:
+        from director_cloud import caption_placement
+        placement = caption_placement(analysis)
+    except Exception:
+        placement = None
+    captions = _caption_filter(plan, tempdir, idx, placement)
+    if captions:
+        vf.append(captions)
+
+    af = _audio_filters(plan, idx, speed)
+    # Detect only actual source-shot boundaries. Crossfades overlap adjacent source
+    # scenes; matching audio crossfades keep spoken words aligned with the picture.
+    transition = str(plan.get("transitions") or "").lower()
+    fade_edges = any(k in transition for k in ("fade", "cinematic", "soft"))
+    scene_graph = None
+    scene_audio_graph = None
+    if os.getenv("DIRECTOR_SCENE_TRANSITIONS", "1").strip().lower() not in ("0", "false", "no"):
+        try:
+            from director_scenes import (
+                build_scene_audio_graph, build_scene_transition_graph,
+                detect_scene_boundaries, transition_name,
+            )
+            cuts = detect_scene_boundaries(source, duration)
+            chosen_transition = transition_name(transition)
+            if cuts and chosen_transition:
+                scene_graph = build_scene_transition_graph(
+                    vf, duration, cuts, speed, chosen_transition, fade_edges=fade_edges
+                )
+                if scene_graph:
+                    if _has_audio_stream(source):
+                        scene_audio_graph = build_scene_audio_graph(
+                            duration, cuts, scene_graph[2], af
+                        )
+                        if not scene_audio_graph:
+                            raise RuntimeError("Could not build synchronized audio transitions")
+                    print(f"Detected {len(cuts)} source scene cut(s); applying {chosen_transition} transitions.")
+            elif cuts:
+                print(f"Detected {len(cuts)} source scene cut(s); Director selected hard cuts.")
+        except Exception as exc:
+            print(f"Scene-aware transition pass unavailable; keeping source cuts: {str(exc)[:240]}")
+            scene_graph = None
+            scene_audio_graph = None
+
+    if scene_graph:
+        filter_graph = scene_graph[0]
+        if scene_audio_graph:
+            filter_graph += ";" + scene_audio_graph
+        video_args = ["-filter_complex", filter_graph, "-map", "[vout]"]
+        if scene_audio_graph:
+            video_args += ["-map", "[aout]"]
+    else:
+        if fade_edges:
+            vf.append("fade=t=in:st=0:d=0.22")
+            vf.append(f"fade=t=out:st={max(0.1, duration - 0.24):.3f}:d=0.22")
+        vf.append(f"setpts=PTS/{speed}")
+        video_args = ["-vf", ",".join(vf), "-af", af, "-map", "0:v:0", "-map", "0:a?"]
+    cmd = ["ffmpeg", "-y", "-i", source, *video_args]
+    cmd += [
+        "-c:v", "libx264", "-preset", "veryfast", "-crf", "21",
+        "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k",
+        "-movflags", "+faststart", "-shortest", output,
+    ]
+    subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=900)
+    if not os.path.exists(output) or os.path.getsize(output) < 10_000:
+        raise RuntimeError("FFmpeg returned without a valid rendered video")
+
+
+def report_stage(job, stage):
+    """Tell the Lab which step this render is on. Progress only: never blocks or fails a render."""
+    try:
+        request({"action": "stage", "jobId": job["id"], "stage": stage}, job["workerToken"])
+    except Exception as exc:
+        print(f"Progress update skipped ({stage}): {str(exc)[:120]}")
+
+
+def main():
+    claimed = request({"action": "claim"})
+    jobs = claimed.get("jobs", [])
+    print(f"Claimed {len(jobs)} Director treatment job(s).")
+    failures = 0
+    audio_refined = set()
+    analyses = {}
+    for job in jobs:
+        jid = job["id"]
+        try:
+            with tempfile.TemporaryDirectory(prefix="aob-director-") as td:
+                source = os.path.join(td, "source.mp4")
+                output = os.path.join(td, "render.mp4")
+                report_stage(job, "analyzing")
+                download(job["source"]["url"], source)
+                video_id = str(job.get("content_video_id") or "")
+                analysis, footage = None, None
+                try:
+                    import director_cloud
+                    if video_id not in analyses:
+                        analyses[video_id] = director_cloud.footage_analysis(source)
+                    analysis, footage = analyses[video_id]
+                except Exception as cloud_exc:
+                    print(f"Cloud additions unavailable: {str(cloud_exc)[:200]}")
+                job["_analysis"] = analysis
+                if video_id and video_id not in audio_refined:
+                    audio_refined.add(video_id)
+                    try:
+                        from director_transcription import transcribe_audio
+                        report_stage(job, "transcribing")
+                        audio = transcribe_audio(source)
+                        report_stage(job, "directing")
+                        refined = request({
+                            "action": "audio-refine",
+                            "jobId": jid,
+                            "transcript": audio.get("transcript", ""),
+                            "signals": {**audio.get("signals", {}), **({"footage": footage} if footage else {})},
+                            "cues": audio.get("cues", []),
+                        }, job["workerToken"], endpoint=AI_DIRECTOR_API)
+                        versions = refined.get("versions", [])
+                        if len(versions) == 3:
+                            for sibling in jobs:
+                                if str(sibling.get("content_video_id") or "") == video_id:
+                                    index = int(sibling.get("version_index", 0))
+                                    if 0 <= index < len(versions):
+                                        sibling["plan_snapshot"] = versions[index]
+                            print(f"Audio-aware Director refinement completed for {video_id}: {len(audio.get('cues', []))} timed caption cues.")
+                    except Exception as audio_exc:
+                        print(f"Audio refinement unavailable for {video_id}; continuing with visual plan: {str(audio_exc)[:240]}")
+                render_source = source
+                hook_word = str((job.get("plan_snapshot") or {}).get("hookWord") or "").strip()[:24]
+                if str((job.get("plan_snapshot") or {}).get("hookFx") or "").lower() == "behind" and analysis:
+                    report_stage(job, "effects")
+                    behind = director_cloud.real_behind(source, hook_word, td, analysis)
+                    if behind:
+                        render_source, job["_behind_source"] = behind, True
+                if analysis:
+                    report_stage(job, "cutting")
+                    render_source = director_cloud.pause_cut(job, render_source, td, analysis)
+                report_stage(job, "rendering")
+                render(render_source, output, job, td)
+                frames = verify_render(output, expect_audio=_has_audio_stream(source))
+                print(f"Verified {frames} decoded frames for job {jid}.")
+                report_stage(job, "uploading")
+                upload(job["output"]["uploadUrl"], output)
+                if analysis:
+                    director_cloud.upload_resolve(job, analysis, source, upload)
+                request({"action": "complete", "jobId": jid, "outputPath": job["output"]["path"]}, job["workerToken"])
+                print(f"Completed treatment {job.get('version_index')} for job {jid}")
+        except Exception as exc:
+            message = str(exc)[:450]
+            try:
+                request({"action": "fail", "jobId": jid, "error": message}, job["workerToken"])
+            except Exception as report_exc:
+                print(f"Could not report failure for {jid}: {report_exc}")
+            print(f"Treatment {jid} failed: {message}")
+            failures += 1
+    if failures:
+        raise RuntimeError(f"{failures} Director treatment(s) failed; failed jobs were returned to the retry queue when attempts remain.")
+
+
+if __name__ == "__main__":
+    import sys
+    if "--loop" in sys.argv or os.getenv("DIRECTOR_WORKER_LOOP") == "1":
+        import director_cloud
+        director_cloud.loop(main, request, upload)
+    else:
+        main()

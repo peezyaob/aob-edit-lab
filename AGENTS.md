@@ -23,7 +23,7 @@ Peezy's AI team and a sync task read and write the same data. If any of these ch
 ## How to work
 - One pull request per change, with a short plain-English list of what changed and a screenshot description of before and after.
 - Keep everything in `index.html` (markup, styles and script in one file). No build step, no frameworks, no npm packages.
-- Don't add GitHub Actions workflows. Netlify makes a preview link for every pull request, and that is the only check needed.
+- Don't add GitHub Actions workflows for the Lab pages. Netlify makes a preview link for every pull request, and that is the only check the pages need. The exception is the Lab backend (see "Lab backend" below): `director-tests.yml` and the backup `director-renderer.yml`.
 - Test the preview link on a phone-sized screen before asking for a merge.
 
 ## Approved AI Director expansion (2026-12-15)
@@ -57,7 +57,7 @@ Peezy chose to rebuild the Lab as a full app (AI Director 4.0, `docs/director-4/
 - The new app starts read-only. Each write path is ported one screen at a time and checked against what the classic page saves.
 - `docs/director-4/tool-registry.json` lists every editing tool and its real status. Nothing that isn't `working` or `approximate` may be shown as ready.
 - Brand for the new app: Barlow Condensed ExtraBold headings and DM Sans body, from the Director 4.0 brief. Same cream, charcoal, burgundy and gold, with brighter burgundy and gold accents where contrast needs it.
-- Still no GitHub Actions in this repo. `npm run typecheck` and `npm run build` run locally before pushing.
+- No GitHub Actions for the Lab pages. `npm run typecheck` and `npm run build` run locally before pushing.
 
 ## Approved Guides and AI clips (2026-12-18)
 Peezy approved two more tabs in Your studio on Dec 18 2026.
@@ -74,3 +74,11 @@ Peezy approved these on Dec 18 2026.
 
 ## Approved delete buttons (2026-12-18)
 Peezy asked for a way to delete Lab items that had no delete. Carousels, inbox messages, vault items and AI clip requests now have a "Delete" button: tap twice, then Undo puts the whole document back for 30 seconds. It deletes only that `lab_docs` document, never files in storage. AI clip requests can't be deleted while `approved` or `making`, so the Higgsfield runner never loses a paid job mid-way.
+
+## Lab backend (moved here from aob-dispute, owner 2026-12-19)
+Everything the Lab runs on now lives in this repo, next to the pages:
+- `supabase/functions/`: `aob-ai-director`, `aob-director-render`, `lab-learn`, `lab-coach`, `lab-notify`, `lab-posts`, `lab-delete`. Same Supabase project and function names as before. See `supabase/README.md` for each function's sign-in setting; deploy with exactly that setting.
+- `supabase/migrations/`: the Lab and Director migrations. The database is shared with the AOB Dispute app (its `content-engine` reads `content_videos` and `director_render_jobs`), so never drop or rename those without checking aob-dispute.
+- `scripts/*director*.py`, `worker/`: the render worker. The DigitalOcean app `aob-render-worker` builds `worker/Dockerfile` from this repo, branch `main`, autodeploy off.
+- GitHub Actions, backend only: `director-tests.yml` runs on pull requests that touch the backend (path filters, cancels older runs, 15-minute cap, no schedule). `director-renderer.yml` is a hand-started emergency backup for the cloud worker (no schedule). Don't add others, or a schedule, without asking.
+- The render leases and the backup workflow's GitHub sign-in are tied to `peezyaob/aob-edit-lab` (`REPOSITORY` in `aob-director-render`, the lease check in `aob-ai-director`). Change both together if the repo is ever renamed.

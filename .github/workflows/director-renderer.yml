@@ -1,0 +1,109 @@
+name: AOB AI Director Renderer
+
+on:
+  # Owner, 2026-12-18: renders moved to the always-on cloud worker (worker/Dockerfile),
+  # which checks the queue every 20 seconds. The schedule is gone, so this workflow uses
+  # no Actions minutes unless started by hand as an emergency backup.
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "Run a read-only health check or render queued footage"
+        required: true
+        type: choice
+        default: preflight
+        options:
+          - preflight
+          - render
+      confirm:
+        description: "For render mode only, type RENDER to process queued AI Director jobs"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: aob-director-renderer
+  cancel-in-progress: false
+
+jobs:
+  preflight:
+    if: ${{ github.event.inputs.mode == 'preflight' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Obtain GitHub OIDC token
+        id: oidc
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const token = await core.getIDToken('aob-director-render');
+            core.setSecret(token);
+            core.setOutput('token', token);
+      - name: Check renderer connectivity without touching jobs
+        env:
+          DIRECTOR_RENDER_URL: https://fdcaugbezpkwortcfeph.supabase.co/functions/v1/aob-director-render
+          DIRECTOR_RENDER_TOKEN: ${{ steps.oidc.outputs.token }}
+        run: |
+          set -euo pipefail
+          response="$(curl --fail --silent --show-error --request POST "$DIRECTOR_RENDER_URL" \
+            --header "Authorization: Bearer $DIRECTOR_RENDER_TOKEN" \
+            --header "Content-Type: application/json" \
+            --data '{"action":"preflight"}')"
+          python3 -c 'import json,sys; d=json.load(sys.stdin); print("Read-only preflight:", json.dumps(d, sort_keys=True)); assert d.get("ok") is True and d.get("readOnly") is True and all(d.get("buckets", {}).values()), "Preflight checks did not pass"' <<< "$response"
+
+  render:
+    if: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.mode == 'render' && github.event.inputs.confirm == 'RENDER' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Obtain GitHub OIDC token
+        id: oidc
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const token = await core.getIDToken('aob-director-render');
+            core.setSecret(token);
+            core.setOutput('token', token);
+      - name: Check queue before installing render dependencies
+        id: queue
+        env:
+          DIRECTOR_RENDER_URL: https://fdcaugbezpkwortcfeph.supabase.co/functions/v1/aob-director-render
+          DIRECTOR_RENDER_TOKEN: ${{ steps.oidc.outputs.token }}
+        run: |
+          set -euo pipefail
+          response="$(curl --fail --silent --show-error --request POST "$DIRECTOR_RENDER_URL" \
+            --header "Authorization: Bearer $DIRECTOR_RENDER_TOKEN" \
+            --header "Content-Type: application/json" \
+            --data '{"action":"preflight"}')"
+          echo "$response" | python3 -c 'import json,os,sys; d=json.load(sys.stdin); assert d.get("ok") is True and d.get("readOnly") is True, "Queue check failed"; print("queued="+str(d["queue"]["queued"]), file=open(os.environ["GITHUB_OUTPUT"], "a"))'
+      - name: Install FFmpeg
+        if: ${{ steps.queue.outputs.queued != '0' }}
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg fonts-dejavu-core
+      - name: Install speech transcription runtime
+        if: ${{ steps.queue.outputs.queued != '0' }}
+        run: |
+          python3 -m venv /tmp/aob-director-venv
+          /tmp/aob-director-venv/bin/pip install --disable-pip-version-check faster-whisper==1.2.1 av==18.1.1 opencv-python-headless==4.11.0.86
+      - name: Render queued Director treatments
+        if: ${{ steps.queue.outputs.queued != '0' }}
+        env:
+          DIRECTOR_RENDER_URL: https://fdcaugbezpkwortcfeph.supabase.co/functions/v1/aob-director-render
+          DIRECTOR_RENDER_TOKEN: ${{ steps.oidc.outputs.token }}
+          DIRECTOR_AUTO_CAPTIONS: "1"
+          DIRECTOR_WHISPER_MODEL: small
+          DIRECTOR_WHISPER_DEVICE: cpu
+          DIRECTOR_WHISPER_COMPUTE_TYPE: int8
+          DIRECTOR_WHISPER_CPU_THREADS: "4"
+          DIRECTOR_SCENE_TRANSITIONS: "1"
+          DIRECTOR_SCENE_THRESHOLD: "0.32"
+          DIRECTOR_SCENE_MIN_GAP: "0.9"
+          DIRECTOR_SCENE_MAX_CUTS: "7"
+          DIRECTOR_SUBJECT_FRAMING: "1"
+        run: |
+          test -n "$DIRECTOR_RENDER_URL"
+          /tmp/aob-director-venv/bin/python scripts/render_director_jobs.py

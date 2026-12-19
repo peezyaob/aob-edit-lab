@@ -1,0 +1,276 @@
+"""Cloud worker additions for the AI Director renderer (owner, 2026-12-18).
+
+- Footage analysis (MediaPipe faces, OpenCV shots, FFmpeg pauses/loudness, Librosa hits) that the
+  Director reads during audio-refine and the renderer uses for caption placement.
+- Real "Behind the head" (MediaPipe cut-out) instead of the high-on-frame approximation.
+- DaVinci Resolve timeline (FCPXML) uploaded once per video.
+- Paid effects runner: only jobs the owner confirmed at a shown price (aob-ai-director fx-confirm).
+- Loop mode: checks the queue every DIRECTOR_POLL_SECONDS instead of a GitHub schedule.
+
+Every piece is optional. If the worker package or a model is missing, the renderer behaves
+exactly as before.
+"""
+from __future__ import annotations
+
+import base64
+import os
+import pathlib
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.request
+
+WORKER_DIR = pathlib.Path(__file__).resolve().parent.parent / "worker"
+if WORKER_DIR.exists() and str(WORKER_DIR) not in sys.path:
+    sys.path.insert(0, str(WORKER_DIR))
+
+
+def _on(name: str, default: str = "1") -> bool:
+    return os.getenv(name, default).strip().lower() not in ("0", "false", "no", "")
+
+
+def footage_analysis(source: str):
+    """(analysis dict, Director signal dict) or (None, None) when unavailable."""
+    if not _on("DIRECTOR_ANALYSIS"):
+        return None, None
+    try:
+        from aob_worker.analyze import analyze
+        a = analyze(source)
+    except Exception as exc:  # analysis must never block a render
+        print(f"Footage analysis unavailable: {str(exc)[:200]}")
+        return None, None
+    face = (a.get("face") or {}).get("median") or {}
+    audio = a.get("audio") or {}
+    signals = {
+        "captionBand": (a.get("captionZone") or {}).get("band"),
+        "faceCoverage": face.get("coverage"),
+        "faceCenterX": face.get("centerX"),
+        "faceCenterY": face.get("centerY"),
+        "shotChanges": len(a.get("shots") or []),
+        "pauseSecondsCuttable": (a.get("hints") or {}).get("secondsCut"),
+        "emphasisHits": (a.get("hints") or {}).get("zoomAt") or [],
+        "bpm": audio.get("bpm"),
+        "lufs": (a.get("loudness") or {}).get("lufs"),
+        "behindHeadPossible": bool((a.get("hints") or {}).get("behindHeadPossible")),
+    }
+    print(f"Footage analysis: face {signals['faceCoverage']}, captions {signals['captionBand']}, "
+          f"{len(signals['emphasisHits'])} hits, {signals['shotChanges']} shot changes.")
+    return a, signals
+
+
+def caption_placement(analysis):
+    """(ASS alignment, MarginV on a 1920-high frame) from the measured caption zone, or None.
+
+    Captions stay in the lower part of the frame (the top belongs to the hook text) but are lifted
+    above Instagram's bottom buttons. Only when the face sits so low that it would be covered do
+    they move to the top.
+    """
+    zone = (analysis or {}).get("captionZone") or {}
+    face = ((analysis or {}).get("face") or {}).get("median") or {}
+    if not zone:
+        return None
+    low_face = face and (face.get("y", 0) + face.get("h", 0)) > 0.74
+    if low_face and zone.get("band") == "above-face":
+        return 8, int(1920 * float(zone.get("yTop", 0.11))) + 260  # under the hook area
+    if zone.get("band") in ("below-face", "lower-third", "lower-middle"):
+        return 2, int(1920 * (1 - float(zone.get("yBottom", 0.78))))
+    return 2, int(1920 * (1 - 0.78))  # just above Instagram's bottom buttons
+
+
+# ---- Pause removal (Phase C, owner 2026-12-19) ----
+KEEP_PAUSES_WORDS = ("authentic pause", "keep pause", "natural pause", "retain pause", "keep the pauses")
+
+
+def _keep_pauses(plan: dict) -> bool:
+    """Raw treatments and plans that ask to keep pauses are never tightened."""
+    if str(plan.get("renderFamily") or "").lower() == "raw":
+        return True
+    text = " ".join(str(plan.get(k) or "") for k in ("pacing", "transitions", "sound")).lower()
+    text += " " + " ".join(str(x) for x in (plan.get("editorInstructions") or [])).lower()
+    return any(w in text for w in KEEP_PAUSES_WORDS)
+
+
+def remap_time(t: float, keep: list) -> float:
+    """Where time t of the original clip lands after the cuts (a cut moment snaps to the next kept part)."""
+    out = 0.0
+    for a, b in keep:
+        if t < a:
+            return round(out, 3)
+        if t <= b:
+            return round(out + (t - a), 3)
+        out += b - a
+    return round(out, 3)
+
+
+def _remap_plan(plan: dict, keep: list) -> dict:
+    plan = dict(plan)
+    cues = []
+    for c in plan.get("captionCues") or []:
+        try:
+            a, b = remap_time(float(c["start"]), keep), remap_time(float(c["end"]), keep)
+        except (KeyError, TypeError, ValueError):
+            continue
+        if b - a >= 0.08:  # a line spoken entirely inside a cut pause would be empty; drop it
+            cues.append({**c, "start": a, "end": b})
+    if plan.get("captionCues") is not None:
+        plan["captionCues"] = cues
+    moments = []
+    for m in plan.get("moments") or []:
+        try:
+            a, b = remap_time(float(m["at"]), keep), remap_time(float(m["until"]), keep)
+        except (KeyError, TypeError, ValueError):
+            continue
+        if b - a >= 1.0:
+            moments.append({**m, "at": a, "until": b})
+    if plan.get("moments") is not None:
+        plan["moments"] = moments
+    return plan
+
+
+def pause_cut(job: dict, render_source: str, tempdir: str, analysis) -> str:
+    """Cut long pauses from this treatment's source and re-time its captions and visual moments.
+
+    Returns the source to render (the tightened copy, or the original when nothing should be cut).
+    Never raises: any problem leaves the render exactly as before.
+    """
+    if not _on("DIRECTOR_PAUSE_CUTS") or not analysis:
+        return render_source
+    plan = job.get("plan_snapshot") or {}
+    keep = [[float(a), float(b)] for a, b in (analysis.get("keep") or []) if float(b) > float(a)]
+    cut = float((analysis.get("hints") or {}).get("secondsCut") or 0)
+    if _keep_pauses(plan) or len(keep) < 2 or len(keep) > 80 or cut < 0.5:
+        return render_source
+    try:
+        # Trim each kept part and join them: the same result on every FFmpeg version.
+        has_audio = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "a", "-show_entries", "stream=index",
+                                    "-of", "csv=p=0", render_source], capture_output=True, text=True).stdout.strip() != ""
+        parts, joins = [], ""
+        for i, (a, b) in enumerate(keep):
+            parts.append(f"[0:v]trim=start={a:.3f}:end={b:.3f},setpts=PTS-STARTPTS[v{i}]")
+            if has_audio:
+                parts.append(f"[0:a]atrim=start={a:.3f}:end={b:.3f},asetpts=PTS-STARTPTS[a{i}]")
+            joins += f"[v{i}][a{i}]" if has_audio else f"[v{i}]"
+        graph = ";".join(parts) + f";{joins}concat=n={len(keep)}:v=1:a={1 if has_audio else 0}[v]" + ("[a]" if has_audio else "")
+        out = os.path.join(tempdir, "tightened.mp4")
+        cmd = ["ffmpeg", "-y", "-v", "error", "-i", render_source, "-filter_complex", graph, "-map", "[v]"]
+        if has_audio:
+            cmd += ["-map", "[a]", "-c:a", "aac", "-b:a", "192k"]
+        cmd += ["-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-movflags", "+faststart", out]
+        subprocess.run(cmd, check=True, timeout=600, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+        if not os.path.exists(out) or os.path.getsize(out) < 10_000:
+            raise RuntimeError("tightened copy is empty")
+    except Exception as exc:
+        print(f"Pause removal skipped: {str(exc)[:200]}")
+        return render_source
+    job["plan_snapshot"] = _remap_plan(plan, keep)
+    print(f"Pause removal: cut {cut:.1f}s of dead air across {len(keep) - 1} gap(s).")
+    return out
+
+
+def real_behind(source: str, hook: str, tempdir: str, analysis) -> str | None:
+    """Source copy with the hook word truly behind the head, or None to keep the old effect."""
+    if not hook or not _on("DIRECTOR_REAL_BEHIND"):
+        return None
+    if not ((analysis or {}).get("hints") or {}).get("behindHeadPossible"):
+        return None
+    try:
+        from aob_worker.behind import behind_the_head
+        out = os.path.join(tempdir, "source_behind.mp4")
+        behind_the_head(source, hook, out, start=0.2, end=3.2)
+        return out if os.path.getsize(out) > 10_000 else None
+    except Exception as exc:
+        print(f"Real behind-the-head unavailable; using the standard effect: {str(exc)[:200]}")
+        return None
+
+
+def upload_resolve(job: dict, analysis, source: str, upload_fn) -> None:
+    resolve = (job.get("output") or {}).get("resolve")
+    if not resolve or not analysis:
+        return
+    try:
+        from aob_worker.resolve_export import write_fcpxml
+        ext = pathlib.Path(source).suffix or ".mp4"
+        out = os.path.join(os.path.dirname(source), "resolve.fcpxml")
+        hook = str((job.get("plan_snapshot") or {}).get("hookWord") or "") or None
+        write_fcpxml(analysis, source, out, hook=hook, media_uri=f"file:///AOB/aob-source{ext}",
+                     title=str((job.get("source") or {}).get("title") or "AOB Reel")[:80])
+        upload_fn(resolve["uploadUrl"], out, "application/xml")
+        print("DaVinci Resolve timeline uploaded.")
+    except Exception as exc:
+        print(f"Resolve timeline skipped: {str(exc)[:200]}")
+
+
+def _segment_data_uri(source_url: str, start: float, seconds: int, tempdir: str) -> str:
+    """Cut exactly the paid seconds at 720p so the provider bills only what was quoted."""
+    out = os.path.join(tempdir, "fx_in.mp4")
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-ss", str(start), "-t", str(seconds), "-i", source_url,
+                    "-vf", "scale=720:1280:force_original_aspect_ratio=increase,crop=720:1280",
+                    "-c:v", "libx264", "-preset", "veryfast", "-crf", "26", "-an", out], check=True, timeout=300)
+    data = pathlib.Path(out).read_bytes()
+    if len(data) > 14 * 1024 * 1024:
+        raise RuntimeError("Clip piece is too large to send; pick fewer seconds.")
+    return "data:video/mp4;base64," + base64.b64encode(data).decode()
+
+
+def _still_data_uri(source_url: str, start: float, tempdir: str) -> str:
+    out = os.path.join(tempdir, "fx_still.jpg")
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-ss", str(start), "-i", source_url, "-frames:v", "1",
+                    "-q:v", "3", out], check=True, timeout=120)
+    return "data:image/jpeg;base64," + base64.b64encode(pathlib.Path(out).read_bytes()).decode()
+
+
+def run_fx_batch(request_fn, upload_fn) -> int:
+    """Run confirmed paid effects. Never retries a paid call on its own."""
+    claimed = request_fn({"action": "fx-claim"})
+    jobs = claimed.get("jobs", [])
+    for job in jobs:
+        jid, token = job["id"], job["workerToken"]
+        charged = False
+        try:
+            from aob_worker.paid_fx import execute_confirmed
+            with tempfile.TemporaryDirectory(prefix="aob-fx-") as td:
+                start = float(job.get("start_seconds") or 0)
+                if job["provider"] == "runway" and job["model"] == "aleph2":
+                    src = _segment_data_uri(job["source"]["url"], start, int(job["seconds"]), td)
+                elif job["provider"] == "runway":
+                    src = None  # text to video: no input clip
+                else:
+                    src = _still_data_uri(job["source"]["url"], start, td)
+                charged = True  # from here a provider may bill even if a later step fails
+                url, task = execute_confirmed(job, src)
+                out = os.path.join(td, "fx_out.mp4")
+                with urllib.request.urlopen(url, timeout=300) as r, open(out, "wb") as f:
+                    f.write(r.read())
+                upload_fn(job["output"]["uploadUrl"], out)
+                request_fn({"action": "fx-complete", "jobId": jid, "outputPath": job["output"]["path"],
+                            "providerTask": task}, token)
+                print(f"Paid effect {jid} done ({job['provider']} {job['model']}, ${job['quote_usd']}).")
+        except Exception as exc:
+            if type(exc).__name__ == "Blocked":
+                charged = False  # stopped before any provider call
+            print(f"Paid effect {jid} failed: {str(exc)[:300]}")
+            try:
+                request_fn({"action": "fx-fail", "jobId": jid, "error": str(exc)[:450], "charged": charged}, token)
+            except Exception as report_exc:
+                print(f"Could not report effect failure: {report_exc}")
+    return len(jobs)
+
+
+def loop(render_batch, request_fn, upload_fn) -> None:
+    """Always-on cloud worker: check the queue, work, wait, repeat."""
+    poll = max(10, int(os.getenv("DIRECTOR_POLL_SECONDS", "20")))
+    print(f"AOB render worker running; checking the queue every {poll}s.")
+    while True:
+        try:
+            q = request_fn({"action": "preflight"}).get("queue", {})
+            if int(q.get("queued", 0)) > 0:
+                try:
+                    render_batch()
+                except Exception as exc:
+                    print(f"Render batch finished with errors: {str(exc)[:300]}")
+            if int(q.get("fxConfirmed", 0)) > 0:
+                run_fx_batch(request_fn, upload_fn)
+        except Exception as exc:
+            print(f"Queue check failed; retrying: {str(exc)[:200]}")
+        time.sleep(poll)
