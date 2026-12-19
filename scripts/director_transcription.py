@@ -10,6 +10,20 @@ _MODEL_CACHE = {}
 _TRANSCRIPT_CACHE = {}
 
 
+def isolate_steps():
+    """Cloud worker (owner, 2026-12-19): run heavy steps in their own process so each one
+    returns its memory when it finishes, and an out-of-memory kill ends that step, not the worker."""
+    return os.getenv("DIRECTOR_ISOLATE_STEPS", "0").strip().lower() in ("1", "true", "yes")
+
+
+def run_isolated(fn, *args):
+    """Call fn(*args) in a fresh child process and return its result. Raises if the child dies."""
+    import multiprocessing
+    from concurrent.futures import ProcessPoolExecutor
+    with ProcessPoolExecutor(max_workers=1, mp_context=multiprocessing.get_context("spawn")) as pool:
+        return pool.submit(fn, *args).result()
+
+
 def group_word_timestamps(words, *, max_words=5, max_chars=34, max_duration=2.2, max_gap=0.42):
     """Group accurate word timestamps into short readable caption phrases."""
     cues = []
@@ -178,10 +192,16 @@ def transcribe_audio(media_path):
         for chunk in iter(lambda: media.read(1024 * 1024), b""):
             digest.update(chunk)
     key = digest.hexdigest()
-    if key in _TRANSCRIPT_CACHE:
-        cached = _TRANSCRIPT_CACHE[key]
-        return {**cached, "cues": list(cached["cues"])}
+    if key not in _TRANSCRIPT_CACHE:
+        if isolate_steps():
+            _TRANSCRIPT_CACHE[key] = run_isolated(_transcribe_uncached, media_path)
+        else:
+            _TRANSCRIPT_CACHE[key] = _transcribe_uncached(media_path)
+    cached = _TRANSCRIPT_CACHE[key]
+    return {**cached, "cues": list(cached["cues"])}
 
+
+def _transcribe_uncached(media_path):
     soundscape = analyze_soundscape(media_path)
     model = _model()
     language = os.getenv("DIRECTOR_WHISPER_LANGUAGE", "").strip() or None
@@ -216,9 +236,7 @@ def transcribe_audio(media_path):
         "energyProfile": soundscape.get("energyProfile", ""),
         "notes": soundscape.get("notes", "") + " Speech timing estimated from Whisper word timestamps; no specific instrument, genre, or sound effect is inferred.",
     }
-    result = {"transcript": transcript[:12000], "language": signals["language"], "signals": signals, "cues": cues}
-    _TRANSCRIPT_CACHE[key] = result
-    return {**result, "cues": list(cues)}
+    return {"transcript": transcript[:12000], "language": signals["language"], "signals": signals, "cues": cues}
 
 
 def transcribe_caption_cues(media_path):

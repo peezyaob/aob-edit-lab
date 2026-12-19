@@ -30,13 +30,18 @@ def _on(name: str, default: str = "1") -> bool:
     return os.getenv(name, default).strip().lower() not in ("0", "false", "no", "")
 
 
+def _analyze(source: str):
+    from aob_worker.analyze import analyze
+    return analyze(source)
+
+
 def footage_analysis(source: str):
     """(analysis dict, Director signal dict) or (None, None) when unavailable."""
     if not _on("DIRECTOR_ANALYSIS"):
         return None, None
     try:
-        from aob_worker.analyze import analyze
-        a = analyze(source)
+        from director_transcription import isolate_steps, run_isolated
+        a = run_isolated(_analyze, source) if isolate_steps() else _analyze(source)
     except Exception as exc:  # analysis must never block a render
         print(f"Footage analysis unavailable: {str(exc)[:200]}")
         return None, None
