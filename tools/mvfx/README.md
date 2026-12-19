@@ -11,3 +11,7 @@ Needs: ffmpeg, `pip install librosa opencv-python-headless numpy`. Rules and min
 ## Level 2: graphics pass
 `python3 gfx.py VIDEO beats.json OUT.mp4 --seg selfie_segmenter.tflite [--skip-until SEC] [--insert still.png@SEC]`
 Cuts the artist out of every frame (MediaPipe selfie segmenter, download: storage.googleapis.com/mediapipe-models/image_segmenter/selfie_segmenter/float16/latest/selfie_segmenter.tflite) and changes the look every 4 bars: halftone cutout with outline glow, huge word scrolling behind him, color echo trails, black and white with light leaks, three stacked panels, plus a freeze-frame cutout on a gold burst every 8 bars and a glitch into every section. `--insert` drops a still (such as a Higgsfield Angles shot) in for 2 beats. Needs `pip install mediapipe`.
+
+## Cinematic finish (Peezy's pick, Dec 19)
+`python3 cine.py VIDEO beats.json OUT.mp4 [--skip-until SEC] [--insert still.png@SEC] [--lyrics lyrics.json]`
+Styled after EBK Young Joc "Need Love" (dir. Ordinary Visions): crushed blacks, warm amber and cold night palettes flipping every 8 bars with a white flash, bloom and star glints on jewelry on the big hits, gold dust in the warm sections, cinema bars, zoom pushes into cuts and every other bar. Lyrics (only from Peezy's own words, timed to his voice) sit above the bottom bar, the word being said turns gold. No cutouts.
