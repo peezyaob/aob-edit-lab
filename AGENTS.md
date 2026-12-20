@@ -99,3 +99,8 @@ Peezy asked for a simpler Studio: upload, let the AI edit, then revise easily. B
 - "Change something" calls action `revise`: the Director revises that one treatment (same style, effects only from the saved catalog), keeps the last 5 changes in `versions[i].revisions`, and re-queues only that render. Quick taps are guaranteed in `supabase/functions/aob-ai-director/revise.ts`.
 - "Liked" taps send `liked_style` feedback through the existing `feedback` action.
 - The second look runs once per video; a re-render reuses the saved plan so a revision is not undone.
+
+## Approved upload in the Studio (2026-12-19)
+Peezy asked to move the old Lab into the Studio, starting with upload. `app/src/lib/upload.ts` is a line-by-line port of the classic upload: the same RPCs (`lab_new_upload` / `lab_finish_upload`, `lab_new_upload_parts` / `lab_finish_upload_parts`), the same resumable upload settings and storage paths, the same card reuse (the script's waiting card, or a dropped card with the same title), and the same `videos` fields written the same way (`code`, `sentAt`, `upload`, `directorStatus`, `directorPlan`, `suggest`, `layout`, `color`, `hookFx`, `visuals`, `songTitle`, `lyrics`).
+- The Director catalog (hook effects, visuals, base styles) is read from the classic `index.html` at build time (`scripts/lab-catalog.mjs`), so both pages always send the same list. Edit the lists in `index.html` only.
+- The review screen's "Try the AI Director again" follows the classic retry rule (failed, never started, or stuck for 3 minutes) and re-reads the saved upload; it never uploads again.

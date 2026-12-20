@@ -100,3 +100,14 @@ input{min-height:48px;border-radius:12px;border:1px solid #3a3a3a;background:var
 .liked{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:12px}
 .more{margin-top:18px;border-top:1px solid #2c2c2c} .more>summary{min-height:48px;display:flex;align-items:center;cursor:pointer;color:var(--gold);font-weight:600}
 .facts{display:grid;gap:8px;margin:0} .facts dt{color:#bdb3a3;font-size:.85rem} .facts dd{margin:0}
+/* Upload in the Studio (owner, 2026-12-19) */
+.upload form{display:flex;flex-direction:column;gap:12px;margin-top:8px}
+.upload .field{display:flex;flex-direction:column;gap:6px;font-weight:600}
+.upload select,.upload textarea{min-height:48px;border-radius:12px;border:1px solid #3a3a3a;background:var(--char);color:var(--cream);padding:10px 12px;font:16px var(--body)}
+.upload textarea{resize:vertical}
+.pickbox{position:relative;display:block}
+.pickbox input{position:absolute;inset:0;opacity:0;width:100%;height:100%;cursor:pointer}
+.pickbox .btn{pointer-events:none;background:transparent;border:1px dashed var(--gold-d);color:var(--gold);min-height:72px;margin:0}
+.song{display:flex;flex-direction:column;gap:12px}
+.upload .say{margin-top:12px}
+.upload .field .meta{font-weight:400}

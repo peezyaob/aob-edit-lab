@@ -5,6 +5,8 @@ import {
 } from "../lib/labDocs";
 import { tool, isReady } from "../lib/registry";
 import { statusOf } from "./Projects";
+import { retryDirector } from "../lib/upload";
+import { loadVideos } from "../lib/labDocs";
 import { CutNotes } from "./CutNotes";
 import { ProjectDebrief } from "./ProjectDebrief";
 import { TranscriptReview } from "./TranscriptReview";
@@ -80,6 +82,23 @@ function ProjectDetail({ video: initial, onBack }: { video: Video; onBack: () =>
     setAsks(list => list.includes(id) ? list.filter(x => x !== id) : [...list.filter(x => x !== tap?.not), id]);
   }
 
+  // Same rule as the classic retry box: failed, never started, or stuck "analyzing" for 3+ minutes.
+  const startedAt = Date.parse(video.updatedAt || "");
+  const stuck = video.directorStatus === "analyzing" && (!isFinite(startedAt) || Date.now() - startedAt >= 180000);
+  const canRetry = working === "retry" || (!working && video.source !== "personal" && !!video.upload?.done &&
+    (video.directorStatus === "needs_retry" || stuck || !video.directorStatus || (!video.directorPlan && video.directorStatus === "ready")));
+  const [retrySay, setRetrySay] = useState("");
+  async function retry() {
+    setWorking("retry"); setRetrySay("");
+    try {
+      await retryDirector(video.id, setRetrySay);
+      const fresh = (await loadVideos()).find(x => x.id === video.id);
+      if (fresh) setVideo(fresh);
+      setRefresh(n => n + 1);
+    } catch (e) { setRetrySay(e instanceof Error ? e.message : "That didn't work. Try again."); }
+    setWorking("");
+  }
+
   async function useThisCut() {
     if (!uploadId || !t) return;
     setWorking("choose"); setSay("");
@@ -130,6 +149,10 @@ function ProjectDetail({ video: initial, onBack }: { video: Video; onBack: () =>
         <span className={`state ${s.tone}`}>{s.label}</span>
       </div>
       {video.directorError ? <p className="warn">{video.directorError}</p> : null}
+      {canRetry && <div className="say">
+        <p>{retrySay || (video.directorStatus === "needs_retry" ? "Your clip is saved. The AI Director needs another pass." : video.directorStatus === "analyzing" ? "The AI Director stopped before it finished. Your clip is saved." : "The AI Director hasn't looked at this clip yet.")}</p>
+        <button className="btn primary wide" disabled={working === "retry"} onClick={() => void retry()}>{working === "retry" ? "Working… keep this screen open" : "Try the AI Director again"}</button>
+      </div>}
 
       {!versions.length ? <p className="meta">{video.upload?.done ? "The AI Director hasn't planned this video yet." : "Upload the footage and the AI Director edits it for you."}</p> : <>
         <div className="stage-player" aria-live="polite">
