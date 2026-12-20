@@ -34,10 +34,10 @@ def analyze(path: str | Path, out_dir: str | Path | None = None) -> dict:
     info = media.probe(path)
     result: dict = {"source": Path(path).name, "video": info, "tools": {}}
 
-    result["shots"] = vision.shot_changes(path)
+    # One decode of the picture for both (owner, 2026-12-19); it used to be decoded twice.
+    result["shots"], face = vision.scan(path)
     result["tools"]["shots"] = "opencv"
 
-    face = vision.face_track(path)
     result["face"] = {"engine": face["engine"], "median": face["median"], "samples": face["samples"]}
     result["tools"]["face"] = face["engine"]
     result["captionZone"] = vision.caption_zone(face["median"])

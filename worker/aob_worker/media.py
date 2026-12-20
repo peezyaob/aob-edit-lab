@@ -44,7 +44,7 @@ def extract_wav(path: str | Path, out: str | Path, sr: int = 22050) -> Path:
 
 def silences(path: str | Path, noise_db: float = -35.0, min_len: float = 0.35) -> list[tuple[float, float]]:
     """Quiet stretches (start, end) found by FFmpeg silencedetect."""
-    err = run(["ffmpeg", "-v", "info", "-i", str(path), "-af", f"silencedetect=noise={noise_db}dB:d={min_len}",
+    err = run(["ffmpeg", "-v", "info", "-i", str(path), "-vn", "-af", f"silencedetect=noise={noise_db}dB:d={min_len}",
                "-f", "null", "-"], check=False).stderr
     starts = [float(x) for x in re.findall(r"silence_start: (-?[\d.]+)", err)]
     ends = [float(x) for x in re.findall(r"silence_end: ([\d.]+)", err)]
@@ -57,7 +57,7 @@ def silences(path: str | Path, noise_db: float = -35.0, min_len: float = 0.35) -
 
 def loudness(path: str | Path) -> dict | None:
     """Integrated loudness (LUFS) and true peak, measured, not changed."""
-    err = run(["ffmpeg", "-v", "info", "-i", str(path), "-af", "loudnorm=print_format=json", "-f", "null", "-"],
+    err = run(["ffmpeg", "-v", "info", "-i", str(path), "-vn", "-af", "loudnorm=print_format=json", "-f", "null", "-"],
               check=False).stderr
     m = re.search(r"\{[^{}]*\"input_i\"[^{}]*\}", err, re.S)
     if not m:

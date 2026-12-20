@@ -4,6 +4,7 @@ Both read a downscaled sample of frames, so a 60-second phone clip takes seconds
 """
 from __future__ import annotations
 
+import subprocess
 from pathlib import Path
 
 import cv2
@@ -13,6 +14,52 @@ MODELS = Path(__file__).resolve().parent.parent / "models"
 
 
 def _frames(path: str, every_s: float, max_w: int):
+    """Small frames every `every_s` seconds, decoded once by FFmpeg (owner, 2026-12-19).
+
+    FFmpeg decodes with all cores, resizes and drops the frames we don't need before they reach
+    Python. Falls back to OpenCV if FFmpeg can't read the clip.
+    """
+    produced = False
+    try:
+        for item in _frames_ffmpeg(path, every_s, max_w):
+            produced = True
+            yield item
+    except (OSError, ValueError, subprocess.SubprocessError):
+        if produced:
+            raise
+    if not produced:
+        yield from _frames_cv(path, every_s, max_w)
+
+
+def _frames_ffmpeg(path: str, every_s: float, max_w: int):
+    from .media import probe
+    info = probe(path)
+    W, H = info["width"], info["height"]
+    if W <= 0 or H <= 0:
+        raise ValueError("no picture size")
+    ow = min(max_w, W) // 2 * 2
+    oh = max(2, round(H * ow / W / 2) * 2)
+    proc = subprocess.Popen([
+        "ffmpeg", "-v", "error", "-nostdin", "-i", path, "-an", "-sn",
+        "-vf", f"fps={1 / every_s:.6f},scale={ow}:{oh}:flags=area",
+        "-pix_fmt", "bgr24", "-f", "rawvideo", "-",
+    ], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    size = ow * oh * 3
+    k = 0
+    try:
+        while True:
+            buf = proc.stdout.read(size)
+            if len(buf) < size:
+                break
+            yield k * every_s, np.frombuffer(buf, np.uint8).reshape(oh, ow, 3)
+            k += 1
+    finally:
+        proc.stdout.close()
+        proc.kill()
+        proc.wait()
+
+
+def _frames_cv(path: str, every_s: float, max_w: int):
     cap = cv2.VideoCapture(path)
     fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
     step = max(1, round(fps * every_s))
@@ -37,14 +84,33 @@ def shot_changes(path: str, every_s: float = 1 / 6, threshold: float = 0.45) -> 
     """Times where the picture jumps (a cut or a new angle). Histogram distance on HSV."""
     cuts, prev = [], None
     for t, f in _frames(path, every_s, 160):
-        hsv = cv2.cvtColor(f, cv2.COLOR_BGR2HSV)
-        hist = cv2.calcHist([hsv], [0, 1], None, [32, 32], [0, 180, 0, 256])
-        cv2.normalize(hist, hist)
-        if prev is not None and cv2.compareHist(prev, hist, cv2.HISTCMP_BHATTACHARYYA) > threshold:
-            if not cuts or t - cuts[-1] > 0.5:
-                cuts.append(round(t, 2))
-        prev = hist
+        prev, jumped = _shot_cut(prev, f, threshold)
+        if jumped and (not cuts or t - cuts[-1] > 0.5):
+            cuts.append(round(t, 2))
     return cuts
+
+
+def _shot_cut(prev, frame, threshold):
+    hsv = cv2.cvtColor(frame, cv2.COLOR_BGR2HSV)
+    hist = cv2.calcHist([hsv], [0, 1], None, [32, 32], [0, 180, 0, 256])
+    cv2.normalize(hist, hist)
+    jumped = prev is not None and cv2.compareHist(prev, hist, cv2.HISTCMP_BHATTACHARYYA) > threshold
+    return hist, jumped
+
+
+def scan(path: str, every_s: float = 1 / 6, threshold: float = 0.45) -> tuple[list[float], dict]:
+    """Shot changes and the face track from ONE decode of the clip (what analyze() uses)."""
+    engine, find = _face_detector()
+    cuts, prev, samples = [], None, []
+    for t, f in _frames(path, every_s, 480):
+        small = cv2.resize(f, (160, max(2, round(f.shape[0] * 160 / f.shape[1]))), interpolation=cv2.INTER_AREA)
+        prev, jumped = _shot_cut(prev, small, threshold)
+        if jumped and (not cuts or t - cuts[-1] > 0.5):
+            cuts.append(round(t, 2))
+        samples.append(_face_sample(t, f, find))
+    if hasattr(find, "close"):
+        find.close()
+    return cuts, {"engine": engine, "samples": samples, "median": _face_summary(samples)}
 
 
 def _face_detector():
@@ -80,27 +146,31 @@ def _face_detector():
 def face_track(path: str, every_s: float = 0.2) -> dict:
     """Largest face per sample, as 0-1 fractions of the frame (x, y = top-left)."""
     engine, find = _face_detector()
-    samples = []
-    for t, f in _frames(path, every_s, 480):
-        H, W = f.shape[:2]
-        boxes = find(f)
-        if boxes:
-            x, y, w, h, s = max(boxes, key=lambda b: b[2] * b[3])
-            samples.append({"t": round(t, 2), "x": round(x / W, 3), "y": round(y / H, 3),
-                            "w": round(w / W, 3), "h": round(h / H, 3), "score": round(float(s), 2)})
-        else:
-            samples.append({"t": round(t, 2), "x": None})
+    samples = [_face_sample(t, f, find) for t, f in _frames(path, every_s, 480)]
     if hasattr(find, "close"):
         find.close()
+    return {"engine": engine, "samples": samples, "median": _face_summary(samples)}
+
+
+def _face_sample(t, f, find):
+    H, W = f.shape[:2]
+    boxes = find(f)
+    if not boxes:
+        return {"t": round(t, 2), "x": None}
+    x, y, w, h, s = max(boxes, key=lambda b: b[2] * b[3])
+    return {"t": round(t, 2), "x": round(x / W, 3), "y": round(y / H, 3),
+            "w": round(w / W, 3), "h": round(h / H, 3), "score": round(float(s), 2)}
+
+
+def _face_summary(samples):
     seen = [s for s in samples if s["x"] is not None]
-    summary = None
-    if seen:
-        a = np.array([[s["x"], s["y"], s["w"], s["h"]] for s in seen])
-        mx, my, mw, mh = np.median(a, axis=0)
-        summary = {"x": round(float(mx), 3), "y": round(float(my), 3), "w": round(float(mw), 3),
-                   "h": round(float(mh), 3), "centerX": round(float(mx + mw / 2), 3),
-                   "centerY": round(float(my + mh / 2), 3), "coverage": round(len(seen) / len(samples), 2)}
-    return {"engine": engine, "samples": samples, "median": summary}
+    if not seen:
+        return None
+    a = np.array([[s["x"], s["y"], s["w"], s["h"]] for s in seen])
+    mx, my, mw, mh = np.median(a, axis=0)
+    return {"x": round(float(mx), 3), "y": round(float(my), 3), "w": round(float(mw), 3),
+            "h": round(float(mh), 3), "centerX": round(float(mx + mw / 2), 3),
+            "centerY": round(float(my + mh / 2), 3), "coverage": round(len(seen) / len(samples), 2)}
 
 
 def caption_zone(face: dict | None) -> dict:
