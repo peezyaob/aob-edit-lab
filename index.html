@@ -1023,7 +1023,7 @@ document.getElementById("up-file").addEventListener("change",function(){
   var importFile=document.getElementById("shot-import"),restore=document.getElementById("shot-restore");
   var revision=document.getElementById("shot-revision"),revise=document.getElementById("shot-revise");
   var priorSequence=null;
-  function snapshot(){return shots.map(function(s){return Object.assign({},s)})}
+  function snapshot(){return shots.map(function(s){var copy=Object.assign({},s);delete copy.reading;return copy})}
   function replaceSequence(next,message){
     priorSequence=snapshot();discard();shots=next;lastChanges=[];draw();status.textContent=message;
   }
@@ -1107,13 +1107,16 @@ document.getElementById("up-file").addEventListener("change",function(){
     if(shot.end-end<0.25)end=shot.end;
     return end-start>=1/30&&(start!==shot.start||end!==shot.end)?{start:start,end:end}:null;
   }
+  var closeSourceMonitor=null;
   function audioPanel(shot){
     var panel=document.createElement("details"),heading=document.createElement("summary"),body=document.createElement("div");
     heading.textContent="Waveform and trim";panel.className="opt";panel.append(heading,body);
     function button(label,fn){
       var b=document.createElement("button");b.type="button";b.className="btn ghost";b.textContent=label;b.onclick=fn;b.disabled=busy;body.append(b);return b;
     }
+    var closeHere=null;
     function show(){
+      if(closeHere)closeHere();
       body.replaceChildren();
       var analysis=shot.analysis;
       if(!analysis){
@@ -1131,17 +1134,37 @@ document.getElementById("up-file").addEventListener("change",function(){
             if(panel.isConnected)show();
           }catch(err){status.textContent="No readable audio track was found for this clip."}
           finally{shot.reading=false;load.disabled=busy}
-        });return;
-      }
+        });
+      }else{
       var canvas=document.createElement("canvas");canvas.width=480;canvas.height=84;
       canvas.style.cssText="display:block;width:100%;height:52px";canvas.setAttribute("aria-label","Audio waveform for "+shot.file);
       var paint=canvas.getContext("2d");paint.fillStyle="#191919";paint.fillRect(0,0,480,84);
       paint.fillStyle="#B89A55";analysis.peaks.forEach(function(p,i){var height=Math.max(1,78*p);paint.fillRect(i*2,(84-height)/2,2,height)});
       body.append(canvas);
+      }
       var label=document.createElement("label"),cursor=document.createElement("input"),time=document.createElement("span");
-      cursor.type="range";cursor.min="0";cursor.max=shot.duration;cursor.step="0.01";cursor.value=shot.start;cursor.disabled=busy;
-      function updateTime(){time.textContent="Trim marker · "+Number(cursor.value).toFixed(2)+" s"}
+      cursor.type="range";cursor.min="0";cursor.max=shot.duration;cursor.step="0.01";cursor.value=Number.isFinite(shot.marker)?shot.marker:shot.start;cursor.disabled=busy;
+      function updateTime(){shot.marker=Number(cursor.value);time.textContent="Edit marker · "+shot.marker.toFixed(2)+" s"}
       cursor.oninput=updateTime;updateTime();label.className="field";label.append(time,cursor);body.append(label);
+      var previewButton=button("Preview source at marker",function(){
+        if(closeHere){closeHere();return}
+        if(closeSourceMonitor)closeSourceMonitor();
+        var video=document.createElement("video"),url=URL.createObjectURL(shot.source);
+        video.className="player";video.controls=true;video.playsInline=true;video.preload="auto";
+        video.setAttribute("aria-label","Source preview for "+shot.file);
+        function seek(){if(video.readyState>=1)video.currentTime=Number(cursor.value)}
+        function follow(){if(Number.isFinite(video.currentTime)){cursor.value=String(video.currentTime);updateTime()}}
+        function close(){
+          video.onseeked=null;video.onpause=null;video.onerror=null;video.onloadedmetadata=null;
+          cursor.removeEventListener("change",seek);video.pause();video.removeAttribute("src");video.load();
+          video.remove();URL.revokeObjectURL(url);previewButton.textContent="Preview source at marker";
+          closeSourceMonitor=null;closeHere=null;
+        }
+        closeHere=closeSourceMonitor=close;previewButton.textContent="Close source preview";
+        video.onloadedmetadata=seek;video.onseeked=follow;video.onpause=follow;
+        video.onerror=function(){close();status.textContent="The source preview could not be played."};
+        cursor.addEventListener("change",seek);previewButton.after(video);video.src=url;
+      });
       function trim(start,end){
         if(busy||!Number.isFinite(start)||!Number.isFinite(end)||start<0||end>shot.duration||end-start<1/30){
           status.textContent="Place the start before the end, at least one frame apart.";return;
@@ -1152,7 +1175,20 @@ document.getElementById("up-file").addEventListener("change",function(){
       }
       button("Set start",function(){trim(Number(cursor.value),shot.end)});
       button("Set end",function(){trim(shot.start,Number(cursor.value))});
-      button("Trim quiet edges",function(){
+      button("Split at marker",function(){
+        var at=Number(cursor.value),index=shots.indexOf(shot);
+        if(index<0||busy||!validShots())return;
+        if(shots.length>=32){status.textContent="A sequence can contain up to 32 shots.";return}
+        if(at-shot.start<1/30||shot.end-at<1/30){
+          status.textContent="Place the marker at least one frame inside both ends.";return;
+        }
+        var next=snapshot(),first=next[index],second=Object.assign({},first);
+        first.end=at;second.start=at;first.marker=at;second.marker=at;
+        delete first.undoTrim;delete second.undoTrim;delete first.reading;delete second.reading;
+        second.waveOpen=false;next.splice(index+1,0,second);
+        replaceSequence(next,"Split "+shot.file+" at "+at.toFixed(2)+" s. Each part can now be edited independently.");
+      });
+      if(analysis)button("Trim quiet edges",function(){
         var range=quietTrim(shot,analysis);
         if(range)trim(range.start,range.end);
         else status.textContent="No quiet edge met the trim threshold in this selection.";
@@ -1162,10 +1198,11 @@ document.getElementById("up-file").addEventListener("change",function(){
       });
     }
     panel.open=!!shot.waveOpen;
-    panel.ontoggle=function(){shot.waveOpen=panel.open;if(panel.open)show()};
+    panel.ontoggle=function(){shot.waveOpen=panel.open;if(panel.open)show();else if(closeHere)closeHere()};
     if(panel.open)show();return panel;
   }
   function draw(){
+    if(closeSourceMonitor)closeSourceMonitor();
     rows.replaceChildren();
     save.disabled=build.disabled=revise.disabled=revision.disabled=importFile.disabled=busy||!shots.length;
     restore.disabled=busy||!priorSequence;updateTreatment();
@@ -1210,10 +1247,15 @@ document.getElementById("up-file").addEventListener("change",function(){
         var b=document.createElement("button");b.type="button";b.className="btn ghost";
         b.textContent=label;b.disabled=disabled||busy;b.onclick=fn;row.append(b);
       }
-      function move(to){discard();shots.splice(index,1);shots.splice(to,0,shot);draw()}
+      function move(to){
+        var next=snapshot(),moved=next.splice(index,1)[0];next.splice(to,0,moved);
+        replaceSequence(next,"Moved "+shot.file+" to position "+(to+1)+".");
+      }
       action("Move up",index===0,function(){move(index-1)});
       action("Move down",index===shots.length-1,function(){move(index+1)});
-      action("Remove shot",false,function(){discard();shots.splice(index,1);draw()});
+      action("Remove shot",false,function(){
+        var next=snapshot();next.splice(index,1);replaceSequence(next,"Removed the shot. Restore the previous sequence to bring it back.");
+      });
       rows.append(row);
     });
   }
