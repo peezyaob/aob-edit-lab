@@ -20,9 +20,10 @@ export function Projects({ onOpen, filter, onFilter }: {
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let active = true;
+    const request = new AbortController();
     setErr("");
-    loadVideos().then(rows => { if (active) setVideos(rows); }, e => { if (active) setErr(String(e?.message || e)); });
-    return () => { active = false; };
+    loadVideos(request.signal).then(rows => { if (active) setVideos(rows); }, e => { if (active) setErr(String(e?.message || e)); });
+    return () => { active = false; request.abort(); };
   }, [attempt]);
 
   if (err) return <section><p className="warn">Could not load projects: {err}</p><button className="btn" onClick={() => setAttempt(n => n + 1)}>Retry</button></section>;
