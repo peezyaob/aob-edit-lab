@@ -89,19 +89,52 @@ async function token(): Promise<string> {
   if (!t) throw new Error("Sign in again, then retry.");
   return t;
 }
-function tusPut(file: File, objectName: string, ext: string, tok: string, onBytes: (sent: number) => void) {
+const videoType = (f: File) => f.type || (extOf(f) === "mov" ? "video/quicktime" : "video/mp4");
+function tusPut(file: File, objectName: string, contentType: string, tok: string, onBytes: (sent: number) => void) {
   return new Promise<void>((resolve, reject) => {
     const up = new tus.Upload(file, {
       endpoint: SUPABASE_URL + "/storage/v1/upload/resumable",
       retryDelays: [0, 3000, 5000, 10000, 20000],
       headers: { authorization: "Bearer " + tok, apikey: PUBLISHABLE_KEY, "x-upsert": "false" },
       uploadDataDuringCreation: true, removeFingerprintOnSuccess: true, chunkSize: 6 * 1024 * 1024,
-      metadata: { bucketName: "reels", objectName, contentType: file.type || (ext === "mov" ? "video/quicktime" : "video/mp4"), cacheControl: "3600" },
+      metadata: { bucketName: "reels", objectName, contentType, cacheControl: "3600" },
       onError: reject, onProgress: (sent) => onBytes(sent), onSuccess: () => resolve(),
     });
     up.start();
   });
 }
+export const songExt = (f: File) => ((/\.([A-Za-z0-9]+)$/.exec(f.name || "") || [])[1] || (/wav/.test(f.type || "") ? "wav" : /aac/.test(f.type || "") ? "aac" : /mp4|m4a/.test(f.type || "") ? "m4a" : "mp3")).toLowerCase();
+export const isSong = (f: File) => ["mp3", "m4a", "wav", "aac"].includes(songExt(f));
+const songType = (f: File) => f.type || ({ mp3: "audio/mpeg", m4a: "audio/mp4", wav: "audio/wav", aac: "audio/aac" } as Record<string, string>)[songExt(f)];
+
+// Music video (owner, 2026-12-19): the song and 1 to 10 clips. The worker lines the clips up with
+// the song by their sound and saves the cut, with the song as its sound, as the video's source.
+async function sendMusic(files: File[], song: File, title: string, note: string, onProg: (a: number, b: number, i: number, n: number) => void) {
+  const tok = await token();
+  const r = await sb.rpc("lab_new_music_upload", { p_title: title, p_exts: files.map(extOf), p_song_ext: songExt(song), p_note: note });
+  if (r.error) throw r.error;
+  const row = Array.isArray(r.data) ? r.data[0] : r.data;
+  if (!row?.id || !Array.isArray(row.parts) || row.parts.length !== files.length || !row.song) throw new Error("Could not start the upload.");
+  const all = [...files, song], total = clipSize(all);
+  let doneBytes = 0;
+  for (let i = 0; i < all.length; i++) {
+    const isTheSong = i === files.length;
+    await tusPut(all[i], isTheSong ? row.song : row.parts[i], isTheSong ? songType(song) : videoType(all[i]), tok,
+      (sent) => onProg(doneBytes + sent, total, i + 1, all.length));
+    doneBytes += all[i].size;
+  }
+  const done = await sb.rpc("lab_finish_music_upload", { p_id: row.id });
+  if (done.error) throw done.error;
+  return { id: String(row.id), bytes: Number(done.data) || total };
+}
+
+const songSeconds = (f: File) => new Promise<number>((resolve) => {
+  const a = document.createElement("audio"), url = URL.createObjectURL(f);
+  const end = (n: number) => { URL.revokeObjectURL(url); resolve(n); };
+  a.preload = "metadata"; a.onloadedmetadata = () => end(isFinite(a.duration) ? a.duration : 0); a.onerror = () => end(0);
+  setTimeout(() => end(0), 8000); a.src = url;
+});
+
 async function sendFiles(files: File[], title: string, note: string, onProg: (a: number, b: number, i: number, n: number) => void) {
   const tok = await token();
   if (files.length === 1) {
@@ -110,7 +143,7 @@ async function sendFiles(files: File[], title: string, note: string, onProg: (a:
     if (r.error) throw r.error;
     const row = Array.isArray(r.data) ? r.data[0] : r.data;
     if (!row?.id) throw new Error("Could not start the upload.");
-    await tusPut(f, row.path, extOf(f), tok, (s) => onProg(s, f.size, 1, 1));
+    await tusPut(f, row.path, videoType(f), tok, (s) => onProg(s, f.size, 1, 1));
     const done = await sb.rpc("lab_finish_upload", { p_id: row.id });
     if (done.error) throw done.error;
     return { id: String(row.id), bytes: Number(done.data) || f.size };
@@ -122,7 +155,7 @@ async function sendFiles(files: File[], title: string, note: string, onProg: (a:
   if (!row?.id || !Array.isArray(row.parts) || row.parts.length !== files.length) throw new Error("Could not start the upload.");
   let doneBytes = 0;
   for (let i = 0; i < files.length; i++) {
-    await tusPut(files[i], row.parts[i], extOf(files[i]), tok, (s) => onProg(doneBytes + s, total, i + 1, files.length));
+    await tusPut(files[i], row.parts[i], videoType(files[i]), tok, (s) => onProg(doneBytes + s, total, i + 1, files.length));
     doneBytes += files[i].size;
   }
   const done = await sb.rpc("lab_finish_upload_parts", { p_id: row.id });
@@ -202,7 +235,7 @@ async function directorError(error: any): Promise<Error> {
 }
 
 // --- The whole flow: card -> upload -> AI Director ---
-export type UploadInput = { files: File[]; title: string; scriptId?: string; songTitle?: string; lyrics?: string };
+export type UploadInput = { files: File[]; title: string; scriptId?: string; songTitle?: string; lyrics?: string; song?: File | null };
 export async function uploadAndDirect(input: UploadInput, tell: Progress): Promise<{ videoId: string; analyzed: boolean }> {
   const files = clipOrder(input.files);
   if (!files.length) throw new Error("Pick your clip first.");
@@ -211,8 +244,10 @@ export async function uploadAndDirect(input: UploadInput, tell: Progress): Promi
   const sc = scripts.find((x) => x.id === input.scriptId) || null;
   let title = input.title.trim() || String(sc?.title || "");
   if (!title) throw new Error("Type what the clip is about first.");
+  if (input.song && !isSong(input.song)) throw new Error("The song must be an .mp3, .m4a, .wav or .aac file.");
   const song: Doc = {};
   if (input.songTitle?.trim()) song.songTitle = input.songTitle.trim().slice(0, 90);
+  else if (input.song) song.songTitle = titleFromFile(input.song);
   if (input.lyrics?.trim()) song.lyrics = input.lyrics.trim().slice(0, 6000);
 
   // upGo + upDirect: reuse the waiting card for this script, or a dropped card with the same title.
@@ -237,20 +272,28 @@ export async function uploadAndDirect(input: UploadInput, tell: Progress): Promi
   // sendClip
   const code = v.code || newCode();
   tell("Starting the upload. Keep this screen open.");
-  const r = await sendFiles(files, String(v.title || clipName(files) || "Clip"), "LAB " + code, (a, b, i, n) =>
-    tell(`${n > 1 ? `Uploading clip ${i} of ${n}: ` : "Uploading "}${Math.floor(100 * a / Math.max(1, b))}% of ${mb(b)}. Keep this screen open.`));
+  const clipTitle = String(v.title || clipName(files) || "Clip");
+  const progress = (a: number, b: number, i: number, n: number) => {
+    const what = input.song && i === n ? "the song" : n > 1 ? `clip ${i} of ${input.song ? n - 1 : n}` : "";
+    tell(`Uploading ${what ? what + ": " : ""}${Math.floor(100 * a / Math.max(1, b))}% of ${mb(b)}. Keep this screen open.`);
+  };
+  const r = input.song ? await sendMusic(files, input.song, clipTitle, "LAB " + code, progress)
+    : await sendFiles(files, clipTitle, "LAB " + code, progress);
   const at = new Date().toISOString();
-  const upload = { id: r.id, name: clipName(files).slice(0, 120), size: clipSize(files), bytes: r.bytes, at, done: true };
+  const name = input.song ? `${files.length > 1 ? files.length + " clips" : "1 clip"} and the song: ${files[0].name || ""}` : clipName(files);
+  const size = clipSize(input.song ? [...files, input.song] : files);
+  const upload = { id: r.id, name: name.slice(0, 120), size, bytes: r.bytes, at, done: true };
   await updateDoc("videos", videoId, { code, sentAt: at, upload, updatedAt: at });
   tell("Upload complete. The AI Director is looking at your footage. Keep this screen open for about a minute.");
   await updateDoc("videos", videoId, { directorStatus: "analyzing", directorError: "", updatedAt: new Date().toISOString() }).catch(() => undefined);
 
-  return { videoId, analyzed: await direct(videoId, v, files, sc, r.id, String(v.title || clipName(files) || "Untitled video"), tell) };
+  const songLength = input.song ? await songSeconds(input.song) : 0;
+  return { videoId, analyzed: await direct(videoId, v, files, sc, r.id, String(v.title || clipName(files) || "Untitled video"), tell, songLength) };
 }
 
 // runDirectorForVideo: stills -> AI Director -> save the plan on the card. `source` is the picked
 // clips, or a private link to the saved upload when retrying.
-async function direct(videoId: string, v: Doc, source: File[] | string, sc: Script | null, contentVideoId: string, title: string, tell: Progress): Promise<boolean> {
+async function direct(videoId: string, v: Doc, source: File[] | string, sc: Script | null, contentVideoId: string, title: string, tell: Progress, songLength = 0): Promise<boolean> {
   try {
     const shots = await grabClipFrames(source, 6);
     if (!shots.frames.length) throw new Error("This phone could not read pictures from the clip.");
@@ -260,7 +303,7 @@ async function direct(videoId: string, v: Doc, source: File[] | string, sc: Scri
     const frames = await Promise.all(shots.frames.slice(0, 6).map(toDataUrl));
     const { data, error } = await sb.functions.invoke("aob-ai-director", { body: {
       action: "analyze", title, contentVideoId,
-      script: sc ? scriptText(sc).join("\n").slice(0, 4500) : "", duration: shots.len || 0, frames,
+      script: sc ? scriptText(sc).join("\n").slice(0, 4500) : "", duration: songLength || shots.len || 0, frames,
       layouts: layouts.map(([id, name]) => ({ id, name, what: layWhat(id) })),
       effects: catalog.effects, visuals: catalog.visuals,
       styles: styles.map((x) => ({ id: x.id, name: x.name, what: x.what, film: x.film, rules: x.rules })),
@@ -270,7 +313,7 @@ async function direct(videoId: string, v: Doc, source: File[] | string, sc: Scri
     const first = data.defaultTreatment;
     await updateDoc("videos", videoId, { directorPlan: data.directorPlan, suggest: data.suggest, directorStatus: "ready", directorError: "",
       layout: first.styleId, color: first.color, hookFx: first.hookFx || "", visuals: first.visuals || [], updatedAt: new Date().toISOString() });
-    tell("The AI Director picked the best version and two different alternatives. They're rendering now.");
+    tell(songLength ? "The AI Director picked the best version and two alternatives. First the worker lines your clips up with the song, then they render." : "The AI Director picked the best version and two different alternatives. They're rendering now.");
     return true;
   } catch (e) {
     const msg = String((e as Error)?.message || "").slice(0, 180);

@@ -462,7 +462,7 @@ Deno.serve(async (req: Request) => {
       if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(contentVideoId)) return reply({ error: "A valid uploaded video reference is required" }, 400);
       const { data: source, error: sourceError } = await admin
         .from("content_videos")
-        .select("id,source_path,source_parts,status")
+        .select("id,source_path,source_parts,song_path,status")
         .eq("id", contentVideoId)
         .maybeSingle();
       if (sourceError) throw sourceError;
@@ -471,8 +471,10 @@ Deno.serve(async (req: Request) => {
       if (!source || !allowedPath) return reply({ error: "The saved upload could not be found. You may need to upload the clip again." }, 404);
       const { data: signed, error: signedError } = await admin.storage.from("reels").createSignedUrl(sourcePath, 10 * 60);
       // Several clips in one upload are joined into one file when the first version renders.
-      if ((signedError || !signed?.signedUrl) && Array.isArray(source.source_parts) && source.source_parts.length > 1) {
-        return reply({ error: "Your clips are joined into one video when the first version renders. Try again in a few minutes." }, 409);
+      if ((signedError || !signed?.signedUrl) && Array.isArray(source.source_parts) && (source.source_parts.length > 1 || source.song_path)) {
+        return reply({ error: source.song_path
+          ? "Your clips are being lined up with the song when the first version renders. Try again in a few minutes."
+          : "Your clips are joined into one video when the first version renders. Try again in a few minutes." }, 409);
       }
       if (signedError || !signed?.signedUrl) throw new Error("Could not open the saved upload for analysis: " + (signedError?.message || "No playback link returned"));
       return reply({ ok: true, sourceUrl: signed.signedUrl, sourceStatus: source.status });

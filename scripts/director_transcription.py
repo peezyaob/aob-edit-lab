@@ -236,7 +236,55 @@ def _transcribe_uncached(media_path):
         "energyProfile": soundscape.get("energyProfile", ""),
         "notes": soundscape.get("notes", "") + " Speech timing estimated from Whisper word timestamps; no specific instrument, genre, or sound effect is inferred.",
     }
-    return {"transcript": transcript[:12000], "language": signals["language"], "signals": signals, "cues": cues}
+    return {"transcript": transcript[:12000], "language": signals["language"], "signals": signals, "cues": cues,
+            "words": words[:4000]}
+
+
+def lyric_cues(words, lyrics):
+    """Music videos (owner, 2026-12-19): captions in the exact lyrics he typed, timed to the song.
+
+    Whisper hears sung words imperfectly, so his lyrics are lined up with what it heard: words that
+    match take Whisper's timing, and words it missed are spread evenly between their neighbours.
+    Returns [] when too little matches to trust the timing (then the heard words are used as before).
+    """
+    import difflib
+    tokens = [t for t in re.split(r"\s+", str(lyrics or "").replace("\r", " ").strip()) if t][:3000]
+    heard = [w for w in (words or []) if isinstance(w, dict) and w.get("text")]
+    if not tokens or not heard:
+        return []
+    key = lambda text: re.sub(r"[^a-z0-9']", "", str(text).lower())
+    matcher = difflib.SequenceMatcher(None, [key(t) for t in tokens], [key(w["text"]) for w in heard], autojunk=False)
+    times = [None] * len(tokens)
+    matched = 0
+    for block in matcher.get_matching_blocks():
+        for k in range(block.size):
+            w = heard[block.b + k]
+            times[block.a + k] = (float(w["start"]), float(w["end"]))
+            matched += 1
+    if matched < max(3, 0.25 * min(len(tokens), len(heard))):
+        return []
+    known = [i for i, t in enumerate(times) if t]
+    out = []
+    for i, token in enumerate(tokens):
+        if times[i] is None:
+            before = max((k for k in known if k < i), default=None)
+            after = min((k for k in known if k > i), default=None)
+            if before is None and after is None:
+                continue
+            if before is None:   # words sung before the first one heard: just ahead of it
+                b = times[after][0]
+                times[i] = (max(0.0, b - 0.3 * (after - i)), max(0.01, b - 0.3 * (after - i - 1) - 0.01))
+            elif after is None:  # words after the last one heard: just after it
+                a = times[before][1]
+                times[i] = (a + 0.3 * (i - before - 1) + 0.01, a + 0.3 * (i - before))
+            else:
+                a, b = times[before][1], times[after][0]
+                span = (b - a) / (after - before)
+                times[i] = (a + span * (i - before - 1) + 0.01, a + span * (i - before))
+        start, end = times[i]
+        if end > start:
+            out.append({"start": start, "end": end, "text": token})
+    return group_word_timestamps(out)
 
 
 def transcribe_caption_cues(media_path):

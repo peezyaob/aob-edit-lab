@@ -188,7 +188,7 @@ Deno.serve(async (req) => {
 
         const { data: video, error: videoError } = await admin
           .from("content_videos")
-          .select("id,source_path,source_parts,title,kind")
+          .select("id,source_path,source_parts,song_path,title,kind")
           .eq("id", claimed.content_video_id)
           .maybeSingle();
         if (videoError) throw videoError;
@@ -202,8 +202,11 @@ Deno.serve(async (req) => {
         // Several clips in one upload (owner, 2026-12-19): until the worker has joined them into
         // source_path, hand it each part in order plus a one-time slot for the joined file.
         const parts: string[] = Array.isArray(video.source_parts) ? video.source_parts.map(String) : [];
-        let join: { parts: string[]; uploadUrl: string } | null = null;
-        if (parts.length > 1 && !(await reelExists(admin, video.source_path))) {
+        // Music videos (owner, 2026-12-19): the song plus 1 to 10 clips. The worker lines the clips up
+        // with the song and saves the cut, with the song as its sound, to source_path.
+        const songPath = typeof video.song_path === "string" && video.song_path ? video.song_path : "";
+        let join: { parts: string[]; uploadUrl: string; song?: string } | null = null;
+        if ((parts.length > 1 || (songPath && parts.length > 0)) && !(await reelExists(admin, video.source_path))) {
           const urls: string[] = [];
           for (const part of parts) {
             const { data: signed, error: partError } = await admin.storage.from("reels").createSignedUrl(part, 7200);
@@ -213,6 +216,18 @@ Deno.serve(async (req) => {
           const { data: slot, error: slotError } = await admin.storage.from("reels").createSignedUploadUrl(video.source_path, { upsert: true });
           if (slotError || !slot?.signedUrl) throw slotError || new Error("Could not create the joined clip upload URL");
           join = { parts: urls, uploadUrl: slot.signedUrl };
+          if (songPath) {
+            const { data: song, error: songError } = await admin.storage.from("reels").createSignedUrl(songPath, 7200);
+            if (songError || !song?.signedUrl) throw songError || new Error("Could not sign the uploaded song");
+            join.song = song.signedUrl;
+          }
+        }
+        // His typed lyrics (the Lab card's `lyrics`) become the captions, timed to the song.
+        let lyrics = "";
+        if (songPath) {
+          const { data: card } = await admin.from("lab_docs").select("data").eq("collection", "videos")
+            .eq("data->upload->>id", video.id).limit(1).maybeSingle();
+          lyrics = String((card?.data as Record<string, unknown> | undefined)?.lyrics || "").slice(0, 6000);
         }
         const { data: source, error: sourceError } = join
           ? { data: { signedUrl: "" }, error: null }
@@ -231,7 +246,8 @@ Deno.serve(async (req) => {
         }
         jobs.push({
           ...claimed,
-          source: { url: source?.signedUrl || null, title: video.title, kind: video.kind, ...(join ? { join } : {}) },
+          source: { url: source?.signedUrl || null, title: video.title, kind: video.kind, ...(join ? { join } : {}),
+            ...(songPath ? { music: true, ...(lyrics ? { lyrics } : {}) } : {}) },
           output: { path: outputPath, uploadUrl: upload.signedUrl, resolve },
           workerToken: await issueLease(claimed.id),
         });

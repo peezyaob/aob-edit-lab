@@ -390,9 +390,18 @@ def _direction_text(plan):
         parts.extend(str(item) for item in instructions[:12] if isinstance(item, str))
     return " ".join(parts).lower()
 
-def _audio_filters(plan, idx, speed):
+def _is_music(job):
+    """A music video built from the song (owner, 2026-12-19): timing must never change."""
+    return bool((job.get("source") or {}).get("music"))
+
+
+def _audio_filters(plan, idx, speed, music=False):
     sound = str(plan.get("sound") or "").lower()
     filters = [f"atempo={speed}"]
+    if music:
+        # The song as mastered: only even out the level for Instagram, no voice processing.
+        return ",".join(filters + ["loudnorm=I=-14:TP=-1.5:LRA=14", "alimiter=limit=0.95:attack=5:release=60",
+                                   f"afade=t=in:st=0:d={0.12 if idx == 1 else 0.24}"])
     # Process the source dialogue only; never synthesize or substitute music.
     clarity = any(k in sound for k in (
         "voice clarity", "clean dialogue", "podcast", "studio voice", "warm voice",
@@ -499,8 +508,8 @@ def render(source, output, job, tempdir):
         speed = 0.94 if idx == 2 else 0.97
     else:
         speed = base_speed
-    if duration / speed < 1:
-        speed = 1.0
+    if duration / speed < 1 or _is_music(job):
+        speed = 1.0  # a music video plays at the song's own speed
 
     crop_x = "(in_w-out_w)/2+sin(t*0.42)*30"
     crop_y = "(in_h-out_h)/2+cos(t*0.31)*18"
@@ -538,14 +547,14 @@ def render(source, output, job, tempdir):
     if captions:
         vf.append(captions)
 
-    af = _audio_filters(plan, idx, speed)
+    af = _audio_filters(plan, idx, speed, music=_is_music(job))
     # Detect only actual source-shot boundaries. Crossfades overlap adjacent source
     # scenes; matching audio crossfades keep spoken words aligned with the picture.
     transition = str(plan.get("transitions") or "").lower()
     fade_edges = any(k in transition for k in ("fade", "cinematic", "soft"))
     scene_graph = None
     scene_audio_graph = None
-    if os.getenv("DIRECTOR_SCENE_TRANSITIONS", "1").strip().lower() not in ("0", "false", "no"):
+    if os.getenv("DIRECTOR_SCENE_TRANSITIONS", "1").strip().lower() not in ("0", "false", "no") and not _is_music(job):
         try:
             from director_scenes import (
                 build_scene_audio_graph, build_scene_transition_graph,
@@ -627,11 +636,31 @@ def get_source(job, source, joined, join_dir):
         return
     video_id = str(job.get("content_video_id") or "")
     if video_id not in joined:
-        from director_join import join_from_urls
         work = tempfile.mkdtemp(prefix="video-", dir=join_dir)
-        path = join_from_urls(list(join["parts"]), work, download)
+        if join.get("song"):
+            # Music video (owner, 2026-12-19): every clip lined up with the song, cut on the beat,
+            # with the song as the sound.
+            from director_music import build_music_video
+            from director_transcription import isolate_steps, run_isolated
+            local = []
+            for index, url in enumerate(join["parts"], start=1):
+                local.append(os.path.join(work, f"part-{index:02d}"))
+                download(url, local[-1])
+            song = os.path.join(work, "song")
+            download(join["song"], song)
+            path = os.path.join(work, "joined-source.mp4")
+            args = (local, song, path, work)
+            report = run_isolated(build_music_video, *args) if isolate_steps() else build_music_video(*args)
+            for done in local + [song]:
+                os.remove(done)
+            takes = sum(1 for c in report["clips"] if c["kind"] == "take")
+            print(f"Music video for {video_id}: {takes} synced take(s), {len(report['clips']) - takes} B-roll, "
+                  f"{report['cuts']} cuts over {report['seconds']} s. {report['clips']}")
+        else:
+            from director_join import join_from_urls
+            path = join_from_urls(list(join["parts"]), work, download)
+            print(f"Joined {len(join['parts'])} clips into one source for {video_id}.")
         upload(join["uploadUrl"], path)
-        print(f"Joined {len(join['parts'])} clips into one source for {video_id}.")
         joined[video_id] = path
     shutil.copyfile(joined[video_id], source)
 
@@ -662,6 +691,13 @@ def _render_jobs(jobs, audio_refined, analyses, joined, join_dir):
                         from director_transcription import transcribe_audio
                         report_stage(job, "transcribing")
                         audio = transcribe_audio(source)
+                        lyrics = str((job.get("source") or {}).get("lyrics") or "")
+                        if lyrics:
+                            from director_transcription import lyric_cues
+                            timed = lyric_cues(audio.get("words", []), lyrics)
+                            if timed:
+                                audio = {**audio, "cues": timed, "transcript": " ".join(lyrics.split())[:12000]}
+                                print(f"Captions use the typed lyrics: {len(timed)} timed lines.")
                         report_stage(job, "directing")
                         refined = request({
                             "action": "audio-refine",
@@ -687,7 +723,8 @@ def _render_jobs(jobs, audio_refined, analyses, joined, join_dir):
                     behind = director_cloud.real_behind(source, hook_word, td, analysis)
                     if behind:
                         render_source, job["_behind_source"] = behind, True
-                if analysis:
+                # A music video keeps every frame: cutting pauses would pull the picture off the song.
+                if analysis and not _is_music(job):
                     report_stage(job, "cutting")
                     render_source = director_cloud.pause_cut(job, render_source, td, analysis)
                 report_stage(job, "rendering")
