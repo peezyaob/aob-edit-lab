@@ -51,3 +51,7 @@ input{min-height:48px;border-radius:12px;border:1px solid #3a3a3a;background:var
 .result-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));gap:12px}
 .result-grid dt{color:#bdb3a3;font-size:.9rem}
 .result-grid dd{margin:4px 0;font-weight:700;font-variant-numeric:tabular-nums}
+.project-filters{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:12px}
+.project-filters label{display:grid;min-width:0;gap:5px}
+.project-filters input,.project-filters select{width:100%;min-width:0;min-height:44px;padding:8px;border:1px solid #4a4231;border-radius:10px;background:var(--char);color:var(--cream);font:inherit}
+@media(max-width:360px){.project-filters{grid-template-columns:1fr}}
