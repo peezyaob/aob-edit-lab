@@ -1,7 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { loadRenderReview, renderLine, type SourceTranscript, type Assessment, type RenderRow, type Treatment, type Video } from "../lib/labDocs";
 import { tool, isReady } from "../lib/registry";
 import { statusOf } from "./Projects";
+import { CutNotes } from "./CutNotes";
 import { ProjectDebrief } from "./ProjectDebrief";
 import { TranscriptReview } from "./TranscriptReview";
 import { CinematicEffects, OpenInResolve } from "./Extras";
@@ -23,6 +24,12 @@ export function Project({ video, onBack }: { video: Video; onBack: () => void })
 }
 
 function ProjectDetail({ video, onBack }: { video: Video; onBack: () => void }) {
+  const firstPlayer = useRef<HTMLVideoElement>(null);
+  const otherPlayer = useRef<HTMLVideoElement>(null);
+  const [compare, setCompare] = useState(false);
+  const [secondId, setSecondId] = useState("");
+  const [comparisonError, setComparisonError] = useState("");
+  const [availableSecond, setAvailableSecond] = useState("");
   const [selected, setSelected] = useState("");
   const [renders, setRenders] = useState<RenderRow[] | null>(null);
   const [latestTranscript, setLatestTranscript] = useState<SourceTranscript>();
@@ -63,6 +70,17 @@ function ProjectDetail({ video, onBack }: { video: Video; onBack: () => void }) 
   const finished = (renders || []).filter((r) => r.status === "completed" && r.output_url);
 
   const playable = finished.find(r => r.id === selected) || finished[0];
+  const alternatives = finished.filter(row => row.id !== playable?.id);
+  const second = alternatives.find(row => row.id === secondId) || alternatives[0];
+  const comparing = compare && !!second;
+  const label = (row: RenderRow) => row.version_name || "Version " + (row.version_index + 1);
+
+  function alignSecond() {
+    const original = firstPlayer.current, other = otherPlayer.current;
+    if (!original || !other || !Number.isFinite(other.duration)) return;
+    original.pause(); other.pause();
+    other.currentTime = Math.min(original.currentTime, other.duration);
+  }
   return (
     <section>
       <button className="link" onClick={onBack}>← All projects</button>
@@ -75,10 +93,32 @@ function ProjectDetail({ video, onBack }: { video: Video; onBack: () => void }) 
           {finished.map(r => <option key={r.id} value={r.id}>{r.version_name || "Version " + (r.version_index + 1)}</option>)}
         </select>
       </label>}
-      <div className="player">
-        {playable?.output_url ? <video key={playable.output_url} src={playable.output_url} onError={() => setPlaybackError("This render could not be played.")} controls playsInline preload="metadata" /> : <p className="meta">{rErr ? "Playback unavailable: " + rErr : renders === null ? "Checking renders…" : "No finished render yet."}</p>}
+      {finished.length > 1 && <button className="link" aria-expanded={comparing} onClick={() => {
+        setCompare(!comparing); setComparisonError(""); setAvailableSecond("");
+      }}>{comparing ? "Close comparison" : "Compare two cuts"}</button>}
+      <div className={comparing ? "cut-pair" : undefined}>
+        <div className="player">
+          {comparing && <b>{label(playable)}</b>}
+          {playable?.output_url ? <video key={playable.output_url} ref={firstPlayer} src={playable.output_url}
+            onPlay={() => otherPlayer.current?.pause()} onError={() => setPlaybackError("This render could not be played.")}
+            controls playsInline preload="metadata" /> : <p className="meta">{rErr ? "Playback unavailable: " + rErr : renders === null ? "Checking renders…" : "No finished render yet."}</p>}
+        </div>
+        {comparing && <div className="player">
+          <label className="version-select">Compare with
+            <select value={second.id} onChange={e => { setSecondId(e.target.value); setComparisonError(""); }}>
+              {alternatives.map(row => <option key={row.id} value={row.id}>{label(row)}</option>)}
+            </select>
+          </label>
+          <video key={second.output_url} ref={otherPlayer} src={second.output_url!} controls playsInline preload="metadata"
+            onLoadedMetadata={() => { setAvailableSecond(second.output_url!); setComparisonError(""); }}
+            onPlay={() => firstPlayer.current?.pause()} onError={() => { setComparisonError(second.output_url!); setAvailableSecond(""); }} />
+          {comparisonError === second.output_url && <p className="warn" role="status">Comparison playback failed. Refresh render status to retry.</p>}
+        </div>}
       </div>
-
+      {comparing && <button className="link" disabled={availableSecond !== second.output_url} onClick={alignSecond}>
+        Match second cut to first timestamp
+      </button>}
+      {playable && <CutNotes player={firstPlayer} cutId={playable.id} name={label(playable)} />}
       {rErr && playable && <p className="warn" role="status">Render status refresh failed. You can retry below.</p>}
       {playbackError && <p role="status" className="warn">{playbackError}</p>}
       {uploadId && video.directorPlan && <button className="link" disabled={renders === null && !rErr} onClick={() => setRefresh(n => n + 1)}>Refresh render status</button>}
