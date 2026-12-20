@@ -1,5 +1,26 @@
 # AI Director 4.0 — Living Checklist
 
+## Report — 2026-12-19: worker live end to end, backend moved, multi-clip uploads
+
+**Completed**
+- ✅ Lab backend moved from aob-dispute into this repo (functions, migrations, worker, tests). The DigitalOcean worker builds from aob-edit-lab `main`
+- ✅ First live renders on the cloud worker: a Dec 16 clip re-rendered three times, completed and stored each time
+- ✅ Out-of-memory crash fixed: analysis and speech-to-text each run in their own short-lived process (#44)
+- ✅ Director second look works for the first time: transcript, timed visual moments, audio score and hook word from the real words (#48; it had been refused since Dec 16)
+- ✅ Render progress stages, pause removal, render QC before upload
+- ✅ Multi-clip upload: up to 10 clips per video, joined by the worker before the Director plans (#45)
+- ✅ Studio library, cut comparison and notes (#46); shot-list split and source preview (#47)
+- ✅ Footage analysis about 4× faster on 4K: one picture decode instead of four (this PR)
+
+**Tested**
+- ✅ Re-render on the cloud worker: claim, stages, second look (200), render, frame check, upload, complete
+- ⬜ A real multi-clip upload from the phone
+- ⬜ Faster analysis on the cloud box (local 1-core test: 4K 157 s → 41 s, same results)
+
+**Next**
+- Render speed beyond analysis: about 40 min per version on 1 vCPU
+- `reels` bucket private (content-engine still builds public links; needs checking first)
+
 Branch: `director-4`. Production (lab.aobcg.com, `main`) is unchanged.
 Legend: ✅ done and checked · 🟡 partial · ⬜ not started · ⛔ blocked (needs a decision or credentials)
 
@@ -119,11 +140,11 @@ Legend: ✅ done and checked · 🟡 partial · ⬜ not started · ⛔ blocked (
 - ✅ Hide/flag catalog-only effects so nothing fake is shown as ready
 - ⬜ Repair: `reels` bucket public → private + signed URLs
 - ⬜ One canonical project record (today: `lab_docs` video card + `content_videos` row + `director_render_jobs`)
-- ⬜ Job recovery: on-demand render trigger, real stage progress
+- 🟡 Job recovery: real stage progress done; on-demand trigger not needed (worker polls every 20 s)
 - 🟡 Upgrade Director architecture to read the registry (effects and visuals done; styles still from the page)
 
 ## Phase B — Intelligence
-- ⬜ Transcript + audio in the Director's first pass (today: 6 stills only)
+- ✅ Transcript + audio + footage in the Director (second look, working since 2026-12-19)
 - ⬜ Content-type detection with manual override
 - ⬜ Existing caption/text detection (OCR)
 - ⬜ Adaptive frame sampling, faces/safe zones
@@ -135,17 +156,17 @@ Legend: ✅ done and checked · 🟡 partial · ⬜ not started · ⛔ blocked (
 - 🟡 Visuals (19 approximate, 5 catalog-only)
 - 🟡 Color (2 presets; no analysis)
 - 🟡 Three treatments (works; plan-level only)
-- ⬜ Cuts (silence/filler removal), zooms, transitions engine, B-roll
+- 🟡 Cuts: pause removal works; filler words, zooms, transitions engine, B-roll not yet
 
 ## Phase D — Music video
-- ⬜ Multi-clip upload · song sync · beat/section detection · multicam · Born Peezy profile
+- ✅ Multi-clip upload · ⬜ song sync · beat/section detection · multicam · Born Peezy profile
 
 ## Phase E — Advanced VFX
 - 🟡 Higgsfield, Runway (tap-only code ready; needs keys) · 🟡 tracking (MediaPipe, tested) · 🟡 3D titles (Blender, tested)
 
 ## Phase F — Finishing
 - 🟡 Undo (cards) · 🟡 preference learning (feedback events)
-- ⬜ Timeline · conversational edits · QC on rendered file · cost center · export presets
+- ✅ QC on rendered file · 🟡 timeline (shot list split/preview) · ⬜ conversational edits · cost center · export presets
 
 ## Phase G — Validation
 - ⬜ Tests A–F from the master prompt (no test has been run yet)

@@ -21,7 +21,7 @@ Peezy's choices: keep HyperFrames (no Remotion) · heavy work on a cloud worker 
 | Rendering worker | Runs everything marked "Worker" | Cloud server + Mac backup | ~$5–25/mo | Code ready, not hosted yet |
 | Netlify | Hosts the Lab (lab.aobcg.com) | Netlify Pro | Existing | Live; auto-publish stays off |
 
-## The worker (`peezyaob/aob-dispute` → `worker/` + `scripts/director_cloud.py`)
+## The worker (`peezyaob/aob-edit-lab` → `worker/` + `scripts/director_cloud.py`, moved 2026-12-19)
 
 Moved next to the renderer it runs with. Same code in the cloud (`worker/Dockerfile`, runs `render_director_jobs.py --loop`) and on the Mac (`worker/run_mac.sh render-queue`).
 
