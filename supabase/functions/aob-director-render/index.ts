@@ -90,6 +90,13 @@ async function authorized(req: Request, action: string, jobId: string): Promise<
   return null;
 }
 
+async function reelExists(admin: any, path: string): Promise<boolean> {
+  const slash = path.lastIndexOf("/");
+  const { data, error } = await admin.storage.from("reels").list(path.slice(0, slash), { search: path.slice(slash + 1), limit: 5 });
+  if (error) throw error;
+  return (data || []).some((o: any) => o.name === path.slice(slash + 1));
+}
+
 const STAGES = new Set(["waiting", "analyzing", "transcribing", "directing", "effects", "cutting", "rendering", "uploading"]);
 
 Deno.serve(async (req) => {
@@ -181,7 +188,7 @@ Deno.serve(async (req) => {
 
         const { data: video, error: videoError } = await admin
           .from("content_videos")
-          .select("id,source_path,title,kind")
+          .select("id,source_path,source_parts,title,kind")
           .eq("id", claimed.content_video_id)
           .maybeSingle();
         if (videoError) throw videoError;
@@ -192,8 +199,25 @@ Deno.serve(async (req) => {
           continue;
         }
 
-        const { data: source, error: sourceError } = await admin.storage.from("reels").createSignedUrl(video.source_path, 7200);
-        if (sourceError || !source?.signedUrl) throw sourceError || new Error("Could not sign source video");
+        // Several clips in one upload (owner, 2026-12-19): until the worker has joined them into
+        // source_path, hand it each part in order plus a one-time slot for the joined file.
+        const parts: string[] = Array.isArray(video.source_parts) ? video.source_parts.map(String) : [];
+        let join: { parts: string[]; uploadUrl: string } | null = null;
+        if (parts.length > 1 && !(await reelExists(admin, video.source_path))) {
+          const urls: string[] = [];
+          for (const part of parts) {
+            const { data: signed, error: partError } = await admin.storage.from("reels").createSignedUrl(part, 7200);
+            if (partError || !signed?.signedUrl) throw partError || new Error("Could not sign an uploaded clip");
+            urls.push(signed.signedUrl);
+          }
+          const { data: slot, error: slotError } = await admin.storage.from("reels").createSignedUploadUrl(video.source_path, { upsert: true });
+          if (slotError || !slot?.signedUrl) throw slotError || new Error("Could not create the joined clip upload URL");
+          join = { parts: urls, uploadUrl: slot.signedUrl };
+        }
+        const { data: source, error: sourceError } = join
+          ? { data: { signedUrl: "" }, error: null }
+          : await admin.storage.from("reels").createSignedUrl(video.source_path, 7200);
+        if (sourceError || (!join && !source?.signedUrl)) throw sourceError || new Error("Could not sign source video");
         const outputPath = `director-outputs/${claimed.content_video_id}/${claimed.id}.mp4`;
         const { data: upload, error: uploadError } = await admin.storage.from("director-renders").createSignedUploadUrl(outputPath, { upsert: true });
         if (uploadError || !upload?.signedUrl) throw uploadError || new Error("Could not create output upload URL");
@@ -207,7 +231,7 @@ Deno.serve(async (req) => {
         }
         jobs.push({
           ...claimed,
-          source: { url: source.signedUrl, title: video.title, kind: video.kind },
+          source: { url: source?.signedUrl || null, title: video.title, kind: video.kind, ...(join ? { join } : {}) },
           output: { path: outputPath, uploadUrl: upload.signedUrl, resolve },
           workerToken: await issueLease(claimed.id),
         });

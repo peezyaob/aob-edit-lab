@@ -42,3 +42,4 @@ jobs:
           python3 scripts/test_director_subject_framing.py
           python3 scripts/test_director_cloud.py
           python3 scripts/test_director_renderer.py
+          python3 scripts/test_director_join.py

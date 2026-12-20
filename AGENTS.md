@@ -82,3 +82,10 @@ Everything the Lab runs on now lives in this repo, next to the pages:
 - `scripts/*director*.py`, `worker/`: the render worker. The DigitalOcean app `aob-render-worker` builds `worker/Dockerfile` from this repo, branch `main`, autodeploy off.
 - GitHub Actions, backend only: `director-tests.yml` runs on pull requests that touch the backend (path filters, cancels older runs, 15-minute cap, no schedule). `director-renderer.yml` is a hand-started emergency backup for the cloud worker (no schedule). Don't add others, or a schedule, without asking.
 - The render leases and the backup workflow's GitHub sign-in are tied to `peezyaob/aob-edit-lab` (`REPOSITORY` in `aob-director-render`, the lease check in `aob-ai-director`). Change both together if the repo is ever renamed.
+
+## Approved multi-clip uploads (2026-12-19)
+Peezy asked to upload more than one clip per video. This is the approved exception to "don't change the upload RPCs or tus upload code": both upload boxes take up to 10 clips, sorted by when they were filmed.
+- One clip uses the existing `lab_new_upload` / `lab_finish_upload` and `window.labUpload`, unchanged.
+- Several clips use `window.labUploadClips` and the new RPCs `lab_new_upload_parts` / `lab_finish_upload_parts` (migration `20261219220000_lab_multi_clip_upload.sql`). Parts land as `reels/incoming/<id>/part-01.<ext>`…; `content_videos.source_parts` lists them in order and `source_path` is `incoming/<id>/source.mp4`.
+- The render worker (`scripts/director_join.py`) joins the parts into `source_path` the first time one of the video's versions renders. After that the video is read like any single upload. Until then `source-url` answers "being joined" and a paid effect on that video waits for the join.
+- The video document's `upload` keeps its shape: `name` reads "N clips: first name" and `size` is the total.
