@@ -18,7 +18,7 @@ type Option = { provider: string; model: string; perSec: number; min: number; la
 type Quote = { quoteId: string; usd: number; label: string; capUsd: number; spentUsd: number; fitsBudget: boolean };
 type FxItem = { id: string; provider: string; model: string; seconds: number; prompt: string; quote_usd: number; status: string; error?: string; url?: string };
 
-const money = (n: number) => `$${n.toFixed(2)}`;
+const money = (n: number) => `$${(Number(n) || 0).toFixed(2)}`;
 const statusWord: Record<string, string> = { confirmed: "Waiting for the worker", running: "Working on it", completed: "Done", failed: "Didn't work" };
 
 export function CinematicEffects({ uploadId }: { uploadId: string }) {

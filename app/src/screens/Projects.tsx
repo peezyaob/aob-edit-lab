@@ -26,8 +26,8 @@ const GROUPS: { id: Group; title: string; empty?: string }[] = [
   { id: "done", title: "Done" },
 ];
 
-export function Projects({ onOpen, filter, onFilter }: {
-  onOpen: (v: Video) => void; filter: LibraryFilter; onFilter: (filter: LibraryFilter) => void;
+export function Projects({ onOpen, onUpload, filter, onFilter }: {
+  onOpen: (v: Video) => void; onUpload: () => void; filter: LibraryFilter; onFilter: (filter: LibraryFilter) => void;
 }) {
   const [videos, setVideos] = useState<Video[] | null>(null);
   const [err, setErr] = useState("");
@@ -41,7 +41,7 @@ export function Projects({ onOpen, filter, onFilter }: {
     return () => { active = false; request.abort(); };
   }, [attempt]);
 
-  const upload = <a className="btn primary wide" href="/#upload">Upload a video</a>;
+  const upload = <button className="btn primary wide" onClick={onUpload}>Upload a video</button>;
   if (err) return <section>{upload}<p className="warn">Could not load your videos: {err}</p><button className="btn ghost" onClick={() => setAttempt(n => n + 1)}>Retry</button></section>;
   if (!videos) return <section>{upload}<p className="meta">Loading your videos…</p></section>;
 
