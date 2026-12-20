@@ -1,4 +1,5 @@
 import { createClient } from "jsr:@supabase/supabase-js@2";
+import { applyAsks } from "./revise.ts";
 
 type ScoreKey = "hook" | "retention" | "visual" | "audio" | "cta";
 type ScoreItem = { score: number; evidence: string; next: string };
@@ -318,6 +319,12 @@ Deno.serve(async (req: Request) => {
       if (videoError) throw videoError;
       const current = video?.director_plan;
       if (!current || !Array.isArray(current.versions) || current.versions.length !== 3) return reply({ error: "A complete three-treatment plan is required" }, 409);
+      // The second look runs once per video (owner, 2026-12-19). A later render of the same video, such as
+      // one he asked for with "Change something", keeps the saved plan so his revision is not overwritten.
+      if (current.audio?.analyzedAt && body.refresh !== true) {
+        return reply({ ok: true, reused: true, transcript: String(current.audio.transcript || ""), signals,
+          versions: current.versions.map((v: any) => ({ ...v, captionCues: Array.isArray(v?.captionCues) && v.captionCues.length ? v.captionCues : cues })) });
+      }
       if (!transcript && !signals.audioPresent) {
         const audio = { transcript: "", signals, analyzed: true, note: "No source audio detected." };
         const plan = { ...current, audio };
@@ -592,6 +599,118 @@ Deno.serve(async (req: Request) => {
         };
       }));
       return reply({ ok: true, contentVideoId, sourceStatus: source.status, renders, transcript: reviewTranscript(source.director_plan), assessment: scoreItems(source.director_plan?.assessment, ["hook", "retention", "visual", "audio", "cta"]) });
+    }
+
+    // "Use this cut" in the Studio app (owner, 2026-12-19): his choice becomes the plan's recommended
+    // treatment, the field the Editor already reads through the content engine.
+    if (action === "choose" || action === "revise") {
+      const contentVideoId = String(body.contentVideoId || "");
+      const index = Number(body.versionIndex);
+      if (!uuidRe.test(contentVideoId)) return reply({ error: "A valid uploaded video reference is required" }, 400);
+      if (!Number.isInteger(index) || index < 0 || index > 2) return reply({ error: "Pick version 1, 2 or 3." }, 400);
+      const { data: video, error: videoError } = await admin.from("content_videos").select("id,director_plan").eq("id", contentVideoId).maybeSingle();
+      if (videoError) throw videoError;
+      const plan = video?.director_plan;
+      if (!plan || !Array.isArray(plan.versions) || !plan.versions[index]) return reply({ error: "This video has no Director plan yet." }, 409);
+      const now = new Date().toISOString();
+
+      if (action === "choose") {
+        const { error } = await admin.from("content_videos").update({ director_plan: { ...plan, recommended: index, chosenAt: now }, director_updated_at: now }).eq("id", contentVideoId);
+        if (error) throw error;
+        return reply({ ok: true, recommended: index });
+      }
+
+      // "Change something": the Director adjusts ONE treatment from his note and quick taps, then only that
+      // version is rendered again. Style identity stays; effects come only from the plan's saved catalog.
+      const note = String(body.note || "").trim().slice(0, 600);
+      const ASKS: Record<string, string> = {
+        bigger_captions: "Make the captions bigger and bolder.",
+        smaller_captions: "Make the captions smaller and quieter.",
+        faster: "Make the pacing faster and snappier.",
+        slower: "Make the pacing slower and calmer.",
+        new_hook: "Use a different hook effect and a different hook word from what is said.",
+        fewer_effects: "Use fewer visual effects.",
+        more_effects: "Add more visual effects where the words support them.",
+        grade: "Add a color grade.",
+        original_color: "Keep the original phone color, no grade.",
+      };
+      const asks = (Array.isArray(body.asks) ? body.asks : []).map((x: any) => String(x)).filter((x: string) => x in ASKS).slice(0, 6);
+      if (!note && !asks.length) return reply({ error: "Tap a change or type what to change." }, 400);
+      const { data: job, error: jobError } = await admin.from("director_render_jobs").select("id,status").eq("content_video_id", contentVideoId).eq("version_index", index).maybeSingle();
+      if (jobError) throw jobError;
+      if (!job) return reply({ error: "This version has not been queued yet." }, 409);
+      if (job.status === "queued" || job.status === "rendering") return reply({ error: "This version is already rendering. Change it once it's done." }, 409);
+
+      const original = plan.versions[index];
+      const offered = plan.catalog && typeof plan.catalog === "object" ? plan.catalog : null;
+      const effectIds = new Set<string>((Array.isArray(offered?.effects) ? offered.effects : []).map((x: any) => String(x.id)));
+      const visualIds = new Set<string>((Array.isArray(offered?.visuals) ? offered.visuals : []).map((x: any) => String(x.id)));
+      const cues = Array.isArray(original.captionCues) ? original.captionCues : [];
+      const timedLines = cues.slice(0, 160).map((c: any) => `[${Number(c.start).toFixed(1)}-${Number(c.end).toFixed(1)}] ${c.text}`).join("\n").slice(0, 9000);
+      const { captionCues: _omit, ...currentFields } = original;
+      const { data: secret, error: secretError } = await admin.from("app_secrets").select("value").eq("name", "anthropic").single();
+      if (secretError || !secret?.value) throw new Error("The server-side AI provider key is not configured.");
+      const prompt = [
+        "You are AOB's AI Director revising ONE short-form video treatment because the creator asked for changes. Change what he asked for and keep everything else.",
+        "HIS REQUEST:", [...asks.map((k: string) => ASKS[k]), note].filter(Boolean).join(" "),
+        "Never change styleId, styleName or renderFamily. Never invent words he did not say; hookWord must come from the transcript or be empty.",
+        "THE RENDERER ONLY UNDERSTANDS THESE WORDS, so use them when they match his request:",
+        "captionStyle: large / bold / impact / kinetic = bigger captions; small / minimal / subtle = smaller; uppercase or all caps; top / center / bottom = position; box / pill / highlight bar = box behind words; gold / burgundy / cream = caption color; italic or editorial.",
+        "pacing, motion, transitions: fast / quick / snappy / rapid / high energy = faster; slow / deliberate / measured / calm / cinematic = slower; monochrome or black and white; grain; transitions fade / soft / cinematic = crossfades; 'keep pauses' keeps natural pauses.",
+        "color: exactly \"grade\" or \"original\". sound: voice clarity, noise reduction, warm voice.",
+        offered ? "hookFx: one effect ID or empty; visuals: up to four visual IDs (fewer = fewer effects); moments: [{at,until,visual,why}] placed while the matching words are said, 1.5 to 6 s long, never in the first 1.5 s. Only IDs from this catalog: " + JSON.stringify({ effects: offered.effects, visuals: offered.visuals })
+          : "Keep hookFx, visuals and moments exactly as they are (no catalog was saved with this plan).",
+        "TIMED TRANSCRIPT LINES:", timedLines || "No transcript saved.",
+        "CURRENT TREATMENT:", JSON.stringify(currentFields).slice(0, 6000),
+        'Return strict JSON only: {"captionStyle":"...","pacing":"...","transitions":"...","motion":"...","sound":"...","color":"grade|original","hookWord":"...","hookFx":"...","visuals":["..."],"moments":[],"summary":"one plain sentence saying what you changed"}',
+      ].join("\n\n");
+      const { response, raw } = await callClaude(String(secret.value), { max_tokens: 3000, messages: [{ role: "user", content: prompt }] });
+      if (!response.ok) throw new Error("The Director could not revise this version (" + response.status + ").");
+      const answer = (raw?.content || []).filter((x: any) => x.type === "text").map((x: any) => x.text).join("\n");
+      let r: any;
+      try {
+        const text = answer.replace(/```(?:json)?/gi, "").trim();
+        r = JSON.parse(text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1));
+      } catch { throw new Error("The Director returned an unreadable revision. Try again."); }
+      const str = (v: any, fallback: any, max: number) => (typeof v === "string" && v.trim() ? v.trim() : String(fallback || "")).slice(0, max);
+      const revised: any = {
+        ...original,
+        captionStyle: str(r.captionStyle, original.captionStyle, 220),
+        pacing: str(r.pacing, original.pacing, 220),
+        transitions: str(r.transitions, original.transitions, 220),
+        motion: str(r.motion, original.motion, 280),
+        sound: str(r.sound, original.sound, 220),
+        color: r.color === "grade" || r.color === "original" ? r.color : (original.color === "grade" ? "grade" : "original"),
+        hookWord: typeof r.hookWord === "string" ? r.hookWord.trim().slice(0, 24) : String(original.hookWord || ""),
+      };
+      if (offered) {
+        if (typeof r.hookFx === "string" && (r.hookFx === "" || effectIds.has(r.hookFx))) {
+          revised.hookFx = r.hookFx;
+          revised.fxName = r.hookFx === original.hookFx ? original.fxName || "" : String((offered.effects || []).find((x: any) => String(x.id) === r.hookFx)?.name || "");
+        }
+        if (Array.isArray(r.visuals)) revised.visuals = [...new Set(r.visuals.map((x: any) => String(x)).filter((id: string) => visualIds.has(id)))].slice(0, 4);
+        const allowed = new Set((revised.visuals || []).map((x: any) => String(x)));
+        const end = Math.max(0, ...cues.map((c: any) => Number(c.end) || 0)) + 0.5;
+        revised.moments = (Array.isArray(r.moments) ? r.moments : [])
+          .map((m: any) => ({ at: Number(m?.at), until: Number(m?.until), visual: String(m?.visual || ""), why: String(m?.why || "").slice(0, 120) }))
+          .filter((m: any) => allowed.has(m.visual) && Number.isFinite(m.at) && Number.isFinite(m.until) && m.at >= 1.5 && m.until - m.at >= 1 && m.until - m.at <= 8 && (cues.length ? m.until <= end : true))
+          .sort((a: any, b: any) => a.at - b.at).slice(0, 6);
+      }
+      applyAsks(original, revised, asks, offered ? effectIds : null);
+      if (offered && revised.hookFx !== original.hookFx) revised.fxName = String((offered.effects || []).find((x: any) => String(x.id) === revised.hookFx)?.name || "");
+      const summary = str(r.summary, "Revised from your note.", 200);
+      revised.revisions = [...(Array.isArray(original.revisions) ? original.revisions : []), { at: now, note, asks, summary }].slice(-5);
+      const versions = plan.versions.map((v: any, i: number) => i === index ? revised : v);
+      const { error: saveError } = await admin.from("content_videos").update({ director_plan: { ...plan, versions }, director_updated_at: now }).eq("id", contentVideoId);
+      if (saveError) throw saveError;
+      const { data: requeued, error: queueError } = await admin.from("director_render_jobs").update({
+        status: "queued", attempts: 0, error: null, completed_at: null, stage: null, stage_at: null, updated_at: now,
+        plan_snapshot: { ...revised, directorSeen: plan.seen, recommended: Number(plan.recommended || 0) === index },
+      }).eq("id", job.id).in("status", ["completed", "failed"]).select("id").maybeSingle();
+      if (queueError) throw queueError;
+      if (!requeued) return reply({ error: "This version started rendering a moment ago. Try again once it's done." }, 409);
+      await startRenderWorker();
+      return reply({ ok: true, summary, version: { ...revised, captionCues: undefined } });
     }
 
     if (action === "feedback") {

@@ -2,20 +2,24 @@ import { sb } from "./supabase";
 
 // The AI team and scheduled tasks share lab_docs. This app reads it with the
 // exact collection and field names the classic page uses (see AGENTS.md).
-// Phase B foundation is READ-ONLY: nothing here writes to lab_docs.
+// Writes (owner, 2026-12-19): only saveVideo below, which saves the same fields the classic page's
+// "Post this one" button saves, the same way (fresh read, top-level merge, upsert).
 
 export type Treatment = {
   name?: string; styleId?: string; styleName?: string; renderFamily?: string;
   hookFx?: string; fxName?: string; visuals?: string[]; color?: string;
   captionCues?: { start: number; end: number; text: string }[];
-  captionStyle?: string; pacing?: string; transitions?: string; why?: string;
+  captionStyle?: string; pacing?: string; transitions?: string; why?: string; hookWord?: string; motion?: string;
+  revisions?: { at: string; note?: string; asks?: string[]; summary?: string }[];
 };
+export type Variant = { name?: string; label?: string; pickUrl?: string; rec?: boolean; caption?: string };
 export type Assessment = Record<string, { score?: number; evidence?: string; next?: string }>;
-export type DirectorPlan = { assessment?: Assessment; status?: string; analyzedAt?: string; model?: string; audio?: { transcript?: string }; versions?: Treatment[] };
+export type DirectorPlan = { assessment?: Assessment; status?: string; analyzedAt?: string; model?: string; audio?: { transcript?: string }; versions?: Treatment[]; recommended?: number; chosenAt?: string };
 export type Video = {
   id: string; title?: string; stage?: string; turn?: string; source?: string;
   directorStatus?: string; directorError?: string; directorPlan?: DirectorPlan;
   upload?: { id?: string; done?: boolean; name?: string };
+  variants?: Variant[]; pickedVariant?: string; approved?: Record<string, unknown>; engineId?: string;
   debrief?: Partial<Record<"views" | "saves" | "shares" | "follows" | "comments" | "avgWatch" | "skipRate" | "kept", number | string | null>> &
     { source?: string; at?: string; read?: string; tryNext?: string[] };
   updatedAt?: string; createdAt?: string;
@@ -74,3 +78,68 @@ export async function loadSourceUrl(contentVideoId: string): Promise<string> {
     throw new Error("Original upload unavailable.");
   return data.sourceUrl;
 }
+
+// ---- Writes (owner, 2026-12-19) ----
+
+const FEEDBACK_FIELDS = ["layout", "color", "hookFx", "visuals", "pickedVariant", "variants", "caption", "cover", "cuts", "storyboard"];
+
+/** Same as the classic page's labDirectorFeedback: tells the Director what he chose or liked. */
+export async function sendFeedback(videoId: string, before: Record<string, unknown>, after: Record<string, unknown>, event?: string) {
+  const b: Record<string, unknown> = {}, a: Record<string, unknown> = {};
+  for (const k of FEEDBACK_FIELDS) if (Object.prototype.hasOwnProperty.call(after, k)) { b[k] = k in before ? before[k] : null; a[k] = after[k]; }
+  if (!Object.keys(a).length) return;
+  const kind = event || ("pickedVariant" in a ? "accepted_version" : "user_edit");
+  const { error } = await sb.functions.invoke("aob-ai-director", { body: { action: "feedback", videoId, before: b, after: a, event: kind } });
+  if (error) console.warn("Director feedback was not recorded", error);
+}
+
+/** Exactly what the classic page's save() does: re-read the card, merge top-level fields, write it back. */
+export async function saveVideo(id: string, patch: Record<string, unknown>): Promise<Video> {
+  const { data, error } = await sb.from("lab_docs").select("data").eq("collection", "videos").eq("id", id).maybeSingle();
+  if (error) throw error;
+  if (!data) throw new Error("That record no longer exists.");
+  const before = (data.data || {}) as Record<string, unknown>;
+  const next = { ...before, ...patch, updatedAt: new Date().toISOString() };
+  const { error: writeError } = await sb.from("lab_docs").upsert({ collection: "videos", id, data: next }, { onConflict: "collection,id" });
+  if (writeError) throw writeError;
+  void sendFeedback(id, before, patch);
+  return { ...(next as Video), id };
+}
+
+async function director<T>(body: Record<string, unknown>): Promise<T> {
+  const { data, error } = await sb.functions.invoke("aob-ai-director", { body });
+  if (error) {
+    const detail = await (error as { context?: Response }).context?.json?.().catch(() => null);
+    throw new Error(detail?.error || error.message || "The Director did not answer.");
+  }
+  if (!data?.ok) throw new Error(data?.error || "The Director did not answer.");
+  return data as T;
+}
+
+/** "Use this cut": his choice becomes the plan's recommended treatment, which the Editor reads. */
+export function chooseCut(contentVideoId: string, versionIndex: number) {
+  return director<{ recommended: number }>({ action: "choose", contentVideoId, versionIndex });
+}
+
+/** "Change something": the Director revises one version and only that version renders again. */
+export function reviseCut(contentVideoId: string, versionIndex: number, note: string, asks: string[]) {
+  return director<{ summary: string; version: Treatment }>({ action: "revise", contentVideoId, versionIndex, note, asks });
+}
+
+export const CHANGE_TAPS: { id: string; label: string; not?: string }[] = [
+  { id: "bigger_captions", label: "Bigger captions", not: "smaller_captions" },
+  { id: "smaller_captions", label: "Smaller captions", not: "bigger_captions" },
+  { id: "faster", label: "Faster", not: "slower" },
+  { id: "slower", label: "Slower", not: "faster" },
+  { id: "new_hook", label: "Different hook" },
+  { id: "fewer_effects", label: "Fewer effects" },
+];
+
+/** "Liked" taps: recorded as liked_style feedback the Director reads before planning the next video. */
+export const LIKE_TAPS: { id: string; label: string; field: string; value: (t: Treatment) => unknown }[] = [
+  { id: "captions", label: "Captions", field: "caption", value: t => t.captionStyle || "" },
+  { id: "color", label: "Color", field: "color", value: t => t.color || "" },
+  { id: "hook", label: "Hook", field: "hookFx", value: t => ({ hookFx: t.hookFx || "", hookWord: t.hookWord || "" }) },
+  { id: "pace", label: "Pace", field: "cuts", value: t => t.pacing || "" },
+  { id: "style", label: "Overall style", field: "layout", value: t => t.styleId || "" },
+];

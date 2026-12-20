@@ -27,8 +27,8 @@ function AccountWorkspace() {
   return (
     <main className="shell">
       <header className="top">
-        <h1>Edit Lab</h1>
-        <span className="pill">Preview · read-only</span>
+        <h1>Studio</h1>
+        <span className="pill">AOB Edit Lab</span>
       </header>
       {open ? <Project video={open} onBack={() => setOpen(null)} /> : <Projects onOpen={setOpen} filter={filter} onFilter={setFilter} />}
       <footer className="foot"><a href="/">Back to the current Lab</a></footer>

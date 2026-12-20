@@ -28,7 +28,9 @@ jobs:
         with:
           deno-version: v2.x
       - name: Type check the Director functions
-        run: deno check --node-modules-dir=auto supabase/functions/aob-ai-director/index.ts supabase/functions/aob-director-render/index.ts
+        run: |
+          deno check --node-modules-dir=auto supabase/functions/aob-ai-director/index.ts supabase/functions/aob-director-render/index.ts
+          deno test --node-modules-dir=auto supabase/functions/aob-ai-director/revise_test.ts
       - name: Synthetic AI Director render regression
         run: |
           sudo apt-get update

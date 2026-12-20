@@ -2690,6 +2690,8 @@ function saveTodos(list){todos=list;renderToday();if(db)db.doc("profile/todos").
 var PIPE=[["Inbox",["idea","script","film"]],["Editing",["edit"]],["Review",["approve"]],["Completed",["sched","live"]]];
 var NEXTRUN={don:"daily, 6:47pm",editor:"10:17am and 5:17pm",stan:"Wednesdays, 1:13pm",joan:"Mondays, 11:43am"};
 function go(v,id){if(v==="videos"&&(!id||id.indexOf("project-")===0))$("video-search").value="";setView(v,id);if(id)setTimeout(function(){var e=document.getElementById(id);if(e){if(e.tagName==="DETAILS")e.open=true;if(e.scrollIntoView)e.scrollIntoView({behavior:"smooth",block:"start"})}},80)}
+/* The Studio app's "Upload a video" button opens this upload panel (owner, 2026-12-19). */
+(function(){function openUpload(){if(location.hash==="#upload")setTimeout(function(){try{go("videos","sec-up")}catch(e){}},400)}window.addEventListener("hashchange",openUpload);window.addEventListener("load",openUpload)})();
 function toFilm(){var todo=scripts.filter(function(x){return x.status==="new"}),ap=todo.filter(function(x){return x.approved}),pool=ap.length?ap:todo,g={};pool.forEach(function(x){var k=setupOf(x);(g[k]=g[k]||[]).push(x)});
   var k=Object.keys(g).sort(function(a,b){return g[b].length-g[a].length})[0];return k?g[k]:[]}
 function inboxBox(){var all=inbox.slice().sort(function(x,y){return String(y.at||"").localeCompare(String(x.at||""))}),un=all.filter(function(m){return !m.read}),shown=(showRead?all:un).slice(0,20);
