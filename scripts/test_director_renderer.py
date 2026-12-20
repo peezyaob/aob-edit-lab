@@ -76,9 +76,9 @@ def assert_progress_never_blocks():
 
 
 def run():
-    expected_ai_url = "https://example.invalid/functions/v1/aob-ai-director"
+    expected_ai_url = "https://example.invalid/functions/v1/aob-director-render"
     if renderer.AI_DIRECTOR_API != expected_ai_url:
-        raise AssertionError(f"Audio refinement is routed to {renderer.AI_DIRECTOR_API!r}, expected {expected_ai_url!r}")
+        raise AssertionError(f"Audio refinement is routed to {renderer.AI_DIRECTOR_API!r}, expected the render function's pass-through {expected_ai_url!r}")
     expected_host_ai_url = "https://host.example/functions/v1/aob-ai-director"
     if renderer._director_ai_url("https://host.example/functions/v1/aob-director-render") != expected_host_ai_url:
         raise AssertionError("AI Director endpoint derivation failed")
@@ -88,7 +88,7 @@ def run():
         pass
     else:
         raise AssertionError("Unexpected renderer endpoint was accepted")
-    print("PASS: audio refinement targets the AI Director function, not the render-worker endpoint.")
+    print("PASS: audio refinement goes through the render function's pass-through, which forwards it to the AI Director.")
     if not shutil.which("ffmpeg") or not shutil.which("ffprobe"):
         raise SystemExit("ffmpeg and ffprobe are required for the synthetic renderer test")
     with tempfile.TemporaryDirectory(prefix="aob-director-test-") as td:
