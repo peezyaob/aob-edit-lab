@@ -28,7 +28,10 @@ def _director_ai_url(render_url):
     return base[:-len(suffix)] + "/aob-ai-director"
 
 
-AI_DIRECTOR_API = _director_ai_url(API)
+# The second look goes through the render function's audio-refine pass-through (owner, 2026-12-19).
+# Sent straight to aob-ai-director, the job lease was refused by that function's Supabase sign-in
+# check (verify_jwt) every time, so no render ever got its second look.
+AI_DIRECTOR_API = API
 
 
 def request(payload, token=TOKEN, endpoint=API):
