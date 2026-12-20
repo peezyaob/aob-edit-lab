@@ -89,3 +89,13 @@ Peezy asked to upload more than one clip per video. This is the approved excepti
 - Several clips use `window.labUploadClips` and the new RPCs `lab_new_upload_parts` / `lab_finish_upload_parts` (migration `20261219220000_lab_multi_clip_upload.sql`). Parts land as `reels/incoming/<id>/part-01.<ext>`…; `content_videos.source_parts` lists them in order and `source_path` is `incoming/<id>/source.mp4`.
 - The render worker (`scripts/director_join.py`) joins the parts into `source_path` the first time one of the video's versions renders. After that the video is read like any single upload. Until then `source-url` answers "being joined" and a paid effect on that video waits for the join.
 - The video document's `upload` keeps its shape: `name` reads "N clips: first name" and `size` is the total.
+
+## Approved Studio review screen (2026-12-19)
+Peezy asked for a simpler Studio: upload, let the AI edit, then revise easily. Built in the new app (`/next/`).
+- Dashboard groups videos into Needs you, Being edited, Waiting for footage and Done, from existing fields only.
+- Review screen: one player, three version tabs, one main action, "Change something" and "Liked" taps. Everything else sits under More.
+- The new app's first write path is `saveVideo` in `app/src/lib/labDocs.ts`: "Post this one" saves exactly what the classic post button saves (`pickedVariant`, `turn: "editor"`, `approved.variants`), the same way (fresh read, top-level merge, upsert), and the link opens the same content-engine pick page.
+- "Use this cut" calls `aob-ai-director` action `choose`, which sets `content_videos.director_plan.recommended` (the field the Editor already reads) and `chosenAt`.
+- "Change something" calls action `revise`: the Director revises that one treatment (same style, effects only from the saved catalog), keeps the last 5 changes in `versions[i].revisions`, and re-queues only that render. Quick taps are guaranteed in `supabase/functions/aob-ai-director/revise.ts`.
+- "Liked" taps send `liked_style` feedback through the existing `feedback` action.
+- The second look runs once per video; a re-render reuses the saved plan so a revision is not undone.

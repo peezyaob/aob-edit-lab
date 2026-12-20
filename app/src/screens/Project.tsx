@@ -1,5 +1,8 @@
-import { useEffect, useRef, useState } from "react";
-import { loadRenderReview, renderLine, type SourceTranscript, type Assessment, type RenderRow, type Treatment, type Video } from "../lib/labDocs";
+import { useEffect, useRef, useState, type RefObject } from "react";
+import {
+  CHANGE_TAPS, LIKE_TAPS, chooseCut, loadRenderReview, renderLine, reviseCut, saveVideo, sendFeedback,
+  type Assessment, type RenderRow, type SourceTranscript, type Treatment, type Video,
+} from "../lib/labDocs";
 import { tool, isReady } from "../lib/registry";
 import { statusOf } from "./Projects";
 import { CutNotes } from "./CutNotes";
@@ -19,133 +22,221 @@ function problems(t: Treatment): string[] {
   return out;
 }
 
+const SHORT: Record<string, string> = { "Signature Cut": "Signature", "Alternative Cut": "Alternative", "Experimental Cut": "Experimental" };
+const busy = (r?: RenderRow) => !!r && (r.status === "queued" || r.status === "rendering");
+
 export function Project({ video, onBack }: { video: Video; onBack: () => void }) {
   return <ProjectDetail key={video.id + "/" + (video.upload?.id || "")} video={video} onBack={onBack} />;
 }
 
-function ProjectDetail({ video, onBack }: { video: Video; onBack: () => void }) {
-  const firstPlayer = useRef<HTMLVideoElement>(null);
-  const otherPlayer = useRef<HTMLVideoElement>(null);
-  const [compare, setCompare] = useState(false);
-  const [secondId, setSecondId] = useState("");
-  const [comparisonError, setComparisonError] = useState("");
-  const [availableSecond, setAvailableSecond] = useState("");
-  const [selected, setSelected] = useState("");
-  const [renders, setRenders] = useState<RenderRow[] | null>(null);
-  const [latestTranscript, setLatestTranscript] = useState<SourceTranscript>();
-  const [assessment, setAssessment] = useState<Assessment>();
-  const [playbackError, setPlaybackError] = useState("");
-  const [refresh, setRefresh] = useState(0);
-  const [rErr, setRErr] = useState("");
-  const versions = video.directorPlan?.versions || [];
-  const s = statusOf(video);
+function ProjectDetail({ video: initial, onBack }: { video: Video; onBack: () => void }) {
+  const [video, setVideo] = useState(initial);
+  const plan = video.directorPlan;
+  const versions = plan?.versions || [];
   const uploadId = video.upload?.id;
+  const [chosen, setChosen] = useState<number>(Number.isInteger(plan?.recommended) ? Number(plan?.recommended) : 0);
+  const [picked, setPicked] = useState(!!plan?.chosenAt);
+  const [tab, setTab] = useState(chosen);
+  const [renders, setRenders] = useState<RenderRow[] | null>(null);
+  const [transcript, setTranscript] = useState<SourceTranscript>();
+  const [assessment, setAssessment] = useState<Assessment>();
+  const [rErr, setRErr] = useState("");
+  const [refresh, setRefresh] = useState(0);
+  const [asks, setAsks] = useState<string[]>([]);
+  const [note, setNote] = useState("");
+  const [working, setWorking] = useState("");
+  const [say, setSay] = useState("");
+  const [liked, setLiked] = useState<Record<string, boolean>>({});
+  const player = useRef<HTMLVideoElement>(null);
 
   useEffect(() => {
     let current = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    setRErr(""); setPlaybackError("");
-    if (!uploadId || !video.directorPlan) { setRenders([]); return; }
+    if (!uploadId || !plan) { setRenders([]); return; }
     const id = uploadId;
-    async function refreshReview(keepPlaying: boolean) {
+    async function load() {
       try {
         const review = await loadRenderReview(id);
         if (!current) return;
-        setRenders(previous => review.renders.map(row => {
-          const prior = keepPlaying && previous?.find(p => p.id === row.id && p.status === "completed");
-          return prior && prior.output_url && row.output_url ? { ...row, output_url: prior.output_url } : row;
-        }));
-        setRErr(""); setAssessment(review.assessment); setLatestTranscript(review.transcript);
-        if (review.renders.some(row => ["queued","rendering"].includes(row.status))) {
-          timer = setTimeout(() => refreshReview(true), 15000);
-        }
-      } catch (error) {
-        if (current) setRErr(error instanceof Error ? error.message : "Could not refresh renders.");
-      }
+        setRenders(review.renders); setAssessment(review.assessment); setTranscript(review.transcript); setRErr("");
+        if (review.renders.some(busy)) timer = setTimeout(load, 15000);
+      } catch (e) { if (current) setRErr(e instanceof Error ? e.message : "Could not check the renders."); }
     }
-    void refreshReview(false);
+    void load();
     return () => { current = false; clearTimeout(timer); };
-  }, [uploadId, video.directorPlan, refresh]);
+  }, [uploadId, plan, refresh]);
 
-  const finished = (renders || []).filter((r) => r.status === "completed" && r.output_url);
+  const s = statusOf(video);
+  const t = versions[tab];
+  const r = (renders || []).find(x => x.version_index === tab);
+  const ready = r?.status === "completed" && r.output_url;
+  const lastRevision = t?.revisions?.[t.revisions.length - 1];
+  const variants = (video.variants || []).filter(x => x && x.pickUrl?.startsWith("https://"));
+  const canPost = video.stage === "variants" && video.source !== "personal" && !video.pickedVariant && variants.length > 0;
 
-  const playable = finished.find(r => r.id === selected) || finished[0];
-  const alternatives = finished.filter(row => row.id !== playable?.id);
-  const second = alternatives.find(row => row.id === secondId) || alternatives[0];
-  const comparing = compare && !!second;
-  const label = (row: RenderRow) => row.version_name || "Version " + (row.version_index + 1);
-
-  function alignSecond() {
-    const original = firstPlayer.current, other = otherPlayer.current;
-    if (!original || !other || !Number.isFinite(other.duration)) return;
-    original.pause(); other.pause();
-    other.currentTime = Math.min(original.currentTime, other.duration);
+  function selectTab(i: number) { setTab(i); setAsks([]); setNote(""); setSay(""); setLiked({}); }
+  function toggleAsk(id: string) {
+    const tap = CHANGE_TAPS.find(x => x.id === id);
+    setAsks(list => list.includes(id) ? list.filter(x => x !== id) : [...list.filter(x => x !== tap?.not), id]);
   }
+
+  async function useThisCut() {
+    if (!uploadId || !t) return;
+    setWorking("choose"); setSay("");
+    try {
+      await chooseCut(uploadId, tab);
+      setChosen(tab); setPicked(true);
+      void sendFeedback(video.id, {}, { layout: t.styleId || "" }, "accepted_version");
+      setSay(`${t.name || "This cut"} is your pick. The Editor uses it for this video.`);
+    } catch (e) { setSay(e instanceof Error ? e.message : "That didn't save."); }
+    setWorking("");
+  }
+
+  async function redo() {
+    if (!uploadId || !t) return;
+    if (!asks.length && !note.trim()) { setSay("Tap a change or type what to change."); return; }
+    setWorking("revise"); setSay("The AI Director is revising this version…");
+    try {
+      const out = await reviseCut(uploadId, tab, note.trim(), asks);
+      const next = versions.map((v, i) => i === tab ? { ...v, ...out.version } : v);
+      setVideo(v => ({ ...v, directorPlan: { ...v.directorPlan, versions: next } }));
+      setAsks([]); setNote("");
+      setSay(`${out.summary} It's rendering again now (about 25–40 minutes). You can leave this screen.`);
+      setRefresh(n => n + 1);
+    } catch (e) { setSay(e instanceof Error ? e.message : "The revision didn't go through."); }
+    setWorking("");
+  }
+
+  function like(id: string) {
+    const tap = LIKE_TAPS.find(x => x.id === id);
+    if (!tap || !t || liked[id]) return;
+    setLiked(l => ({ ...l, [id]: true }));
+    void sendFeedback(video.id, {}, { [tap.field]: tap.value(t) }, "liked_style");
+  }
+
+  async function post(key: string) {
+    // Same as the classic page's post button: save the pick, then the link opens the pick page.
+    try {
+      const next = await saveVideo(video.id, { pickedVariant: key, turn: "editor", approved: { variants: new Date().toISOString() } });
+      setVideo(next);
+    } catch { setSay("The pick didn't save. Check your connection and tap it again."); }
+  }
+
   return (
-    <section>
-      <button className="link" onClick={onBack}>← All projects</button>
-      <h2>{video.title || "Untitled video"}</h2>
-      <p><span className={`tag ${s.tone}`}>{s.label}</span>{video.directorPlan?.model ? <span className="meta"> · planned by {video.directorPlan.model.includes("opus") ? "Opus 5.5 (backup)" : "Sonnet 5.5"}</span> : null}</p>
+    <section className="review">
+      <button className="link" onClick={onBack}>‹ All videos</button>
+      <div className="review-head">
+        <h2>{video.title || "Untitled video"}</h2>
+        <span className={`state ${s.tone}`}>{s.label}</span>
+      </div>
       {video.directorError ? <p className="warn">{video.directorError}</p> : null}
 
-      {finished.length > 1 && <label className="version-select">Review version
-        <select value={playable.id} onChange={e => { setSelected(e.target.value); setPlaybackError(""); }}>
-          {finished.map(r => <option key={r.id} value={r.id}>{r.version_name || "Version " + (r.version_index + 1)}</option>)}
-        </select>
-      </label>}
-      {finished.length > 1 && <button className="link" aria-expanded={comparing} onClick={() => {
-        setCompare(!comparing); setComparisonError(""); setAvailableSecond("");
-      }}>{comparing ? "Close comparison" : "Compare two cuts"}</button>}
-      <div className={comparing ? "cut-pair" : undefined}>
-        <div className="player">
-          {comparing && <b>{label(playable)}</b>}
-          {playable?.output_url ? <video key={playable.output_url} ref={firstPlayer} src={playable.output_url}
-            onPlay={() => otherPlayer.current?.pause()} onError={() => setPlaybackError("This render could not be played.")}
-            controls playsInline preload="metadata" /> : <p className="meta">{rErr ? "Playback unavailable: " + rErr : renders === null ? "Checking renders…" : "No finished render yet."}</p>}
+      {!versions.length ? <p className="meta">{video.upload?.done ? "The AI Director hasn't planned this video yet." : "Upload the footage and the AI Director edits it for you."}</p> : <>
+        <div className="stage-player" aria-live="polite">
+          {ready ? <video key={r!.output_url!} ref={player} src={r!.output_url!} controls playsInline preload="metadata" /> :
+            <p className="meta">{rErr ? "Can't reach the renders right now." : renders === null ? "Checking the renders…" :
+              r?.status === "failed" ? "This version didn't render: " + (r.error || "unknown error") :
+              busy(r) ? renderLine(r) + "…" : "Not rendered yet."}</p>}
         </div>
-        {comparing && <div className="player">
-          <label className="version-select">Compare with
-            <select value={second.id} onChange={e => { setSecondId(e.target.value); setComparisonError(""); }}>
-              {alternatives.map(row => <option key={row.id} value={row.id}>{label(row)}</option>)}
-            </select>
-          </label>
-          <video key={second.output_url} ref={otherPlayer} src={second.output_url!} controls playsInline preload="metadata"
-            onLoadedMetadata={() => { setAvailableSecond(second.output_url!); setComparisonError(""); }}
-            onPlay={() => firstPlayer.current?.pause()} onError={() => { setComparisonError(second.output_url!); setAvailableSecond(""); }} />
-          {comparisonError === second.output_url && <p className="warn" role="status">Comparison playback failed. Refresh render status to retry.</p>}
-        </div>}
-      </div>
-      {comparing && <button className="link" disabled={availableSecond !== second.output_url} onClick={alignSecond}>
-        Match second cut to first timestamp
-      </button>}
-      {playable && <CutNotes player={firstPlayer} cutId={playable.id} name={label(playable)} />}
-      {rErr && playable && <p className="warn" role="status">Render status refresh failed. You can retry below.</p>}
-      {playbackError && <p role="status" className="warn">{playbackError}</p>}
-      {uploadId && video.directorPlan && <button className="link" disabled={renders === null && !rErr} onClick={() => setRefresh(n => n + 1)}>Refresh render status</button>}
-      <AssessmentPanel assessment={assessment && Object.keys(assessment).length ? assessment : video.directorPlan?.assessment} />
-      <TranscriptReview video={video} latest={latestTranscript} />
-      <ProjectDebrief video={video} />
-      {versions.length ? <h3>AI Director treatments</h3> : <p className="meta">The AI Director hasn't planned this video yet.</p>}
-      <ol className="treatments">
-        {versions.map((t, i) => {
-          const r = (renders || []).find((x) => x.version_index === i);
-          const issues = problems(t);
-          return (
-            <li key={i} className={i === 0 ? "rec" : ""}>
-              <div className="th"><b>{t.name || `Version ${i + 1}`}</b>{i === 0 ? <span className="pill">Recommended</span> : null}</div>
-              <p className="meta">{[t.styleName, t.renderFamily, t.color].filter(Boolean).join(" · ")}</p>
-              {t.why ? <p>{t.why}</p> : null}
-              <p className="meta">Render: {renderLine(r)}{r?.error ? ` — ${r.error}` : ""}</p>
-              {issues.length ? <ul className="issues">{issues.map((x) => <li key={x}>{x}</li>)}</ul> : null}
-            </li>
-          );
-        })}
-      </ol>
 
-      {uploadId ? <CinematicEffects uploadId={uploadId} /> : null}
-      {uploadId && video.directorPlan ? <OpenInResolve uploadId={uploadId} /> : null}
+        <div className="cuts" role="tablist" aria-label="Versions">
+          {versions.map((v, i) => {
+            const row = (renders || []).find(x => x.version_index === i);
+            const sub = i === chosen ? (picked ? "Your pick" : "AI pick") : busy(row) ? "Rendering" : row?.status === "failed" ? "Failed" : "";
+            return <button key={i} role="tab" aria-selected={tab === i} className={tab === i ? "cut on" : "cut"} onClick={() => selectTab(i)}>
+              <span>{SHORT[v.name || ""] || v.name || `Version ${i + 1}`}</span>{sub ? <small>{sub}</small> : null}
+            </button>;
+          })}
+        </div>
+
+        {t ? <p className="meta why">{lastRevision?.summary ? "Last change: " + lastRevision.summary : t.why || [t.styleName, t.renderFamily].filter(Boolean).join(" · ")}</p> : null}
+
+        {canPost ? <div className="post">
+          <h3>Ready to post</h3>
+          <p className="meta">The Editor's finished versions of this video. Tap one to post it.</p>
+          {variants.map(x => {
+            const key = String(x.name || x.label || "");
+            return <a key={key} className={x.rec ? "btn primary wide" : "btn ghost wide"} href={x.pickUrl} target="_blank" rel="noopener"
+              onClick={() => { void post(key); }}>{(x.rec ? "Post " : "Post ") + (x.label || x.name)}{x.rec ? " (recommended)" : ""}</a>;
+          })}
+        </div> : video.pickedVariant ? <p className="done-line">Picked: {video.pickedVariant}. It posts at the next slot.</p> :
+          (tab !== chosen || !picked) && ready ? <button className="btn primary wide" disabled={!!working} onClick={useThisCut}>{working === "choose" ? "Saving…" : "Use this cut"}</button> : null}
+
+        {say ? <p className="say" role="status">{say}</p> : null}
+
+        <div className="change">
+          <h3>Change something</h3>
+          <div className="chips">
+            {CHANGE_TAPS.map(c => <button key={c.id} className={asks.includes(c.id) ? "chip on" : "chip"} aria-pressed={asks.includes(c.id)}
+              onClick={() => toggleAsk(c.id)}>{c.label}</button>)}
+          </div>
+          <label className="sr-only" htmlFor="change-note">Or say what to change</label>
+          <textarea id="change-note" value={note} maxLength={600} placeholder="Or say it: punchier opening, gold captions, no grade"
+            onChange={e => setNote(e.target.value)} />
+          <button className="btn ghost wide" disabled={!!working || busy(r) || !ready} onClick={redo}>
+            {working === "revise" ? "Revising…" : busy(r) ? "Rendering — change it when it's done" : "Redo this version"}</button>
+        </div>
+
+        {ready ? <div className="liked">
+          <span className="meta">Liked:</span>
+          {LIKE_TAPS.map(l => <button key={l.id} className={liked[l.id] ? "chip on" : "chip"} aria-pressed={!!liked[l.id]} onClick={() => like(l.id)}>{l.label}</button>)}
+          {Object.keys(liked).length ? <span className="meta">The Director keeps doing this.</span> : null}
+        </div> : null}
+      </>}
+
+      <details className="more">
+        <summary>More</summary>
+        <Compare renders={renders || []} />
+        {ready && r ? <CutNotes player={player} cutId={r.id} name={t?.name || "This cut"} /> : null}
+        <AssessmentPanel assessment={assessment && Object.keys(assessment).length ? assessment : plan?.assessment} />
+        <TranscriptReview video={video} latest={transcript} />
+        <ProjectDebrief video={video} />
+        {t ? <Details t={t} /> : null}
+        {uploadId ? <CinematicEffects uploadId={uploadId} /> : null}
+        {uploadId && plan ? <OpenInResolve uploadId={uploadId} /> : null}
+        {uploadId && plan ? <button className="link" onClick={() => setRefresh(n => n + 1)}>Check the renders again</button> : null}
+        <p><a className="link" href="/">Cover, cut list and all settings in the classic Lab</a></p>
+      </details>
     </section>
   );
+}
+
+function Details({ t }: { t: Treatment }) {
+  const issues = problems(t);
+  const rows: [string, string | undefined][] = [["Style", t.styleName], ["Captions", t.captionStyle], ["Pace", t.pacing],
+    ["Transitions", t.transitions], ["Hook", [t.fxName || t.hookFx, t.hookWord].filter(Boolean).join(" · ")], ["Color", t.color]];
+  return <details className="transcript-review">
+    <summary>How this version is built</summary>
+    <dl className="facts">{rows.filter(([, v]) => v).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
+    {issues.length ? <ul className="issues">{issues.map(x => <li key={x}>{x}</li>)}</ul> : null}
+  </details>;
+}
+
+function Compare({ renders }: { renders: RenderRow[] }) {
+  const done = renders.filter(r => r.status === "completed" && r.output_url);
+  const [a, setA] = useState(""); const [b, setB] = useState("");
+  const left = useRef<HTMLVideoElement>(null), right = useRef<HTMLVideoElement>(null);
+  if (done.length < 2) return null;
+  const first = done.find(r => r.id === a) || done[0];
+  const second = done.find(r => r.id === b && r.id !== first.id) || done.find(r => r.id !== first.id)!;
+  const name = (r: RenderRow) => r.version_name || "Version " + (r.version_index + 1);
+  return <details className="transcript-review">
+    <summary>Compare two cuts</summary>
+    <div className="cut-pair">
+      {[[first, setA, left, right], [second, setB, right, left]].map(([row, set, ref, other], i) => {
+        const rr = row as RenderRow;
+        return <div className="player" key={i}>
+          <select value={rr.id} onChange={e => (set as (v: string) => void)(e.target.value)} aria-label={i ? "Second cut" : "First cut"}>
+            {done.map(x => <option key={x.id} value={x.id}>{name(x)}</option>)}
+          </select>
+          <video key={rr.output_url!} ref={ref as RefObject<HTMLVideoElement>} src={rr.output_url!} controls playsInline preload="metadata"
+            onPlay={() => (other as RefObject<HTMLVideoElement>).current?.pause()} />
+        </div>;
+      })}
+    </div>
+    <button className="link" onClick={() => { const l = left.current, r = right.current; if (l && r && Number.isFinite(r.duration)) { l.pause(); r.pause(); r.currentTime = Math.min(l.currentTime, r.duration); } }}>
+      Line up the second cut with the first</button>
+  </details>;
 }
 
 function AssessmentPanel({ assessment }: { assessment?: Assessment }) {
@@ -159,8 +250,7 @@ function AssessmentPanel({ assessment }: { assessment?: Assessment }) {
   if (!supported.length) return null;
   const average = Math.round(supported.reduce((sum, item) => sum + item.score, 0) / supported.length);
   return <details className="transcript-review">
-    <summary>Director assessment · {average}/100</summary>
-    <p className="meta">Creative quality estimate across {supported.length} of 5 categories.</p>
+    <summary>Director scores · {average}/100</summary>
     {supported.map(item => <div key={item.label}><b>{item.label} · {item.score}/100</b><p>{item.evidence}</p><p className="meta">Next edit: {item.next}</p></div>)}
   </details>;
 }
