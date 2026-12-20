@@ -1,0 +1,66 @@
+"""Offline checks for final Director artifacts. Requires ffmpeg and ffprobe."""
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+import unittest
+from unittest.mock import patch
+
+
+with patch.dict(os.environ, {
+    "DIRECTOR_RENDER_URL": "http://localhost/aob-director-render",
+    "DIRECTOR_RENDER_TOKEN": "offline-test",
+}):
+    import render_director_jobs as worker
+
+
+class RenderOutputQC(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.directory = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(cls.directory.cleanup)
+        root = Path(cls.directory.name)
+        cls.valid = root / "valid.mp4"
+        cls.silent = root / "silent.mp4"
+        cls.broken = root / "broken.mp4"
+        subprocess.run(["ffmpeg", "-nostdin", "-loglevel", "error",
+                        "-f", "lavfi", "-i", "color=blue:size=1080x1920:rate=10",
+                        "-f", "lavfi", "-i", "sine=frequency=440", "-t", "0.5",
+                        "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac",
+                        str(cls.valid)], check=True)
+        subprocess.run(["ffmpeg", "-nostdin", "-loglevel", "error", "-i", str(cls.valid),
+                        "-map", "0:v:0", "-c", "copy", str(cls.silent)], check=True)
+        cls.broken.write_bytes(cls.valid.read_bytes()[:64])
+
+    def test_render_with_audio(self):
+        self.assertEqual(worker.verify_render(self.valid, expect_audio=True), 5)
+
+    def test_intentionally_silent(self):
+        self.assertEqual(worker.verify_render(self.silent, expect_audio=False), 5)
+
+    def test_missing_required_audio(self):
+        with self.assertRaisesRegex(ValueError, "no audio track"):
+            worker.verify_render(self.silent, expect_audio=True)
+
+    def test_corrupt_output_never_uploads_or_completes(self):
+        actions = []
+        def request(payload, *args, **kwargs):
+            actions.append(payload["action"])
+            return {"jobs": [{"id": "sample", "source": {"url": "fixture"},
+                              "output": {"uploadUrl": "fixture", "path": "fixture"},
+                              "workerToken": "fixture"}]}
+
+        with (patch.object(worker, "request", request),
+              patch.object(worker, "download", lambda _, target: shutil.copy(self.valid, target)),
+              patch.object(worker, "render", lambda _, target, *args: shutil.copy(self.broken, target)),
+              patch.object(worker, "upload") as upload,
+              patch.dict("sys.modules", {"director_cloud": None})):
+            with self.assertRaises(RuntimeError):
+                worker.main()
+        upload.assert_not_called()
+        self.assertEqual([a for a in actions if a != "stage"], ["claim", "fail"])
+
+
+if __name__ == "__main__":
+    unittest.main()

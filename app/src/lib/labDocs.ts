@@ -21,12 +21,23 @@ export type Video = {
   updatedAt?: string; createdAt?: string;
 };
 
-export async function loadVideos(): Promise<Video[]> {
-  const { data, error } = await sb.from("lab_docs").select("id,data").eq("collection", "videos").limit(1000);
-  if (error) throw error;
-  return (data || [])
-    .map((r: { id: string; data: Record<string, unknown> | null }) => ({ ...(r.data || {}), id: r.id }) as Video)
-    .sort((a, b) => String(b.updatedAt || "").localeCompare(String(a.updatedAt || "")));
+export async function loadVideos(signal?: AbortSignal): Promise<Video[]> {
+  const videos: Video[] = [];
+  let after: string | undefined;
+  while (true) {
+    let query = sb.from("lab_docs").select("id,data").eq("collection", "videos")
+      .order("id", { ascending: true }).limit(1000);
+    if (after !== undefined) query = query.gt("id", after);
+    if (signal) query = query.abortSignal(signal);
+    const { data, error } = await query;
+    if (error) throw error;
+    if (!data?.length) break;
+    for (const row of data) videos.push({ ...row.data, id: row.id } as Video);
+    const last: string = data[data.length - 1].id;
+    if (last === after) throw new Error("Project list did not advance. Try refreshing.");
+    after = last;
+  }
+  return videos.sort((a, b) => String(b.updatedAt || "").localeCompare(String(a.updatedAt || "")));
 }
 
 export type SourceTranscript = { text: string; cues: { start: number; end: number; text: string }[] };
