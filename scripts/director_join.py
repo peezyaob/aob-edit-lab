@@ -60,22 +60,26 @@ def has_audio(path: str) -> bool:
     return bool(raw)
 
 
-def normalize(path: str, out: str, width: int, height: int) -> None:
-    """One clip at the shared size, 30 fps, H.264 + stereo AAC 48 kHz."""
-    picture = (f"scale={width}:{height}:force_original_aspect_ratio=decrease,"
+def normalize(path: str, out: str, width: int, height: int, lut: str | None = None) -> None:
+    """One clip at the shared size, 30 fps, H.264 + stereo AAC 48 kHz (near-lossless working copy)."""
+    grade = ""
+    if lut:  # numpy is only needed when a match grade is applied
+        from director_grade import lut_filter
+        grade = lut_filter(lut)
+    picture = (f"{grade}scale={width}:{height}:force_original_aspect_ratio=decrease:flags=lanczos,"
                f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1,fps={FPS},format=yuv420p")
     cmd = ["ffmpeg", "-v", "error", "-y", "-i", path]
     if has_audio(path):
         cmd += ["-map", "0:v:0", "-map", "0:a:0"]
     else:
         cmd += ["-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo", "-map", "0:v:0", "-map", "1:a:0", "-shortest"]
-    cmd += ["-vf", picture, "-c:v", "libx264", "-preset", "veryfast", "-crf", "18",
+    cmd += ["-vf", picture, "-c:v", "libx264", "-preset", "fast", "-crf", "12",
             "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2",
             "-video_track_timescale", "15360", "-movflags", "+faststart", out]
     subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=1800)
 
 
-def join_clips(parts: list[str], out: str, workdir: str) -> str:
+def join_clips(parts: list[str], out: str, workdir: str, luts: list[str | None] | None = None) -> str:
     """Join local clip files, in order, into one MP4 at `out`."""
     if len(parts) < 2:
         raise ValueError("Joining needs at least two clips.")
@@ -83,7 +87,7 @@ def join_clips(parts: list[str], out: str, workdir: str) -> str:
     ready = []
     for index, part in enumerate(parts, start=1):
         fixed = os.path.join(workdir, f"joined-part-{index:02d}.mp4")
-        normalize(part, fixed, width, height)
+        normalize(part, fixed, width, height, luts[index - 1] if luts and index - 1 < len(luts) else None)
         ready.append(fixed)
     listing = os.path.join(workdir, "joined-parts.txt")
     with open(listing, "w", encoding="utf-8") as handle:
@@ -98,14 +102,18 @@ def join_clips(parts: list[str], out: str, workdir: str) -> str:
     return out
 
 
-def join_from_urls(urls: list[str], workdir: str, download) -> str:
+def join_from_urls(urls: list[str], workdir: str, download, grade=None) -> str:
     """Download each part in order, join them, and return the joined file's path."""
     local = []
     for index, url in enumerate(urls, start=1):
         target = os.path.join(workdir, f"part-{index:02d}")
         download(url, target)
         local.append(target)
-    joined = join_clips(local, os.path.join(workdir, "joined-source.mp4"), workdir)
+    luts = None
+    if grade:
+        from director_grade import part_luts
+        luts = part_luts(grade, len(local), workdir)
+    joined = join_clips(local, os.path.join(workdir, "joined-source.mp4"), workdir, luts)
     for target in local:
         os.remove(target)
     return joined
