@@ -62,8 +62,11 @@ def has_audio(path: str) -> bool:
 
 def normalize(path: str, out: str, width: int, height: int, lut: str | None = None) -> None:
     """One clip at the shared size, 30 fps, H.264 + stereo AAC 48 kHz (near-lossless working copy)."""
-    from director_grade import lut_filter
-    picture = (f"{lut_filter(lut)}scale={width}:{height}:force_original_aspect_ratio=decrease:flags=lanczos,"
+    grade = ""
+    if lut:  # numpy is only needed when a match grade is applied
+        from director_grade import lut_filter
+        grade = lut_filter(lut)
+    picture = (f"{grade}scale={width}:{height}:force_original_aspect_ratio=decrease:flags=lanczos,"
                f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1,fps={FPS},format=yuv420p")
     cmd = ["ffmpeg", "-v", "error", "-y", "-i", path]
     if has_audio(path):
@@ -106,8 +109,10 @@ def join_from_urls(urls: list[str], workdir: str, download, grade=None) -> str:
         target = os.path.join(workdir, f"part-{index:02d}")
         download(url, target)
         local.append(target)
-    from director_grade import part_luts
-    luts = part_luts(grade, len(local), workdir) if grade else None
+    luts = None
+    if grade:
+        from director_grade import part_luts
+        luts = part_luts(grade, len(local), workdir)
     joined = join_clips(local, os.path.join(workdir, "joined-source.mp4"), workdir, luts)
     for target in local:
         os.remove(target)
