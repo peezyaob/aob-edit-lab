@@ -126,19 +126,20 @@ RULES FOR THE RULES.
 - Small numbers lie. With little data, write few rules and say so. Never invent a number. With little data the leaderboard leaders stay empty and explore does the work.
 - Items that carry learnedId were saved by Peezy himself with "Learn from this". Never change or drop them; they are kept for you automatically, so leave them out of your output. If his own edits or numbers clearly go against one, say so in one inbox line so he can decide.
 - Keep everything in the current playbook that is still supported; change only what new evidence changes.
+- Every current rule has a number n. Each one must come back either in its list with the same n (reworded is fine if it is still the same rule) or in retired with its n and the reason. A new rule has no n. To make room for a new rule, retire an old one. A rule you leave out of both is put back automatically.
 
 OUTPUT. Strict JSON only, no prose:
-{"editor":[{rule,why,evidence,level,since}] (at most 12),
+{"editor":[{n,rule,why,evidence,level,since}] (at most 12),
  "don":[...] (at most 12; each week keep one content test in it as a line marked testing, e.g. a format, hook type or length to try on one of the day's 5 scripts),
  "film":[...] (at most 6, filming tips Don puts in filming plans),
  "leaderboard":[{part,leader,top:[{option,posts,result,level}]}] one entry for each of: layout, hookFx, font, color, format, hook type, pillar, length; leader "" when nothing has enough data; built only from his choices and numbers,
  "explore":[{part,option,why}] 8 to 14, options tried fewer than 2 times that fit his brand and footage (fonts from his approved list, hook effects from his list, layouts, colors inside AOB colors, plus content options: format, hook type, pillar angle, length); at least 3 edit parts and 2 content parts; drop an option once it has 2 or more posts,
  "tests":[{what,how,startedAt}] at most 4, one change at a time, at least one edit test and one content test,
- "retired":[{rule,why,at}] only rules you remove this run,
+ "retired":[{n,why}] only rules you remove this run,
  "carouselLessons":["up to 8 plain sentences for Stan, each starting with LEARNED (Coach): and ending with its evidence in brackets, like LEARNED (Coach): Myth vs fact carousels get twice the saves of tip lists (4 of 5 posts)"] (return [] when fewer than 3 carousels can be judged; return the full list you want kept, it replaces the previous Coach lessons),
  "logLine":"one plain sentence on what changed tonight and why",
  "changed": true or false (false when nothing he would care about changed),
- "inbox":["at most 8 short plain lines for Peezy: each new or changed rule with its evidence in a few words, any new leader, anything retired, and one line on what is tested next"] (empty when changed is false),
+ "inbox":["at most 8 short plain lines for Peezy: each new or changed rule with its evidence in a few words, any new leader, and one line on what is tested next; leave out retired rules, they are listed for you automatically"] (empty when changed is false),
  "needs":"" or one plain line only if a decision is really his,
  "note":"one plain line for the team check-in, like 2 rules added, 1 retired, market research ran"}
 Plain text inside strings, no markdown, no em dashes, no hype words.`;
@@ -148,6 +149,20 @@ function cleanRules(list: unknown, cap: number, today: string) {
     rule: S(r.rule, 400), why: S(r.why, 300), evidence: S(r.evidence, 300),
     level: LEVELS.has(String(r.level)) ? String(r.level) : "testing", since: S(r.since, 10) || today,
   })).filter((r) => r.rule).slice(0, cap);
+}
+// The Coach rewrites the whole list each run, and once left a rule out without saying so (Dec 2026).
+// Rules go in numbered; one that comes back neither kept nor retired is put back as it was.
+const numbered = (pb: any, k: string) => A(pb?.[k]).map((r, i) => (r.learnedId ? r : { ...r, n: `${k}${i + 1}` }));
+function settle(k: string, out: any, old: any, cap: number, today: string) {
+  const rows = A(out[k]).filter((r) => !r.learnedId && S(r.rule, 400)).slice(0, cap);
+  const kept = new Set(rows.flatMap((r) => [String(r.n), S(r.rule, 400)]));
+  const gone = numbered(old, k).filter((r) => r.n && !kept.has(r.n) && !kept.has(S(r.rule, 400)));
+  const why = new Map(A(out.retired).map((r) => [String(r.n), S(r.why, 300)]));
+  return {
+    rules: [...cleanRules(rows, cap, today), ...gone.filter((r) => !why.has(r.n)).map(({ n: _n, ...r }) => r)],
+    retired: gone.filter((r) => why.has(r.n)).map((r) => ({ rule: S(r.rule, 400), why: why.get(r.n) || "", at: today })),
+    putBack: gone.filter((r) => !why.has(r.n)).length,
+  };
 }
 
 async function run(trigger: string) {
@@ -174,7 +189,7 @@ async function run(trigger: string) {
 
     const data = {
       today, weekday: t.weekday,
-      currentPlaybook: { run: old.run, editor: old.editor, don: old.don, film: old.film, leaderboard: old.leaderboard, explore: old.explore, tests: old.tests, retired: old.retired, log: A(old.log).slice(-5) },
+      currentPlaybook: { run: old.run, editor: numbered(old, "editor"), don: numbered(old, "don"), film: numbered(old, "film"), leaderboard: old.leaderboard, explore: old.explore, tests: old.tests, retired: old.retired, log: A(old.log).slice(-5) },
       videos: Object.values(by.videos || {}).map(pickVideo),
       scripts: Object.values(by.scripts || {}).map(pickScript),
       carousels: Object.values(by.carousels || {}).map((c: any) => ({ id: c.id, title: c.title, source: c.source, groupId: c.groupId, topic: c.topic, slides: Array.isArray(c.slides) ? c.slides.length : c.slideCount, stage: c.stage, picked: c.picked ?? c.pickedVariant, stats: c.stats, debrief: c.debrief })),
@@ -215,19 +230,21 @@ async function run(trigger: string) {
     catch { throw new Error("The AI answer was not readable JSON" + (raw?.stop_reason === "max_tokens" ? " (it ran out of room)." : ".")); }
 
     const keepLearned = (k: string, latest: any) => A(latest?.[k]).filter((r) => r.learnedId);
+    const ed = settle("editor", out, old, 12, today), don = settle("don", out, old, 12, today), film = settle("film", out, old, 6, today);
+    const retiredNow = [...ed.retired, ...don.retired, ...film.retired];
+    const putBack = ed.putBack + don.putBack + film.putBack;
     const build = (latest: any) => {
       const lb = PARTS.map((part) => {
         const e = A(out.leaderboard).find((x) => String(x.part) === part) || {};
         return { part, leader: S(e.leader, 80), top: A(e.top).slice(0, 3).map((o) => ({ option: S(o.option, 80), posts: Number(o.posts) || 0, result: S(o.result, 160), level: LEVELS.has(String(o.level)) ? String(o.level) : "testing" })) };
       });
-      const retiredNow = A(out.retired).map((r) => ({ rule: S(r.rule, 400), why: S(r.why, 300), at: S(r.at, 10) || today })).filter((r) => r.rule);
       return {
         ...latest,
         updatedAt: t.iso,
         run: (Number(latest?.run) || 0) + 1,
-        editor: [...cleanRules(out.editor, 12, today), ...keepLearned("editor", latest)],
-        don: [...cleanRules(out.don, 12, today), ...keepLearned("don", latest)],
-        film: [...cleanRules(out.film, 6, today), ...keepLearned("film", latest)],
+        editor: [...ed.rules, ...keepLearned("editor", latest)],
+        don: [...don.rules, ...keepLearned("don", latest)],
+        film: [...film.rules, ...keepLearned("film", latest)],
         leaderboard: lb,
         explore: A(out.explore).map((x) => ({ part: S(x.part, 30), option: S(x.option, 100), why: S(x.why, 240) })).filter((x) => x.option).slice(0, 14),
         tests: A(out.tests).map((x) => ({ what: S(x.what, 200), how: S(x.how, 300), startedAt: S(x.startedAt, 10) || today })).filter((x) => x.what).slice(0, 4),
@@ -259,11 +276,14 @@ async function run(trigger: string) {
       }
     }
 
-    const lines = (Array.isArray(out.inbox) ? out.inbox : []).map((x: unknown) => S(x, 240)).filter(Boolean).slice(0, 8);
-    if (out.changed && lines.length) {
+    const lines = [
+      ...retiredNow.map((r) => `Retired: ${S(r.rule, 200)}${r.why ? ` Why: ${r.why}` : ""}`),
+      ...(out.changed && Array.isArray(out.inbox) ? out.inbox.map((x: unknown) => S(x, 240)).filter(Boolean).slice(0, 8) : []),
+    ];
+    if (lines.length) {
       await upsertDoc("inbox", `coach-${t.ymd}`, { from: "Coach", at: t.iso, title: "What your system learned today", needs: S(out.needs, 240), lines, links: [], read: false });
     }
-    const note = (S(out.note, 200) || "Playbook updated") + (mk?.note ? ` ${mk.note}` : "");
+    const note = (S(out.note, 200) || "Playbook updated") + (putBack ? ` ${putBack} left-out rule(s) put back.` : "") + (mk?.note ? ` ${mk.note}` : "");
     await upsertDoc("health", "coach", { name: "Coach", at: t.iso, ok: true, note: S(note, 300), runsIn: "app", trigger });
     return { ok: true, run: pb.run, version: ver, inbox: lines.length, market: !!mk };
   } catch (e) {
