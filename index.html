@@ -1391,12 +1391,99 @@ document.getElementById("up-file").addEventListener("change",function(){
         }
         var drift=seconds-expected;
         measurements.textContent=width+" × "+height+" · "+expected.toFixed(2)+" s planned · "+
-          seconds.toFixed(2)+" s rendered · "+(drift>=0?"+":"")+drift.toFixed(2)+" s difference";
+          seconds.toFixed(3)+" s rendered · "+(drift>=0?"+":"")+drift.toFixed(3)+" s difference";
+        timingDrift=drift;
         samples.replaceChildren(frames);qc.hidden=false;
-        return Math.abs(drift)>0.5||width!==1080||height!==1920;
+        return Math.abs(drift)>0.5||width!==1080||height!==1920||approximateTiming(drift);
       }finally{
         probe.removeAttribute("src");probe.load();URL.revokeObjectURL(source);
       }
+    }
+    var frameClock="requestVideoFrameCallback" in HTMLVideoElement.prototype,approximate=false,timingDrift=0;
+    // A browser recording is exact only to about one frame. Anything looser is labelled approximate.
+    function approximateTiming(drift){return approximate||Math.abs(drift)>1/30+0.001}
+    function recorderWait(name,act){
+      return new Promise(function(resolve){
+        var done=false,timer=setTimeout(go,5000);
+        function go(){if(done)return;done=true;clearTimeout(timer);recorder.removeEventListener(name,go);resolve()}
+        recorder.addEventListener(name,go);act();
+      });
+    }
+    async function primeRecorder(){
+      // The first start of a recorder warms up its encoder while the first picture sits still.
+      // Starting and pausing once before the first shot keeps that warm-up out of the sequence.
+      await waitEvent(recorder,"pause",function(){recorder.start(1000);recorder.pause()},5000);
+    }
+    async function warmVideo(shot){
+      // Play a few frames silently, then return to the shot's first frame. The decoder is then already
+      // running when recording resumes, so the opening frame is not held while playback starts.
+      gain.gain.value=0;
+      await new Promise(function(resolve){
+        var timer=setTimeout(resolve,3000);
+        video.requestVideoFrameCallback(function(){clearTimeout(timer);resolve()});
+        video.play().catch(function(){clearTimeout(timer);resolve()});
+      });
+      video.pause();
+      await waitEvent(video,"seeked",function(){video.currentTime=shot.start},15000);
+      gain.gain.value=shot.gain;picture(shot.start);
+    }
+    function recordShot(shot,last){
+      // Recording resumes on the shot's first frame and pauses inside the frame callback that reaches
+      // the shot's end, so every shot ends on the video's own clock rather than on the next animation tick.
+      return new Promise(function(resolve,reject){
+        var settled=false,stopping=null,handle=0,step=1/30;
+        function finish(err){
+          if(settled)return;settled=true;
+          if(handle&&video.cancelVideoFrameCallback)video.cancelVideoFrameCallback(handle);
+          clearTimeout(watchdog);signal.removeEventListener("abort",abort);
+          video.onended=null;video.onerror=null;video.pause();
+          if(err){reject(err);return}
+          (stopping||Promise.resolve()).then(function(){resolve()});
+        }
+        function abort(){finish(new Error("Sequence build stopped."))}
+        function close(){
+          gain.gain.value=0;
+          stopping=last?recorderWait("stop",function(){recorder.stop()}):recorderWait("pause",function(){recorder.pause()});
+          finish();
+        }
+        function onFrame(now,meta){
+          if(settled)return;
+          var at=meta&&typeof meta.mediaTime==="number"?meta.mediaTime:video.currentTime;
+          if(at>=shot.end-step/2){close();return}
+          picture(at);handle=video.requestVideoFrameCallback(onFrame);
+        }
+        if(signal.aborted){abort();return}
+        signal.addEventListener("abort",abort);
+        video.onended=close;
+        video.onerror=function(){finish(new Error("Clip playback failed."))};
+        watchdog=setTimeout(abort,15000+1000*(shot.end-shot.start));
+        recorderWait("resume",function(){recorder.resume()}).then(function(){
+          if(settled)return;
+          handle=video.requestVideoFrameCallback(onFrame);
+          video.play().catch(function(){finish(new Error("Could not play "+shot.file))});
+        });
+      });
+    }
+    function legacyShot(shot){
+      return new Promise(function(resolve,reject){
+        var settled=false;
+        function finish(err){
+          if(settled)return;settled=true;
+          cancelAnimationFrame(frame);clearTimeout(watchdog);signal.removeEventListener("abort",abort);
+          video.onended=null;video.onerror=null;video.pause();err?reject(err):resolve();
+        }
+        function abort(){finish(new Error("Sequence build stopped."))}
+        function tick(){
+          if(settled)return;
+          if(video.currentTime>=shot.end){finish();return}
+          picture();frame=requestAnimationFrame(tick);
+        }
+        if(signal.aborted){abort();return}
+        signal.addEventListener("abort",abort);video.onended=function(){finish()};
+        video.onerror=function(){finish(new Error("Clip playback failed."))};
+        watchdog=setTimeout(abort,15000+1000*(shot.end-shot.start));
+        video.play().then(tick,function(){finish(new Error("Could not play "+shot.file))});
+      });
     }
     function releaseVideo(){
       cancelAnimationFrame(frame);clearTimeout(watchdog);
@@ -1422,8 +1509,9 @@ document.getElementById("up-file").addEventListener("change",function(){
         audio=ctx.createMediaElementSource(video);audio.connect(gain);gain.gain.value=shot.gain;
         var fit=shot.framing==="fill"?Math.max:Math.min;
         var scale=fit(canvas.width/video.videoWidth,canvas.height/video.videoHeight);
-        function picture(){
-          var progress=Math.max(0,Math.min(1,(video.currentTime-shot.start)/(shot.end-shot.start)));
+        function picture(at){
+          if(typeof at!=="number")at=video.currentTime;
+          var progress=Math.max(0,Math.min(1,(at-shot.start)/(shot.end-shot.start)));
           if(shot.timing==="smooth")progress=progress*progress*(3-2*progress);
           var distance=shot.distance==="strong"?0.35:shot.distance==="subtle"?0.08:0.18;
           var zoom=1+distance*(shot.motion==="push"?progress:shot.motion==="pull"?1-progress:0);
@@ -1443,38 +1531,28 @@ document.getElementById("up-file").addEventListener("change",function(){
             paint.fillStyle="rgba(0,0,0,0.8)";paint.fillRect(54,1508,972,96);
             paint.fillStyle="white";paint.fillText(shot.caption,540,1556,928);
           }
-          var elapsed=Math.max(0,video.currentTime-shot.start),length=shot.end-shot.start;
+          var elapsed=Math.max(0,at-shot.start),length=shot.end-shot.start;
           var ramp=Math.min(0.4,length/2),level=1;
           if(shot.fade==="in"||shot.fade==="both")level=Math.min(level,elapsed/ramp);
           if(shot.fade==="out"||shot.fade==="both")level=Math.min(level,Math.max(0,length-elapsed)/ramp);
           if(level<1){paint.fillStyle="rgba(0,0,0,"+(1-level)+")";paint.fillRect(0,0,canvas.width,canvas.height)}
           gain.gain.value=shot.gain*level;
         }
-        picture();
-        await waitEvent(recorder,i?"resume":"start",function(){if(i)recorder.resume();else recorder.start(1000)},5000);
-        await new Promise(function(resolve,reject){
-          var settled=false;
-          function finish(err){
-            if(settled)return;settled=true;
-            cancelAnimationFrame(frame);clearTimeout(watchdog);signal.removeEventListener("abort",abort);
-            video.onended=null;video.onerror=null;video.pause();err?reject(err):resolve();
-          }
-          function abort(){finish(new Error("Sequence build stopped."))}
-          function tick(){
-            if(settled)return;
-            if(video.currentTime>=shot.end){finish();return}
-            picture();frame=requestAnimationFrame(tick);
-          }
-          if(signal.aborted){abort();return}
-          signal.addEventListener("abort",abort);video.onended=function(){finish()};
-          video.onerror=function(){finish(new Error("Clip playback failed."))};
-          watchdog=setTimeout(abort,15000+1000*(shot.end-shot.start));
-          video.play().then(tick,function(){finish(new Error("Could not play "+shot.file))});
-        });
-        if(i+1<shots.length)await waitEvent(recorder,"pause",function(){recorder.pause()},5000);
+        picture(shot.start);
+        var last=i+1===shots.length;
+        if(frameClock){
+          if(!i)await primeRecorder();
+          await warmVideo(shot);
+          await recordShot(shot,last);
+        }else{
+          approximate=true;
+          await waitEvent(recorder,i?"resume":"start",function(){if(i)recorder.resume();else recorder.start(1000)},5000);
+          await legacyShot(shot);
+          if(!last)await waitEvent(recorder,"pause",function(){recorder.pause()},5000);
+        }
         releaseVideo();
       }
-      await waitEvent(recorder,"stop",function(){recorder.stop()},10000);
+      if(recorder.state!=="inactive")await waitEvent(recorder,"stop",function(){recorder.stop()},10000);
       if(!chunks.length)throw new Error("No video was produced.");
       var file=new File(chunks,"Studio sequence "+Date.now()+".mp4",{type:"video/mp4"});
       status.textContent="Checking the finished MP4…";
@@ -1483,7 +1561,9 @@ document.getElementById("up-file").addEventListener("change",function(){
       if(signal.aborted)throw new Error("Sequence build stopped.");
       built=file;preview.src=URL.createObjectURL(file);preview.hidden=false;use.hidden=false;
       qc.open=needsReview;
-      status.textContent=needsReview?"Review the timing and frame size before uploading.":"Sequence ready. Three frame samples are available for review.";
+      status.textContent=approximateTiming(timingDrift)
+        ?"Sequence ready with approximate timing ("+(timingDrift>=0?"+":"")+timingDrift.toFixed(3)+" s). For frame-exact timing, use Export shot list and the exact assembly tool."
+        :needsReview?"Review the timing and frame size before uploading.":"Sequence ready. Picture timing is within one frame. In browser builds the sound can run up to 0.1 s ahead of the picture; for exact lip sync, use Export shot list and the exact assembly tool.";
     }catch(err){status.textContent=err.message}
     finally{
       document.removeEventListener("visibilitychange",onHide);releaseVideo();
