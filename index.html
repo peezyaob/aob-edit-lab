@@ -1036,7 +1036,7 @@ document.getElementById("up-file").addEventListener("change",function(){
     if(!Array.isArray(raw)||!raw.length||raw.length>32)throw Error("Choose a shot list with 1 to 32 entries.");
     var originals=new Map(shots.map(function(s){return [s.file,s]})),total=0;
     var fields={framing:["fit","fill"],motion:["still","push","pull"],distance:["standard","subtle","strong"],
-      focus:["center","left","right","top","bottom"],timing:["linear","smooth"],grade:["original","mono"]};
+      fade:["cut","in","out","both"],focus:["center","left","right","top","bottom"],timing:["linear","smooth"],grade:["original","mono"]};
     return raw.map(function(row,index){
       var item=row&&originals.get(row.file);
       if(!item)throw Error("Add the original clip for shot "+(index+1)+" before opening the list.");
@@ -1184,6 +1184,8 @@ document.getElementById("up-file").addEventListener("change",function(){
         }
         var next=snapshot(),first=next[index],second=Object.assign({},first);
         first.end=at;second.start=at;first.marker=at;second.marker=at;
+        first.fade=shot.fade==="both"||shot.fade==="in"?"in":"cut";
+        second.fade=shot.fade==="both"||shot.fade==="out"?"out":"cut";
         delete first.undoTrim;delete second.undoTrim;delete first.reading;delete second.reading;
         second.waveOpen=false;next.splice(index+1,0,second);
         replaceSequence(next,"Split "+shot.file+" at "+at.toFixed(2)+" s. Each part can now be edited independently.");
@@ -1237,6 +1239,7 @@ document.getElementById("up-file").addEventListener("change",function(){
       choice("Zoom distance","distance",[["standard","18%"],["subtle","8%"],["strong","35%"]],motionControls);
       choice("Zoom toward","focus",[["center","Center"],["left","Left"],["right","Right"],["top","Top"],["bottom","Bottom"]],motionControls);
       choice("Motion timing","timing",[["linear","Constant speed"],["smooth","Ease in and out"]],motionControls);
+      choice("Picture and audio fade","fade",[["cut","Hard cut"],["in","Fade in"],["out","Fade out"],["both","Fade in and out"]]);
       choice("Color","grade",[["original","Original color"],["mono","Black and white"]]);
       var captionLabel=document.createElement("label"),caption=document.createElement("input");
       captionLabel.className="field";captionLabel.append("On-screen caption");
@@ -1304,7 +1307,7 @@ document.getElementById("up-file").addEventListener("change",function(){
   }
   save.onclick=function(){
     if(!validShots())return;
-    var manifest=shots.map(function(s){return {file:s.file,start:s.start,end:s.end,gain:s.gain,framing:s.framing||"fit",motion:s.motion||"still",distance:s.distance||"standard",focus:s.focus||"center",timing:s.timing||"linear",grade:s.grade||"original",caption:s.caption||""}});
+    var manifest=shots.map(function(s){return {file:s.file,start:s.start,end:s.end,gain:s.gain,fade:s.fade||"cut",framing:s.framing||"fit",motion:s.motion||"still",distance:s.distance||"standard",focus:s.focus||"center",timing:s.timing||"linear",grade:s.grade||"original",caption:s.caption||""}});
     var blob=new Blob([JSON.stringify(manifest,null,2)],{type:"application/json"});
     var url=URL.createObjectURL(blob),link=document.createElement("a");
     link.href=url;link.download="shots.json";link.click();setTimeout(function(){URL.revokeObjectURL(url)},30000);
@@ -1440,6 +1443,12 @@ document.getElementById("up-file").addEventListener("change",function(){
             paint.fillStyle="rgba(0,0,0,0.8)";paint.fillRect(54,1508,972,96);
             paint.fillStyle="white";paint.fillText(shot.caption,540,1556,928);
           }
+          var elapsed=Math.max(0,video.currentTime-shot.start),length=shot.end-shot.start;
+          var ramp=Math.min(0.4,length/2),level=1;
+          if(shot.fade==="in"||shot.fade==="both")level=Math.min(level,elapsed/ramp);
+          if(shot.fade==="out"||shot.fade==="both")level=Math.min(level,Math.max(0,length-elapsed)/ramp);
+          if(level<1){paint.fillStyle="rgba(0,0,0,"+(1-level)+")";paint.fillRect(0,0,canvas.width,canvas.height)}
+          gain.gain.value=shot.gain*level;
         }
         picture();
         await waitEvent(recorder,i?"resume":"start",function(){if(i)recorder.resume();else recorder.start(1000)},5000);

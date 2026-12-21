@@ -51,11 +51,25 @@ def visual_settings(shot):
     timing = shot.get("timing", "linear")
     if distance not in distances or focus not in anchors or timing not in ("linear", "smooth"):
         raise ValueError("Invalid zoom distance, focus or timing")
-    return framing, motion, grade, caption, distances[distance], anchors[focus], timing
+    fade = shot.get("fade", "cut")
+    if fade not in ("cut", "in", "out", "both"):
+        raise ValueError("Invalid shot fade")
+    return framing, motion, grade, caption, distances[distance], anchors[focus], timing, fade
+
+
+def fade_filters(mode, length, audio=False):
+    ramp = min(0.4, length / 2)
+    effect = "afade" if audio else "fade"
+    filters = []
+    if mode in ("in", "both"):
+        filters.append(f"{effect}=t=in:st=0:d={ramp:.6f}")
+    if mode in ("out", "both"):
+        filters.append(f"{effect}=t=out:st={length-ramp:.6f}:d={ramp:.6f}")
+    return filters
 
 
 def video_filters(settings, length, temp, index):
-    framing, motion, grade, caption, distance, (x, y), timing = settings
+    framing, motion, grade, caption, distance, (x, y), timing, fade = settings
     fit = "max" if framing == "fill" else "min"
     filters = [
         f"scale=w='trunc({fit}(1080,1920*dar)/2)*2':h='trunc({fit}(1920,1080/dar)/2)*2'",
@@ -83,7 +97,7 @@ def video_filters(settings, length, temp, index):
         filters.extend(["drawbox=x=54:y=1508:w=972:h=96:color=black@0.8:t=fill",
                         f"drawtext=fontfile='{font}':textfile={name}:expansion=none:fontsize=32:"
                         "fontcolor=white:x=(w-tw)/2:y=1556-th/2"])
-    return ",".join(filters + ["format=yuv420p"])
+    return ",".join(filters + fade_filters(fade, length) + ["format=yuv420p"])
 
 
 def assemble(shots, directory, output):
@@ -119,10 +133,11 @@ def assemble(shots, directory, output):
                    "-i", str(source)]
             if not audio:
                 cmd += ["-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo"]
+            audio_filters = ["aresample=48000", f"volume={gain}", "apad"] + fade_filters(settings[-1], length, audio=True)
             cmd += ["-map", "0:V:0", "-map", "0:a:0" if audio else "1:a:0",
                     "-t", str(length), "-vf",
                     video_filters(settings, length, temp, index),
-                    "-af", f"aresample=48000,volume={gain},apad", "-ac", "2",
+                    "-af", ",".join(audio_filters), "-ac", "2",
                     "-c:v", "libx264", "-preset", "veryfast", "-crf", "18",
                     "-c:a", "pcm_s16le", str(temp / f"{index}.mkv")]
             subprocess.run(cmd, cwd=temp, check=True, timeout=900)
