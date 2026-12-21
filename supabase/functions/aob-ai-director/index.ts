@@ -470,11 +470,16 @@ Deno.serve(async (req: Request) => {
       const allowedPath = ["mp4", "mov", "m4v"].some((ext) => sourcePath === `incoming/${contentVideoId}/source.${ext}`);
       if (!source || !allowedPath) return reply({ error: "The saved upload could not be found. You may need to upload the clip again." }, 404);
       const { data: signed, error: signedError } = await admin.storage.from("reels").createSignedUrl(sourcePath, 10 * 60);
-      // Several clips in one upload are joined into one file when the first version renders.
-      if ((signedError || !signed?.signedUrl) && Array.isArray(source.source_parts) && (source.source_parts.length > 1 || source.song_path)) {
-        return reply({ error: source.song_path
-          ? "Your clips are being lined up with the song when the first version renders. Try again in a few minutes."
-          : "Your clips are joined into one video when the first version renders. Try again in a few minutes." }, 409);
+      // Several clips (or clips with a song) are joined into one file when the first version renders,
+      // and nothing renders until the Director has looked. So until the joined file exists, the Director's
+      // stills come from the first uploaded clip (owner, 2026-12-21: a music video was stuck waiting on both).
+      const parts: string[] = Array.isArray(source.source_parts) ? source.source_parts.map(String) : [];
+      if ((signedError || !signed?.signedUrl) && parts.length) {
+        const first = parts[0];
+        if (!first.startsWith(`incoming/${contentVideoId}/part-`)) return reply({ error: "The saved upload could not be found. You may need to upload the clip again." }, 404);
+        const { data: part, error: partError } = await admin.storage.from("reels").createSignedUrl(first, 10 * 60);
+        if (partError || !part?.signedUrl) throw new Error("Could not open your first clip for the Director: " + (partError?.message || "No playback link returned"));
+        return reply({ ok: true, sourceUrl: part.signedUrl, sourceStatus: source.status, firstClipOnly: true });
       }
       if (signedError || !signed?.signedUrl) throw new Error("Could not open the saved upload for analysis: " + (signedError?.message || "No playback link returned"));
       return reply({ ok: true, sourceUrl: signed.signedUrl, sourceStatus: source.status });
