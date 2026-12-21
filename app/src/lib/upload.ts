@@ -235,9 +235,9 @@ async function directorError(error: any): Promise<Error> {
 }
 
 // --- The whole flow: card -> upload -> AI Director ---
-export type UploadInput = { files: File[]; title: string; scriptId?: string; songTitle?: string; lyrics?: string; song?: File | null };
+export type UploadInput = { manualOrder?: boolean; files: File[]; title: string; scriptId?: string; songTitle?: string; lyrics?: string; song?: File | null };
 export async function uploadAndDirect(input: UploadInput, tell: Progress): Promise<{ videoId: string; analyzed: boolean }> {
-  const files = clipOrder(input.files);
+  const files = input.manualOrder && !input.song ? input.files.slice(0, MAX_CLIPS) : clipOrder(input.files);
   if (!files.length) throw new Error("Pick your clip first.");
   if (files.some((f) => !isClip(f))) throw new Error(files.length > 1 ? "One of those is not a video file. Pick clips from your camera roll." : "That is not a video file. Pick a clip from your camera roll.");
   const scripts = input.scriptId ? await loadScripts() : [];

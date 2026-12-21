@@ -5,6 +5,37 @@ import { clipOrder, isClip, isSong, loadScripts, mb, titleFromFile, uploadAndDir
 // upload panel saves (see lib/upload.ts); script and song are optional, like the classic panel.
 export function Upload({ onBack, onDone }: { onBack: () => void; onDone: (videoId: string) => void }) {
   const [files, setFiles] = useState<File[]>([]);
+  const [preview, setPreview] = useState<File | null>(null);
+  const player = useRef<HTMLVideoElement>(null);
+  useEffect(() => {
+    const video = player.current;
+    if (!preview || !video) return;
+    const url = URL.createObjectURL(preview);
+    video.src = url;
+    return () => {
+      video.pause();
+      video.removeAttribute("src");
+      video.load();
+      URL.revokeObjectURL(url);
+    };
+  }, [preview]);
+
+  function arrange(next: File[]) {
+    setFiles(next);
+    if (preview && !next.includes(preview)) setPreview(null);
+    if (title === autoTitle) {
+      const name = next.length ? titleFromFile(next[0]) : "";
+      setTitle(name);
+      setAutoTitle(name);
+    }
+    setSay("");
+  }
+  function move(i: number, step: number) {
+    const next = files.slice();
+    const j = i + step;
+    [next[i], next[j]] = [next[j], next[i]];
+    arrange(next);
+  }
   const [title, setTitle] = useState("");
   const [autoTitle, setAutoTitle] = useState("");
   const [scripts, setScripts] = useState<Script[] | null>(null);
@@ -29,7 +60,7 @@ export function Upload({ onBack, onDone }: { onBack: () => void; onDone: (videoI
 
   function pick(list: FileList | null) {
     const picked = list ? clipOrder(list) : [];
-    setFiles(picked); setSay(""); setDoneId("");
+    setPreview(null); setFiles(picked); setSay(""); setDoneId("");
     if (picked.some(f => !isClip(f))) { setSay(picked.length > 1 ? "One of those is not a video file. Pick clips from your camera roll." : "That is not a video file. Pick a clip from your camera roll."); return; }
     if (list && list.length > 10) setSay("Up to 10 clips per video. The first 10 you filmed are used.");
     const t = picked[0] ? titleFromFile(picked[0]) : "";
@@ -46,9 +77,9 @@ export function Upload({ onBack, onDone }: { onBack: () => void; onDone: (videoI
     e.preventDefault();
     if (busy) return;
     if (!files.length) { setSay("Pick your clip first."); return; }
-    setBusy(true);
+    setPreview(null); setBusy(true);
     try {
-      const out = await uploadAndDirect({ files, title, scriptId, songTitle: song ? songTitle : "", lyrics: song ? lyrics : "", song: song ? songFile : null }, setSay);
+      const out = await uploadAndDirect({ files, manualOrder: true, title, scriptId, songTitle: song ? songTitle : "", lyrics: song ? lyrics : "", song: song ? songFile : null }, setSay);
       setDoneId(out.videoId);
       setFiles([]); setTitle(""); setAutoTitle(""); setScriptId(""); setSongTitle(""); setLyrics(""); setSong(false); setSongFile(null);
       if (input.current) input.current.value = "";
@@ -71,7 +102,30 @@ export function Upload({ onBack, onDone }: { onBack: () => void; onDone: (videoI
           <span className="btn wide">{files.length ? "Pick different clips" : "Pick clips from your camera roll"}</span>
         </label>
         {files.length > 0 && (
-          <p className="meta">{files.length > 1 ? `${files.length} clips, ${mb(total)}. ${song && songFile ? "They're lined up with the song." : "They're joined in the order you filmed them."}` : `${files[0].name}, ${mb(total)}`}</p>
+          <p className="meta">{files.length > 1 ? `${files.length} clips, ${mb(total)}. ${song && songFile ? "They're lined up with the song." : "They’ll play in the order below."}` : `${files[0].name}, ${mb(total)}`}</p>
+        )}
+        {files.length > 0 && !busy && (
+          <div className="clipQueue">
+            {files.map((file, i) => (
+              <div key={i}>
+                <button type="button" disabled={!isClip(file)} aria-pressed={preview === file}
+                  onClick={() => setPreview(preview === file ? null : file)}>
+                  {i + 1}. {preview === file ? "Close" : "Preview"} · {file.name}
+                </button>
+                {!(song && songFile) && files.length > 1 && <>
+                  <button type="button" disabled={!i} aria-label={`Move clip ${i + 1} earlier`} onClick={() => move(i, -1)}>↑</button>
+                  <button type="button" disabled={i === files.length - 1} aria-label={`Move clip ${i + 1} later`} onClick={() => move(i, 1)}>↓</button>
+                </>}
+                <button type="button" aria-label={`Remove clip ${i + 1}`} onClick={() => {
+                  arrange(files.filter((_, n) => n !== i));
+                  if (input.current) input.current.value = "";
+                }}>×</button>
+              </div>
+            ))}
+            {preview && <video ref={player} aria-label={preview.name} controls playsInline preload="metadata" />}
+            {files.length > 1 && !(song && songFile) &&
+              <button type="button" onClick={() => arrange(clipOrder(files))}>Restore filming order</button>}
+          </div>
         )}
         <label className="field">What's it about?
           <input value={title} maxLength={90} disabled={busy} onChange={e => setTitle(e.target.value)} placeholder="Your credit is your street rep" />
