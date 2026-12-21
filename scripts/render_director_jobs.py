@@ -390,6 +390,27 @@ def _direction_text(plan):
         parts.extend(str(item) for item in instructions[:12] if isinstance(item, str))
     return " ".join(parts).lower()
 
+# Delivered quality (owner, 2026-12-21: "keep the original quality"). CRF 17 with the medium preset is
+# visually lossless for phone footage at 1080x1920; the old CRF 21 veryfast visibly softened detail.
+FINAL_CRF = os.getenv("DIRECTOR_FINAL_CRF", "17")
+FINAL_PRESET = os.getenv("DIRECTOR_FINAL_PRESET", "medium")
+
+
+def _upscale_sharpen(source, zoom):
+    """Landscape footage filling a vertical frame is enlarged about 2x; a light luma sharpen after the
+    Lanczos scale restores edge crispness without halos. Nothing is added when the source is big enough."""
+    try:
+        from director_join import display_size
+        width, height = display_size(source)
+    except Exception:
+        return []
+    factor = max(1080 * zoom / max(width, 1), 1920 * zoom / max(height, 1))
+    if factor <= 1.15:
+        return []
+    amount = 0.45 if factor > 1.6 else 0.3
+    return [f"unsharp=5:5:{amount}:5:5:0"]
+
+
 def _is_music(job):
     """A music video built from the song (owner, 2026-12-19): timing must never change."""
     return bool((job.get("source") or {}).get("music"))
@@ -500,7 +521,11 @@ def render(source, output, job, tempdir):
             "drawbox=x=56:y=ih-190:w=968:h=2:color=0xF3EBDD@0.55:t=fill",
         ]
 
-    if plan.get("color") != "grade":
+    if _is_music(job) and (job.get("source") or {}).get("graded"):
+        contrast, saturation = 1.0, 1.0  # the match grade is already in the source; don't stack a second one
+    elif _is_music(job):
+        contrast, saturation = max(contrast, 1.07), max(saturation, 1.08)  # music videos are always graded
+    elif plan.get("color") != "grade":
         contrast, saturation = 1.0, 1.0
     if any(k in direction for k in ("fast", "quick", "snappy", "rapid", "high energy")):
         speed = min(1.12, base_speed if base_speed > 1 else 1.06)
@@ -522,8 +547,9 @@ def render(source, output, job, tempdir):
         except Exception as exc:
             print(f"Subject-aware crop unavailable; using center framing: {str(exc)[:200]}")
     vf = [
-        f"scale=trunc(1080*{zoom}/2)*2:trunc(1920*{zoom}/2)*2:force_original_aspect_ratio=increase",
+        f"scale=trunc(1080*{zoom}/2)*2:trunc(1920*{zoom}/2)*2:force_original_aspect_ratio=increase:flags=lanczos",
         f"crop=1080:1920:{crop_x}:{crop_y}",
+        *_upscale_sharpen(source, zoom),
         f"eq=contrast={contrast}:saturation={saturation}",
     ]
     if "monochrome" in direction or "black and white" in direction:
@@ -596,7 +622,7 @@ def render(source, output, job, tempdir):
         video_args = ["-vf", ",".join(vf), "-af", af, "-map", "0:v:0", "-map", "0:a?"]
     cmd = ["ffmpeg", "-y", "-i", source, *video_args]
     cmd += [
-        "-c:v", "libx264", "-preset", "veryfast", "-crf", "21",
+        "-c:v", "libx264", "-preset", FINAL_PRESET, "-crf", FINAL_CRF, "-profile:v", "high",
         "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k",
         "-movflags", "+faststart", "-shortest", output,
     ]
@@ -649,7 +675,12 @@ def get_source(job, source, joined, join_dir):
             song = os.path.join(work, "song")
             download(join["song"], song)
             path = os.path.join(work, "joined-source.mp4")
-            args = (local, song, path, work)
+            # Match grade (owner, 2026-12-21): the Higgsfield look, one learned LUT per clip.
+            from director_grade import part_luts
+            luts = part_luts(join.get("grade"), len(local), work) if join.get("grade") else None
+            if luts and any(luts):
+                print(f"Match grade on {sum(1 for l in luts if l)} of {len(luts)} clip(s).")
+            args = (local, song, path, work, luts)
             report = run_isolated(build_music_video, *args) if isolate_steps() else build_music_video(*args)
             for done in local + [song]:
                 os.remove(done)
@@ -658,7 +689,7 @@ def get_source(job, source, joined, join_dir):
                   f"{report['cuts']} cuts over {report['seconds']} s. {report['clips']}")
         else:
             from director_join import join_from_urls
-            path = join_from_urls(list(join["parts"]), work, download)
+            path = join_from_urls(list(join["parts"]), work, download, join.get("grade"))
             print(f"Joined {len(join['parts'])} clips into one source for {video_id}.")
         upload(join["uploadUrl"], path)
         joined[video_id] = path

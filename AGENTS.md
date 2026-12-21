@@ -111,3 +111,9 @@ Peezy asked to upload the song with his clips and have the clips lined up with i
 - The render worker (`scripts/director_music.py`) finds where each clip sits in the song by its sound (takes within a frame; clips without the song are B-roll), cuts between takes about every two bars, fills uncovered parts with B-roll, runs the full song and puts the original song under the picture. The result is saved to `source_path` the first time a version renders.
 - Music renders keep the song's timing: no speed change, no pause cuts, no scene crossfades, and no voice processing on the song (level only).
 - Captions use his typed `lyrics` (Lab card field), timed to what Whisper hears in the song (`lyric_cues` in `director_transcription.py`); when too little matches, the heard words are used as before.
+
+## Approved music video quality and match grade (2026-12-21)
+Peezy asked to keep the original footage quality and to colour grade every music video using Higgsfield.
+- Quality: the join and music working copies are near-lossless (CRF 12) and scale with Lanczos; the final render is CRF 17, preset medium (`DIRECTOR_FINAL_CRF`, `DIRECTOR_FINAL_PRESET`), with a light luma sharpen only when footage is enlarged (landscape filling a vertical frame). He chose to keep filling the vertical frame.
+- Music videos are always graded, whatever a version's `color` says.
+- Match grade: Higgsfield grades one still per clip (about 1 credit each, only with his OK on the cost). `scripts/director_grade.py fit` learns each clip's colour change and the result is stored in `content_videos.director_plan.grade` (`{by: "higgsfield-match", parts: [...]}`). `aob-director-render` then has the worker build a graded copy `incoming/<id>/graded-<hash>.mp4` beside the original join and renders from it. `source_path`, the uploaded parts and the original join are never overwritten; a changed grade gets a new copy. A graded source gets no second contrast/saturation boost.
