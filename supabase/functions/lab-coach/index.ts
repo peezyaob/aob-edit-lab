@@ -203,7 +203,8 @@ async function run(trigger: string) {
     const resp = await fetch("https://api.anthropic.com/v1/messages", {
       method: "POST",
       headers: { "x-api-key": String(secret.value), "anthropic-version": "2023-06-01", "content-type": "application/json" },
-      body: JSON.stringify({ model: MODEL, max_tokens: 9000, system: RULES,
+      // The model thinks before it answers and that counts toward max_tokens; 9000 cut the JSON off (Dec 2026).
+      body: JSON.stringify({ model: MODEL, max_tokens: 20000, output_config: { effort: "medium" }, system: RULES,
         messages: [{ role: "user", content: `Tonight's data (JSON):\n${JSON.stringify(data)}\n\nWrite tonight's playbook as the strict JSON described. Keep each string short.` }] }),
     });
     const raw: any = await resp.json().catch(() => ({}));

@@ -268,7 +268,7 @@ RULES
     const resp = await fetch("https://api.anthropic.com/v1/messages", {
       method: "POST",
       headers: { "x-api-key": String(secret.value), "anthropic-version": "2023-06-01", "content-type": "application/json" },
-      body: JSON.stringify({ model: "claude-sonnet-5-5", max_tokens: 6000, messages: [{ role: "user", content: [{ type: "text", text: prompt }, ...images] }] }),
+      body: JSON.stringify({ model: "claude-sonnet-5-5", max_tokens: 16000, output_config: { effort: "medium" }, messages: [{ role: "user", content: [{ type: "text", text: prompt }, ...images] }] }),
     });
     const raw = await resp.json().catch(() => ({}));
     if (!resp.ok) throw new Error(`AI reading failed (${resp.status}): ${String(raw?.error?.message || "provider error").slice(0, 200)}`);
