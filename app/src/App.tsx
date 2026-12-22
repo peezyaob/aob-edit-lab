@@ -110,7 +110,6 @@ function AccountWorkspace() {
         : <Projects onOpen={setOpen} onUpload={() => setUploading(true)} filter={filter} onFilter={setFilter}
             onResults={() => void loadVideos().then(setResults, () => setResults([]))} />}
       </Suspense>
-      <footer className="foot"><a href="/classic/">Open the classic Lab</a></footer>
     </main>
   );
 }
