@@ -41,6 +41,13 @@ export function Editor(p: Props) {
   const [compare, setCompare] = useState(false);            // hold to see the original
   const [panel, setPanel] = useState<"" | "ctl" | "rev" | "export">("");
   const [rendering, setRendering] = useState<{ p: number; stop: { stop: boolean } } | null>(null);
+  // Bottom sheets: return focus to the button that opened them.
+  const opener = useRef<HTMLElement | null>(null);
+  function openPanel(next: "" | "ctl" | "rev" | "export") {
+    if (next) opener.current = document.activeElement as HTMLElement | null;
+    setPanel(next);
+    if (!next) requestAnimationFrame(() => opener.current?.focus());
+  }
   const real = h?.present;
   const doc = trial ?? real;
 
@@ -71,7 +78,12 @@ export function Editor(p: Props) {
   }
 
   // Keep the draft and the playhead on this phone so Back and reopen land in the same place.
-  useEffect(() => { if (real) store(KEY(p), serialize({ ...real, extra: { ...real.extra, playhead: head } })); }, [real, head]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [full, setFull] = useState(false);
+  useEffect(() => {
+    if (!real) return;
+    try { localStorage.setItem(KEY(p), serialize({ ...real, extra: { ...real.extra, playhead: head } })); setFull(false); }
+    catch { setFull(true); } // storage full or private mode: keep editing, but say the draft isn't saved
+  }, [real, head]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Waveform from the real audio of the render (read only).
   useEffect(() => {
@@ -213,16 +225,17 @@ export function Editor(p: Props) {
   }
 
   return (
-    <section className="editor" aria-label="Timeline editor">
+    <section className={panel === "ctl" || panel === "rev" ? "editor sheet-open" : "editor"} aria-label="Timeline editor">
       <div className="ed-bar">
         <button className="link" onClick={() => { vid.current?.pause(); p.onBack(); }}>‹ Back</button>
         <strong className="ed-title">{p.versionName}</strong>
         <button className="ed-icon" aria-label="Undo" disabled={!h?.past.length || !!trial} onClick={() => h && setH(undo(h))}>↶</button>
         <button className="ed-icon" aria-label="Redo" disabled={!h?.future.length || !!trial} onClick={() => h && setH(redo(h))}>↷</button>
-        <button className="btn ed-export" disabled={!real || !!trial} onClick={() => setPanel(panel === "export" ? "" : "export")}>Export</button>
+        <button className="btn ed-export" disabled={!real || !!trial} onClick={() => openPanel(panel === "export" ? "" : "export")}>Export</button>
       </div>
       <p className="meta ed-note">Editing the finished render as one clip. The original stays as it is; this is a new draft on this phone.</p>
       {problem ? <p className="warn" role="alert">{problem}</p> : null}
+      {full ? <p className="warn" role="alert">This phone's storage is full, so this draft isn't being saved. Export it before you leave this screen.</p> : null}
 
       {panel === "export" && real ? <div className="sheet" role="dialog" aria-label="Export">
         <button className="btn wide" disabled={!!rendering} onClick={() => void renderVideo()}>{rendering ? `Rendering ${Math.round(rendering.p * 100)}%…` : "Save the edited video to this phone"}</button>
@@ -232,7 +245,8 @@ export function Editor(p: Props) {
       </div> : null}
       <div className="ed-viewer">
         <video ref={vid} src={p.url} playsInline preload="auto" muted={false} onLoadedMetadata={onMeta}
-          onPause={() => setPlaying(false)} style={look} />
+          onPause={() => setPlaying(false)} style={look}
+          onError={() => setProblem(navigator.onLine ? "This version's file is missing or can't be played on this phone. Go back and check the render." : "You're offline, so the video can't load. Your draft is safe on this phone.")} />
         {dim < 1 ? <div className="ed-dip" style={{ opacity: 1 - dim }} aria-hidden /> : null}
         {capNow && doc?.capStyle ? <div className={doc.capStyle.bg ? "ed-cap bg" : "ed-cap"} style={{ top: `${doc.capStyle.anchor * 100}%`,
           fontSize: `${doc.capStyle.size * 5.8}cqw`, borderLeftColor: doc.capStyle.emphasis }}>{capNow.text}</div> : null}
@@ -275,12 +289,12 @@ export function Editor(p: Props) {
         {peaks && !peaks.length ? <p className="meta">The sound wave couldn't be read for this file.</p> : null}
         {cues.length ? <p className="meta">Captions are already in the picture. This lane shows where the plan placed them.</p> : null}
 
-        {panel === "ctl" ? <ControlSheet doc={real!} sel={real!.clips.find(c => c.id === sel)} peaks={peaks} e={edit} onClose={() => setPanel("")} /> : null}
-        {panel === "rev" ? <RevisionPanel doc={real!} peaks={peaks} onTrial={setTrial} onSeek={seek} onClose={() => setPanel("")}
+        {panel === "ctl" ? <ControlSheet doc={real!} sel={real!.clips.find(c => c.id === sel)} peaks={peaks} e={edit} onClose={() => openPanel("")} /> : null}
+        {panel === "rev" ? <RevisionPanel doc={real!} peaks={peaks} onTrial={setTrial} onSeek={seek} onClose={() => openPanel("")}
           onAccept={(d, label) => { setTrial(null); apply({ doc: d }, `${label}: accepted. Undo takes it back.`); }} /> : null}
         <div className="ed-tools two">
-          <button className="btn" disabled={!!trial} onClick={() => setPanel(panel === "ctl" ? "" : "ctl")}>Edit look and sound</button>
-          <button className="btn ghost" onClick={() => { setTrial(null); setPanel(panel === "rev" ? "" : "rev"); }}>One-tap revisions</button>
+          <button className="btn" disabled={!!trial} onClick={() => openPanel(panel === "ctl" ? "" : "ctl")}>Edit look and sound</button>
+          <button className="btn ghost" onClick={() => { setTrial(null); openPanel(panel === "rev" ? "" : "rev"); }}>One-tap revisions</button>
         </div>
         <div className="ed-tools">
           <button className="btn ghost" disabled={!!trial} onClick={() => apply(split(doc, head), "Split at the playhead.")}>Split</button>

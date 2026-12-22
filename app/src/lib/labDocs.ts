@@ -22,6 +22,7 @@ export type Video = {
   variants?: Variant[]; pickedVariant?: string; approved?: Record<string, unknown>; engineId?: string;
   debrief?: Partial<Record<"views" | "saves" | "shares" | "follows" | "comments" | "avgWatch" | "skipRate" | "kept", number | string | null>> &
     { source?: string; at?: string; read?: string; tryNext?: string[] };
+  link?: string; cover?: string;
   updatedAt?: string; createdAt?: string;
 };
 
