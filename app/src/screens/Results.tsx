@@ -1,4 +1,5 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { loadDoc } from "../lib/studioDocs";
 import type { Video } from "../lib/labDocs";
 import { snapshotOf, dedupe, inWindow, aggregateRate, rate, pct, nextExperiment, baseline, type Snapshot } from "../lib/analytics";
 
@@ -10,6 +11,8 @@ const n = (v: number | null) => v === null ? "—" : v.toLocaleString();
 
 export function Results({ videos, onOpen, onBack }: { videos: Video[]; onOpen: (v: Video) => void; onBack: () => void }) {
   const [days, setDays] = useState<number>(30);
+  const [hookscores, setHookscores] = useState<Record<string, unknown> | null>(null);
+  useEffect(() => { loadDoc("profile", "hookscores").then(setHookscores, () => {}); }, []);
   const all = useMemo(() => dedupe(videos.map(snapshotOf).filter((s): s is Snapshot => !!s)), [videos]);
   const list = useMemo(() => inWindow(all, days).sort((a, b) => String(b.at).localeCompare(String(a.at))), [all, days]);
   const undated = all.filter(s => !s.at).length;
@@ -61,5 +64,38 @@ export function Results({ videos, onOpen, onBack }: { videos: Video[]; onOpen: (
       </div>
       <p className="meta">“vs usual” compares views with the median of the 10 posts before it on the same platform and window. It needs at least 5 earlier posts.</p>
     </>}
+    <Scoreboard videos={videos} hookscores={hookscores} />
   </section>;
+}
+
+// Scoreboard, moved from the classic page (renderScore0 / renderScore): average views and saves + shares
+// per 1,000 views by format, hook type and picked version, plus hook-effect skip rates from
+// profile/hookscores. Read-only. Uses the classic page's own math so the two pages agree.
+const KIND: Record<string, string> = { straight: "Straight talk", yap: "Yap", storytime: "Storytime" };
+export function Scoreboard({ videos, hookscores }: { videos: Video[]; hookscores: Record<string, unknown> | null }) {
+  const rows = (videos as (Video & Record<string, any>)[]).filter(v => v.debrief && isFinite(Number(v.debrief.views)) && Number(v.debrief.views) > 0);
+  const table = (title: string, keyFn: (v: Video & Record<string, any>) => string) => {
+    const g: Record<string, { n: number; views: number; ss: number }> = {};
+    rows.forEach(v => { const k = keyFn(v); if (!k) return; const d = v.debrief as any, o = g[k] || (g[k] = { n: 0, views: 0, ss: 0 }); o.n++; o.views += Number(d.views); o.ss += (Number(d.saves) || 0) + (Number(d.shares) || 0); });
+    const keys = Object.keys(g).sort((a, b) => g[b].views / g[b].n - g[a].views / g[a].n);
+    if (!keys.length) return null;
+    return <div className="table-wrap" key={title}><table><caption>{title}</caption>
+      <thead><tr><th scope="col"></th><th scope="col">Videos</th><th scope="col">Avg views</th><th scope="col">Saves + shares per 1,000</th></tr></thead>
+      <tbody>{keys.map(k => { const o = g[k]; return <tr key={k}><th scope="row">{k}</th><td>{o.n}</td><td>{Math.round(o.views / o.n).toLocaleString()}</td><td>{(o.views ? o.ss / o.views * 1000 : 0).toFixed(1)}</td></tr>; })}</tbody></table></div>;
+  };
+  const L = Array.isArray((hookscores as any)?.list) ? ((hookscores as any).list as any[]).filter(x => x && x.name)
+    .slice().sort((a, b) => (Number.isFinite(Number(a.skip)) ? Number(a.skip) : Infinity) - (Number.isFinite(Number(b.skip)) ? Number(b.skip) : Infinity)) : [];
+  return <details className="box-s"><summary>Scoreboard</summary>
+    {!rows.length ? <p>Shows up after your first 48-hour debrief.</p> : <>
+      <p>From {rows.length} {rows.length === 1 ? "video" : "videos"} with a debrief. Small numbers, so treat it as a hint until there are 5 or more per row.</p>
+      {table("By format", v => KIND[v.kind] || "")}
+      {table("By hook type", v => v.hookType ? String(v.hookType) : "")}
+      {table("By version you picked", v => { const m = (Array.isArray(v.variants) ? v.variants : []).find((x: any) => String(x.name || x.label) === v.pickedVariant); return m ? String(m.label || m.name) : ""; })}
+    </>}
+    {!L.length ? <p className="meta">Hook effect scores show up here after Joan's Monday report has posts to count.</p> : <>
+      <div className="table-wrap"><table><caption>By hook effect (lowest skip rate first)</caption>
+        <thead><tr><th scope="col"></th><th scope="col">Posts</th><th scope="col">Skip rate</th><th scope="col">Avg views</th></tr></thead>
+        <tbody>{L.map((o, i) => <tr key={i}><th scope="row">{String(o.name)}</th><td>{String(o.posts || 0)}</td><td>{o.skip == null ? "n/a" : Number(o.skip).toFixed(0) + "%"}</td><td>{o.views == null ? "n/a" : Math.round(Number(o.views)).toLocaleString()}</td></tr>)}</tbody></table></div>
+      <p className="meta">Skip rate is how many people swiped away in the first seconds. Lower is better. Treat it as a hint until an effect has 3 or more posts.</p></>}
+  </details>;
 }
