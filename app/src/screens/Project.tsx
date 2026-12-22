@@ -9,6 +9,7 @@ import { stageOf } from "../lib/stage";
 import { forget } from "../lib/cache";
 import { retryDirector } from "../lib/upload";
 import { loadVideos } from "../lib/labDocs";
+import { recoverPlan } from "../lib/recover";
 import { CutNotes } from "./CutNotes";
 import { ProjectDebrief } from "./ProjectDebrief";
 import { TranscriptReview } from "./TranscriptReview";
@@ -57,6 +58,13 @@ function ProjectDetail({ video: initial, onBack }: { video: Video; onBack: () =>
   const player = useRef<HTMLVideoElement>(null);
   const [editing, setEditing] = useState<"" | "timeline" | "post">("");
   const [gone, setGone] = useState("");
+
+  // The AI Director may have finished after the phone lost the answer: pick that plan up first.
+  useEffect(() => {
+    let current = true;
+    recoverPlan(initial).then(v => { if (v && current) setVideo(v); }, () => undefined);
+    return () => { current = false; };
+  }, [initial]);
 
   useEffect(() => {
     let current = true;
@@ -118,6 +126,9 @@ function ProjectDetail({ video: initial, onBack }: { video: Video; onBack: () =>
   async function retry() {
     setWorking("retry"); setRetrySay("");
     try {
+      // Never pay for a second run when the first one already finished on the server.
+      const saved = await recoverPlan(video).catch(() => null);
+      if (saved) { setVideo(saved); setRefresh(n => n + 1); setWorking(""); return; }
       await retryDirector(video.id, setRetrySay);
       forget();
       const fresh = (await loadVideos()).find(x => x.id === video.id);

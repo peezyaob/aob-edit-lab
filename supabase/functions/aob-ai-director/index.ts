@@ -272,6 +272,22 @@ function registryFilter(items: any[], prefix: string, reg: Map<string, { status:
   return out;
 }
 
+// What the Lab card keeps from a plan (classic upDirect): the same object analyze returns as `suggest`.
+function suggestOf(plan: any) {
+  const versions = Array.isArray(plan?.versions) ? plan.versions : [];
+  const first = versions[0] || {};
+  return {
+    at: plan.analyzedAt, by: "ai-director", seen: plan.seen,
+    color: first.color, colorWhy: first.colorWhy, hookWord: first.hookWord,
+    picks: versions.map((v: any) => ({
+      layout: v.styleId, styleName: v.styleName, hookFx: v.hookFx, fxName: v.fxName,
+      visuals: v.visuals, color: v.color, why: v.why,
+    })),
+    edits: (Array.isArray(first.editorInstructions) ? first.editorInstructions : []).map((text: string) => ({ section: "style", text })),
+    missing: plan.missing,
+  };
+}
+
 const allowedFields = new Set([
   "layout", "color", "hookFx", "visuals", "pickedVariant", "variants",
   "caption", "cover", "cuts", "storyboard"
@@ -563,6 +579,28 @@ Deno.serve(async (req: Request) => {
       const { data: clip } = video?.source_path
         ? await admin.storage.from("reels").createSignedUrl(video.source_path, 3600, { download: `aob-source.${ext}` }) : { data: null };
       return reply({ ok: true, timelineUrl: timeline.signedUrl, clipUrl: clip?.signedUrl || null });
+    }
+    // The phone can lose the answer while the Director works (screen locks, app switched). The plan is
+    // already saved on the server, so the Studio asks for it here instead of paying for a second run
+    // (owner, 2026-12-22). Versions come from the render jobs when all three exist: that is what renders.
+    if (action === "saved-plan") {
+      const contentVideoId = String(body.contentVideoId || "");
+      if (!uuidRe.test(contentVideoId)) return reply({ error: "A valid uploaded video reference is required" }, 400);
+      const { data: video, error: videoError } = await admin.from("content_videos").select("id,director_plan,director_status").eq("id", contentVideoId).maybeSingle();
+      if (videoError) throw videoError;
+      const saved = video?.director_plan;
+      if (!saved || saved.status !== "ready" || !Array.isArray(saved.versions) || saved.versions.length !== 3) return reply({ ok: true, directorPlan: null });
+      const { data: jobs, error: jobsError } = await admin.from("director_render_jobs").select("version_index,plan_snapshot").eq("content_video_id", contentVideoId).order("version_index");
+      if (jobsError) throw jobsError;
+      let versions = saved.versions;
+      const snaps = (jobs || []).filter((j: any) => j.plan_snapshot && typeof j.plan_snapshot === "object");
+      if (snaps.length === 3 && snaps.every((j: any, i: number) => Number(j.version_index) === i)) {
+        versions = snaps.map((j: any) => j.plan_snapshot);
+      }
+      // The card keeps the plan as analyze returned it: no worker-only fields or timed captions.
+      versions = versions.map(({ directorSeen: _seen, recommended: _rec, captionCues: _cues, ...v }: any) => v);
+      const directorPlan = { ...saved, versions };
+      return reply({ ok: true, directorPlan, suggest: suggestOf(directorPlan) });
     }
     if (action === "render-status") {
       const contentVideoId = String(body.contentVideoId || "");
@@ -1026,16 +1064,7 @@ JSON SHAPE
     const { error: histError } = await admin.from("lab_style_history").insert(clean.map((v: any) => ({ video_ref: ref, style_id: v.styleId, version_name: v.name, source: "ai-director" })));
     if (histError) console.error("[director] style history not saved:", histError.message);
     const first = clean[0];
-    const suggest = {
-      at: plan.analyzedAt, by: "ai-director", seen: plan.seen,
-      color: first.color, colorWhy: first.colorWhy, hookWord: first.hookWord,
-      picks: clean.map((v: any) => ({
-        layout: v.styleId, styleName: v.styleName, hookFx: v.hookFx, fxName: v.fxName,
-        visuals: v.visuals, color: v.color, why: v.why,
-      })),
-      edits: first.editorInstructions.map((text: string) => ({ section: "style", text })),
-      missing: plan.missing,
-    };
+    const suggest = suggestOf(plan);
     return reply({ ok: true, directorPlan: plan, suggest, defaultTreatment: first });
   } catch (e) {
     const error = e instanceof Error ? e : new Error(String(e));
