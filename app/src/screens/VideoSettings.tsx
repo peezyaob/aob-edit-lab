@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { saveVideo, sendFeedback, type Video } from "../lib/labDocs";
+import { deleteVideoAndFiles, saveVideo, sendFeedback, type Video } from "../lib/labDocs";
 import { loadCollection, loadDoc, updateDoc, restoreDoc } from "../lib/studioDocs";
 import { sb, SUPABASE_URL } from "../lib/supabase";
 import {
@@ -15,9 +15,9 @@ import {
 const Media = createContext<(id: string) => string>(blobUrl);
 const PUB = SUPABASE_URL + "/storage/v1/object/public/reels/";
 
-type Props = { video: Video; onSaved: (v: Video) => void };
+type Props = { video: Video; onSaved: (v: Video) => void; onDeleted?: (msg: string) => void };
 
-export function VideoSettings({ video, onSaved }: Props) {
+export function VideoSettings({ video, onSaved, onDeleted }: Props) {
   const v = video as unknown as Card;
   const map = useMemo(() => mediaMap(v, PUB), [v]);
   const media = (id: string) => map[id] || blobUrl(id);
@@ -107,6 +107,7 @@ export function VideoSettings({ video, onSaved }: Props) {
       {isHttps(v.link) ? <a className="btn ghost" href={v.link} target="_blank" rel="noopener">{v.stage === "variants" ? "Open your versions" : "Watch it"}</a> : null}
     </div>
     <RemoveCard v={v} offerUndo={offerUndo} setSay={setSay} />
+    {v.engineId || v.upload?.id ? <DeleteFiles v={v} setSay={setSay} onDeleted={onDeleted} /> : null}
   </details></Media.Provider>;
 }
 
@@ -506,4 +507,23 @@ function RemoveCard({ v, offerUndo, setSay }: { v: Card; offerUndo: (l: string, 
       offerUndo("Card removed from the Lab. Your clip and files are kept. Go back to the list when you are done.", () => restoreDoc("videos", v.id, copy));
     } catch { setSay("That did not delete. Check your connection and try again."); }
   }}>{arm ? "Tap again to remove this card" : "Remove from the Lab"}</button>;
+}
+
+/** Classic "Delete video and files": tap twice; lab-delete removes the clip, every version and the card for good. No Undo. */
+function DeleteFiles({ v, setSay, onDeleted }: { v: Card; setSay: (s: string) => void; onDeleted?: (msg: string) => void }) {
+  const [arm, setArm] = useState(false), [busy, setBusy] = useState(false);
+  useEffect(() => { if (!arm) return; const t = setTimeout(() => setArm(false), 6000); return () => clearTimeout(t); }, [arm]);
+  return <>
+    <button className="btn ghost danger" disabled={busy} onClick={async () => {
+      if (!arm) { setArm(true); return; }
+      setArm(false); setBusy(true); setSay("Deleting.");
+      try {
+        const d = await deleteVideoAndFiles(v.id);
+        const msg = "Deleted. The clip and " + (d?.removed ? d.removed + " file" + (d.removed === 1 ? "" : "s") : "its files") + " are gone for good.";
+        setSay(msg); onDeleted?.(msg);
+      } catch (e) { setSay(String((e as Error)?.message || "That did not delete. Try again.")); }
+      setBusy(false);
+    }}>{busy ? "Deleting…" : arm ? "Tap again to delete the clip and all its edits for good" : "Delete video and files"}</button>
+    <p className="meta">Removes the clip, every version and this card for good. It can't be undone. Posts that are waiting or scheduled have to be cancelled first.</p>
+  </>;
 }

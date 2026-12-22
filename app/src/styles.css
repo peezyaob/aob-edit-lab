@@ -441,3 +441,22 @@ a.btn{display:flex;align-items:center;justify-content:center;text-decoration:non
 .recd .kv{margin:0;display:grid;gap:4px}
 .recd .kv>div{display:grid;grid-template-columns:98px 1fr;gap:10px;font-size:14px}
 .recd .kv dt{color:var(--muted)} .recd .kv dd{margin:0;overflow-wrap:anywhere;min-width:0}
+
+/* Scripts: Create tools (builder, shoot planner, kit, hook starters, five checks) */
+.create{display:grid;gap:10px;margin-top:22px}
+.create h2{margin:0}
+.create details.opt{border:1px solid var(--line);border-radius:12px;padding:0 12px;background:var(--card)}
+.create details.opt>summary{min-height:48px;display:flex;align-items:center;cursor:pointer;font-weight:700}
+.create details.opt[open]{padding-bottom:12px}
+.create .sbw{display:grid;gap:10px}
+.create .field{display:grid;gap:4px}
+.create input:not([type=checkbox]),.create select,.create textarea{width:100%;min-height:48px;border-radius:12px;border:1px solid var(--line);background:var(--field);color:var(--ink);font:16px var(--body);padding:10px 12px;box-sizing:border-box}
+.create textarea{min-height:72px;resize:vertical}
+.create ul,.create ol{margin:0;padding-left:20px;display:grid;gap:4px}
+.create p{margin:0}
+.create .dots{display:flex;gap:6px}.create .dots i{flex:1;height:4px;border-radius:2px;background:var(--line)}.create .dots i.on{background:var(--gold)}
+.create .pb{display:grid;gap:6px;padding:10px 12px;border:1px solid var(--line);border-radius:12px}
+.create .label{color:var(--link);font-weight:700;font-size:.85rem;text-transform:uppercase;letter-spacing:.04em}
+.create .kit h3{margin:12px 0 6px;font-size:1rem}
+.create .kitrow{display:flex;gap:10px;align-items:flex-start;min-height:44px;padding:4px 0}
+.create .kitrow input{width:22px;height:22px;flex:none;margin-top:2px;accent-color:var(--gold)}

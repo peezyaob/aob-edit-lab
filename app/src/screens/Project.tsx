@@ -54,6 +54,7 @@ function ProjectDetail({ video: initial, onBack }: { video: Video; onBack: () =>
   const [liked, setLiked] = useState<Record<string, boolean>>({});
   const player = useRef<HTMLVideoElement>(null);
   const [editing, setEditing] = useState<"" | "timeline" | "post">("");
+  const [gone, setGone] = useState("");
 
   useEffect(() => {
     let current = true;
@@ -145,6 +146,7 @@ function ProjectDetail({ video: initial, onBack }: { video: Video; onBack: () =>
     } catch { setSay("The pick didn't save. Check your connection and tap it again."); }
   }
 
+  if (gone) return <section className="review"><button className="link" onClick={onBack}>‹ All videos</button><p className="say" role="status">{gone}</p></section>;
   const vName = t ? SHORT[t.name || ""] || t.name || `Version ${tab + 1}` : "";
   if (editing === "timeline" && ready && t && r) return <Editor videoId={video.id} versionIndex={tab} versionName={vName}
     renderId={r.id} url={r.output_url!} captions={t.captionCues} onBack={() => setEditing("")} />;
@@ -224,7 +226,7 @@ function ProjectDetail({ video: initial, onBack }: { video: Video; onBack: () =>
         </div> : null}
       </>}
 
-      <VideoSettings video={video} onSaved={setVideo} />
+      <VideoSettings video={video} onSaved={setVideo} onDeleted={setGone} />
 
       <details className="more">
         <summary>More</summary>
