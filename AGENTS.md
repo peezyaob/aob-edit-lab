@@ -222,3 +222,4 @@ Design "12 features" #2, approved by Peezy. Videos has a List / Board switch (re
 - Video page: Compare's two players load only while its section is open (phones limit how many videos load at once). If the main player fails, it shows "Reload video", which fetches fresh links.
 - Opening a carousel from Decide or Today scrolls Plan to that carousel.
 - `lib/cache.ts`: list loads (`loadVideos`, `loadCollection`) are shared for 15 s. Every write helper calls `forget()`; so must any new direct write to `lab_docs`. `upload.ts` is locked, so App and Project call `forget()` before reloading after an upload or retry.
+- Retrying the AI Director streams the saved clip from storage to take its stills. Reading stills now stops only after 60 s without a new one (30 s for a file on the phone), with a 4-minute cap, and waits up to 20 s for each still from storage. A 308 MB .mov had hit the old 30-second total.
