@@ -80,3 +80,13 @@ test("media ids resolve to the video's own links, like the classic labBlob", () 
     stories: [{ id: "sto111", url: "https://x/s.jpg" }], retest: { id: "ret111", url: "http://not-https" } }, "https://pub/");
   assert.deepEqual(m, { vid111: "https://x/v.mp4", cov111: "https://pub/covers/a.jpg", sto111: "https://x/s.jpg" });
 });
+
+test("the Studio's one catalog: sizes, what the Director gets, and the full descriptions", async () => {
+  const { catalog, BASE_LAYOUTS } = await import("../../app/src/lib/catalog.ts");
+  assert.equal(catalog.effects.length, 12);
+  assert.equal(catalog.visuals.length, 19);
+  assert.deepEqual(catalog.base.map(b => b.id), ["full", "split", "raw"]);
+  assert.ok(!catalog.visuals.some(v => v.id === "email"));
+  assert.equal(HOOKFX.find(f => f[0] === "stamp")![2], "A big rubber stamp like DENIED slams onto the screen on your key word.");
+  assert.equal(BASE_LAYOUTS.length, 3);
+});

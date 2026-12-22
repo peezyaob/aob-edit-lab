@@ -133,7 +133,7 @@ Teleprompter (`app/src/screens/Teleprompter.tsx`, a port of the classic `openTp`
 
 ## Approved upload in the Studio (2026-12-19)
 Peezy asked to move the old Lab into the Studio, starting with upload. `app/src/lib/upload.ts` is a line-by-line port of the classic upload: the same RPCs (`lab_new_upload` / `lab_finish_upload`, `lab_new_upload_parts` / `lab_finish_upload_parts`), the same resumable upload settings and storage paths, the same card reuse (the script's waiting card, or a dropped card with the same title), and the same `videos` fields written the same way (`code`, `sentAt`, `upload`, `directorStatus`, `directorPlan`, `suggest`, `layout`, `color`, `hookFx`, `visuals`, `songTitle`, `lyrics`).
-- The Director catalog (hook effects, visuals, base styles) is read from the classic `index.html` at build time (`scripts/lab-catalog.mjs`), so both pages always send the same list. Edit the lists in `index.html` only.
+- The Director catalog (hook effects, visuals, base styles) lives in `app/src/lib/catalog.ts` (moved from the classic `index.html` on 2026-12-22, unchanged). Every Studio screen and the upload read it from there. Edit the lists there.
 - The review screen's "Try the AI Director again" follows the classic retry rule (failed, never started, or stuck for 3 minutes) and re-reads the saved upload; it never uploads again.
 
 ## Approved music videos with the song (2026-12-19)
@@ -170,7 +170,7 @@ Peezy asked to move everything from the classic page into the Studio before `/` 
 - Today tab (`app/src/screens/Today.tsx`) ports the classic `renderToday`: the same list of things that need Peezy (each opens the right Studio tab), the quick idea box (`ideas` add `{text, link: "", status: "new", at, createdAt}`), to-dos (`profile/todos` set `{list, updatedAt}`) and the goal (`profile/goal` set `{label, days, postsPerWeek, startDate, updatedAt}`).
 - Carousels sit at the top of the Plan tab (`app/src/screens/Carousels.tsx`), ported from `renderCars`: version switcher, slides, safety check, caption, Copy caption, "Post this one" (opens `pickUrl`, saves `{pickedVersion, updatedAt}`), "Approve this Reel" (opens `reel.approveUrl`, saves `reel.approved`), and Delete (tap twice, 30-second Undo). The content-engine links open only on Peezy's tap.
 - Results has the classic Scoreboard (read-only, `profile/hookscores` plus debriefs), with the classic page's own math.
-- At the bottom of Plan (`app/src/screens/Profile.tsx`): your creator profile (`profile/voice` set `{level, spots, samples, uses, never, updatedAt}`), your story bank (`profile/stories` set `{list, updatedAt}`, items `{id, text, kind, at}`, last 60 kept), the hook templates (`profile/hooks2027`, read-only with Copy), the formats (`profile/formats`, read-only) and the content playbook (the classic page's static text, kept in `app/src/screens/playbook.html`; update both together).
+- At the bottom of Plan (`app/src/screens/Profile.tsx`): your creator profile (`profile/voice` set `{level, spots, samples, uses, never, updatedAt}`), your story bank (`profile/stories` set `{list, updatedAt}`, items `{id, text, kind, at}`, last 60 kept), the hook templates (`profile/hooks2027`, read-only with Copy), the formats (`profile/formats`, read-only) and the content playbook (the classic page's static text, now kept only in `app/src/screens/playbook.html`).
 
 ## Approved video settings in the Studio (2026-12-21)
 Next part of the move: the classic card's per-video settings sit in the Studio review screen under "Edit settings and notes" (`app/src/screens/VideoSettings.tsx`, `app/src/lib/videoCard.ts`). Every write is the classic one, through `saveVideo` (fresh read, top-level merge, Director feedback) with Undo putting the old values back like the classic `save` / `snapPrev`:
@@ -189,7 +189,7 @@ Learn from this sits at the top of the Studio's Plan tab (`app/src/screens/Learn
 - A reading waiting in the `learnq` tray shows when the Plan tab opens; Add or Skip deletes that `learnq` document, like the classic `lrDone`.
 
 ## The Studio is the Lab (2026-12-21)
-Peezy approved the switch once every classic feature had moved. `/` now serves the Studio (`app/`, Vite `base: "/"`, built into `dist/`). The classic `index.html` is copied, byte-for-byte, to `/classic/` with its manifest and icons as a backup; keep it working and in step for now (the upload code, `scripts/lab-catalog.mjs` and `playbook.html` still read from it).
+Peezy approved the switch once every classic feature had moved. `/` now serves the Studio (`app/`, Vite `base: "/"`, built into `dist/`). The classic `index.html` is copied, byte-for-byte, to `/classic/` with its manifest and icons as a backup; keep it working. Since 2026-12-22 the Studio no longer reads anything from it: the catalog is `app/src/lib/catalog.ts` and the playbook text is `app/src/screens/playbook.html`. New work goes into the Studio only; the classic page is a frozen backup that can be removed with Peezy's OK (drop it from `scripts/assemble.mjs`).
 - Old `/next/` links and home-screen icons get a 301 to `/`. `/next/tool-registry.json` is still published as a real file (as well as `/tool-registry.json`), because `aob-ai-director` reads that address by default.
 - Same data, collections, fields and functions as before; nothing changed for the team.
 - Where this file says "the new app" or "/next/", read the Studio at `/`; "the classic page" now lives at `/classic/`.
@@ -208,3 +208,6 @@ Design "12 features" #1, approved by Peezy. The video page (Project.tsx) opens w
 
 ## Approved Decide tab (2026-12-22)
 Design "12 features" #5, approved by Peezy. The Inbox tab is now **Decide**: first every decision waiting on Peezy (`app/src/lib/decide.ts`, same rules as Today's "needs you" list, plus scripts to approve), each with what it holds up, Open and Later; then the team's messages, unchanged. Later only hides a card on that device until the end of the day (localStorage `aob.decide.later`); it never writes data. The tab badge counts unread messages plus decisions. No data, collection or field changes.
+
+## Studio files are cached on phones (2026-12-22)
+`netlify.toml` gives `/assets/*` a one-year `immutable` cache. Vite puts a content hash in every file name there, so a changed file always gets a new name and a publish still shows at once (`index.html` is not cached). Never put a file without a hash under `/assets/`.

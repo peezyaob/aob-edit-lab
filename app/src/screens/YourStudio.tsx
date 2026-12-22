@@ -1,6 +1,6 @@
 import { StyleMixer } from "./StyleMixer";
 import { useEffect, useMemo, useRef, useState } from "react";
-import catalog from "virtual:lab-catalog";
+import { catalog } from "../lib/catalog";
 import { loadVideos, type Video } from "../lib/labDocs";
 import { ago } from "../lib/inbox";
 import {

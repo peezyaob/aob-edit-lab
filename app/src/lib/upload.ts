@@ -1,5 +1,5 @@
 import * as tus from "tus-js-client";
-import catalog from "virtual:lab-catalog";
+import { catalog } from "./catalog";
 import { sb, SUPABASE_URL } from "./supabase";
 import { clipOrder as sortClips, uploadOrder } from "./clipOrder";
 
