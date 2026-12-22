@@ -1,8 +1,11 @@
-import { useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as RPointerEvent } from "react";
 import {
   TB, createDoc, split, trim, move, remove, history, commit, undo, redo, locate, mapCues, exportList, parseDoc, serialize,
   totalLen, clipLen, clipStart, frameTicks, sec, ticks, type EditDoc, type History, type Ticks,
+  CAP_DEFAULT,
 } from "../lib/editModel";
+import { frameAt, dipLevel, gainAt, renderDraft } from "../lib/renderDraft";
+import { ControlSheet, RevisionPanel } from "./Controls";
 
 // Batch 2 timeline editor. Everything here is local to this phone: the draft lives in this
 // browser's storage, and nothing is uploaded, saved to lab_docs, queued, approved or posted.
@@ -34,7 +37,12 @@ export function Editor(p: Props) {
   const [peaks, setPeaks] = useState<number[] | null>(null);
   const vid = useRef<HTMLVideoElement>(null);
   const strip = useRef<HTMLDivElement>(null);
-  const doc = h?.present;
+  const [trial, setTrial] = useState<EditDoc | null>(null); // a one-tap revision being previewed
+  const [compare, setCompare] = useState(false);            // hold to see the original
+  const [panel, setPanel] = useState<"" | "ctl" | "rev" | "export">("");
+  const [rendering, setRendering] = useState<{ p: number; stop: { stop: boolean } } | null>(null);
+  const real = h?.present;
+  const doc = trial ?? real;
 
   // Open: an existing local draft for this exact render, or a new one once the video's length is known.
   useEffect(() => {
@@ -63,7 +71,7 @@ export function Editor(p: Props) {
   }
 
   // Keep the draft and the playhead on this phone so Back and reopen land in the same place.
-  useEffect(() => { if (doc) store(KEY(p), serialize({ ...doc, extra: { ...doc.extra, playhead: head } })); }, [doc, head]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (real) store(KEY(p), serialize({ ...real, extra: { ...real.extra, playhead: head } })); }, [real, head]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Waveform from the real audio of the render (read only).
   useEffect(() => {
@@ -126,6 +134,44 @@ export function Editor(p: Props) {
     setH(out.h); setSay(done || "");
   }
   const selected = doc?.clips.find(c => c.id === sel);
+  // Sliders: show the change live, then record one undo step when the finger lifts.
+  const liveBase = useRef<EditDoc | null>(null);
+  const edit = {
+    begin: () => { if (h && !liveBase.current) liveBase.current = h.present; },
+    live: (r: Parameters<typeof commit>[1]) => { if (!h) return; if ("error" in r) { setSay(r.error); return; } setH({ ...h, present: r.doc }); },
+    end: () => {
+      const b = liveBase.current; liveBase.current = null;
+      if (b && h && h.present !== b) setH({ past: [...h.past, b].slice(-100), present: h.present, future: [] });
+    },
+    apply: (r: Parameters<typeof commit>[1], done?: string) => apply(r, done),
+  };
+  // What the viewer shows at the playhead: the same frame math the export uses.
+  const at = doc ? locate(doc, Math.min(head, totalLen(doc))) : null;
+  const look: CSSProperties = {};
+  let dim = 1, vol = 1;
+  if (at && !compare) {
+    const f = frameAt(at.clip, at.clip.in + at.offset);
+    dim = dipLevel(doc!, at.index, at.offset); vol = Math.min(1, gainAt(at.clip, at.offset));
+    look.objectFit = f.fill ? "cover" : "contain";
+    look.objectPosition = `${f.fx * 100}% ${f.fy * 100}%`;
+    look.transform = `translate(${f.x * 100}%, ${f.y * 100}%) scale(${f.s})`;
+    look.opacity = f.o;
+    look.filter = f.filter === "none" ? undefined : f.filter;
+  }
+  useEffect(() => { if (vid.current) vid.current.volume = compare ? 1 : vol; }, [vol, compare]);
+  const capNow = !compare && doc && doc.capStyle ? mapCues(doc).find(q => head >= q.start && head < q.end) : undefined;
+
+  async function renderVideo() {
+    if (!real || rendering) return;
+    const stop = { stop: false };
+    setRendering({ p: 0, stop }); setSay("");
+    try {
+      const out = await renderDraft(real, x => setRendering(r => r ? { ...r, p: x } : r), stop);
+      download(`${slug(p.versionName)}-edit.${out.mime.includes("mp4") ? "mp4" : "webm"}`, out.blob, out.blob.type);
+      setSay(`Saved the edited video (${(out.blob.size / 1e6).toFixed(1)} MB) to this phone. It was recorded in real time, so timing can be a frame off. Nothing was uploaded or posted.`);
+    } catch (e) { setSay(e instanceof Error ? e.message : "The export didn't finish."); }
+    setRendering(null);
+  }
 
   // Drag a clip edge to trim it (pointer events work for touch and mouse).
   const drag = useRef<{ id: string; edge: "in" | "out"; x: number; at: Ticks; base: EditDoc } | null>(null);
@@ -171,16 +217,26 @@ export function Editor(p: Props) {
       <div className="ed-bar">
         <button className="link" onClick={() => { vid.current?.pause(); p.onBack(); }}>‹ Back</button>
         <strong className="ed-title">{p.versionName}</strong>
-        <button className="ed-icon" aria-label="Undo" disabled={!h?.past.length} onClick={() => h && setH(undo(h))}>↶</button>
-        <button className="ed-icon" aria-label="Redo" disabled={!h?.future.length} onClick={() => h && setH(redo(h))}>↷</button>
-        <button className="btn ed-export" disabled={!doc} onClick={exportDraft}>Export</button>
+        <button className="ed-icon" aria-label="Undo" disabled={!h?.past.length || !!trial} onClick={() => h && setH(undo(h))}>↶</button>
+        <button className="ed-icon" aria-label="Redo" disabled={!h?.future.length || !!trial} onClick={() => h && setH(redo(h))}>↷</button>
+        <button className="btn ed-export" disabled={!real || !!trial} onClick={() => setPanel(panel === "export" ? "" : "export")}>Export</button>
       </div>
       <p className="meta ed-note">Editing the finished render as one clip. The original stays as it is; this is a new draft on this phone.</p>
       {problem ? <p className="warn" role="alert">{problem}</p> : null}
 
+      {panel === "export" && real ? <div className="sheet" role="dialog" aria-label="Export">
+        <button className="btn wide" disabled={!!rendering} onClick={() => void renderVideo()}>{rendering ? `Rendering ${Math.round(rendering.p * 100)}%…` : "Save the edited video to this phone"}</button>
+        {rendering ? <button className="btn ghost wide" onClick={() => { rendering.stop.stop = true; }}>Stop</button> : null}
+        <button className="btn ghost wide" onClick={exportDraft}>Save the edit list and captions</button>
+        <p className="meta">The video plays through once while it records (about {Math.ceil(sec(totalLen(real)))} s). Keep this screen open. Nothing is uploaded, queued or posted.</p>
+      </div> : null}
       <div className="ed-viewer">
         <video ref={vid} src={p.url} playsInline preload="auto" muted={false} onLoadedMetadata={onMeta}
-          onPause={() => setPlaying(false)} />
+          onPause={() => setPlaying(false)} style={look} />
+        {dim < 1 ? <div className="ed-dip" style={{ opacity: 1 - dim }} aria-hidden /> : null}
+        {capNow && doc?.capStyle ? <div className={doc.capStyle.bg ? "ed-cap bg" : "ed-cap"} style={{ top: `${doc.capStyle.anchor * 100}%`,
+          fontSize: `${doc.capStyle.size * 5.8}cqw`, borderLeftColor: doc.capStyle.emphasis }}>{capNow.text}</div> : null}
+        {compare ? <span className="ed-badge">Original</span> : trial ? <span className="ed-badge">Preview</span> : null}
         {guides ? <div className="ed-guides" aria-hidden /> : null}
       </div>
       <div className="ed-transport">
@@ -189,6 +245,8 @@ export function Editor(p: Props) {
         <button className="ed-icon" aria-label="Forward one frame" onClick={() => step(1)}>|›</button>
         <span className="ed-time" aria-live="off">{clock(head)} / {clock(total)}</span>
         <button className={guides ? "chip on" : "chip"} aria-pressed={guides} onClick={() => setGuides(g => !g)}>Safe area</button>
+        <button className={compare ? "chip on" : "chip"} aria-pressed={compare} onPointerDown={() => setCompare(true)} onPointerUp={() => setCompare(false)}
+          onPointerLeave={() => setCompare(false)} onKeyDown={e => { if (e.key === " " || e.key === "Enter") setCompare(c => !c); }}>Hold: before</button>
       </div>
 
       {doc ? <>
@@ -217,11 +275,18 @@ export function Editor(p: Props) {
         {peaks && !peaks.length ? <p className="meta">The sound wave couldn't be read for this file.</p> : null}
         {cues.length ? <p className="meta">Captions are already in the picture. This lane shows where the plan placed them.</p> : null}
 
+        {panel === "ctl" ? <ControlSheet doc={real!} sel={real!.clips.find(c => c.id === sel)} peaks={peaks} e={edit} onClose={() => setPanel("")} /> : null}
+        {panel === "rev" ? <RevisionPanel doc={real!} peaks={peaks} onTrial={setTrial} onSeek={seek} onClose={() => setPanel("")}
+          onAccept={(d, label) => { setTrial(null); apply({ doc: d }, `${label}: accepted. Undo takes it back.`); }} /> : null}
+        <div className="ed-tools two">
+          <button className="btn" disabled={!!trial} onClick={() => setPanel(panel === "ctl" ? "" : "ctl")}>Edit look and sound</button>
+          <button className="btn ghost" onClick={() => { setTrial(null); setPanel(panel === "rev" ? "" : "rev"); }}>One-tap revisions</button>
+        </div>
         <div className="ed-tools">
-          <button className="btn ghost" onClick={() => apply(split(doc, head), "Split at the playhead.")}>Split</button>
-          <button className="btn ghost" disabled={!selected} onClick={() => selected && apply(move(doc, selected.id, doc.clips.indexOf(selected) - 1))}>◀ Earlier</button>
-          <button className="btn ghost" disabled={!selected} onClick={() => selected && apply(move(doc, selected.id, doc.clips.indexOf(selected) + 1))}>Later ▶</button>
-          <button className="btn ghost" disabled={!selected} onClick={() => { if (selected) { apply(remove(doc, selected.id), "Clip removed. Undo brings it back."); setSel(""); } }}>Delete</button>
+          <button className="btn ghost" disabled={!!trial} onClick={() => apply(split(doc, head), "Split at the playhead.")}>Split</button>
+          <button className="btn ghost" disabled={!selected || !!trial} onClick={() => selected && apply(move(doc, selected.id, doc.clips.indexOf(selected) - 1))}>◀ Earlier</button>
+          <button className="btn ghost" disabled={!selected || !!trial} onClick={() => selected && apply(move(doc, selected.id, doc.clips.indexOf(selected) + 1))}>Later ▶</button>
+          <button className="btn ghost" disabled={!selected || !!trial} onClick={() => { if (selected) { apply(remove(doc, selected.id), "Clip removed. Undo brings it back."); setSel(""); } }}>Delete</button>
         </div>
         <p className="meta">Tap the timeline to move the playhead. Tap a clip to select it, drag its ends to trim.</p>
       </> : !problem ? <p className="meta">Loading the video…</p> : null}
@@ -248,9 +313,9 @@ function srtTime(s: number) {
   return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${String(ss).padStart(2, "0")},${String(ms % 1000).padStart(3, "0")}`;
 }
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "edit";
-function download(name: string, text: string, type: string) {
+function download(name: string, text: string | Blob, type: string) {
   const a = document.createElement("a");
-  a.href = URL.createObjectURL(new Blob([text], { type }));
+  a.href = URL.createObjectURL(typeof text === "string" ? new Blob([text], { type }) : text);
   a.download = name; a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
