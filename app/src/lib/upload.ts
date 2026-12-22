@@ -176,14 +176,19 @@ export function grabFrames(file: File | string, n: number): Promise<{ frames: Bl
     v.preload = "auto"; v.crossOrigin = "anonymous";
     v.style.cssText = "position:fixed;left:-10000px;top:0;width:4px;height:4px;opacity:0.01;pointer-events:none";
     const fin = (err?: Error) => {
-      if (done) return; done = true; clearTimeout(guard); clearTimeout(wait);
+      if (done) return; done = true; clearTimeout(guard); clearTimeout(cap); clearTimeout(wait);
       const len = isFinite(v.duration) ? v.duration : 0;
       try { v.pause(); } catch { /* */ } try { v.removeAttribute("src"); v.load(); } catch { /* */ } v.remove(); if (owns) URL.revokeObjectURL(url);
       if (err) reject(err);
       else if (!out.length) reject(new Error("The browser opened the clip but could not read any pictures from it. Try an MP4 (H.264) copy."));
       else resolve({ frames: out, len });
     };
-    const guard = window.setTimeout(() => fin(new Error("Reading the clip took too long. Keep the Studio open and try again with an MP4 (H.264) copy.")), 30000);
+    // A saved clip streams from storage (a retry), so a big phone file needs longer per still (2026-12-22:
+    // a 308 MB .mov timed out at 30 s). The limit counts time without a new still; the cap is the whole read.
+    const remote = !owns, slow = () => fin(new Error("Reading the clip took too long. Keep the Studio open and try again with an MP4 (H.264) copy."));
+    let guard = window.setTimeout(slow, remote ? 60000 : 30000);
+    const cap = window.setTimeout(slow, remote ? 240000 : 120000);
+    const progress = () => { clearTimeout(guard); guard = window.setTimeout(slow, remote ? 60000 : 30000); };
     const shot = (t: number) => {
       if (done || t !== tok) return; tok++; clearTimeout(wait);
       try {
@@ -193,7 +198,7 @@ export function grabFrames(file: File | string, n: number): Promise<{ frames: Bl
           c.width = Math.round(w * sc); c.height = Math.round(h * sc);
           const ctx = c.getContext("2d"); if (!ctx) throw new Error("no canvas");
           ctx.drawImage(v, 0, 0, c.width, c.height);
-          c.toBlob((b) => { if (done) return; if (b) out.push(b); next(); }, "image/jpeg", 0.72);
+          c.toBlob((b) => { if (done) return; if (b) { out.push(b); progress(); } next(); }, "image/jpeg", 0.72);
           return;
         }
       } catch (e) { fin(new Error("Could not read a picture from the clip: " + String((e as Error)?.message || e).slice(0, 120))); return; }
@@ -201,7 +206,7 @@ export function grabFrames(file: File | string, n: number): Promise<{ frames: Bl
     };
     const next = () => {
       if (done) return; if (i >= times.length) { fin(); return; }
-      const t = times[i++], my = ++tok; wait = window.setTimeout(() => shot(my), 4000);
+      const t = times[i++], my = ++tok; wait = window.setTimeout(() => shot(my), remote ? 20000 : 4000);
       try { v.currentTime = t; } catch (e) { fin(new Error("Could not move through the clip.")); }
     };
     v.addEventListener("seeked", () => {
