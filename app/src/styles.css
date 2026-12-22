@@ -600,3 +600,18 @@ body:has(.tp){overflow:hidden}
 .extras .two{grid-template-columns:repeat(2,minmax(0,1fr))}
 .extras .quote{padding:12px;background:var(--note)}
 @media(max-width:390px){.extras .quote .two{grid-template-columns:1fr}}
+
+/* Dashboard and clip selection */
+.day-head,.day-actions{display:flex;align-items:center;gap:8px;margin:10px 0}
+.day-head{justify-content:space-between}
+.day-head .btn{padding:0 17px}
+.day-actions button{flex:1;display:flex;justify-content:space-between;align-items:center;text-align:left;gap:5px;min-height:48px;border:1px solid var(--line);border-radius:12px;background:var(--card);color:var(--ink);padding:8px 12px;font:600 .9rem var(--body);cursor:pointer}
+.day-actions b{color:var(--gold);font-variant-numeric:tabular-nums}
+.upload form:not(.has-clips)>.pickbox .btn{background:linear-gradient(125deg,#491428,#21171d);min-height:116px}
+.upload .has-clips>.pickbox .btn{min-height:46px}
+.upload .pickbox:focus-within{outline:2px solid var(--gold);outline-offset:2px}
+.upload .append .btn{border:1px solid var(--line2);background:var(--card)}
+.upload .pickbox .btn,.upload .meta,.upload .say{overflow-wrap:anywhere}
+.upload .field,.upload .field>*{min-width:0;max-width:100%}
+.upload .transfer{width:100%;height:10px;accent-color:var(--gold);margin-top:12px}
+.editor .tabs6 button:last-child{grid-column:1/-1;min-height:44px}
