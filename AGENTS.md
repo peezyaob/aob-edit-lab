@@ -205,3 +205,6 @@ Design "12 features" #6, approved by Peezy. `app/src/lib/stage.ts` maps the exis
 
 ## Approved one home per video (2026-12-22)
 Design "12 features" #1, approved by Peezy. The video page (Project.tsx) opens with a "Next step" card (the same `nextOf` words as the Videos list, with a Go button that scrolls to the right section) and a row of section jumps: Watch, Changes, Settings, Notes. "Watch the N versions" now uses the real version count. Layout only: no data, collection or field changes.
+
+## Approved Decide tab (2026-12-22)
+Design "12 features" #5, approved by Peezy. The Inbox tab is now **Decide**: first every decision waiting on Peezy (`app/src/lib/decide.ts`, same rules as Today's "needs you" list, plus scripts to approve), each with what it holds up, Open and Later; then the team's messages, unchanged. Later only hides a card on that device until the end of the day (localStorage `aob.decide.later`); it never writes data. The tab badge counts unread messages plus decisions. No data, collection or field changes.
