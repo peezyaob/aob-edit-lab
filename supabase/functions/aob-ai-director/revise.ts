@@ -38,5 +38,24 @@ export function applyAsks(original: any, revised: any, asks: string[], effectIds
     const other = [...effectIds].find((id) => id !== original.hookFx);
     if (other) revised.hookFx = other;
   }
+  // Exact recipe (2026-12-22): the same taps set the values the renderer follows, so they always show.
+  if (revised.recipe && typeof revised.recipe === "object") {
+    const r = { ...revised.recipe };
+    if (asks.includes("bigger_captions")) r.captionSize = "large";
+    if (asks.includes("smaller_captions")) r.captionSize = "small";
+    if (asks.includes("faster")) r.pace = "fast";
+    if (asks.includes("slower")) r.pace = "calm";
+    if (asks.includes("grade") && r.look === "natural") r.look = "warm";
+    if (asks.includes("original_color")) r.look = "natural";
+    if ((asks.includes("bigger_captions") || asks.includes("smaller_captions")) && r.captions === "none") r.captions = "lower-clean";
+    revised.recipe = r;
+    if (asks.includes("fewer_effects")) {
+      const half = (list: unknown) => Array.isArray(list) ? list.filter((_: unknown, i: number) => i % 2 === 0) : [];
+      const beforeA = Array.isArray(original.animations) ? original.animations.length : 0;
+      const beforeE = Array.isArray(original.edits) ? original.edits.length : 0;
+      if ((revised.animations || []).length >= beforeA) revised.animations = half(original.animations);
+      if ((revised.edits || []).length >= beforeE) revised.edits = half(original.edits);
+    }
+  }
   return revised;
 }

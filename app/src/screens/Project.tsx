@@ -10,6 +10,8 @@ import { forget } from "../lib/cache";
 import { retryDirector } from "../lib/upload";
 import { loadVideos } from "../lib/labDocs";
 import { recoverPlan } from "../lib/recover";
+import { addDoc } from "../lib/studioDocs";
+import { ROLE_LABEL, clipRequest, recipeRows, timeline, clock } from "../lib/recipeView";
 import { CutNotes } from "./CutNotes";
 import { ProjectDebrief } from "./ProjectDebrief";
 import { TranscriptReview } from "./TranscriptReview";
@@ -288,7 +290,7 @@ function ProjectDetail({ video: initial, onBack }: { video: Video; onBack: () =>
       </>}
 
         <AssessmentPanel assessment={assessment && Object.keys(assessment).length ? assessment : plan?.assessment} />
-        {t ? <Details t={t} /> : null}
+        {t ? <Details t={t} videoId={video.id} /> : null}
         {uploadId ? <details className="more"><summary>Cinematic effects · Paid</summary><CinematicEffects uploadId={uploadId} /></details> : null}
       <VideoSettings video={video} onSaved={setVideo} onDeleted={setGone} />
 
@@ -325,13 +327,44 @@ function NextStep({ text, target }: { text: string; target: string }) {
   </div>;
 }
 
-function Details({ t }: { t: Treatment }) {
+function Details({ t, videoId }: { t: Treatment; videoId: string }) {
   const issues = problems(t);
-  const rows: [string, string | undefined][] = [["Style", t.styleName], ["Captions", t.captionStyle], ["Pace", t.pacing],
-    ["Transitions", t.transitions], ["Hook", [t.fxName || t.hookFx, t.hookWord].filter(Boolean).join(" · ")], ["Color", t.color]];
+  const exact = recipeRows(t.recipe);
+  // With an exact recipe the renderer follows those values, so show them instead of the Director's sentences.
+  const rows: [string, string | undefined][] = exact.length
+    ? [["Version", ROLE_LABEL[t.archetype || ""] || t.name], ["Style", t.styleName], ...exact,
+       ["Hook", [t.fxName || t.hookFx, t.hookWord].filter(Boolean).join(" · ")]]
+    : [["Style", t.styleName], ["Captions", t.captionStyle], ["Pace", t.pacing],
+       ["Transitions", t.transitions], ["Hook", [t.fxName || t.hookFx, t.hookWord].filter(Boolean).join(" · ")], ["Color", t.color]];
+  const moments = timeline(t.edits, t.animations);
+  const [asked, setAsked] = useState<Record<number, string>>({});
+  async function ask(i: number) {
+    const h = (t.higgsfield || [])[i];
+    if (!h || asked[i] === "busy" || asked[i] === "done") return;
+    setAsked(a => ({ ...a, [i]: "busy" }));
+    try {
+      await addDoc("higgsfield", clipRequest(h, videoId, ROLE_LABEL[t.archetype || ""] || t.name || "Version", new Date().toISOString()));
+      setAsked(a => ({ ...a, [i]: "done" }));
+    } catch { setAsked(a => ({ ...a, [i]: "failed" })); }
+  }
   return <details className="transcript-review">
     <summary>How this version is built</summary>
     <dl className="facts">{rows.filter(([, v]) => v).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
+    {moments.length ? <>
+      <h4>Edits and animations</h4>
+      <ul className="timeline">{moments.map((m, i) => <li key={i}><b>{m.at}</b> {m.what}{m.why ? ` · ${m.why}` : ""}</li>)}</ul>
+    </> : null}
+    {t.higgsfield?.length ? <>
+      <h4>AI clip ideas (Higgsfield)</h4>
+      <p className="meta">Ideas only. Asking adds it to AI clips; your team prices it, and nothing is made or spent until you approve.</p>
+      {t.higgsfield.map((h, i) => <div key={i} className="clip-idea">
+        <p><b>{h.idea}</b> · {h.seconds || 5} s at {clock(Number(h.at) || 0)}{h.why ? ` · ${h.why}` : ""}</p>
+        <p className="meta">{h.prompt}</p>
+        <button className="btn" disabled={asked[i] === "busy" || asked[i] === "done"} onClick={() => ask(i)}>
+          {asked[i] === "done" ? "Added to AI clips" : asked[i] === "busy" ? "Adding…" : "Ask for this AI clip"}</button>
+        {asked[i] === "failed" ? <p className="meta">That did not save. Check your connection and try again.</p> : null}
+      </div>)}
+    </> : null}
     {issues.length ? <ul className="issues">{issues.map(x => <li key={x}>{x}</li>)}</ul> : null}
   </details>;
 }

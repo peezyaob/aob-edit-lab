@@ -6,6 +6,7 @@ import os
 import pathlib
 import shutil
 import subprocess
+import sys
 import tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -213,3 +214,5 @@ def run():
 
 if __name__ == "__main__":
     run()
+    # The exact-recipe roles (clean, hype, cinematic) run in the same CI step.
+    subprocess.run([sys.executable, str(ROOT / "scripts" / "test_director_recipe.py")], check=True)
