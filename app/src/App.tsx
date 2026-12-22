@@ -86,7 +86,7 @@ function AccountWorkspace() {
         : open ? <Project video={open} onBack={() => setOpen(null)} />
         : <Projects onOpen={setOpen} onUpload={() => setUploading(true)} filter={filter} onFilter={setFilter}
             onResults={() => void loadVideos().then(setResults, () => setResults([]))} />}
-      <footer className="foot"><a href="/">Back to the current Lab</a></footer>
+      <footer className="foot"><a href="/classic/">Open the classic Lab</a></footer>
     </main>
   );
 }
