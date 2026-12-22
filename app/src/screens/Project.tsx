@@ -11,6 +11,7 @@ import { CutNotes } from "./CutNotes";
 import { ProjectDebrief } from "./ProjectDebrief";
 import { TranscriptReview } from "./TranscriptReview";
 import { CinematicEffects, OpenInResolve } from "./Extras";
+import { Editor } from "./Editor";
 
 function problems(t: Treatment): string[] {
   const out: string[] = [];
@@ -50,6 +51,7 @@ function ProjectDetail({ video: initial, onBack }: { video: Video; onBack: () =>
   const [say, setSay] = useState("");
   const [liked, setLiked] = useState<Record<string, boolean>>({});
   const player = useRef<HTMLVideoElement>(null);
+  const [editing, setEditing] = useState(false);
 
   useEffect(() => {
     let current = true;
@@ -141,6 +143,9 @@ function ProjectDetail({ video: initial, onBack }: { video: Video; onBack: () =>
     } catch { setSay("The pick didn't save. Check your connection and tap it again."); }
   }
 
+  if (editing && ready && t && r) return <Editor videoId={video.id} versionIndex={tab} versionName={SHORT[t.name || ""] || t.name || `Version ${tab + 1}`}
+    renderId={r.id} url={r.output_url!} captions={t.captionCues} onBack={() => setEditing(false)} />;
+
   return (
     <section className="review">
       <button className="link" onClick={onBack}>‹ All videos</button>
@@ -171,6 +176,8 @@ function ProjectDetail({ video: initial, onBack }: { video: Video; onBack: () =>
             </button>;
           })}
         </div>
+
+        {ready ? <button className="btn ghost wide" onClick={() => { player.current?.pause(); setEditing(true); }}>Edit timeline</button> : null}
 
         {t ? <p className="meta why">{lastRevision?.summary ? "Last change: " + lastRevision.summary : t.why || [t.styleName, t.renderFamily].filter(Boolean).join(" · ")}</p> : null}
 
