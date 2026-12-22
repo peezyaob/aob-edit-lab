@@ -184,3 +184,9 @@ Learn from this sits at the top of the Studio's Plan tab (`app/src/screens/Learn
 - Add appends each ticked lesson (never replaces) to the same profile documents and keys, with the same row shapes and `learnedId`, sets new `styles/learn-…` documents (`from: "learn"`), then writes `learned/<lid>` with the log. `profile/style` keeps a date-only `updatedAt`.
 - "Remove what this added" (tap twice) deletes the style documents, filters this save's items out of each profile list (plain-string carousel rules by text) and deletes the `learned` document.
 - A reading waiting in the `learnq` tray shows when the Plan tab opens; Add or Skip deletes that `learnq` document, like the classic `lrDone`.
+
+## The Studio is the Lab (2026-12-21)
+Peezy approved the switch once every classic feature had moved. `/` now serves the Studio (`app/`, Vite `base: "/"`, built into `dist/`). The classic `index.html` is copied, byte-for-byte, to `/classic/` with its manifest and icons as a backup; keep it working and in step for now (the upload code, `scripts/lab-catalog.mjs` and `playbook.html` still read from it).
+- Old `/next/` links and home-screen icons get a 301 to `/`. `/next/tool-registry.json` is still published as a real file (as well as `/tool-registry.json`), because `aob-ai-director` reads that address by default.
+- Same data, collections, fields and functions as before; nothing changed for the team.
+- Where this file says "the new app" or "/next/", read the Studio at `/`; "the classic page" now lives at `/classic/`.
