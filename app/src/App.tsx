@@ -61,8 +61,10 @@ function AccountWorkspace() {
   const [uploading, setUploading] = useState(() => location.hash === "#upload");
   async function openById(id: string) {
     const v = (await loadVideos().catch(() => [])).find(x => x.id === id);
+    if (!v) return false;
     setUploading(false);
-    if (v) { setTab("videos"); setOpen(v); }
+    setTab("videos"); setOpen(v);
+    return true;
   }
   const [filter, setFilter] = useState<LibraryFilter>({ query: "", status: "" });
   // Inbox moved from the classic page (owner, 2026-12-21).
@@ -93,7 +95,7 @@ function AccountWorkspace() {
       <Suspense fallback={<p role="status" className="screen-loading">Opening workspace…</p>}>
       {home && tab === "today" ? <Today onUpload={() => { window.scrollTo(0, 0); setUploading(true); }} onFlag={id => { setTab("scripts"); setFocus(f => ({ id, filmed: false, n: (f?.n || 0) + 1 })); }} go={(t, v) => { setTab(t); if (v) setOpen(v); }} /> : home && tab === "scripts" ? <><Scripts focus={focus} /><Ideas /></> : home && tab === "studio" ? <YourStudio /> : home && tab === "plan" ? <Plan /> : home && tab === "inbox" ? <><Inbox onUnread={onUnread} /><TellTeam /></>
         : results && !open ? <Results videos={results} onOpen={setOpen} onBack={() => setResults(null)} />
-        : uploading ? <Upload onBack={() => setUploading(false)} onDone={id => void openById(id)} />
+        : uploading ? <Upload onBack={() => setUploading(false)} onDone={openById} />
         : open ? <Project video={open} onBack={() => setOpen(null)} />
         : <Projects onOpen={setOpen} onUpload={() => setUploading(true)} filter={filter} onFilter={setFilter}
             onResults={() => void loadVideos().then(setResults, () => setResults([]))} />}
