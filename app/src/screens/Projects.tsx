@@ -33,30 +33,50 @@ export function nextOf(v: Video): string {
 // (one decoder at a time; the video element is dropped right after).
 let queue: Promise<void> = Promise.resolve();
 const isClipUrl = (u?: string) => !!u && /^https:\/\/.+\.(mp4|mov)(\?|$)/i.test(u);
-function Thumb({ v }: { v: Video }) {
+export function Thumb({ v, cover = false }: { v: Video; cover?: boolean }) {
   const box = useRef<HTMLCanvasElement>(null);
-  const [ok, setOk] = useState(false);
+  const [loaded, setLoaded] = useState("");
   const url = isClipUrl(v.link) ? v.link! : "";
   useEffect(() => {
     const c = box.current; if (!url || !c) return;
     let live = true;
+    let cancel: (() => void) | undefined;
     const io = new IntersectionObserver(([e]) => {
       if (!e.isIntersecting) return; io.disconnect();
       queue = queue.then(() => new Promise<void>(done => {
         if (!live) return done();
         const el = document.createElement("video");
-        const end = () => { el.removeAttribute("src"); el.load(); clearTimeout(t); done(); };
+        const end = () => {
+          el.onloadeddata = null; el.onerror = null;
+          clearTimeout(t); cancel = undefined;
+          el.removeAttribute("src"); el.load(); done();
+        };
+        cancel = end;
         const t = setTimeout(end, 8000);
-        el.muted = true; el.preload = "metadata"; el.playsInline = true; el.src = url + "#t=0.5";
-        el.onloadeddata = () => { const ctx = c.getContext("2d"); if (ctx && live) { ctx.drawImage(el, 0, 0, c.width, c.height); setOk(true); } end(); };
+        el.muted = true; el.preload = "metadata"; el.playsInline = true; 
+        el.onloadeddata = () => {
+          try {
+            const ctx = c.getContext("2d");
+            if (!live || !ctx || !el.videoWidth || !el.videoHeight) return;
+            const scale = Math.max(c.width / el.videoWidth, c.height / el.videoHeight);
+            const w = el.videoWidth * scale, h = el.videoHeight * scale;
+            ctx.drawImage(el, (c.width - w) / 2, (c.height - h) / 2, w, h);
+            setLoaded(url);
+          } finally { end(); }
+        };
         el.onerror = end;
+        el.src = url + "#t=0.5";
       }));
     }, { rootMargin: "200px" });
     io.observe(c);
-    return () => { live = false; io.disconnect(); };
+    return () => { live = false; io.disconnect(); cancel?.(); };
   }, [url]);
   const letter = (v.title || "?").trim()[0]?.toUpperCase() || "?";
-  return <span className="thumb" aria-hidden="true">{url ? <canvas ref={box} width={40} height={56} style={{ display: ok ? "block" : "none", borderRadius: 8 }} /> : null}{ok ? null : letter}</span>;
+  const ok = !!url && loaded === url;
+  return <span className={cover ? "cover-frame" : "thumb"} aria-hidden="true">
+    {url ? <canvas ref={box} width={cover ? 960 : 96} height={cover ? 540 : 134} style={{opacity: ok ? 1 : 0}} /> : null}
+    {!ok && !cover ? letter : null}
+  </span>;
 }
 
 export type LibraryFilter = { query: string; status: string };
