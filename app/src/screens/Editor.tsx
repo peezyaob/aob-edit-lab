@@ -4,7 +4,7 @@ import {
   totalLen, clipLen, clipStart, frameTicks, sec, ticks, type EditDoc, type History, type Ticks,
   CAP_DEFAULT,
 } from "../lib/editModel";
-import { frameAt, dipLevel, gainAt, renderDraft } from "../lib/renderDraft";
+import { frameAt, dipLevel, gainAt, pickMime, renderDraft } from "../lib/renderDraft";
 import { ControlSheet, RevisionPanel } from "./Controls";
 
 // Batch 2 timeline editor. Everything here is local to this phone: the draft lives in this
@@ -18,7 +18,7 @@ type Props = {
 };
 
 const KEY = (p: Pick<Props, "videoId" | "versionIndex" | "renderId">) => `studio.edit.v1.${p.videoId}.${p.versionIndex}.${p.renderId}`;
-const PX_PER_SEC = 64;
+
 
 function store(key: string, value?: string) {
   try { if (value === undefined) return localStorage.getItem(key); localStorage.setItem(key, value); } catch { /* private mode */ }
@@ -27,6 +27,10 @@ function store(key: string, value?: string) {
 const clock = (t: Ticks) => { const s = Math.max(0, sec(t)); return `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, "0")}`; };
 
 export function Editor(p: Props) {
+  const [canRecord] = useState(() => typeof AudioContext !== "undefined" &&
+    typeof HTMLCanvasElement.prototype.captureStream === "function" &&
+    typeof MediaRecorder !== "undefined" && typeof MediaRecorder.isTypeSupported === "function" && !!pickMime());
+  const [scale, setScale] = useState(64);
   const [h, setH] = useState<History | null>(null);
   const [problem, setProblem] = useState("");
   const [say, setSay] = useState("");
@@ -179,8 +183,9 @@ export function Editor(p: Props) {
     setRendering({ p: 0, stop }); setSay("");
     try {
       const out = await renderDraft(real, x => setRendering(r => r ? { ...r, p: x } : r), stop);
+      if (!out.blob.size) throw new Error("The recording was empty. Try again with the screen open.");
       download(`${slug(p.versionName)}-edit.${out.mime.includes("mp4") ? "mp4" : "webm"}`, out.blob, out.blob.type);
-      setSay(`Saved the edited video (${(out.blob.size / 1e6).toFixed(1)} MB) to this phone. It was recorded in real time, so timing can be a frame off. Nothing was uploaded or posted.`);
+      setSay(`Video download requested (${(out.blob.size / 1e6).toFixed(1)} MB). Check Downloads and review the timing before posting.`);
     } catch (e) { setSay(e instanceof Error ? e.message : "The export didn't finish."); }
     setRendering(null);
   }
@@ -196,7 +201,7 @@ export function Editor(p: Props) {
   }
   function edgeMove(e: RPointerEvent) {
     const d = drag.current; if (!d || !h) return;
-    const r = trim(d.base, d.id, d.edge, d.at + ((e.clientX - d.x) / PX_PER_SEC) * TB);
+    const r = trim(d.base, d.id, d.edge, d.at + ((e.clientX - d.x) / scale) * TB);
     if (!("error" in r)) setH({ ...h, present: r.doc });
   }
   function edgeUp() {
@@ -211,17 +216,17 @@ export function Editor(p: Props) {
     const srt = list.captions.map((c, i) => `${i + 1}\n${srtTime(c.start)} --> ${srtTime(c.end)}\n${c.text}\n`).join("\n");
     download(`${slug(p.versionName)}-edit.json`, JSON.stringify(list, null, 1), "application/json");
     if (srt) download(`${slug(p.versionName)}-captions.srt`, srt, "text/plain");
-    setSay("Saved the edit list" + (srt ? " and captions" : "") + " to this phone. Rendering an edited cut on the server comes in a later step and needs your OK.");
+    setSay(srt ? "Edit list and caption downloads requested. Check Downloads for both files." : "Edit list download requested. Check Downloads for the JSON file.");
   }
 
   const total = doc ? totalLen(doc) : 0;
   const cues = useMemo(() => (doc ? mapCues(doc) : []), [doc]);
   // Keep the playhead centred: the strip scrolls under a fixed line.
-  useEffect(() => { if (strip.current) strip.current.scrollLeft = sec(head) * PX_PER_SEC; }, [head]);
+  useEffect(() => { if (strip.current) strip.current.scrollLeft = sec(head) * scale; }, [head, scale]);
   function stripTap(e: React.MouseEvent<HTMLDivElement>) {
     const el = strip.current; if (!el) return;
     const x = e.clientX - el.getBoundingClientRect().left + el.scrollLeft - el.clientWidth / 2;
-    seek(ticks(x / PX_PER_SEC));
+    seek(ticks(x / scale));
   }
 
   return (
@@ -238,10 +243,11 @@ export function Editor(p: Props) {
       {full ? <p className="warn" role="alert">This phone's storage is full, so this draft isn't being saved. Export it before you leave this screen.</p> : null}
 
       {panel === "export" && real ? <div className="sheet" role="dialog" aria-label="Export">
-        <button className="btn wide" disabled={!!rendering} onClick={() => void renderVideo()}>{rendering ? `Rendering ${Math.round(rendering.p * 100)}%…` : "Save the edited video to this phone"}</button>
+        {canRecord ? <button className="btn wide" disabled={!!rendering} onClick={() => void renderVideo()}>{rendering ? `Rendering ${Math.round(rendering.p * 100)}%…` : "Save the edited video to this phone"}</button> : <p className="warn">This browser can’t record video. You can still download the edit list and any captions here.</p>}
         {rendering ? <button className="btn ghost wide" onClick={() => { rendering.stop.stop = true; }}>Stop</button> : null}
-        <button className="btn ghost wide" onClick={exportDraft}>Save the edit list and captions</button>
-        <p className="meta">The video plays through once while it records (about {Math.ceil(sec(totalLen(real)))} s). Keep this screen open. Nothing is uploaded, queued or posted.</p>
+        <button className="btn ghost wide" onClick={exportDraft}>{cues.length ? "Save the edit list and captions" : "Save the edit list"}</button>
+        {canRecord ? <p className="meta">The video plays through once while it records (about {Math.ceil(sec(totalLen(real)))} s). Keep this screen open. Nothing is uploaded, queued or posted.</p> : null}
+        {say ? <p className="say" role="status">{say}</p> : null}
       </div> : null}
       <div className="ed-viewer">
         <video ref={vid} src={p.url} playsInline preload="auto" muted={false} onLoadedMetadata={onMeta}
@@ -264,16 +270,22 @@ export function Editor(p: Props) {
       </div>
 
       {doc ? <>
+        <div className="timeline-scale">
+          <button className="ed-icon" aria-label="Zoom out timeline" disabled={scale <= 32} onClick={() => setScale(scale / 2)}>−</button>
+          <input type="range" aria-label="Seek in edit" min={0} max={total} step={1} value={Math.min(head,total)}
+            aria-valuetext={clock(head)} onPointerDown={() => vid.current?.pause()} onChange={e => seek(e.currentTarget.valueAsNumber)} />
+          <button className="ed-icon" aria-label="Zoom in timeline" disabled={scale >= 256} onClick={() => setScale(scale * 2)}>+</button>
+        </div>
         <div className="ed-wrap"><div className="ed-strip" ref={strip} onClick={stripTap}>
-          <div className="ed-track" style={{ width: sec(total) * PX_PER_SEC, paddingInline: "50%" }}>
+          <div className="ed-track" style={{ width: sec(total) * scale, paddingInline: "50%" }}>
             <div className="ed-ruler">{Array.from({ length: Math.ceil(sec(total)) + 1 }, (_, s) =>
-              <span key={s} style={{ left: s * PX_PER_SEC }}>{s % 5 === 0 ? `${s}s` : "·"}</span>)}</div>
+              <span key={s} style={{ left: s * scale }}>{s % 5 === 0 ? `${s}s` : "·"}</span>)}</div>
             <div className="ed-lane ed-clips">
               {doc.clips.map(c => {
                 const start = clipStart(doc, c.id)!;
                 return <div key={c.id} className={c.id === sel ? "ed-clip on" : "ed-clip"} role="button" tabIndex={0}
                   aria-label={`Clip from ${clock(c.in)} to ${clock(c.out)} of the render`} aria-pressed={c.id === sel}
-                  style={{ left: sec(start) * PX_PER_SEC, width: sec(clipLen(c)) * PX_PER_SEC }}
+                  style={{ left: sec(start) * scale, width: sec(clipLen(c)) * scale }}
                   onClick={e => { e.stopPropagation(); setSel(c.id); }} onKeyDown={e => { if (e.key === "Enter") setSel(c.id); }}>
                   <span className="ed-edge in" aria-hidden onPointerDown={e => edgeDown(e, c.id, "in")} onPointerMove={edgeMove} onPointerUp={edgeUp} onPointerCancel={edgeUp} />
                   <small>{clock(c.in)}–{clock(c.out)}</small>
@@ -281,9 +293,9 @@ export function Editor(p: Props) {
                 </div>;
               })}
             </div>
-            {peaks && peaks.length ? <Wave doc={doc} peaks={peaks} /> : null}
+            {peaks && peaks.length ? <Wave scale={scale} doc={doc} peaks={peaks} /> : null}
             {cues.length ? <div className="ed-lane ed-caps" aria-label="Captions">{cues.map((q, i) =>
-              <span key={q.id + i} style={{ left: sec(q.start) * PX_PER_SEC, width: sec(q.end - q.start) * PX_PER_SEC }} title={q.text}>{q.text}</span>)}</div> : null}
+              <span key={q.id + i} style={{ left: sec(q.start) * scale, width: sec(q.end - q.start) * scale }} title={q.text}>{q.text}</span>)}</div> : null}
           </div>
         </div><div className="ed-head" aria-hidden /></div>
         {peaks && !peaks.length ? <p className="meta">The sound wave couldn't be read for this file.</p> : null}
@@ -304,20 +316,20 @@ export function Editor(p: Props) {
         </div>
         <p className="meta">Tap the timeline to move the playhead. Tap a clip to select it, drag its ends to trim.</p>
       </> : !problem ? <p className="meta">Loading the video…</p> : null}
-      {say ? <p className="say" role="status">{say}</p> : null}
+      {say && panel !== "export" ? <p className="say" role="status">{say}</p> : null}
     </section>
   );
 }
 
-function Wave({ doc, peaks }: { doc: EditDoc; peaks: number[] }) {
+function Wave({ doc, peaks, scale }: { scale: number; doc: EditDoc; peaks: number[] }) {
   // 20 peaks per second of the render, drawn in sequence order so cuts and moves show.
   const bars: { x: number; h: number }[] = [];
   let seq = 0;
   for (const c of doc.clips) {
-    for (let t = c.in; t < c.out; t += TB / 20) bars.push({ x: sec(seq + (t - c.in)) * PX_PER_SEC, h: peaks[Math.floor(sec(t) * 20)] || 0 });
+    for (let t = c.in; t < c.out; t += TB / 20) bars.push({ x: sec(seq + (t - c.in)) * scale, h: peaks[Math.floor(sec(t) * 20)] || 0 });
     seq += clipLen(c);
   }
-  return <svg className="ed-lane ed-wave" width={sec(totalLen(doc)) * PX_PER_SEC} height="32" aria-label="Sound wave">
+  return <svg className="ed-lane ed-wave" width={sec(totalLen(doc)) * scale} height="32" aria-label="Sound wave">
     {bars.map((b, i) => <rect key={i} x={b.x} y={16 - b.h * 15} width="2" height={Math.max(1, b.h * 30)} />)}
   </svg>;
 }

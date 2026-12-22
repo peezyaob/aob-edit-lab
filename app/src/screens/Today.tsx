@@ -1,3 +1,4 @@
+import { Thumb } from "./Projects";
 import { HowItWorks } from "./HowItWorks";
 import { useEffect, useState } from "react";
 import { loadVideos, type Video } from "../lib/labDocs";
@@ -24,7 +25,7 @@ async function setDoc(collection: string, id: string, data: Record<string, unkno
   if (error) throw error;
 }
 
-export function Today({ go }: { go: Go }) {
+export function Today({ go, onFlag, onUpload }: { onUpload: () => void; go: Go; onFlag: (id: string) => void }) {
   const [d, setD] = useState<{ videos: Video[]; cars: Doc[]; scripts: Doc[]; inbox: Doc[]; health: Doc[]; cal: Record<string, any> | null; goal: Record<string, any> | null } | null>(null);
   const [todos, setTodos] = useState<Todo[]>([]);
   const [err, setErr] = useState(""), [say, setSay] = useState(""), [all, setAll] = useState(false);
@@ -60,7 +61,9 @@ export function Today({ go }: { go: Go }) {
   };
   const vids = d.videos as (Video & Record<string, any>)[];
   const retry = (v: Video) => v.directorStatus === "needs_retry";
-  vids.filter(v => (v.turn === "you" && v.stage !== "posted" && v.stage !== "dropped") || retry(v)).forEach(v => {
+  const next = vids.find(v => v.turn === "you" && v.stage === "review" && !retry(v));
+  if (next) mins += 5;
+  vids.filter(v => v !== next).filter(v => (v.turn === "you" && v.stage !== "posted" && v.stage !== "dropped") || retry(v)).forEach(v => {
     const st = v.stage, t: [string, number] = retry(v) ? [v.directorStatus === "analyzing" ? "Check analysis" : "Retry analysis", 1]
       : st === "variants" ? ["Pick the version to post", 3] : st === "review" ? ["Watch the edit and approve it", 5] : st === "cut" ? ["Approve the cut", 4] : ["Approve the storyboard", 4];
     add(t[0], v.title || "", t[1], () => go("videos", v));
@@ -68,9 +71,10 @@ export function Today({ go }: { go: Go }) {
   vids.filter(v => v.retest && !v.retest.approved && isHttps(v.retest.approveUrl)).forEach(v => add("Approve the tighter cut", v.title || "", 2, () => go("videos", v)));
   d.cars.filter(c => !c.pickedVersion && c.status !== "posted" && c.status !== "skipped").forEach(c => add("Pick a carousel version", String(c.title || ""), 2, () => go("plan")));
   const live = d.scripts.filter(x => x.status === "new");
-  live.filter(x => (x.gate as any)?.verdict === "FIX").forEach(x => add("Look at a safety flag", String(x.title || ""), 2, () => go("scripts")));
+  const flags = live.filter(x => (x.gate as any)?.verdict === "FIX");
+  mins += flags.length * 2;
+
   const unr = d.inbox.filter(m => !m.read).length;
-  if (unr) add(`Read ${unr} ${unr === 1 ? "update" : "updates"} from your team`, "Open the Inbox", 1, () => go("inbox"));
   vids.forEach(v => { if (!v.engineId && v.stage === "dropped" && v.code && v.upload?.done && hoursSince((v.upload as any).at) > 20) add("A clip never arrived", v.title || "", 1, () => go("videos", v), true); });
   const g: Record<string, number> = {}; live.forEach(x => { const k = setupOf(x); g[k] = (g[k] || 0) + 1; });
   Object.keys(g).sort((a, b) => g[b] - g[a]).slice(0, 3).forEach(k => add(`Film ${g[k]} ${g[k] === 1 ? "script" : "scripts"}: ${k}`, "One setup, back to back with the teleprompter", g[k] * 6, () => go("scripts")));
@@ -85,14 +89,29 @@ export function Today({ go }: { go: Go }) {
   const dayN = start && !isNaN(+start) && Number(goal?.days) > 0 ? Math.max(1, Math.min(Math.floor((Date.now() - +start) / 86400000) + 1, Number(goal!.days))) : null;
 
   return <section className="today">
-    <p className="meta">{dayN ? `Day ${dayN} of ${Number(goal!.days)}${goal!.label ? " · " + String(goal!.label) : ""}${goal!.postsPerWeek ? ` · ${Number(goal!.postsPerWeek)} posts a week` : ""}` : "Set a goal at the bottom of this page to start your day count."}</p>
+    <div className="day-head"><h2>Today</h2><button className="btn primary" onClick={onUpload}>＋ Upload</button></div>
+    {next ? <button className="spotlight" onClick={() => go("videos", next)}>
+      <Thumb v={next} cover />
+      <span className="play-symbol" aria-hidden="true"><svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><path d="M7 3.5 21 12 7 20.5Z"/></svg></span>
+      <strong>{next.title || "Untitled edit"}</strong>
+      <b>Review edit</b>
+    </button> : null}
+    <div className="day-actions">
+      <button onClick={() => go("scripts")}>Scripts to film <b>{d.scripts.filter(s => s.status !== "filmed" && s.status !== "skipped").length}</b></button>
+      <button onClick={() => go("inbox")}>Unread <b>{unr}</b></button>
+    </div>
+    <p className="meta">{dayN ? `Day ${dayN} of ${Number(goal!.days)}${goal!.label ? " · " + String(goal!.label) : ""}${goal!.postsPerWeek ? ` · ${Number(goal!.postsPerWeek)} posts a week` : ""}` : null}</p>
     <form className="qi" onSubmit={e => { e.preventDefault(); void quickIdea(); }}>
       <label className="sr-only" htmlFor="qi-in">New idea</label>
       <input id="qi-in" maxLength={600} value={idea} placeholder="Catch an idea before it's gone" autoComplete="off" onChange={e => setIdea(e.target.value)} />
       <button className="btn" type="submit" disabled={!idea.trim()}>Save</button>
     </form>
     {say ? <p className="say" role="status">{say}</p> : null}
-    <p className="meta">{items.some(x => x.todo === undefined) ? (mins ? `Today: about ${mins} minutes.` : "Today: a couple of things to look at.") : "Nothing needs you right now. Film something or send Don an idea."}</p>
+    <p className="meta">{next || flags.length || items.some(x => x.todo === undefined) ? (mins ? `Today: about ${mins} minutes.` : "Today: a couple of things to look at.") : unr ? "Your team left an update." : "Nothing needs you right now. Film something or send Don an idea."}</p>
+    {flags.length ? <details className="flags">
+      <summary>Safety flags · {flags.length}</summary>
+      {flags.map(x => <button key={x.id} className="row" onClick={() => onFlag(x.id)}>{String(x.title || "Untitled script")} ›</button>)}
+    </details> : null}
     <ul className="list">{shown.map((it, k) => it.todo !== undefined ? <li key={"t" + k} className="todo mine">
       <button className={"ck" + (todos[it.todo].done ? " on" : "")} aria-label={todos[it.todo].done ? "Mark not done" : "Mark done"}
         onClick={() => saveTodos(todos.map((x, j) => j === it.todo ? { ...x, done: !x.done } : x))}>{todos[it.todo].done ? "✓" : ""}</button>

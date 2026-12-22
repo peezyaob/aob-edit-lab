@@ -3,7 +3,7 @@ import { clipOrder, isClip, isSong, loadScripts, mb, titleFromFile, uploadAndDir
 
 // Upload in the Studio (owner, 2026-12-19): pick clips, the AI edits. Saves exactly what the classic
 // upload panel saves (see lib/upload.ts); script and song are optional, like the classic panel.
-export function Upload({ onBack, onDone }: { onBack: () => void; onDone: (videoId: string) => void }) {
+export function Upload({ onBack, onDone }: { onBack: () => void; onDone: (videoId: string) => Promise<boolean> }) {
   const [files, setFiles] = useState<File[]>([]);
   const [preview, setPreview] = useState<File | null>(null);
   const player = useRef<HTMLVideoElement>(null);
@@ -47,7 +47,17 @@ export function Upload({ onBack, onDone }: { onBack: () => void; onDone: (videoI
   const songInput = useRef<HTMLInputElement>(null);
   const [say, setSay] = useState("");
   const [busy, setBusy] = useState(false);
-  const [doneId, setDoneId] = useState("");
+  const [saved, setSaved] = useState<{ id: string; title: string; analyzed: boolean } | null>(null);
+  const [opening, setOpening] = useState(false);
+  const [openError, setOpenError] = useState(false);
+  async function openSaved() {
+    if (!saved || opening) return;
+    setOpening(true); setOpenError(false);
+    try {
+      if (!await onDone(saved.id)) setOpenError(true);
+    } catch { setOpenError(true); }
+    finally { setOpening(false); }
+  }
   const input = useRef<HTMLInputElement>(null);
 
   useEffect(() => { loadScripts().then(setScripts, () => setScripts([])); }, []);
@@ -59,12 +69,21 @@ export function Upload({ onBack, onDone }: { onBack: () => void; onDone: (videoI
   }, [busy]);
 
   function pick(list: FileList | null) {
-    const picked = list ? clipOrder(list) : [];
-    setPreview(null); setFiles(picked); setSay(""); setDoneId("");
-    if (picked.some(f => !isClip(f))) { setSay(picked.length > 1 ? "One of those is not a video file. Pick clips from your camera roll." : "That is not a video file. Pick a clip from your camera roll."); return; }
+    if (!list?.length) return;
+    const picked = clipOrder(list);
+    if (picked.some(f => !isClip(f))) { setSay("Choose video files only. Your selection is unchanged."); return; }
+    setPreview(null); setFiles(picked); setSay(""); setSaved(null);
     if (list && list.length > 10) setSay("Up to 10 clips per video. The first 10 you filmed are used.");
     const t = picked[0] ? titleFromFile(picked[0]) : "";
     if (!title || title === autoTitle) { setTitle(t); setAutoTitle(t); }
+  }
+
+  function append(list: FileList | null) {
+    if (!list?.length) return;
+    if (files.length + list.length > 10) { setSay("Choose up to " + (10 - files.length) + " more clips. Your selection is unchanged."); return; }
+    const added = clipOrder(list);
+    if (added.some(f => !isClip(f))) { setSay("Choose video files only. Your selection is unchanged."); return; }
+    arrange([...files, ...added]);
   }
 
   function pickScript(id: string) {
@@ -80,7 +99,7 @@ export function Upload({ onBack, onDone }: { onBack: () => void; onDone: (videoI
     setPreview(null); setBusy(true);
     try {
       const out = await uploadAndDirect({ files, manualOrder: true, title, scriptId, songTitle: song ? songTitle : "", lyrics: song ? lyrics : "", song: song ? songFile : null }, setSay);
-      setDoneId(out.videoId);
+      setSaved({ id: out.videoId, title: title.trim() || files[0].name, analyzed: out.analyzed });
       setFiles([]); setTitle(""); setAutoTitle(""); setScriptId(""); setSongTitle(""); setLyrics(""); setSong(false); setSongFile(null);
       if (input.current) input.current.value = "";
       if (songInput.current) songInput.current.value = "";
@@ -90,17 +109,37 @@ export function Upload({ onBack, onDone }: { onBack: () => void; onDone: (videoI
     setBusy(false);
   }
 
+  if (saved) return <section className="upload saved-edit">
+    <button className="link" disabled={opening} onClick={onBack}>‹ Back</button>
+    <div className="receipt">
+      <span className="tag ok">Upload saved</span>
+      <h2>{saved.title}</h2>
+      <p role="status">{saved.analyzed ? say : "Your footage is saved. Open the project to retry AI Director without uploading again."}</p>
+      {!saved.analyzed && say ? <details><summary>Analysis details</summary><p className="meta">{say}</p></details> : null}
+      {openError ? <p className="warn" role="alert">The project didn’t load. Check your connection and try opening it again. Your upload is saved.</p> : null}
+      <button className="btn primary wide" disabled={opening} onClick={openSaved}>
+        {opening ? "Opening…" : openError ? "Try opening again" : "Open project"}
+      </button>
+      <button className="btn ghost wide" disabled={opening} onClick={() => { setSaved(null); setOpenError(false); setSay(""); window.scrollTo(0, 0); }}>Start another edit</button>
+    </div>
+  </section>;
+
+  const percent = busy ? say.match(/^Uploading .*?(\d+)% of /)?.[1] : undefined;
   const total = files.reduce((t, f) => t + f.size, 0);
   return (
     <section className="upload">
-      <button className="link" onClick={onBack} disabled={busy}>‹ All videos</button>
-      <h2>Upload a video</h2>
-      <p className="meta">Pick your clips. The AI Director plans three versions and they render on their own. You come back to pick one or change something.</p>
-      <form onSubmit={go}>
+      <button className="link" onClick={onBack} disabled={busy}>‹ Back</button>
+      <h2>New edit</h2>
+      <p className="meta">Choose up to 10 clips. AI Director plans three cuts for review.</p>
+      <form onSubmit={go} className={files.length ? "has-clips" : ""}>
         <label className="pickbox">
           <input ref={input} type="file" accept="video/*,.mov,.mp4,.m4v" multiple disabled={busy} onChange={e => pick(e.target.files)} />
-          <span className="btn wide">{files.length ? "Pick different clips" : "Pick clips from your camera roll"}</span>
+          <span className="btn wide">{files.length ? "Replace clips" : "Pick clips from your camera roll"}</span>
         </label>
+        {files.length > 0 && files.length < 10 && !busy ? <label className="pickbox append">
+          <input type="file" aria-label="Add clips" accept="video/*,.mov,.mp4,.m4v" multiple onChange={e => { append(e.target.files); e.target.value = ""; }} />
+          <span className="btn wide">＋ Add clips · {files.length}/10</span>
+        </label> : null}
         {files.length > 0 && (
           <p className="meta">{files.length > 1 ? `${files.length} clips, ${mb(total)}. ${song && songFile ? "They're lined up with the song." : "They’ll play in the order below."}` : `${files[0].name}, ${mb(total)}`}</p>
         )}
@@ -156,8 +195,8 @@ export function Upload({ onBack, onDone }: { onBack: () => void; onDone: (videoI
         )}
         <button className="btn primary wide" type="submit" disabled={busy || !files.length}>{busy ? "Working… keep this screen open" : "Upload and let the AI edit"}</button>
       </form>
+      {busy ? <progress className="transfer" aria-label="Upload progress" max={100} value={percent === undefined ? undefined : Number(percent)} /> : null}
       {say && <p className="say" role="status">{say}</p>}
-      {doneId && !busy && <button className="btn wide" onClick={() => onDone(doneId)}>See this video</button>}
     </section>
   );
 }

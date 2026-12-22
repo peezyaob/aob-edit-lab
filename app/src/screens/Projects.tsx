@@ -33,30 +33,50 @@ export function nextOf(v: Video): string {
 // (one decoder at a time; the video element is dropped right after).
 let queue: Promise<void> = Promise.resolve();
 const isClipUrl = (u?: string) => !!u && /^https:\/\/.+\.(mp4|mov)(\?|$)/i.test(u);
-function Thumb({ v }: { v: Video }) {
+export function Thumb({ v, cover = false }: { v: Video; cover?: boolean }) {
   const box = useRef<HTMLCanvasElement>(null);
-  const [ok, setOk] = useState(false);
+  const [loaded, setLoaded] = useState("");
   const url = isClipUrl(v.link) ? v.link! : "";
   useEffect(() => {
     const c = box.current; if (!url || !c) return;
     let live = true;
+    let cancel: (() => void) | undefined;
     const io = new IntersectionObserver(([e]) => {
       if (!e.isIntersecting) return; io.disconnect();
       queue = queue.then(() => new Promise<void>(done => {
         if (!live) return done();
         const el = document.createElement("video");
-        const end = () => { el.removeAttribute("src"); el.load(); clearTimeout(t); done(); };
+        const end = () => {
+          el.onloadeddata = null; el.onerror = null;
+          clearTimeout(t); cancel = undefined;
+          el.removeAttribute("src"); el.load(); done();
+        };
+        cancel = end;
         const t = setTimeout(end, 8000);
-        el.muted = true; el.preload = "metadata"; el.playsInline = true; el.src = url + "#t=0.5";
-        el.onloadeddata = () => { const ctx = c.getContext("2d"); if (ctx && live) { ctx.drawImage(el, 0, 0, c.width, c.height); setOk(true); } end(); };
+        el.muted = true; el.preload = "metadata"; el.playsInline = true; 
+        el.onloadeddata = () => {
+          try {
+            const ctx = c.getContext("2d");
+            if (!live || !ctx || !el.videoWidth || !el.videoHeight) return;
+            const scale = Math.max(c.width / el.videoWidth, c.height / el.videoHeight);
+            const w = el.videoWidth * scale, h = el.videoHeight * scale;
+            ctx.drawImage(el, (c.width - w) / 2, (c.height - h) / 2, w, h);
+            setLoaded(url);
+          } finally { end(); }
+        };
         el.onerror = end;
+        el.src = url + "#t=0.5";
       }));
     }, { rootMargin: "200px" });
     io.observe(c);
-    return () => { live = false; io.disconnect(); };
+    return () => { live = false; io.disconnect(); cancel?.(); };
   }, [url]);
   const letter = (v.title || "?").trim()[0]?.toUpperCase() || "?";
-  return <span className="thumb" aria-hidden="true">{url ? <canvas ref={box} width={40} height={56} style={{ display: ok ? "block" : "none", borderRadius: 8 }} /> : null}{ok ? null : letter}</span>;
+  const ok = !!url && loaded === url;
+  return <span className={cover ? "cover-frame" : "thumb"} aria-hidden="true">
+    {url ? <canvas ref={box} width={cover ? 960 : 96} height={cover ? 540 : 134} style={{opacity: ok ? 1 : 0}} /> : null}
+    {!ok && !cover ? letter : null}
+  </span>;
 }
 
 export type LibraryFilter = { query: string; status: string };
@@ -89,23 +109,34 @@ export function Projects({ onOpen, onUpload, onResults, filter, onFilter }: {
 
   const query = filter.query.trim().toLowerCase();
   const matched = videos.filter(v => !query || [v.title || "Untitled video", v.id, v.upload?.name].some(t => t?.toLowerCase().includes(query)));
+  const groups = GROUPS.map(g => ({ ...g, rows: matched.filter(v => statusOf(v).group === g.id) }));
+  const active = groups.find(g => g.id === filter.status);
   let lastId = ""; try { lastId = localStorage.getItem("studio.lastOpen") || ""; } catch { /* private mode */ }
   const last = videos.find(v => v.id === lastId);
 
   return (
-    <section>
+    <section className="video-library">
+      <div className="library-heading"><h2>Videos</h2><button className="link" onClick={onResults}>Post results ›</button></div>
       {upload}
-      {last ? <button className="resume" onClick={() => onOpen(last)}>
-        <span><span className="meta">Pick up where you left off</span><br /><b>{last.title || "Untitled video"}</b></span><span aria-hidden="true" className="chev">›</span>
+      {last && !query && !active ? <button className="resume" onClick={() => onOpen(last)}>
+        <Thumb v={last} />
+        <span><span className="meta">Continue editing</span><br /><b>{last.title || "Untitled video"}</b></span><span aria-hidden="true" className="chev">›</span>
       </button> : null}
       <label className="sr-only" htmlFor="find">Find a video</label>
       <input id="find" className="find" type="search" value={filter.query} placeholder="Find a video"
         onChange={e => onFilter({ ...filter, query: e.target.value })} />
-      <button className="link" onClick={onResults}>Results from posted videos ›</button>
-      {GROUPS.map(group => {
-        const rows = matched.filter(v => statusOf(v).group === group.id);
-        if (!rows.length && !(group.empty && !query)) return null;
-        const collapsed = group.id === "done" && !showDone && !query;
+      <div className="library-filters" role="group" aria-label="Video status">
+        {[{id:"", title:"All", rows:matched}, ...groups].map(g =>
+          <button key={g.id} aria-pressed={filter.status === g.id} onClick={() => onFilter({...filter, status:g.id})}>
+            {g.title} <b>{g.rows.length}</b>
+          </button>)}
+      </div>
+      {!(active?.rows ?? matched).length ? <p role="status">No videos here. {query || active ?
+        <button className="link" onClick={() => onFilter({query:"",status:""})}>Clear filters</button> : null}</p> : null}
+      {(active ? [active] : groups).map(group => {
+        const rows = group.rows;
+        if (!rows.length) return null;
+        const collapsed = group.id === "done" && !showDone && !query && !active;
         return (
           <div key={group.id} className="group">
             <h2>{group.title} <span className="count">{rows.length}</span></h2>
