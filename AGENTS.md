@@ -128,6 +128,9 @@ Teleprompter (`app/src/screens/Teleprompter.tsx`, a port of the classic `openTp`
 - `HowItWorks.tsx` (bottom of Today): the classic `#howto` timeline, copied word for word.
 - "Put the Lab on your Mac" stays classic-only: it uses the Claude app's desktop install, which the Studio page doesn't have.
 
+## Approved Style mixer in the Studio (2026-12-22)
+`StyleMixer.tsx` at the bottom of Team → Style rotation: the classic `#mixform` (`fillMix`, `mixParts`, `saveMix`). Same choices (base layouts plus saved styles, never earlier mixes) and the same write: `styles/mix<8 chars>` `{name, what, from: "mix", parts: {layout, captions, extras}, film, rules, madeAt}`. `buildMix` was checked against the classic `saveMix` code on 6 inputs and matched exactly.
+
 ## Approved upload in the Studio (2026-12-19)
 Peezy asked to move the old Lab into the Studio, starting with upload. `app/src/lib/upload.ts` is a line-by-line port of the classic upload: the same RPCs (`lab_new_upload` / `lab_finish_upload`, `lab_new_upload_parts` / `lab_finish_upload_parts`), the same resumable upload settings and storage paths, the same card reuse (the script's waiting card, or a dropped card with the same title), and the same `videos` fields written the same way (`code`, `sentAt`, `upload`, `directorStatus`, `directorPlan`, `suggest`, `layout`, `color`, `hookFx`, `visuals`, `songTitle`, `lyrics`).
 - The Director catalog (hook effects, visuals, base styles) is read from the classic `index.html` at build time (`scripts/lab-catalog.mjs`), so both pages always send the same list. Edit the lists in `index.html` only.

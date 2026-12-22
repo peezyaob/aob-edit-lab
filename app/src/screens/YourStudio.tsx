@@ -1,3 +1,4 @@
+import { StyleMixer } from "./StyleMixer";
 import { useEffect, useMemo, useRef, useState } from "react";
 import catalog from "virtual:lab-catalog";
 import { loadVideos, type Video } from "../lib/labDocs";
@@ -141,6 +142,7 @@ function Rotation() {
       const card = (videos as (Video & Record<string, any>)[]).find(x => x.id === v.ref || x.engineId === v.ref || x.upload?.id === v.ref);
       return <div key={v.ref} className="st-rule"><b>{card ? card.title || "Untitled video" : "A video"}</b><span>{v.styles.map(name).join(", ")}</span>{v.at ? <span className="meta">{ago(v.at)}</span> : null}</div>;
     })}
+    <StyleMixer styles={styles} onSaved={data.reload} />
   </div>;
 }
 
