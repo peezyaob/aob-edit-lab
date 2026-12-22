@@ -22,7 +22,7 @@ export function statusOf(v: Video): { label: string; tone: Tone; group: Group } 
 /** The one thing to do next, in plain words (from the same real fields as the status). */
 export function nextOf(v: Video): string {
   const s = statusOf(v);
-  if (s.label === "Review the cuts") return "Watch the 3 versions and pick one";
+  if (s.label === "Review the cuts") { const n = v.directorPlan?.versions?.length || 0; return n > 1 ? `Watch the ${n} versions and pick one` : "Watch the cut and pick it"; }
   if (s.label === "Ready to post") return "Pick the version to post";
   if (s.label === "Needs attention") return "Open it and try the AI Director again";
   if (s.group === "footage") return "Upload the clips";
