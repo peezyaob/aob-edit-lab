@@ -4,7 +4,7 @@ import {
   totalLen, clipLen, clipStart, frameTicks, sec, ticks, type EditDoc, type History, type Ticks,
   CAP_DEFAULT,
 } from "../lib/editModel";
-import { frameAt, dipLevel, gainAt, renderDraft } from "../lib/renderDraft";
+import { frameAt, dipLevel, gainAt, pickMime, renderDraft } from "../lib/renderDraft";
 import { ControlSheet, RevisionPanel } from "./Controls";
 
 // Batch 2 timeline editor. Everything here is local to this phone: the draft lives in this
@@ -27,6 +27,9 @@ function store(key: string, value?: string) {
 const clock = (t: Ticks) => { const s = Math.max(0, sec(t)); return `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, "0")}`; };
 
 export function Editor(p: Props) {
+  const [canRecord] = useState(() => typeof AudioContext !== "undefined" &&
+    typeof HTMLCanvasElement.prototype.captureStream === "function" &&
+    typeof MediaRecorder !== "undefined" && typeof MediaRecorder.isTypeSupported === "function" && !!pickMime());
   const [scale, setScale] = useState(64);
   const [h, setH] = useState<History | null>(null);
   const [problem, setProblem] = useState("");
@@ -180,8 +183,9 @@ export function Editor(p: Props) {
     setRendering({ p: 0, stop }); setSay("");
     try {
       const out = await renderDraft(real, x => setRendering(r => r ? { ...r, p: x } : r), stop);
+      if (!out.blob.size) throw new Error("The recording was empty. Try again with the screen open.");
       download(`${slug(p.versionName)}-edit.${out.mime.includes("mp4") ? "mp4" : "webm"}`, out.blob, out.blob.type);
-      setSay(`Saved the edited video (${(out.blob.size / 1e6).toFixed(1)} MB) to this phone. It was recorded in real time, so timing can be a frame off. Nothing was uploaded or posted.`);
+      setSay(`Video download requested (${(out.blob.size / 1e6).toFixed(1)} MB). Check Downloads and review the timing before posting.`);
     } catch (e) { setSay(e instanceof Error ? e.message : "The export didn't finish."); }
     setRendering(null);
   }
@@ -212,7 +216,7 @@ export function Editor(p: Props) {
     const srt = list.captions.map((c, i) => `${i + 1}\n${srtTime(c.start)} --> ${srtTime(c.end)}\n${c.text}\n`).join("\n");
     download(`${slug(p.versionName)}-edit.json`, JSON.stringify(list, null, 1), "application/json");
     if (srt) download(`${slug(p.versionName)}-captions.srt`, srt, "text/plain");
-    setSay("Saved the edit list" + (srt ? " and captions" : "") + " to this phone. Rendering an edited cut on the server comes in a later step and needs your OK.");
+    setSay(srt ? "Edit list and caption downloads requested. Check Downloads for both files." : "Edit list download requested. Check Downloads for the JSON file.");
   }
 
   const total = doc ? totalLen(doc) : 0;
@@ -239,10 +243,11 @@ export function Editor(p: Props) {
       {full ? <p className="warn" role="alert">This phone's storage is full, so this draft isn't being saved. Export it before you leave this screen.</p> : null}
 
       {panel === "export" && real ? <div className="sheet" role="dialog" aria-label="Export">
-        <button className="btn wide" disabled={!!rendering} onClick={() => void renderVideo()}>{rendering ? `Rendering ${Math.round(rendering.p * 100)}%…` : "Save the edited video to this phone"}</button>
+        {canRecord ? <button className="btn wide" disabled={!!rendering} onClick={() => void renderVideo()}>{rendering ? `Rendering ${Math.round(rendering.p * 100)}%…` : "Save the edited video to this phone"}</button> : <p className="warn">This browser can’t record video. You can still download the edit list and any captions here.</p>}
         {rendering ? <button className="btn ghost wide" onClick={() => { rendering.stop.stop = true; }}>Stop</button> : null}
-        <button className="btn ghost wide" onClick={exportDraft}>Save the edit list and captions</button>
-        <p className="meta">The video plays through once while it records (about {Math.ceil(sec(totalLen(real)))} s). Keep this screen open. Nothing is uploaded, queued or posted.</p>
+        <button className="btn ghost wide" onClick={exportDraft}>{cues.length ? "Save the edit list and captions" : "Save the edit list"}</button>
+        {canRecord ? <p className="meta">The video plays through once while it records (about {Math.ceil(sec(totalLen(real)))} s). Keep this screen open. Nothing is uploaded, queued or posted.</p> : null}
+        {say ? <p className="say" role="status">{say}</p> : null}
       </div> : null}
       <div className="ed-viewer">
         <video ref={vid} src={p.url} playsInline preload="auto" muted={false} onLoadedMetadata={onMeta}
@@ -311,7 +316,7 @@ export function Editor(p: Props) {
         </div>
         <p className="meta">Tap the timeline to move the playhead. Tap a clip to select it, drag its ends to trim.</p>
       </> : !problem ? <p className="meta">Loading the video…</p> : null}
-      {say ? <p className="say" role="status">{say}</p> : null}
+      {say && panel !== "export" ? <p className="say" role="status">{say}</p> : null}
     </section>
   );
 }
