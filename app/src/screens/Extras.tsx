@@ -33,10 +33,10 @@ export function CinematicEffects({ uploadId }: { uploadId: string }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
 
-  const refresh = () => director<{ items: FxItem[] }>({ action: "fx-list", contentVideoId: uploadId }).then((d) => setItems(d.items), () => {});
+  const refresh = () => director<{ items: FxItem[] }>({ action: "fx-list", contentVideoId: uploadId }).then((d) => { if (Array.isArray(d?.items)) setItems(d.items); }, () => {});
   useEffect(() => {
     director<{ options: Option[]; capUsd: number; spentUsd: number }>({ action: "fx-prices" })
-      .then((d) => { setOpts(d.options); setBudget({ cap: d.capUsd, spent: d.spentUsd }); }, (e) => setErr(String(e.message || e)));
+      .then((d) => { if (!Array.isArray(d?.options)) { setErr("Effect prices are unavailable. Reopen this project to retry."); return; } setOpts(d.options); setBudget({ cap: d.capUsd, spent: d.spentUsd }); }, (e) => setErr(String(e.message || e)));
     refresh();
   }, [uploadId]);
   useEffect(() => {
