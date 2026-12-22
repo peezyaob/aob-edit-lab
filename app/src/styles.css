@@ -188,6 +188,15 @@ input{min-height:48px;border-radius:12px;border:1px solid var(--line);background
 .hookpick .cut{text-align:left;padding:10px 12px;font-weight:500;min-height:48px}
 .hookpick .cut[aria-pressed=true]{border:2px solid var(--gold);background:var(--note)}
 .later{margin-top:18px}
+.filmhook{grid-template-columns:repeat(2,minmax(0,1fr))}
+.filmhook .cut{font-size:.95rem}
+.script-body textarea.edit-body{min-height:0;max-height:40vh;resize:vertical;overflow-y:auto}
+.sug{display:grid;gap:4px;padding:10px 12px;border-radius:12px;border:1px solid var(--line);background:var(--note)}
+.sug.ok{border-color:var(--gold)}
+.script-body input[type=date]{max-width:100%;width:100%}
+.script-body details.opt{border:1px solid var(--line);border-radius:12px;padding:0 12px}
+.script-body details.opt>summary{min-height:48px;display:flex;align-items:center;cursor:pointer;font-weight:700}
+.script-body details.opt[open]{padding-bottom:12px;display:grid;gap:8px}
 
 /* Batch 3 creative controls */
 .ed-viewer{container-type:inline-size}
