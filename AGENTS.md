@@ -194,6 +194,8 @@ Peezy approved the switch once every classic feature had moved. `/` now serves t
 - Same data, collections, fields and functions as before; nothing changed for the team.
 - Where this file says "the new app" or "/next/", read the Studio at `/`; "the classic page" now lives at `/classic/`.
 
+- **Classic Lab removed from the site (owner, 2026-12-22).** `/classic/` and `/classic/*` 301 to `/`, and the Studio footer link is gone. The root `index.html` stays in the repo only as the reference the Studio was ported from (and for `tests/export`); it is not built or served. Don't add features to it.
+
 ## Publishing runs from the `live` branch (owner, 2026-12-21)
 Netlify charges 15 credits for every production build, and this month's credits ran out. Peezy approved moving production to a separate branch:
 - Netlify's production branch is `live`, not `main`. Merging into `main` builds nothing on Netlify and costs nothing. Pull request previews still build and are free. Branch previews stay off.
