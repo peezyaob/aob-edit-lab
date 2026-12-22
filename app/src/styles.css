@@ -479,3 +479,7 @@ a.btn{display:flex;align-items:center;justify-content:center;text-decoration:non
 .howto .tl li::before{content:counter(tl);position:absolute;left:-35px;top:0;width:24px;height:24px;border-radius:50%;background:var(--gold);color:#191919;font:700 12px/24px var(--body);text-align:center}
 .howto .tl-when{font-size:12px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
 .howto .tl b{font-size:17px}
+/* Style mixer (classic #mixform) */
+.mixer{display:grid;gap:10px;margin-top:18px;border-top:1px solid var(--line);padding-top:14px}
+.mixer label{display:grid;gap:4px}
+.mixer input,.mixer select{width:100%;min-height:48px;border-radius:12px;border:1px solid var(--line);background:var(--field);color:var(--ink);font:16px var(--body);padding:0 12px;box-sizing:border-box}
