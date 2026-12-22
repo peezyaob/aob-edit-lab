@@ -6,7 +6,8 @@
     "dev": "vite",
     "typecheck": "tsc --noEmit",
     "build": "tsc --noEmit && vite build && node scripts/assemble.mjs",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test": "node --test --experimental-strip-types --no-warnings tests/unit/*.test.ts"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.49.0",

@@ -1,6 +1,7 @@
 import * as tus from "tus-js-client";
 import catalog from "virtual:lab-catalog";
 import { sb, SUPABASE_URL } from "./supabase";
+import { clipOrder as sortClips, uploadOrder } from "./clipOrder";
 
 // Upload in the Studio (owner, 2026-12-19). A line-by-line port of the classic page's upload:
 // window.labUpload / window.labUploadClips (RPCs + resumable upload), upDirect (find or make
@@ -8,15 +9,13 @@ import { sb, SUPABASE_URL } from "./supabase";
 // save the plan). Same RPCs, same storage paths, same lab_docs fields, same values.
 
 const PUBLISHABLE_KEY = "sb_publishable_tGbBBwoJP7R2zR5F5j1nbQ_kubt4Emk";
-const MAX_CLIPS = 10;
 
 type Doc = Record<string, any>;
 export type Progress = (text: string) => void;
 
 const extOf = (f: File) => ((/\.([A-Za-z0-9]+)$/.exec(f.name || "") || [])[1] || (/quicktime/.test(f.type || "") ? "mov" : "mp4")).toLowerCase();
 export const isClip = (f: File) => /^video\//.test(f.type || "video/") || /\.(mov|mp4|m4v)$/i.test(f.name || "");
-export const clipOrder = (list: FileList | File[]) => Array.from(list).sort((a, b) =>
-  (a.lastModified || 0) - (b.lastModified || 0) || String(a.name || "").localeCompare(String(b.name || ""), undefined, { numeric: true })).slice(0, MAX_CLIPS);
+export const clipOrder = (list: FileList | File[]) => sortClips<File>(list);
 export const clipName = (files: File[]) => files.length > 1 ? `${files.length} clips: ${files[0].name || ""}` : String(files[0]?.name || "");
 const clipSize = (files: File[]) => files.reduce((t, f) => t + (Number(f.size) || 0), 0);
 export const titleFromFile = (f: File) => String(f.name || "").replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ").slice(0, 90);
@@ -240,9 +239,9 @@ async function directorError(error: any): Promise<Error> {
 }
 
 // --- The whole flow: card -> upload -> AI Director ---
-export type UploadInput = { files: File[]; title: string; scriptId?: string; songTitle?: string; lyrics?: string; song?: File | null };
+export type UploadInput = { manualOrder?: boolean; files: File[]; title: string; scriptId?: string; songTitle?: string; lyrics?: string; song?: File | null };
 export async function uploadAndDirect(input: UploadInput, tell: Progress): Promise<{ videoId: string; analyzed: boolean }> {
-  const files = clipOrder(input.files);
+  const files = uploadOrder(input.files, input);
   if (!files.length) throw new Error("Pick your clip first.");
   if (files.some((f) => !isClip(f))) throw new Error(files.length > 1 ? "One of those is not a video file. Pick clips from your camera roll." : "That is not a video file. Pick a clip from your camera roll.");
   const scripts = input.scriptId ? await loadScripts() : [];
