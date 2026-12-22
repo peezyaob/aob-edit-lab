@@ -89,23 +89,34 @@ export function Projects({ onOpen, onUpload, onResults, filter, onFilter }: {
 
   const query = filter.query.trim().toLowerCase();
   const matched = videos.filter(v => !query || [v.title || "Untitled video", v.id, v.upload?.name].some(t => t?.toLowerCase().includes(query)));
+  const groups = GROUPS.map(g => ({ ...g, rows: matched.filter(v => statusOf(v).group === g.id) }));
+  const active = groups.find(g => g.id === filter.status);
   let lastId = ""; try { lastId = localStorage.getItem("studio.lastOpen") || ""; } catch { /* private mode */ }
   const last = videos.find(v => v.id === lastId);
 
   return (
-    <section>
+    <section className="video-library">
+      <div className="library-heading"><h2>Videos</h2><button className="link" onClick={onResults}>Post results ›</button></div>
       {upload}
-      {last ? <button className="resume" onClick={() => onOpen(last)}>
-        <span><span className="meta">Pick up where you left off</span><br /><b>{last.title || "Untitled video"}</b></span><span aria-hidden="true" className="chev">›</span>
+      {last && !query && !active ? <button className="resume" onClick={() => onOpen(last)}>
+        <Thumb v={last} />
+        <span><span className="meta">Continue editing</span><br /><b>{last.title || "Untitled video"}</b></span><span aria-hidden="true" className="chev">›</span>
       </button> : null}
       <label className="sr-only" htmlFor="find">Find a video</label>
       <input id="find" className="find" type="search" value={filter.query} placeholder="Find a video"
         onChange={e => onFilter({ ...filter, query: e.target.value })} />
-      <button className="link" onClick={onResults}>Results from posted videos ›</button>
-      {GROUPS.map(group => {
-        const rows = matched.filter(v => statusOf(v).group === group.id);
-        if (!rows.length && !(group.empty && !query)) return null;
-        const collapsed = group.id === "done" && !showDone && !query;
+      <div className="library-filters" role="group" aria-label="Video status">
+        {[{id:"", title:"All", rows:matched}, ...groups].map(g =>
+          <button key={g.id} aria-pressed={filter.status === g.id} onClick={() => onFilter({...filter, status:g.id})}>
+            {g.title} <b>{g.rows.length}</b>
+          </button>)}
+      </div>
+      {!(active?.rows ?? matched).length ? <p role="status">No videos here. {query || active ?
+        <button className="link" onClick={() => onFilter({query:"",status:""})}>Clear filters</button> : null}</p> : null}
+      {(active ? [active] : groups).map(group => {
+        const rows = group.rows;
+        if (!rows.length) return null;
+        const collapsed = group.id === "done" && !showDone && !query && !active;
         return (
           <div key={group.id} className="group">
             <h2>{group.title} <span className="count">{rows.length}</span></h2>
