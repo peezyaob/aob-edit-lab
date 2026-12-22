@@ -48,15 +48,23 @@ export function CinematicEffects({ uploadId }: { uploadId: string }) {
   const opt = opts?.[pick];
   const estimate = opt ? Math.max(opt.min, opt.perSec * secs) : 0;
 
+  const looks = [
+    ["Night city", "Night skyline with warm gold reflections and a slow camera push."],
+    ["Film grain", "Subtle 35mm grain, soft highlights and warm natural skin tones."],
+    ["Light trails", "Burgundy and gold light trails behind the subject. Keep the face clear."]
+  ];
   async function getPrice() {
     if (!opt) return;
     setBusy(true); setErr(""); setQuote(null);
     try {
-      setQuote(await director<Quote>({ action: "fx-quote", contentVideoId: uploadId, provider: opt.provider, model: opt.model, seconds: secs, startSeconds: start, prompt }));
+      const price = await director<Quote>({ action: "fx-quote", contentVideoId: uploadId, provider: opt.provider, model: opt.model, seconds: secs, startSeconds: start, prompt });
+      if (!price?.quoteId || !Number.isFinite(price.usd) || price.usd < 0 || typeof price.fitsBudget !== "boolean")
+        throw new Error("Price unavailable. Request a new quote.");
+      setQuote(price);
     } catch (e: any) { setErr(e.message); } finally { setBusy(false); }
   }
   async function confirm() {
-    if (!quote) return;
+    if (!quote?.fitsBudget || busy) return;
     setBusy(true); setErr("");
     try {
       await director({ action: "fx-confirm", quoteId: quote.quoteId, usd: quote.usd });
@@ -64,8 +72,10 @@ export function CinematicEffects({ uploadId }: { uploadId: string }) {
     } catch (e: any) { setErr(e.message); } finally { setBusy(false); }
   }
   async function cancel() {
+    if (busy) return;
+    setBusy(true);
     if (quote) await director({ action: "fx-cancel", quoteId: quote.quoteId }).catch(() => {});
-    setQuote(null);
+    setQuote(null); setBusy(false);
   }
 
   return (
@@ -74,11 +84,17 @@ export function CinematicEffects({ uploadId }: { uploadId: string }) {
       <p className="meta">Paid. You see the price first, and nothing runs until you tap.{budget ? ` This month: ${money(budget.spent)} of ${money(budget.cap)} used.` : ""}</p>
       {opts === null ? <p className="meta">{err || "Loading effects…"}</p> : !opts.length ? <p className="meta">No paid effects are set up yet.</p> : (
         <>
+          <fieldset className="effect-inputs" disabled={busy}>
           <label>Effect
             <select value={pick} onChange={(e) => { setPick(Number(e.target.value)); setQuote(null); }}>
               {opts.map((o, i) => <option key={o.provider + o.model} value={i}>{o.label}</option>)}
             </select>
           </label>
+          <div className="chips" role="group" aria-label="Add to effect description">
+            {looks.map(([label, text]) => <button className="chip" key={label} type="button"
+              disabled={prompt.includes(text) || prompt.length + text.length + 1 > 1000}
+              onClick={() => { setPrompt([prompt.trim(),text].filter(Boolean).join(" ")); setQuote(null); }}>+ {label}</button>)}
+          </div>
           <label>What should it look like?
             <textarea rows={2} value={prompt} maxLength={1000} placeholder="e.g. night city with gold neon behind me" onChange={(e) => { setPrompt(e.target.value); setQuote(null); }} />
           </label>
@@ -86,11 +102,12 @@ export function CinematicEffects({ uploadId }: { uploadId: string }) {
             <label>Start at (sec)<input type="number" min={0} step={0.5} value={start} onChange={(e) => { setStart(Math.max(0, Number(e.target.value))); setQuote(null); }} /></label>
             <label>How long (sec)<input type="number" min={1} max={30} value={secs} onChange={(e) => { setSecs(Math.min(30, Math.max(1, Math.round(Number(e.target.value))))); setQuote(null); }} /></label>
           </div>
+          </fieldset>
           {!quote ? (
             <button className="btn ghost" disabled={busy || prompt.trim().length < 3} onClick={getPrice}>Get the price (about {money(estimate)})</button>
           ) : (
             <div className="quote">
-              <p><b>{money(quote.usd)}</b> for {secs} seconds. {quote.fitsBudget ? "" : "This would go over your monthly budget."}</p>
+              <p><b>{money(quote.usd)}</b> for {secs} seconds starting at {start}s · {opt?.label}. {quote.fitsBudget ? "" : "This would go over your monthly budget."}</p>
               <div className="two">
                 <button className="btn" disabled={busy || !quote.fitsBudget} onClick={confirm}>Run it for {money(quote.usd)}</button>
                 <button className="btn ghost" disabled={busy} onClick={cancel}>Cancel</button>
