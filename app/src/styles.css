@@ -369,3 +369,8 @@ a.btn{display:flex;align-items:center;justify-content:center;text-decoration:non
 .tp-bar .tp-go{background:#8A2F49;border-color:#8A2F49}
 .tp-bar .rd{font-size:12px;font-weight:500;color:#A79E90;text-align:center;grid-column:1/-1;font-variant-numeric:tabular-nums}
 .scripts .modes .cut b{display:inline;margin-left:6px}
+.recd .rec{display:grid;gap:6px;margin-top:6px}
+.recd .rec h3{margin:0;font-size:12px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--link)}
+.recd .kv{margin:0;display:grid;gap:4px}
+.recd .kv>div{display:grid;grid-template-columns:98px 1fr;gap:10px;font-size:14px}
+.recd .kv dt{color:var(--muted)} .recd .kv dd{margin:0;overflow-wrap:anywhere;min-width:0}
