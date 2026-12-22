@@ -326,8 +326,16 @@ function AssessmentPanel({ assessment }: { assessment?: Assessment }) {
   });
   if (!supported.length) return null;
   const average = Math.round(supported.reduce((sum, item) => sum + item.score, 0) / supported.length);
-  return <details className="transcript-review">
-    <summary>Director scores · {average}/100</summary>
-    {supported.map(item => <div key={item.label}><b>{item.label} · {item.score}/100</b><p>{item.evidence}</p><p className="meta">Next edit: {item.next}</p></div>)}
+  const priority = supported.reduce((a,b) => a.score <= b.score ? a : b);
+  return <details className="transcript-review scorecard">
+    <summary>AI Director · {average}/100</summary>
+    <p className="meta">Average of {supported.length} scored {supported.length === 1 ? "category" : "categories"}. These are editing estimates.</p>
+    <div className="priority"><b>Start with {priority.label.toLowerCase()}</b><p>{priority.next}</p></div>
+    {supported.map(item => <details key={item.label}>
+      <summary><span>{item.label} · {item.score}/100</span>
+        <span className="meter" aria-hidden="true"><span style={{width: item.score + "%"}} /></span>
+      </summary>
+      <p>{item.evidence}</p><p className="meta">Next edit: {item.next}</p>
+    </details>)}
   </details>;
 }
