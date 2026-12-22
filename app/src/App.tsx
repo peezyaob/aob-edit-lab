@@ -1,21 +1,27 @@
 import { LabSearch } from "./screens/LabSearch";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import type { Session } from "@supabase/supabase-js";
 import { sb } from "./lib/supabase";
 import { SignIn } from "./screens/SignIn";
 import { Projects, type LibraryFilter } from "./screens/Projects";
-import { Project } from "./screens/Project";
-import { Upload } from "./screens/Upload";
-import { Inbox } from "./screens/Inbox";
-import { TellTeam } from "./screens/TellTeam";
-import { Scripts } from "./screens/Scripts";
-import { YourStudio } from "./screens/YourStudio";
-import { Ideas } from "./screens/Ideas";
-import { Plan } from "./screens/Plan";
 import { Today } from "./screens/Today";
 import { loadInbox } from "./lib/inbox";
 import { loadVideos, type Video } from "./lib/labDocs";
-import { Results } from "./screens/Results";
+
+function ScreenUnavailable() {
+  return <div role="alert"><p>Couldn’t load this screen. Check your connection and reload.</p>
+    <button className="btn wide" onClick={() => location.reload()}>Reload Lab</button></div>;
+}
+
+const Project = lazy(() => import("./screens/Project").then(m => ({ default: m.Project })).catch(() => ({ default: ScreenUnavailable })));
+const Upload = lazy(() => import("./screens/Upload").then(m => ({ default: m.Upload })).catch(() => ({ default: ScreenUnavailable })));
+const Scripts = lazy(() => import("./screens/Scripts").then(m => ({ default: m.Scripts })).catch(() => ({ default: ScreenUnavailable })));
+const YourStudio = lazy(() => import("./screens/YourStudio").then(m => ({ default: m.YourStudio })).catch(() => ({ default: ScreenUnavailable })));
+const Ideas = lazy(() => import("./screens/Ideas").then(m => ({ default: m.Ideas })).catch(() => ({ default: ScreenUnavailable })));
+const Plan = lazy(() => import("./screens/Plan").then(m => ({ default: m.Plan })).catch(() => ({ default: ScreenUnavailable })));
+const Results = lazy(() => import("./screens/Results").then(m => ({ default: m.Results })).catch(() => ({ default: ScreenUnavailable })));
+const Inbox = lazy(() => import("./screens/Inbox").then(m => ({ default: m.Inbox })).catch(() => ({ default: ScreenUnavailable })));
+const TellTeam = lazy(() => import("./screens/TellTeam").then(m => ({ default: m.TellTeam })).catch(() => ({ default: ScreenUnavailable })));
 
 export function App() {
   const [session, setSession] = useState<Session | null | undefined>(undefined);
@@ -84,12 +90,14 @@ function AccountWorkspace() {
         <button className={"tab" + (tab === "inbox" ? " on" : "")} aria-current={tab === "inbox" ? "page" : undefined} onClick={() => setTab("inbox")}><svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round"><path d="M3 14L6 4H18L21 14V20H3ZM3 14H9L10 16H14L15 14H21" /></svg>
           Inbox{unread ? <small aria-label={unread + " unread"}>{unread > 99 ? "99+" : unread}</small> : null}</button>
       </nav> : null}
+      <Suspense fallback={<p role="status" className="screen-loading">Opening workspace…</p>}>
       {home && tab === "today" ? <Today onUpload={() => { window.scrollTo(0, 0); setUploading(true); }} onFlag={id => { setTab("scripts"); setFocus(f => ({ id, filmed: false, n: (f?.n || 0) + 1 })); }} go={(t, v) => { setTab(t); if (v) setOpen(v); }} /> : home && tab === "scripts" ? <><Scripts focus={focus} /><Ideas /></> : home && tab === "studio" ? <YourStudio /> : home && tab === "plan" ? <Plan /> : home && tab === "inbox" ? <><Inbox onUnread={onUnread} /><TellTeam /></>
         : results && !open ? <Results videos={results} onOpen={setOpen} onBack={() => setResults(null)} />
         : uploading ? <Upload onBack={() => setUploading(false)} onDone={id => void openById(id)} />
         : open ? <Project video={open} onBack={() => setOpen(null)} />
         : <Projects onOpen={setOpen} onUpload={() => setUploading(true)} filter={filter} onFilter={setFilter}
             onResults={() => void loadVideos().then(setResults, () => setResults([]))} />}
+      </Suspense>
       <footer className="foot"><a href="/classic/">Open the classic Lab</a></footer>
     </main>
   );
