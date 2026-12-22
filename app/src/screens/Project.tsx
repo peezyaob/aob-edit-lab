@@ -13,6 +13,7 @@ import { TranscriptReview } from "./TranscriptReview";
 import { CinematicEffects, OpenInResolve } from "./Extras";
 import { Editor } from "./Editor";
 import { Publish } from "./Publish";
+import { VideoSettings } from "./VideoSettings";
 
 function problems(t: Treatment): string[] {
   const out: string[] = [];
@@ -223,6 +224,8 @@ function ProjectDetail({ video: initial, onBack }: { video: Video; onBack: () =>
         </div> : null}
       </>}
 
+      <VideoSettings video={video} onSaved={setVideo} />
+
       <details className="more">
         <summary>More</summary>
         <Compare renders={renders || []} />
@@ -234,7 +237,6 @@ function ProjectDetail({ video: initial, onBack }: { video: Video; onBack: () =>
         {uploadId ? <CinematicEffects uploadId={uploadId} /> : null}
         {uploadId && plan ? <OpenInResolve uploadId={uploadId} /> : null}
         {uploadId && plan ? <button className="link" onClick={() => setRefresh(n => n + 1)}>Check the renders again</button> : null}
-        <p><a className="link" href="/">Cover, cut list and all settings in the classic Lab</a></p>
       </details>
     </section>
   );
