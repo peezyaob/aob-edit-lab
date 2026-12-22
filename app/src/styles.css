@@ -644,3 +644,7 @@ body:has(.tp){overflow:hidden}
 .today>.meta:empty{display:none}
 .today .qi input::placeholder,.upload input::placeholder,.video-library input::placeholder,.scripts .script-find::placeholder{color:#bdb1b5;opacity:1}
 .spotlight .play-symbol{color:#fff}
+
+.saved-edit .receipt{padding:20px;border:1px solid var(--line);border-radius:16px;background:linear-gradient(150deg,#36121f,var(--card) 65%);overflow-wrap:anywhere}
+.saved-edit .receipt summary{cursor:pointer;color:var(--gold);min-height:44px;padding-block:10px}
+.saved-edit .receipt .btn{margin:12px 0 0}
