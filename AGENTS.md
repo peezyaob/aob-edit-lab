@@ -200,3 +200,8 @@ Netlify charges 15 credits for every production build, and this month's credits 
 - To publish (at most once a day, batched): fast-forward `live` to `main` (`git push origin origin/main:live`). That makes one production build. Then, in Netlify, open that deploy, check its commit, and tap Publish deploy (auto-publish stays off).
 - Never push anything to `live` that isn't already merged into `main`. To roll back, publish an earlier production deploy in Netlify (free) or move `live` back.
 - Never start Netlify Agent Runners: two runs used about half of a month's credits.
+## Approved stage colors (2026-12-22)
+Design "12 features" #6, approved by Peezy. `app/src/lib/stage.ts` maps the existing plain status (`statusOf` in Projects.tsx) and script state to one of seven looks (`.stamp.st-*` in styles.css): script, film, edit, review (gold, your turn), ready, posted, stuck. Words never change; only how the label is drawn. The Studio is always dark, so there is one palette; every label passes 4.5:1 on --paper, --card and --field. Gold is only for "your turn". No data, collection or field changes.
+
+## Approved one home per video (2026-12-22)
+Design "12 features" #1, approved by Peezy. The video page (Project.tsx) opens with a "Next step" card (the same `nextOf` words as the Videos list, with a Go button that scrolls to the right section) and a row of section jumps: Watch, Changes, Settings, Notes. "Watch the N versions" now uses the real version count. Layout only: no data, collection or field changes.

@@ -653,3 +653,32 @@ body:has(.tp){overflow:hidden}
 .mixer{display:grid;gap:10px;margin-top:18px;border-top:1px solid var(--line);padding-top:14px}
 .mixer label{display:grid;gap:4px}
 .mixer input,.mixer select{width:100%;min-height:48px;border-radius:12px;border:1px solid var(--line);background:var(--field);color:var(--ink);font:16px var(--body);padding:0 12px;box-sizing:border-box}
+
+/* Stage colors (12 features #6, 2026-12-22). One look per stage, always with its written label.
+   The Studio is always dark (see :root color-scheme:dark above), so one palette. Each stage also
+   differs in lightness, not hue alone; every pair passes 4.5:1 on --paper and --card. */
+.stamp{display:inline-block;align-self:flex-start;width:fit-content;font:700 .68rem/1.2 ui-monospace,"SF Mono",Menlo,monospace;letter-spacing:.08em;text-transform:uppercase;
+  padding:4px 7px;border:1.5px solid currentColor;border-radius:2px;white-space:normal;overflow-wrap:anywhere;background:transparent}
+.stamp.st-script{color:#F3EBDD;border-color:#D8CFC0}
+.stamp.st-film{color:#D8CFC0;border-color:#B9AE9B}
+.stamp.st-edit{color:#F3EBDD;background:#8A2E48;border-color:#8A2E48}
+.stamp.st-review{color:#0E0E0E;background:#C9AA62;border-color:#C9AA62}
+.stamp.st-ready{color:#191919;background:#F3EBDD;border-color:#F3EBDD}
+.stamp.st-posted{color:#A39A8B;border-color:#4A4239}
+.stamp.st-stuck{color:#F08A9C;border-color:#E0566F}
+.stamp.st-stuck::before{content:"! "}
+
+/* One home per video (12 features #1, 2026-12-22): next step card and section jumps. */
+.review .next-step{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:4px 12px;margin:8px 0 10px;padding:12px 14px;
+  border:1px solid var(--gold);border-radius:4px;background:linear-gradient(90deg,rgba(201,170,98,.12),transparent)}
+.review .next-step .eyebrow{grid-column:1/-1;font:700 .68rem/1.2 ui-monospace,"SF Mono",Menlo,monospace;letter-spacing:.1em;text-transform:uppercase;color:var(--gold)}
+.review .next-step p{margin:0;font-weight:700;overflow-wrap:anywhere}
+.review .next-step .btn{min-height:44px;min-width:72px;padding-inline:18px}
+.review .next-step.quiet{border-color:var(--line);background:none}
+.review .next-step.quiet .eyebrow{color:var(--muted)}
+.review .next-step.quiet p{font-weight:500;color:var(--muted)}
+.review .jump{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;margin:0 -2px 10px;padding:2px}
+.review .jump::-webkit-scrollbar{display:none}
+.review .jump .chip{flex:none;min-height:44px}
+.review :is(#watch,#change,#more,#post,#retry,.vset){scroll-margin-top:12px}
+.review:has(.screening video) :is(#change,#more,#post,.vset){scroll-margin-top:49dvh}

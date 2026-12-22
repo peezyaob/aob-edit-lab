@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { scriptStage } from "../lib/stage";
 import { loadVideos, type Video } from "../lib/labDocs";
 import { loadCollection, loadDoc, type Doc } from "../lib/studioDocs";
 import { recordGroups, type RecData } from "../lib/record";
@@ -114,7 +115,7 @@ function ScriptCard({ s, open, onToggle, onSet, onTrash, onTp, made }: {
     <article className={"msg script" + (filmed ? "" : " unread")}>
       <button className="script-head" aria-expanded={open} onClick={onToggle}>
         <span className="chips">
-          <span className={"tag " + (filmed || s.approved ? "ok" : "busy")}>{filmed ? "Filmed" : s.approved ? "Approved to film" : "Ready to film"}</span>
+          <span className={"tag stamp st-" + scriptStage(filmed, !!s.approved)}>{filmed ? "Filmed" : s.approved ? "Approved to film" : "Ready to film"}</span>
           <span className="tag idle">{KIND[String(s.kind)] || "Script"}</span>
           {s.topic ? <span className="tag idle">{String(s.topic)}</span> : null}
           {s.gate?.verdict === "FIX" ? <span className="tag warn">Needs a look</span> : null}

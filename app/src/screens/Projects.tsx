@@ -1,6 +1,7 @@
 import { AddVideo } from "./AddVideo";
 import { useEffect, useRef, useState } from "react";
 import { loadVideos, type Video } from "../lib/labDocs";
+import { stageOf } from "../lib/stage";
 
 type Tone = "ok" | "busy" | "warn" | "idle";
 type Group = "needs" | "working" | "footage" | "done";
@@ -21,7 +22,7 @@ export function statusOf(v: Video): { label: string; tone: Tone; group: Group } 
 /** The one thing to do next, in plain words (from the same real fields as the status). */
 export function nextOf(v: Video): string {
   const s = statusOf(v);
-  if (s.label === "Review the cuts") return "Watch the 3 versions and pick one";
+  if (s.label === "Review the cuts") { const n = v.directorPlan?.versions?.length || 0; return n > 1 ? `Watch the ${n} versions and pick one` : "Watch the cut and pick it"; }
   if (s.label === "Ready to post") return "Pick the version to post";
   if (s.label === "Needs attention") return "Open it and try the AI Director again";
   if (s.group === "footage") return "Upload the clips";
@@ -149,7 +150,7 @@ export function Projects({ onOpen, onUpload, onResults, filter, onFilter }: {
                   return <li key={v.id}><button className="row" onClick={() => onOpen(v)}>
                     <Thumb v={v} />
                     <span className="row-text"><span className="title">{v.title || "Untitled video"}</span>
-                      <span className={`state ${s.tone}`}>{s.label}</span>{next ? <span className="next">{next}</span> : null}</span>
+                      <span className={`state ${s.tone} stamp st-${stageOf(s)}`}>{s.label}</span>{next ? <span className="next">{next}</span> : null}</span>
                     <span aria-hidden="true" className="chev">›</span>
                   </button></li>;
                 })}
