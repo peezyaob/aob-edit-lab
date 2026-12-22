@@ -1,0 +1,78 @@
+import { sb } from "./supabase";
+
+// Generic lab_docs helpers for screens moved from the classic page. Same storage and the same
+// write styles as the classic db shim (index.html): doc().update = fresh read + top-level merge,
+// doc().set = whole document, collection().add = new 16-character id, doc().delete.
+
+export type Doc = Record<string, unknown> & { id: string };
+
+export async function loadCollection(collection: string): Promise<Doc[]> {
+  const out: Doc[] = [];
+  let after: string | undefined;
+  while (true) {
+    let q = sb.from("lab_docs").select("id,data").eq("collection", collection).order("id", { ascending: true }).limit(1000);
+    if (after !== undefined) q = q.gt("id", after);
+    const { data, error } = await q;
+    if (error) throw error;
+    if (!data?.length) break;
+    for (const row of data) out.push({ ...(row.data || {}), id: row.id } as Doc);
+    if (data.length < 1000) break;
+    after = data[data.length - 1].id;
+  }
+  return out;
+}
+
+export async function loadDoc(collection: string, id: string): Promise<Record<string, unknown> | null> {
+  const { data, error } = await sb.from("lab_docs").select("data").eq("collection", collection).eq("id", id).maybeSingle();
+  if (error) throw error;
+  return data ? (data.data || {}) as Record<string, unknown> : null;
+}
+
+/** classic doc().update(): the document must exist; top-level fields are merged. */
+export async function updateDoc(collection: string, id: string, patch: Record<string, unknown>) {
+  const before = await loadDoc(collection, id);
+  if (!before) throw new Error("That record no longer exists.");
+  const { error } = await sb.from("lab_docs").upsert({ collection, id, data: { ...before, ...patch } }, { onConflict: "collection,id" });
+  if (error) throw error;
+}
+
+/** classic stSave(): update when the document exists, set it when it doesn't. */
+export async function updateOrSet(collection: string, id: string, body: Record<string, unknown>) {
+  const before = await loadDoc(collection, id);
+  const { error } = await sb.from("lab_docs").upsert({ collection, id, data: before ? { ...before, ...body } : body }, { onConflict: "collection,id" });
+  if (error) throw error;
+}
+
+export function newId() {
+  const a = "abcdefghijklmnopqrstuvwxyz0123456789", r = crypto.getRandomValues(new Uint8Array(16));
+  return Array.from(r, x => a[x % a.length]).join("");
+}
+
+export async function addDoc(collection: string, data: Record<string, unknown>): Promise<string> {
+  const id = newId();
+  const { error } = await sb.from("lab_docs").upsert({ collection, id, data }, { onConflict: "collection,id" });
+  if (error) throw error;
+  return id;
+}
+
+/** Deletes one document and returns it as saved, so Undo can put it back exactly. */
+export async function deleteDoc(collection: string, doc: Doc): Promise<Record<string, unknown>> {
+  const { id, ...copy } = doc;
+  const { error } = await sb.from("lab_docs").delete().eq("collection", collection).eq("id", id);
+  if (error) throw error;
+  return copy;
+}
+export async function restoreDoc(collection: string, id: string, data: Record<string, unknown>) {
+  const { error } = await sb.from("lab_docs").upsert({ collection, id, data }, { onConflict: "collection,id" });
+  if (error) throw error;
+}
+
+/** Style history rows, exactly as the classic page reads them (select only). */
+export async function loadStyleHistory(): Promise<{ video_ref: string; style_id: string; version_name?: string; source?: string; created_at?: string }[]> {
+  const { data, error } = await sb.from("lab_style_history").select("video_ref,style_id,version_name,source,created_at")
+    .order("created_at", { ascending: false }).limit(120);
+  if (error) throw error;
+  return data || [];
+}
+
+export const today = () => new Date().toISOString().slice(0, 10);

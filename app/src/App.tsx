@@ -8,6 +8,8 @@ import { Upload } from "./screens/Upload";
 import { Inbox } from "./screens/Inbox";
 import { TellTeam } from "./screens/TellTeam";
 import { Scripts } from "./screens/Scripts";
+import { YourStudio } from "./screens/YourStudio";
+import { Ideas } from "./screens/Ideas";
 import { loadInbox } from "./lib/inbox";
 import { loadVideos, type Video } from "./lib/labDocs";
 import { Results } from "./screens/Results";
@@ -55,7 +57,7 @@ function AccountWorkspace() {
   }
   const [filter, setFilter] = useState<LibraryFilter>({ query: "", status: "" });
   // Inbox moved from the classic page (owner, 2026-12-21).
-  const [tab, setTab] = useState<"videos" | "scripts" | "inbox">(() => location.hash === "#inbox" ? "inbox" : location.hash === "#scripts" ? "scripts" : "videos");
+  const [tab, setTab] = useState<"videos" | "scripts" | "inbox" | "studio">(() => location.hash === "#inbox" ? "inbox" : location.hash === "#scripts" ? "scripts" : location.hash === "#studio" ? "studio" : "videos");
   const [unread, setUnread] = useState(0);
   const onUnread = useCallback((n: number) => setUnread(n), []);
   useEffect(() => { loadInbox().then(m => setUnread(m.filter(x => !x.read).length), () => {}); }, []);
@@ -72,8 +74,9 @@ function AccountWorkspace() {
         <button className={"tab" + (tab === "scripts" ? " on" : "")} aria-current={tab === "scripts" ? "page" : undefined} onClick={() => setTab("scripts")}>Scripts</button>
         <button className={"tab" + (tab === "inbox" ? " on" : "")} aria-current={tab === "inbox" ? "page" : undefined} onClick={() => setTab("inbox")}>
           Inbox{unread ? ` (${unread} new)` : ""}</button>
+        <button className={"tab" + (tab === "studio" ? " on" : "")} aria-current={tab === "studio" ? "page" : undefined} onClick={() => setTab("studio")}>Style &amp; team</button>
       </nav> : null}
-      {home && tab === "scripts" ? <Scripts /> : home && tab === "inbox" ? <><Inbox onUnread={onUnread} /><TellTeam /></>
+      {home && tab === "scripts" ? <><Scripts /><Ideas /></> : home && tab === "studio" ? <YourStudio /> : home && tab === "inbox" ? <><Inbox onUnread={onUnread} /><TellTeam /></>
         : results && !open ? <Results videos={results} onOpen={setOpen} onBack={() => setResults(null)} />
         : uploading ? <Upload onBack={() => setUploading(false)} onDone={id => void openById(id)} />
         : open ? <Project video={open} onBack={() => setOpen(null)} />
