@@ -91,6 +91,10 @@ def _keep_pauses(plan: dict) -> bool:
     """Raw treatments and plans that ask to keep pauses are never tightened."""
     if str(plan.get("renderFamily") or "").lower() == "raw":
         return True
+    if isinstance(plan.get("recipe"), dict):
+        # An exact recipe decides: calm pacing keeps every pause, steady and fast cut them.
+        from director_recipe import keeps_pauses
+        return keeps_pauses(plan)
     text = " ".join(str(plan.get(k) or "") for k in ("pacing", "transitions", "sound")).lower()
     text += " " + " ".join(str(x) for x in (plan.get("editorInstructions") or [])).lower()
     return any(w in text for w in KEEP_PAUSES_WORDS)

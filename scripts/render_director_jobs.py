@@ -15,8 +15,8 @@ import urllib.request
 
 API = os.environ["DIRECTOR_RENDER_URL"].rstrip("/")
 TOKEN = os.environ["DIRECTOR_RENDER_TOKEN"]
-FONT = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
-FONT_REG = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
+FONT = os.getenv("DIRECTOR_FONT", "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf")  # override only for local tests
+FONT_REG = os.getenv("DIRECTOR_FONT_REG", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf")
 W, H = 1080, 1920
 
 
@@ -489,6 +489,15 @@ def render(source, output, job, tempdir):
     hook_file = _write_text(tempdir, "hook.txt", hook)
     style = _style_preset(plan, idx)
     direction = _direction_text(plan)
+    music = _is_music(job)
+    # Exact recipe (owner, 2026-12-22): one role per version with values this renderer follows.
+    # Plans without one (made before this change) render exactly as before.
+    role, rec, dr = None, None, None
+    try:
+        import director_recipe as dr
+        role, rec = dr.recipe_of(plan, idx)
+    except Exception as exc:
+        print(f"Recipe unavailable; using the style family: {str(exc)[:200]}")
 
     # Three intentional visual languages: branded signature, high-energy impact,
     # and restrained cinematic. Director style names can further select a family.
@@ -536,8 +545,18 @@ def render(source, output, job, tempdir):
     if duration / speed < 1 or _is_music(job):
         speed = 1.0  # a music video plays at the song's own speed
 
+    shake_spans = dr.shakes(plan) if rec else []
+    if rec:
+        zoom = max(dr.ZOOM[rec["camera"]], 1.07 if shake_spans else 1.0)
+        speed = dr.speed_of(rec, music, duration)
+        base = dr.frame_filters(rec["frame"])
+        look = dr.look_filters(rec["look"], graded=bool(music and (job.get("source") or {}).get("graded")))
+        move_x, move_y = dr.camera_offsets(rec["camera"], shake_spans)
+        print(f"Recipe: {role} {rec}")
     crop_x = "(in_w-out_w)/2+sin(t*0.42)*30"
     crop_y = "(in_h-out_h)/2+cos(t*0.31)*18"
+    if rec:
+        crop_x, crop_y = "(in_w-out_w)/2", "(in_h-out_h)/2"
     if os.getenv("DIRECTOR_SUBJECT_FRAMING", "1").strip().lower() not in ("0", "false", "no"):
         try:
             from director_subject_framing import detect_subject_crop
@@ -546,16 +565,27 @@ def render(source, output, job, tempdir):
                 crop_x, crop_y = subject_crop["x"], subject_crop["y"]
         except Exception as exc:
             print(f"Subject-aware crop unavailable; using center framing: {str(exc)[:200]}")
+    if rec:
+        crop_x, crop_y = f"{crop_x}+{move_x}", f"{crop_y}+{move_y}"
     vf = [
         f"scale=trunc(1080*{zoom}/2)*2:trunc(1920*{zoom}/2)*2:force_original_aspect_ratio=increase:flags=lanczos",
         f"crop=1080:1920:{crop_x}:{crop_y}",
         *_upscale_sharpen(source, zoom),
-        f"eq=contrast={contrast}:saturation={saturation}",
     ]
-    if "monochrome" in direction or "black and white" in direction:
-        vf.append("hue=s=0")
-    if "grain" in direction or "analog texture" in direction:
-        vf.append("noise=alls=3:allf=t+u")
+    if rec:
+        face = ((analysis or {}).get("face") or {}).get("median") or {}
+        center = (face.get("centerX") or 0.5, face.get("centerY") or 0.4)
+        vf.extend(look)
+        punch = dr.punch_graph(dr.edit_punches(plan) + dr.auto_punches(role, rec, plan, analysis, music), center)
+        if punch:
+            vf.append(punch)
+        vf.extend(dr.timed_filters(plan, rec, music, analysis))
+    else:
+        vf.append(f"eq=contrast={contrast}:saturation={saturation}")
+        if "monochrome" in direction or "black and white" in direction:
+            vf.append("hue=s=0")
+        if "grain" in direction or "analog texture" in direction:
+            vf.append("noise=alls=3:allf=t+u")
     vf.extend(base)
     effect = str(plan.get("hookFx") or "")
     if effect.lower() == "behind" and job.get("_behind_source"):
@@ -569,7 +599,7 @@ def render(source, output, job, tempdir):
         placement = caption_placement(analysis)
     except Exception:
         placement = None
-    captions = _caption_filter(plan, tempdir, idx, placement)
+    captions = dr.caption_file(plan, rec, tempdir, placement) if rec else _caption_filter(plan, tempdir, idx, placement)
     if captions:
         vf.append(captions)
 
@@ -578,6 +608,9 @@ def render(source, output, job, tempdir):
     # scenes; matching audio crossfades keep spoken words aligned with the picture.
     transition = str(plan.get("transitions") or "").lower()
     fade_edges = any(k in transition for k in ("fade", "cinematic", "soft"))
+    if rec:
+        transition = dr.transition_words(rec)
+        fade_edges = rec["transition"] in ("fade", "black")
     scene_graph = None
     scene_audio_graph = None
     if os.getenv("DIRECTOR_SCENE_TRANSITIONS", "1").strip().lower() not in ("0", "false", "no") and not _is_music(job):

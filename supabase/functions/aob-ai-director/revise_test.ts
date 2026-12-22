@@ -1,4 +1,5 @@
 import { applyAsks } from "./revise.ts";
+import "./recipe_test.ts"; // CI runs this file; the recipe tests come with it
 
 function eq(a: unknown, b: unknown, msg: string) {
   if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(msg + ": " + JSON.stringify(a) + " !== " + JSON.stringify(b));
@@ -37,4 +38,20 @@ Deno.test("color taps set the exact renderer values", () => {
 Deno.test("no catalog: effect taps change nothing", () => {
   const r = applyAsks(base, { ...base }, ["fewer_effects", "new_hook"], null);
   eq([r.visuals, r.hookFx], [base.visuals, "slam"], "unchanged");
+});
+
+const withRecipe = { ...base, recipe: { look: "natural", frame: "border", captions: "lower-clean", captionSize: "small", captionColor: "cream", pace: "steady", camera: "drift", transition: "cut" },
+  edits: [{ at: 2, until: 3, type: "punch-in" }, { at: 5, until: 6, type: "punch-in" }, { at: 8, until: 9, type: "mono" }],
+  animations: [{ at: 2, until: 2.1, type: "flash" }, { at: 4, until: 4.7, type: "gold-sweep" }] };
+
+Deno.test("quick taps set the exact recipe values", () => {
+  const r = applyAsks(withRecipe, { ...withRecipe }, ["bigger_captions", "faster", "grade"], fx);
+  eq([r.recipe.captionSize, r.recipe.pace, r.recipe.look], ["large", "fast", "warm"], "recipe after taps");
+  const s = applyAsks(withRecipe, { ...withRecipe }, ["smaller_captions", "slower", "original_color"], fx);
+  eq([s.recipe.captionSize, s.recipe.pace, s.recipe.look], ["small", "calm", "natural"], "recipe after opposite taps");
+});
+
+Deno.test("fewer effects halves timed edits and animations when the model kept them all", () => {
+  const r = applyAsks(withRecipe, { ...withRecipe }, ["fewer_effects"], fx);
+  eq([r.edits.length, r.animations.length], [2, 1], "fewer effects");
 });

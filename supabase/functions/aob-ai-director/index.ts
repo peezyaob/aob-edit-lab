@@ -1,5 +1,6 @@
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import { applyAsks } from "./revise.ts";
+import { CHOICES, RECIPE_PROMPT, ROLE_NAMES, anyRecipe, assignRoles, cleanAnimations, cleanEdits, structured } from "./recipe.ts";
 
 type ScoreKey = "hook" | "retention" | "visual" | "audio" | "cta";
 type ScoreItem = { score: number; evidence: string; next: string };
@@ -361,12 +362,13 @@ Deno.serve(async (req: Request) => {
       const prompt = [
         "You are AOB's AI Director taking a second look at three short-form video treatments, now with the real transcript (timed lines), measured audio and measured footage. The first plan was made from six still frames only.",
         "Use the Whisper transcript and measured source-waveform signals as evidence. Do not invent words, claims, music, instruments, genre, sound effects, speakers, or emotions. A BPM value is only an approximate repeating-pulse estimate; do not treat it as certain when confidence is low. Use loudness, dynamic range, silence count, and the opening/middle/ending energy profile to shape sound treatment and pacing. If the transcript is empty, do not invent dialogue or a hook word.",
-        "Never change styleId, renderFamily, color or cover. Refine sound, captionStyle, pacing, transitions, motion, hookWord and audioRationale from the evidence.",
+        "Never change styleId, renderFamily, color, cover, archetype, recipe or higgsfield. Refine sound, captionStyle, pacing, transitions, motion, hookWord and audioRationale from the evidence.",
+        "EDITS AND ANIMATIONS: each treatment that has an archetype gets its timed edits [{\"at\":seconds,\"until\":seconds,\"type\":\"punch-in|hard-punch|mono\",\"why\":\"the words said then\"}] and animations [{\"at\":seconds,\"until\":seconds,\"type\":\"flash|shake|word-pop|gold-sweep\",\"text\":\"word-pop only: one or two words said at that moment\",\"why\":\"...\"}] placed on the real words, emphasisHits and shotChanges. Never in the first second, edits never overlap. hype: a punch-in or hard-punch every 2 to 4 seconds on stressed words, word-pops on the key words, flashes and shakes on the biggest hits. clean: two to four gentle punch-ins and one or two gold-sweeps on key points. cinematic: at most two slow moments (a mono beat or one punch-in), no flashes. Keep the three treatments clearly different.",
         catalogNote,
         "MOMENTS: for each treatment, give up to 6 moments [{\"at\":seconds,\"until\":seconds,\"visual\":\"a visual ID from that treatment's visuals\",\"why\":\"the words said then\"}]. Place each while the matching words are actually said (use the timed lines), 1.5 to 6 seconds long, never overlapping for the same visual, and never during the first 1.5 seconds (the hook). Use FOOTAGE emphasisHits and shotChanges to land them on real beats. Omit moments you cannot ground in the transcript.",
         "Keep all three treatments distinct. hookWord must be grounded in the transcript or empty.",
         'Also include an assessment object. audio: integer score 0–100 with evidence and next, only if the measurements support it. Now that you have the real words, you may also rescore hook, retention and cta the same way (score, evidence, next; each observation and edit under 14 words; never forecast views). Omit anything unsupported.',
-        'Return strict JSON only: {"assessment":{},"versions":[{"styleId":"same exact ID","sound":"...","captionStyle":"...","pacing":"...","transitions":"...","motion":"...","hookWord":"...","hookFx":"catalog ID or same as before","visuals":["catalog IDs"],"moments":[{"at":0,"until":0,"visual":"ID","why":"..."}],"audioRationale":"..."}]}',
+        'Return strict JSON only: {"assessment":{},"versions":[{"styleId":"same exact ID","sound":"...","captionStyle":"...","pacing":"...","transitions":"...","motion":"...","hookWord":"...","hookFx":"catalog ID or same as before","visuals":["catalog IDs"],"moments":[{"at":0,"until":0,"visual":"ID","why":"..."}],"edits":[],"animations":[],"audioRationale":"..."}]}',
         "TIMED TRANSCRIPT LINES (seconds):", timedLines || "No intelligible speech detected.", "AUDIO SIGNAL ANALYSIS:", JSON.stringify(signals), "CURRENT TREATMENTS:", JSON.stringify(current.versions.map((v: any) => { const { captionCues, ...rest } = v || {}; return rest; }))
       ].join("\n\n");
       const { response, raw } = await callClaude(String(secret.value), { max_tokens: 6000, messages: [{ role: "user", content: prompt }] });
@@ -439,6 +441,11 @@ Deno.serve(async (req: Request) => {
           motion: String(candidate.motion || original.motion || "").slice(0, 280),
           hookWord: transcript ? String(candidate.hookWord || original.hookWord || "").slice(0, 24) : "",
           ...secondLookPicks(original, candidate),
+          // Re-timed to the real words; a treatment without a role (an older plan) keeps what it had.
+          ...(original.archetype ? {
+            edits: Array.isArray(candidate.edits) ? cleanEdits(candidate.edits, clipEnd) : (original.edits || []),
+            animations: Array.isArray(candidate.animations) ? cleanAnimations(candidate.animations, clipEnd, transcript) : (original.animations || []),
+          } : {}),
           audioRationale: String(candidate.audioRationale || "").slice(0, 240) };
       });
       const audio = { transcript, signals, analyzed: true, analyzedAt: new Date().toISOString() };
@@ -705,9 +712,12 @@ Deno.serve(async (req: Request) => {
         "color: exactly \"grade\" or \"original\". sound: voice clarity, noise reduction, warm voice.",
         offered ? "hookFx: one effect ID or empty; visuals: up to four visual IDs (fewer = fewer effects); moments: [{at,until,visual,why}] placed while the matching words are said, 1.5 to 6 s long, never in the first 1.5 s. Only IDs from this catalog: " + JSON.stringify({ effects: offered.effects, visuals: offered.visuals })
           : "Keep hookFx, visuals and moments exactly as they are (no catalog was saved with this plan).",
+        original.recipe ? "THIS TREATMENT ALSO HAS AN EXACT RECIPE the renderer follows; change only the values his request calls for. Allowed values: " + JSON.stringify(CHOICES) +
+          ". Timed edits (punch-in|hard-punch|mono) and animations (flash|shake|word-pop|gold-sweep, word-pop text must be words he said) may be added, moved or removed to match his request; never in the first second." : "",
         "TIMED TRANSCRIPT LINES:", timedLines || "No transcript saved.",
-        "CURRENT TREATMENT:", JSON.stringify(currentFields).slice(0, 6000),
-        'Return strict JSON only: {"captionStyle":"...","pacing":"...","transitions":"...","motion":"...","sound":"...","color":"grade|original","hookWord":"...","hookFx":"...","visuals":["..."],"moments":[],"summary":"one plain sentence saying what you changed"}',
+        "CURRENT TREATMENT:", JSON.stringify(currentFields).slice(0, 9000),
+        'Return strict JSON only: {"captionStyle":"...","pacing":"...","transitions":"...","motion":"...","sound":"...","color":"grade|original","hookWord":"...","hookFx":"...","visuals":["..."],"moments":[],' +
+          (original.recipe ? '"recipe":{},"edits":[],"animations":[],' : "") + '"summary":"one plain sentence saying what you changed"}',
       ].join("\n\n");
       const { response, raw } = await callClaude(String(secret.value), { max_tokens: 3000, messages: [{ role: "user", content: prompt }] });
       if (!response.ok) throw new Error("The Director could not revise this version (" + response.status + ").");
@@ -740,6 +750,13 @@ Deno.serve(async (req: Request) => {
           .map((m: any) => ({ at: Number(m?.at), until: Number(m?.until), visual: String(m?.visual || ""), why: String(m?.why || "").slice(0, 120) }))
           .filter((m: any) => allowed.has(m.visual) && Number.isFinite(m.at) && Number.isFinite(m.until) && m.at >= 1.5 && m.until - m.at >= 1 && m.until - m.at <= 8 && (cues.length ? m.until <= end : true))
           .sort((a: any, b: any) => a.at - b.at).slice(0, 6);
+      }
+      if (original.recipe) {
+        const end = Math.max(0, ...cues.map((c: any) => Number(c.end) || 0));
+        const said = cues.map((c: any) => String(c.text || "")).join(" ");
+        revised.recipe = anyRecipe(original.recipe, r.recipe);
+        revised.edits = Array.isArray(r.edits) ? cleanEdits(r.edits, end) : (original.edits || []);
+        revised.animations = Array.isArray(r.animations) ? cleanAnimations(r.animations, end, said) : (original.animations || []);
       }
       applyAsks(original, revised, asks, offered ? effectIds : null);
       if (offered && revised.hookFx !== original.hookFx) revised.fxName = String((offered.effects || []).find((x: any) => String(x.id) === revised.hookFx)?.name || "");
@@ -876,13 +893,15 @@ DIRECTOR RULES
 - Include a compact pre-publish assessment. Score hook clarity, retention potential, visual engagement and CTA clarity from 0–100 only where the supplied frames or script support a judgment. For each include one short observation and one actionable edit. Use only the keys hook, retention, visual and cta. Each entry has score, evidence and next. Omit unsupported categories. Use estimates of creative quality, never forecast views. Keep each observation and edit under 14 words.
 - Return strict JSON only. No markdown fences, no commentary.${extra}
 
+${RECIPE_PROMPT}
+
 JSON SHAPE
 {
  "seen":"2 concise sentences about the actual frames",
  "assessment":{},
  "recommended":1,
  "versions":[
-  {"name":"Signature Cut","styleId":"catalog ID","styleName":"catalog name","renderFamily":"signature|impact|cinematic|explainer|raw","hookFx":"catalog ID or empty","fxName":"effect name or empty","visuals":["catalog IDs"],"color":"original or grade","colorWhy":"short reason","hookWord":"up to 24 chars","captionStyle":"specific treatment","pacing":"specific cut rhythm","transitions":"specific transition treatment","sound":"specific sound design","motion":"specific graphics and animation direction","cover":"specific cover frame and headline direction","why":"one sentence tied to footage","editorInstructions":["specific instruction"]},
+  {"name":"Signature Cut","styleId":"catalog ID","styleName":"catalog name","renderFamily":"signature|impact|cinematic|explainer|raw","hookFx":"catalog ID or empty","fxName":"effect name or empty","visuals":["catalog IDs"],"color":"original or grade","colorWhy":"short reason","hookWord":"up to 24 chars","captionStyle":"specific treatment","pacing":"specific cut rhythm","transitions":"specific transition treatment","sound":"specific sound design","motion":"specific graphics and animation direction","cover":"specific cover frame and headline direction","why":"one sentence tied to footage","editorInstructions":["specific instruction"],"archetype":"clean|hype|cinematic","recipe":{"look":"...","frame":"...","captions":"...","captionSize":"...","captionColor":"...","pace":"...","camera":"...","transition":"..."},"edits":[],"animations":[],"higgsfield":[]},
   {"name":"Alternative Cut","styleId":"different catalog ID", "...":"same fields"},
   {"name":"Experimental Cut","styleId":"third different catalog ID", "...":"same fields"}
  ],
@@ -950,6 +969,7 @@ JSON SHAPE
           cover: String(v.cover || "").slice(0, 220),
           why: String(v.why || "").slice(0, 260),
           editorInstructions: instructions.map((x: any) => String(x).slice(0, 240)),
+          _raw: v,
         });
       }
       return out;
@@ -1001,6 +1021,12 @@ JSON SHAPE
       console.log("[director] filled", JSON.stringify({ total: clean.length }));
     }
     if (clean.length !== 3) throw new Error("The AI Director could not produce three distinct, valid treatments. Please try again.");
+    // One role each (clean, hype, cinematic) with the exact recipe, timed edits, animations and AI clip ideas.
+    const roles = assignRoles(clean.map((v: any) => v._raw?.archetype));
+    clean = clean.map(({ _raw, ...v }: any, i: number) => {
+      const extra = structured(roles[i], _raw || {}, duration, audioTranscript);
+      return { ...v, name: ROLE_NAMES[roles[i]], color: extra.recipe.look === "natural" ? v.color : "grade", ...extra };
+    });
     const plan = {
       version: 2, status: "ready", analyzedAt: new Date().toISOString(), model: modelUsed,
       assessment: scoreItems(result.assessment, ["hook", "retention", "visual", "cta"]),

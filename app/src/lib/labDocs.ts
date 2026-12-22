@@ -12,6 +12,9 @@ export type Treatment = {
   captionCues?: { start: number; end: number; text: string }[];
   captionStyle?: string; pacing?: string; transitions?: string; why?: string; hookWord?: string; motion?: string;
   revisions?: { at: string; note?: string; asks?: string[]; summary?: string }[];
+  // Exact recipe (2026-12-22): one role per version and the values the renderer follows.
+  archetype?: string; recipe?: import("./recipeView").Recipe;
+  edits?: import("./recipeView").Timed[]; animations?: import("./recipeView").Timed[]; higgsfield?: import("./recipeView").ClipIdea[];
 };
 export type Variant = { name?: string; label?: string; pickUrl?: string; rec?: boolean; caption?: string };
 export type Assessment = Record<string, { score?: number; evidence?: string; next?: string }>;
