@@ -15,4 +15,3 @@ export function clipOrder<T extends ClipLike>(list: ArrayLike<T> | Iterable<T>):
 export function uploadOrder<T extends ClipLike>(files: T[], opts: { manualOrder?: boolean; song?: unknown }): T[] {
   return opts.manualOrder && !opts.song ? files.slice(0, MAX_CLIPS) : clipOrder(files);
 }
-

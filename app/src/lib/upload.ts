@@ -89,42 +89,62 @@ async function token(): Promise<string> {
   return t;
 }
 const videoType = (f: File) => f.type || (extOf(f) === "mov" ? "video/quicktime" : "video/mp4");
-function tusPut(file: File, objectName: string, contentType: string, tok: string, onBytes: (sent: number) => void) {
+// Picks up where it stopped (Dec 2026): tus saves the upload address in this browser under the storage
+// path, and every request asks for the current sign-in, so a long upload outlives the one-hour token.
+function tusPut(file: File, objectName: string, contentType: string, onBytes: (sent: number) => void) {
   return new Promise<void>((resolve, reject) => {
     const up = new tus.Upload(file, {
       endpoint: SUPABASE_URL + "/storage/v1/upload/resumable",
       retryDelays: [0, 3000, 5000, 10000, 20000],
-      headers: { authorization: "Bearer " + tok, apikey: PUBLISHABLE_KEY, "x-upsert": "false" },
+      headers: { apikey: PUBLISHABLE_KEY, "x-upsert": "false" },
+      onBeforeRequest: async (req) => { req.setHeader("authorization", "Bearer " + await token()); },
+      fingerprint: () => Promise.resolve(objectName),
       uploadDataDuringCreation: true, removeFingerprintOnSuccess: true, chunkSize: 6 * 1024 * 1024,
       metadata: { bucketName: "reels", objectName, contentType, cacheControl: "3600" },
       onError: reject, onProgress: (sent) => onBytes(sent), onSuccess: () => resolve(),
     });
-    up.start();
+    up.findPreviousUploads().then((prev) => { if (prev[0]) up.resumeFromPreviousUpload(prev[0]); up.start(); }).catch(reject);
   });
 }
+
+// Sends the files in order, then runs the finish step. The upload's id, paths and how many files are
+// done stay in this browser, so trying again with the same files for the same card continues that upload.
+// Supabase drops an unfinished upload after 24 hours, so an older one starts over.
+type OnProg = (a: number, b: number, i: number, n: number) => void;
+async function sendAll(files: File[], types: string[], note: string, begin: () => Promise<{ id: string; paths: string[] }>, finish: string, onProg: OnProg) {
+  const key = "labup::" + JSON.stringify([finish, note, files.map((f) => [f.name, f.size])]);
+  let up: { id: string; paths: string[]; done: number; at: number } | null = null;
+  try { up = JSON.parse(localStorage.getItem(key) || "null"); } catch { /* start over */ }
+  if (!up || Date.now() - up.at > 23 * 3600000) up = { ...(await begin()), done: 0, at: Date.now() };
+  const save = () => { try { localStorage.setItem(key, JSON.stringify(up)); } catch { /* private tab: no resume */ } };
+  save();
+  const total = clipSize(files);
+  let doneBytes = clipSize(files.slice(0, up.done));
+  for (let i = up.done; i < files.length; i++) {
+    await tusPut(files[i], up.paths[i], types[i], (sent) => onProg(doneBytes + sent, total, i + 1, files.length));
+    doneBytes += files[i].size; up.done = i + 1; save();
+  }
+  const r = await sb.rpc(finish, { p_id: up.id });
+  // P0001 is the database saying this upload can't be finished. Forget it so the next try starts clean.
+  if (!r.error || r.error.code === "P0001") localStorage.removeItem(key);
+  if (r.error) throw r.error;
+  return { id: up.id, bytes: Number(r.data) || total };
+}
+
 export const songExt = (f: File) => ((/\.([A-Za-z0-9]+)$/.exec(f.name || "") || [])[1] || (/wav/.test(f.type || "") ? "wav" : /aac/.test(f.type || "") ? "aac" : /mp4|m4a/.test(f.type || "") ? "m4a" : "mp3")).toLowerCase();
 export const isSong = (f: File) => ["mp3", "m4a", "wav", "aac"].includes(songExt(f));
 const songType = (f: File) => f.type || ({ mp3: "audio/mpeg", m4a: "audio/mp4", wav: "audio/wav", aac: "audio/aac" } as Record<string, string>)[songExt(f)];
 
 // Music video (owner, 2026-12-19): the song and 1 to 10 clips. The worker lines the clips up with
 // the song by their sound and saves the cut, with the song as its sound, as the video's source.
-async function sendMusic(files: File[], song: File, title: string, note: string, onProg: (a: number, b: number, i: number, n: number) => void) {
-  const tok = await token();
-  const r = await sb.rpc("lab_new_music_upload", { p_title: title, p_exts: files.map(extOf), p_song_ext: songExt(song), p_note: note });
-  if (r.error) throw r.error;
-  const row = Array.isArray(r.data) ? r.data[0] : r.data;
-  if (!row?.id || !Array.isArray(row.parts) || row.parts.length !== files.length || !row.song) throw new Error("Could not start the upload.");
-  const all = [...files, song], total = clipSize(all);
-  let doneBytes = 0;
-  for (let i = 0; i < all.length; i++) {
-    const isTheSong = i === files.length;
-    await tusPut(all[i], isTheSong ? row.song : row.parts[i], isTheSong ? songType(song) : videoType(all[i]), tok,
-      (sent) => onProg(doneBytes + sent, total, i + 1, all.length));
-    doneBytes += all[i].size;
-  }
-  const done = await sb.rpc("lab_finish_music_upload", { p_id: row.id });
-  if (done.error) throw done.error;
-  return { id: String(row.id), bytes: Number(done.data) || total };
+async function sendMusic(files: File[], song: File, title: string, note: string, onProg: OnProg) {
+  return sendAll([...files, song], [...files.map(videoType), songType(song)], note, async () => {
+    const r = await sb.rpc("lab_new_music_upload", { p_title: title, p_exts: files.map(extOf), p_song_ext: songExt(song), p_note: note });
+    if (r.error) throw r.error;
+    const row = Array.isArray(r.data) ? r.data[0] : r.data;
+    if (!row?.id || !Array.isArray(row.parts) || row.parts.length !== files.length || !row.song) throw new Error("Could not start the upload.");
+    return { id: String(row.id), paths: [...row.parts, row.song] };
+  }, "lab_finish_music_upload", onProg);
 }
 
 const songSeconds = (f: File) => new Promise<number>((resolve) => {
@@ -134,32 +154,17 @@ const songSeconds = (f: File) => new Promise<number>((resolve) => {
   setTimeout(() => end(0), 8000); a.src = url;
 });
 
-async function sendFiles(files: File[], title: string, note: string, onProg: (a: number, b: number, i: number, n: number) => void) {
-  const tok = await token();
-  if (files.length === 1) {
-    const f = files[0];
-    const r = await sb.rpc("lab_new_upload", { p_title: title, p_ext: extOf(f), p_note: note });
+async function sendFiles(files: File[], title: string, note: string, onProg: OnProg) {
+  const one = files.length === 1;
+  return sendAll(files, files.map(videoType), note, async () => {
+    const r = one ? await sb.rpc("lab_new_upload", { p_title: title, p_ext: extOf(files[0]), p_note: note })
+      : await sb.rpc("lab_new_upload_parts", { p_title: title, p_exts: files.map(extOf), p_note: note });
     if (r.error) throw r.error;
     const row = Array.isArray(r.data) ? r.data[0] : r.data;
-    if (!row?.id) throw new Error("Could not start the upload.");
-    await tusPut(f, row.path, videoType(f), tok, (s) => onProg(s, f.size, 1, 1));
-    const done = await sb.rpc("lab_finish_upload", { p_id: row.id });
-    if (done.error) throw done.error;
-    return { id: String(row.id), bytes: Number(done.data) || f.size };
-  }
-  const total = clipSize(files);
-  const r = await sb.rpc("lab_new_upload_parts", { p_title: title, p_exts: files.map(extOf), p_note: note });
-  if (r.error) throw r.error;
-  const row = Array.isArray(r.data) ? r.data[0] : r.data;
-  if (!row?.id || !Array.isArray(row.parts) || row.parts.length !== files.length) throw new Error("Could not start the upload.");
-  let doneBytes = 0;
-  for (let i = 0; i < files.length; i++) {
-    await tusPut(files[i], row.parts[i], videoType(files[i]), tok, (s) => onProg(doneBytes + s, total, i + 1, files.length));
-    doneBytes += files[i].size;
-  }
-  const done = await sb.rpc("lab_finish_upload_parts", { p_id: row.id });
-  if (done.error) throw done.error;
-  return { id: String(row.id), bytes: Number(done.data) || total };
+    const paths: string[] = one ? [row?.path] : row?.parts;
+    if (!row?.id || !Array.isArray(paths) || paths.length !== files.length) throw new Error("Could not start the upload.");
+    return { id: String(row.id), paths };
+  }, one ? "lab_finish_upload" : "lab_finish_upload_parts", onProg);
 }
 
 // --- Stills for the AI Director: grabFrames / grabClipFrames ---

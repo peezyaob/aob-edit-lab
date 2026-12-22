@@ -805,22 +805,35 @@ img,video{max-width:100%}
       sb.auth.getSession().then(function(r){tryOpen(r.data&&r.data.session)});
       sb.auth.onAuthStateChange(function(ev,sess){if(ev==="SIGNED_IN")tryOpen(sess)})});return ready}
   window.claude={standalone:true,use:function(k){return k==="db"?start():Promise.resolve(null)}};
-  window.labUpload=function(file,title,note,onProg){var ext=((/\.([A-Za-z0-9]+)$/.exec(file.name||"")||[])[1]||(/quicktime/.test(file.type||"")?"mov":"mp4")).toLowerCase(),vid=null;
-    return sb.rpc("lab_new_upload",{p_title:title,p_ext:ext,p_note:note}).then(function(r){if(r.error)throw r.error;var row=Array.isArray(r.data)?r.data[0]:r.data;if(!row||!row.id)throw new Error("Could not start the upload.");vid=row.id;
-      return sb.auth.getSession().then(function(s){if(!s.data||!s.data.session)throw new Error("Sign in again, then retry.");var tok=s.data.session.access_token;
-        return new Promise(function(res,rej){var up=new tus.Upload(file,{endpoint:URL_+"/storage/v1/upload/resumable",retryDelays:[0,3000,5000,10000,20000],headers:{authorization:"Bearer "+tok,apikey:KEY,"x-upsert":"false"},uploadDataDuringCreation:true,removeFingerprintOnSuccess:true,chunkSize:6*1024*1024,
-          metadata:{bucketName:"reels",objectName:row.path,contentType:file.type||(ext==="mov"?"video/quicktime":"video/mp4"),cacheControl:"3600"},
-          onError:function(e){rej(e)},onProgress:function(a,b){if(onProg)onProg(a,b)},onSuccess:function(){res()}});up.start()})})})
-    .then(function(){return sb.rpc("lab_finish_upload",{p_id:vid})}).then(function(r){if(r.error)throw r.error;return {id:vid,bytes:Number(r.data)||file.size}})};
+  /* Uploads pick up where they stopped (Dec 2026). tus saves the upload address in this browser under the
+     storage path, and every request asks for the current sign-in, so a long upload outlives the one-hour token. */
+  function tusPut(file,objectName,contentType,onBytes){return new Promise(function(res,rej){var up=new tus.Upload(file,{endpoint:URL_+"/storage/v1/upload/resumable",retryDelays:[0,3000,5000,10000,20000],headers:{apikey:KEY,"x-upsert":"false"},
+      onBeforeRequest:function(req){return sb.auth.getSession().then(function(s){if(!s.data||!s.data.session)throw new Error("Sign in again, then retry.");req.setHeader("authorization","Bearer "+s.data.session.access_token)})},
+      fingerprint:function(){return Promise.resolve(objectName)},uploadDataDuringCreation:true,removeFingerprintOnSuccess:true,chunkSize:6*1024*1024,
+      metadata:{bucketName:"reels",objectName:objectName,contentType:contentType,cacheControl:"3600"},
+      onError:rej,onProgress:function(a){onBytes(a)},onSuccess:function(){res()}});
+      up.findPreviousUploads().then(function(prev){if(prev[0])up.resumeFromPreviousUpload(prev[0]);up.start()}).catch(rej)})}
+  /* Sends the files in order, then runs the finish step. The upload's id, paths and how many files are done stay
+     in this browser, so trying again with the same files for the same card continues that upload.
+     Supabase drops an unfinished upload after 24 hours, so an older one starts over. */
+  function sendAll(files,note,begin,finish,onProg){var key="labup::"+JSON.stringify([finish,note,files.map(function(f){return [f.name,f.size]})]),up=null,total=files.reduce(function(a,f){return a+(f.size||0)},0),doneBytes=0;
+    function save(){try{localStorage.setItem(key,JSON.stringify(up))}catch(e){}}
+    function next(i){if(i>=files.length)return Promise.resolve();var f=files[i];
+      return tusPut(f,up.paths[i],f.type||(extOf(f)==="mov"?"video/quicktime":"video/mp4"),function(a){if(onProg)onProg(doneBytes+a,total,i+1,files.length)}).then(function(){doneBytes+=f.size||0;up.done=i+1;save();return next(i+1)})}
+    try{up=JSON.parse(localStorage.getItem(key)||"null")}catch(e){}
+    if(up&&Date.now()-up.at>23*3600000)up=null;
+    return (up?Promise.resolve():begin().then(function(x){up={id:x.id,paths:x.paths,done:0,at:Date.now()};save()}))
+      .then(function(){files.slice(0,up.done).forEach(function(f){doneBytes+=f.size||0});return next(up.done)})
+      .then(function(){return sb.rpc(finish,{p_id:up.id})})
+      /* P0001 is the database saying this upload can't be finished. Forget it so the next try starts clean. */
+      .then(function(r){if(!r.error||r.error.code==="P0001")localStorage.removeItem(key);if(r.error)throw r.error;return {id:up.id,bytes:Number(r.data)||total}})}
+  function extOf(f){return ((/\.([A-Za-z0-9]+)$/.exec(f.name||"")||[])[1]||(/quicktime/.test(f.type||"")?"mov":"mp4")).toLowerCase()}
+  window.labUpload=function(file,title,note,onProg){
+    return sendAll([file],note,function(){return sb.rpc("lab_new_upload",{p_title:title,p_ext:extOf(file),p_note:note}).then(function(r){if(r.error)throw r.error;var row=Array.isArray(r.data)?r.data[0]:r.data;if(!row||!row.id)throw new Error("Could not start the upload.");return {id:row.id,paths:[row.path]}})},"lab_finish_upload",onProg)};
   /* Several clips for one video (owner, 2026-12-19). labUpload above stays the single-clip path.
      Each clip goes to its own part file in the order picked; the render worker joins them. */
-  window.labUploadClips=function(files,title,note,onProg){var exts=files.map(function(f){return ((/\.([A-Za-z0-9]+)$/.exec(f.name||"")||[])[1]||(/quicktime/.test(f.type||"")?"mov":"mp4")).toLowerCase()}),vid=null,total=files.reduce(function(a,f){return a+(f.size||0)},0),doneBytes=0;
-    return sb.rpc("lab_new_upload_parts",{p_title:title,p_exts:exts,p_note:note}).then(function(r){if(r.error)throw r.error;var row=Array.isArray(r.data)?r.data[0]:r.data;if(!row||!row.id||!Array.isArray(row.parts)||row.parts.length!==files.length)throw new Error("Could not start the upload.");vid=row.id;
-      return sb.auth.getSession().then(function(s){if(!s.data||!s.data.session)throw new Error("Sign in again, then retry.");var tok=s.data.session.access_token;
-        return files.reduce(function(chain,file,i){return chain.then(function(){return new Promise(function(res,rej){var up=new tus.Upload(file,{endpoint:URL_+"/storage/v1/upload/resumable",retryDelays:[0,3000,5000,10000,20000],headers:{authorization:"Bearer "+tok,apikey:KEY,"x-upsert":"false"},uploadDataDuringCreation:true,removeFingerprintOnSuccess:true,chunkSize:6*1024*1024,
-          metadata:{bucketName:"reels",objectName:row.parts[i],contentType:file.type||(exts[i]==="mov"?"video/quicktime":"video/mp4"),cacheControl:"3600"},
-          onError:function(e){rej(e)},onProgress:function(a){if(onProg)onProg(doneBytes+a,total,i+1,files.length)},onSuccess:function(){doneBytes+=file.size||0;res()}});up.start()})})},Promise.resolve())})})
-    .then(function(){return sb.rpc("lab_finish_upload_parts",{p_id:vid})}).then(function(r){if(r.error)throw r.error;return {id:vid,bytes:Number(r.data)||total}})};
+  window.labUploadClips=function(files,title,note,onProg){
+    return sendAll(files,note,function(){return sb.rpc("lab_new_upload_parts",{p_title:title,p_exts:files.map(extOf),p_note:note}).then(function(r){if(r.error)throw r.error;var row=Array.isArray(r.data)?r.data[0]:r.data;if(!row||!row.id||!Array.isArray(row.parts)||row.parts.length!==files.length)throw new Error("Could not start the upload.");return {id:row.id,paths:row.parts}})},"lab_finish_upload_parts",onProg)};
   function toDataUrl(blob){return new Promise(function(resolve,reject){var reader=new FileReader();reader.onload=function(){resolve(String(reader.result||""))};reader.onerror=function(){reject(reader.error||new Error("Could not read video frame"))};reader.readAsDataURL(blob)})}
   window.labDeleteVideo=function(cardId){
     return sb.functions.invoke("lab-delete",{body:{cardId:cardId}}).then(function(r){if(r.error){var e=r.error,ctx=e&&e.context;if(ctx&&typeof ctx.json==="function")return ctx.json().then(function(j){throw new Error(j&&j.error||"That did not delete. Try again.")},function(){throw new Error("That did not delete. Try again.")});throw new Error("That did not delete. Check your connection and try again.")}if(!r.data||!r.data.ok)throw new Error(r.data&&r.data.error||"That did not delete. Try again.");return r.data})};

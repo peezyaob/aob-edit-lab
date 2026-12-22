@@ -90,6 +90,18 @@ async function authorized(req: Request, action: string, jobId: string): Promise<
   return null;
 }
 
+function matchGrade(plan: unknown): Record<string, unknown> | null {
+  const grade = plan && typeof plan === "object" ? (plan as Record<string, unknown>).grade : null;
+  if (!grade || typeof grade !== "object") return null;
+  const parts = (grade as Record<string, unknown>).parts;
+  return Array.isArray(parts) && parts.some((p) => p && typeof p === "object") ? grade as Record<string, unknown> : null;
+}
+
+async function shortHash(text: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return Array.from(new Uint8Array(digest)).slice(0, 5).map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
 async function reelExists(admin: any, path: string): Promise<boolean> {
   const slash = path.lastIndexOf("/");
   const { data, error } = await admin.storage.from("reels").list(path.slice(0, slash), { search: path.slice(slash + 1), limit: 5 });
@@ -188,7 +200,7 @@ Deno.serve(async (req) => {
 
         const { data: video, error: videoError } = await admin
           .from("content_videos")
-          .select("id,source_path,source_parts,song_path,title,kind")
+          .select("id,source_path,source_parts,song_path,title,kind,director_plan")
           .eq("id", claimed.content_video_id)
           .maybeSingle();
         if (videoError) throw videoError;
@@ -205,17 +217,24 @@ Deno.serve(async (req) => {
         // Music videos (owner, 2026-12-19): the song plus 1 to 10 clips. The worker lines the clips up
         // with the song and saves the cut, with the song as its sound, to source_path.
         const songPath = typeof video.song_path === "string" && video.song_path ? video.song_path : "";
-        let join: { parts: string[]; uploadUrl: string; song?: string } | null = null;
-        if ((parts.length > 1 || (songPath && parts.length > 0)) && !(await reelExists(admin, video.source_path))) {
+        // Match grade (owner, 2026-12-21): a grade learned from Higgsfield-graded stills lives in the
+        // plan as `grade`. The worker builds a graded copy beside the original join; source_path and the
+        // uploaded clips are never overwritten. A changed grade gets a new copy (the name carries its hash).
+        const grade = matchGrade((video as Record<string, unknown>).director_plan);
+        const readPath = grade && parts.length > 0
+          ? `${video.source_path.slice(0, video.source_path.lastIndexOf("/"))}/graded-${await shortHash(JSON.stringify(grade))}.mp4`
+          : video.source_path;
+        let join: { parts: string[]; uploadUrl: string; song?: string; grade?: unknown } | null = null;
+        if ((parts.length > 1 || (songPath && parts.length > 0)) && !(await reelExists(admin, readPath))) {
           const urls: string[] = [];
           for (const part of parts) {
             const { data: signed, error: partError } = await admin.storage.from("reels").createSignedUrl(part, 7200);
             if (partError || !signed?.signedUrl) throw partError || new Error("Could not sign an uploaded clip");
             urls.push(signed.signedUrl);
           }
-          const { data: slot, error: slotError } = await admin.storage.from("reels").createSignedUploadUrl(video.source_path, { upsert: true });
+          const { data: slot, error: slotError } = await admin.storage.from("reels").createSignedUploadUrl(readPath, { upsert: true });
           if (slotError || !slot?.signedUrl) throw slotError || new Error("Could not create the joined clip upload URL");
-          join = { parts: urls, uploadUrl: slot.signedUrl };
+          join = { parts: urls, uploadUrl: slot.signedUrl, ...(grade ? { grade } : {}) };
           if (songPath) {
             const { data: song, error: songError } = await admin.storage.from("reels").createSignedUrl(songPath, 7200);
             if (songError || !song?.signedUrl) throw songError || new Error("Could not sign the uploaded song");
@@ -231,7 +250,7 @@ Deno.serve(async (req) => {
         }
         const { data: source, error: sourceError } = join
           ? { data: { signedUrl: "" }, error: null }
-          : await admin.storage.from("reels").createSignedUrl(video.source_path, 7200);
+          : await admin.storage.from("reels").createSignedUrl(readPath, 7200);
         if (sourceError || (!join && !source?.signedUrl)) throw sourceError || new Error("Could not sign source video");
         const outputPath = `director-outputs/${claimed.content_video_id}/${claimed.id}.mp4`;
         const { data: upload, error: uploadError } = await admin.storage.from("director-renders").createSignedUploadUrl(outputPath, { upsert: true });
@@ -247,7 +266,7 @@ Deno.serve(async (req) => {
         jobs.push({
           ...claimed,
           source: { url: source?.signedUrl || null, title: video.title, kind: video.kind, ...(join ? { join } : {}),
-            ...(songPath ? { music: true, ...(lyrics ? { lyrics } : {}) } : {}) },
+            ...(songPath ? { music: true, ...(lyrics ? { lyrics } : {}) } : {}), ...(grade && parts.length > 0 ? { graded: true } : {}) },
           output: { path: outputPath, uploadUrl: upload.signedUrl, resolve },
           workerToken: await issueLease(claimed.id),
         });

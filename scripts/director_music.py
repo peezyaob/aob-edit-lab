@@ -232,11 +232,17 @@ def plan_cuts(length: float, takes: list[dict], broll: list[dict], bars: list[fl
     return cuts
 
 
-def _normalize_picture(path: str, out: str, width: int, height: int) -> None:
-    picture = (f"scale={width}:{height}:force_original_aspect_ratio=decrease,"
+# Working copies are near-lossless (owner, 2026-12-21: "keep the original quality"). Only the final
+# render decides the delivered quality, so these steps must not soften the footage first.
+WORK_CRF = "12"
+
+
+def _normalize_picture(path: str, out: str, width: int, height: int, lut: str | None = None) -> None:
+    from director_grade import lut_filter
+    picture = (f"{lut_filter(lut)}scale={width}:{height}:force_original_aspect_ratio=decrease:flags=lanczos,"
                f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1,fps={FPS},format=yuv420p")
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", path, "-map", "0:v:0", "-an", "-vf", picture,
-                    "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-g", str(FPS),
+                    "-c:v", "libx264", "-preset", "fast", "-crf", WORK_CRF, "-g", str(FPS),
                     "-video_track_timescale", "15360", out],
                    check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=1800)
 
@@ -256,12 +262,13 @@ def _cut(src: str, start: float, frames: int, out: str, loop: bool) -> None:
         cmd += ["-stream_loop", "-1"]
     cmd += ["-ss", f"{max(0.0, start):.3f}", "-i", src, "-vf", "tpad=stop_mode=clone:stop_duration=2",
             "-frames:v", str(frames), "-an",
-            "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-r", str(FPS),
+            "-c:v", "libx264", "-preset", "fast", "-crf", WORK_CRF, "-r", str(FPS),
             "-video_track_timescale", "15360", out]
     subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=600)
 
 
-def build_music_video(parts: list[str], song_path: str, out: str, workdir: str) -> dict:
+def build_music_video(parts: list[str], song_path: str, out: str, workdir: str,
+                      luts: list[str | None] | None = None) -> dict:
     """Make one MP4 at `out`: the clips cut to the song, with the song as the sound."""
     if not parts:
         raise ValueError("A music video needs at least one clip.")
@@ -277,7 +284,7 @@ def build_music_video(parts: list[str], song_path: str, out: str, workdir: str) 
     for i, part in enumerate(parts):
         dur = duration_of(part)
         fixed = os.path.join(workdir, f"music-clip-{i + 1:02d}.mp4")
-        _normalize_picture(part, fixed, width, height)
+        _normalize_picture(part, fixed, width, height, (luts or [None] * len(parts))[i] if luts else None)
         normalized.append(fixed)
         dur = min(dur, max(0.0, video_seconds(fixed) - 1.0 / FPS))
         sharp = sharpness(fixed, dur)
