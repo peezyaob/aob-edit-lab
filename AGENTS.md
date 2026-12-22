@@ -103,6 +103,12 @@ Peezy asked for a simpler Studio: upload, let the AI edit, then revise easily. B
 ## Approved Inbox in the Studio (2026-12-21)
 Peezy asked to keep moving the old Lab into the Studio; Inbox is the next screen. `app/src/screens/Inbox.tsx` and `app/src/lib/inbox.ts` port the classic Inbox (index.html `inboxBox` / `msgEl`) with the same collection (`inbox`), fields and writes: `read: true`, `answers` (keyed "0", "1", ...) with `answeredAt` and `read: true`, and delete with a 30-second Undo that puts the whole message back. Same limits: 20 messages shown, 14 lines, 6 https links, 6 questions. The classic Inbox stays as it is.
 
+## Approved resumable uploads (2026-12-21)
+Peezy approved changing the upload code so an interrupted upload picks up where it stopped. The RPCs, storage paths, upload settings and saved fields are unchanged.
+- Both pages send files through `sendAll` / `tusPut` (`index.html` and `app/src/lib/upload.ts`; keep the two in step). `window.labUpload` and `window.labUploadClips` keep their names, inputs and results.
+- The unfinished upload's id, paths and finished-file count sit in that browser's localStorage under `labup::…` for up to 23 hours (Supabase drops unfinished uploads after 24). The same files (name and size) for the same card continue it; anything else starts a new upload.
+- Every upload request asks for the current sign-in instead of reusing the one from the start.
+
 ## Approved upload in the Studio (2026-12-19)
 Peezy asked to move the old Lab into the Studio, starting with upload. `app/src/lib/upload.ts` is a line-by-line port of the classic upload: the same RPCs (`lab_new_upload` / `lab_finish_upload`, `lab_new_upload_parts` / `lab_finish_upload_parts`), the same resumable upload settings and storage paths, the same card reuse (the script's waiting card, or a dropped card with the same title), and the same `videos` fields written the same way (`code`, `sentAt`, `upload`, `directorStatus`, `directorPlan`, `suggest`, `layout`, `color`, `hookFx`, `visuals`, `songTitle`, `lyrics`).
 - The Director catalog (hook effects, visuals, base styles) is read from the classic `index.html` at build time (`scripts/lab-catalog.mjs`), so both pages always send the same list. Edit the lists in `index.html` only.
@@ -114,3 +120,9 @@ Peezy asked to upload the song with his clips and have the clips lined up with i
 - The render worker (`scripts/director_music.py`) finds where each clip sits in the song by its sound (takes within a frame; clips without the song are B-roll), cuts between takes about every two bars, fills uncovered parts with B-roll, runs the full song and puts the original song under the picture. The result is saved to `source_path` the first time a version renders.
 - Music renders keep the song's timing: no speed change, no pause cuts, no scene crossfades, and no voice processing on the song (level only).
 - Captions use his typed `lyrics` (Lab card field), timed to what Whisper hears in the song (`lyric_cues` in `director_transcription.py`); when too little matches, the heard words are used as before.
+
+## Approved music video quality and match grade (2026-12-21)
+Peezy asked to keep the original footage quality and to colour grade every music video using Higgsfield.
+- Quality: the join and music working copies are near-lossless (CRF 12) and scale with Lanczos; the final render is CRF 17, preset medium (`DIRECTOR_FINAL_CRF`, `DIRECTOR_FINAL_PRESET`), with a light luma sharpen only when footage is enlarged (landscape filling a vertical frame). He chose to keep filling the vertical frame.
+- Music videos are always graded, whatever a version's `color` says.
+- Match grade: Higgsfield grades one still per clip (about 1 credit each, only with his OK on the cost). `scripts/director_grade.py fit` learns each clip's colour change and the result is stored in `content_videos.director_plan.grade` (`{by: "higgsfield-match", parts: [...]}`). `aob-director-render` then has the worker build a graded copy `incoming/<id>/graded-<hash>.mp4` beside the original join and renders from it. `source_path`, the uploaded parts and the original join are never overwritten; a changed grade gets a new copy. A graded source gets no second contrast/saturation boost.
