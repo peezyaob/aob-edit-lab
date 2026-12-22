@@ -13,9 +13,9 @@
   },
   "counts": {
     "working": 19,
-    "approximate": 23,
+    "approximate": 24,
     "catalog-only": 5,
-    "unavailable": 14
+    "unavailable": 13
   },
   "tools": [
     {
@@ -1357,8 +1357,8 @@
       "id": "planned.timeline",
       "name": "Editable timeline",
       "category": "planned",
-      "status": "unavailable",
-      "notes": "Not built; page has section cards + undo.",
+      "status": "approximate",
+      "notes": "Studio editor (batches 2-3): split, trim, move, delete, undo; frame, motion keyframes, volume/fades/mute, dip to black, Original/Mono/Light grade, caption style, one-tap revisions. Draft lives on the phone; export records in the browser in real time (timing can be a frame off). Dissolve, B-roll, titles, music mix and ducking not available.",
       "external": false,
       "provider": null,
       "authStatus": "none"

@@ -11,7 +11,21 @@ export const TB = 120000; // divisible by 24, 25, 30, 48, 50, 60 and 120 fps
 export const SCHEMA = 1;
 
 export type Ticks = number;
-export type Clip = { id: string; in: Ticks; out: Ticks };
+export type Clip = { id: string; in: Ticks; out: Ticks; fx?: ClipFx; locked?: boolean; into?: "cut" | "dip" };
+
+// Batch 3 creative settings. All optional: a clip without fx plays exactly as the render.
+// Keyframes are stored in SOURCE time, so trims and splits never move them on the picture.
+export type Key = { t: Ticks; s: number; x: number; y: number; o: number }; // scale, offset x/y (fraction of frame), opacity
+export type ClipFx = {
+  fit?: "fit" | "fill"; focalX?: number; focalY?: number;
+  keys?: Key[]; ease?: "linear" | "ease";
+  gain?: number; mute?: boolean; fadeIn?: Ticks; fadeOut?: Ticks;
+  look?: "original" | "mono" | "grade"; amount?: number;
+};
+export type CapStyle = { size: number; anchor: number; bg: boolean; emphasis: string; lines: 1 | 2 };
+export const CAP_DEFAULT: CapStyle = { size: 1, anchor: 0.72, bg: true, emphasis: "#C9AA62", lines: 2 };
+export const LOOKS = ["original", "mono", "grade"] as const;
+export const DIP: Ticks = 30000; // a dip to black lasts 0.25 s and never changes the total length
 export type Cue = { id: string; start: Ticks; end: Ticks; text: string };
 export type Base = { kind: "render" | "source"; url: string; duration: Ticks; fps: number; label: string };
 export type EditDoc = {
@@ -23,12 +37,13 @@ export type EditDoc = {
   base: Base;
   clips: Clip[];
   captions: Cue[]; // in base (source) time; mapped through the edit for display/export
+  capStyle?: CapStyle;
   createdAt: string;
   updatedAt: string;
   extra: Record<string, unknown>;
 };
 
-const KNOWN = new Set(["schema", "id", "videoId", "versionIndex", "renderId", "base", "clips", "captions", "createdAt", "updatedAt", "extra"]);
+const KNOWN = new Set(["schema", "id", "videoId", "versionIndex", "renderId", "base", "clips", "captions", "capStyle", "createdAt", "updatedAt", "extra"]);
 
 export const sec = (t: Ticks) => t / TB;
 export const ticks = (seconds: number): Ticks => Math.round(seconds * TB);
@@ -79,8 +94,52 @@ export function validate(d: EditDoc): string[] {
     if (seen.has(c.id)) out.push("Two clips share an id. Start a new draft."); seen.add(c.id);
     if (!Number.isInteger(c.in) || !Number.isInteger(c.out)) out.push("A clip has broken timing. Undo the last change.");
     else if (c.in < 0 || c.out > d.base.duration || c.out - c.in < minLen) out.push("A clip is outside the video or shorter than one frame. Undo the last change.");
+    if (c.fx) out.push(...fxProblems(c.fx));
+    if (c.into && c.into !== "cut" && c.into !== "dip") out.push("A transition isn't supported. Use a cut or a dip to black.");
   }
   return out;
+}
+
+const inRange = (v: unknown, lo: number, hi: number) => v === undefined || (typeof v === "number" && Number.isFinite(v) && v >= lo && v <= hi);
+function fxProblems(f: ClipFx): string[] {
+  const out: string[] = [];
+  if (f.fit && f.fit !== "fit" && f.fit !== "fill") out.push("Frame must be Fit or Fill.");
+  if (!inRange(f.focalX, 0, 1) || !inRange(f.focalY, 0, 1)) out.push("The focal point is outside the frame.");
+  if (!inRange(f.gain, 0, 2)) out.push("Clip volume must be between 0 and 2.");
+  if (!inRange(f.amount, 0, 1)) out.push("Look strength must be between 0 and 100%.");
+  if (f.look && !(LOOKS as readonly string[]).includes(f.look)) out.push(`The look "${f.look}" isn't available.`);
+  if (!inRange(f.fadeIn, 0, TB * 10) || !inRange(f.fadeOut, 0, TB * 10)) out.push("Fades must be 0 to 10 seconds.");
+  for (const k of f.keys || []) if (!inRange(k.s, 0.5, 4) || !inRange(k.x, -1, 1) || !inRange(k.y, -1, 1) || !inRange(k.o, 0, 1) || !Number.isInteger(k.t))
+    { out.push("A motion keyframe is out of range. Reset Motion on that clip."); break; }
+  return out;
+}
+
+// --- keyframes -----------------------------------------------------------------------------
+export const BASE_KEY = { s: 1, x: 0, y: 0, o: 1 };
+const easeFn = (e: ClipFx["ease"], p: number) => e === "ease" ? p * p * (3 - 2 * p) : p;
+/** Value of the motion at source time t (holds the first/last key outside the keyed range). */
+export function sampleKeys(fx: ClipFx | undefined, t: Ticks): { s: number; x: number; y: number; o: number } {
+  const k = (fx?.keys || []).slice().sort((a, b) => a.t - b.t);
+  if (!k.length) return { ...BASE_KEY };
+  if (t <= k[0].t) return { s: k[0].s, x: k[0].x, y: k[0].y, o: k[0].o };
+  for (let i = 1; i < k.length; i++) if (t <= k[i].t) {
+    const a = k[i - 1], b = k[i], p = easeFn(fx?.ease, (t - a.t) / Math.max(1, b.t - a.t));
+    return { s: a.s + (b.s - a.s) * p, x: a.x + (b.x - a.x) * p, y: a.y + (b.y - a.y) * p, o: a.o + (b.o - a.o) * p };
+  }
+  const z = k[k.length - 1]; return { s: z.s, x: z.x, y: z.y, o: z.o };
+}
+/** A split keeps the whole key list on both halves. Keys are in source time, so each half
+ *  samples the same curve: the picture at the cut and everywhere else is unchanged. */
+function cutKeys(fx: ClipFx | undefined): ClipFx | undefined {
+  return fx ? { ...fx, keys: fx.keys?.map(k => ({ ...k })) } : undefined;
+}
+/** Set the motion value at one source time (adds a key there if needed, keeping the curve elsewhere). */
+export function keyAt(fx: ClipFx | undefined, t: Ticks, patch: Partial<Omit<Key, "t">>): Key[] {
+  const keys = (fx?.keys || []).map(k => ({ ...k })).sort((a, b) => a.t - b.t);
+  let k = keys.find(x => x.t === t);
+  if (!k) { k = { t, ...sampleKeys(fx, t) }; keys.push(k); keys.sort((a, b) => a.t - b.t); }
+  Object.assign(k, patch);
+  return keys;
 }
 
 // --- parse / serialize (unknown fields kept) -----------------------------------------------
@@ -150,7 +209,11 @@ export function split(d: EditDoc, t: Ticks): Result {
   if (!l || l.offset < min || clipLen(l.clip) - l.offset < min) return { error: "Move the playhead at least one frame inside a clip to split it." };
   const at = l.clip.in + l.offset;
   const clips = d.clips.slice();
-  clips.splice(l.index, 1, { id: l.clip.id, in: l.clip.in, out: at }, { id: newId(), in: at, out: l.clip.out });
+  if (l.clip.locked) return { error: "That clip is locked. Unlock it to split it." };
+  const { fx, ...rest } = l.clip;
+  const left: Clip = { ...rest, out: at }, right: Clip = { ...rest, id: newId(), in: at, into: "cut" };
+  if (fx) { left.fx = cutKeys({ ...fx, fadeOut: 0 }); right.fx = cutKeys({ ...fx, fadeIn: 0 }); }
+  clips.splice(l.index, 1, left, right);
   return check(touch(d, clips));
 }
 
@@ -158,6 +221,7 @@ export function trim(d: EditDoc, id: string, edge: "in" | "out", sourceTick: Tic
   const i = d.clips.findIndex(c => c.id === id);
   if (i < 0) return { error: "That clip is no longer on the timeline." };
   const c = d.clips[i], min = frameTicks(d.base.fps);
+  if (c.locked) return { error: "That clip is locked. Unlock it to trim it." };
   const t = Math.round(sourceTick);
   const next = edge === "in" ? { ...c, in: Math.max(0, Math.min(t, c.out - min)) } : { ...c, out: Math.min(d.base.duration, Math.max(t, c.in + min)) };
   const clips = d.clips.slice(); clips[i] = next;
@@ -174,9 +238,39 @@ export function move(d: EditDoc, id: string, to: number): Result {
 
 export function remove(d: EditDoc, id: string): Result {
   if (d.clips.length <= 1) return { error: "This is the only clip. Trim it instead of deleting it." };
+  if (d.clips.find(c => c.id === id)?.locked) return { error: "That clip is locked. Unlock it to delete it." };
   const clips = d.clips.filter(c => c.id !== id);
   if (clips.length === d.clips.length) return { error: "That clip is no longer on the timeline." };
   return check(touch(d, clips));
+}
+
+/** Change creative settings on some clips (or all). Locked clips are skipped, never changed. */
+export function setFx(d: EditDoc, ids: string[] | "all", patch: Partial<ClipFx> | null, extra?: Partial<Pick<Clip, "into" | "locked">>): Result {
+  let touched = 0;
+  const clips = d.clips.map(c => {
+    if (ids !== "all" && !ids.includes(c.id)) return c;
+    if (c.locked && !(extra && "locked" in extra)) return c;
+    touched++;
+    const next: Clip = { ...c, ...(extra || {}) };
+    if (patch === null) delete next.fx; else next.fx = { ...(c.fx || {}), ...patch };
+    return next;
+  });
+  if (!touched) return { error: "Those clips are locked. Unlock them first." };
+  return check(touch(d, clips));
+}
+export function setCapStyle(d: EditDoc, patch: Partial<CapStyle> | null): Result {
+  const capStyle = patch === null ? undefined : { ...(d.capStyle || CAP_DEFAULT), ...patch };
+  if (capStyle && (!inRange(capStyle.size, 0.6, 1.8) || !inRange(capStyle.anchor, 0.1, 0.9))) return { error: "Caption size or position is out of range." };
+  return check({ ...d, capStyle, updatedAt: new Date().toISOString() });
+}
+/** Motion presets from the brief: push in, pull out, pan. Keys at the clip's in and out. */
+export function motionPreset(c: Clip, kind: "none" | "push" | "pull" | "pan-left" | "pan-right"): Key[] | undefined {
+  const a = { t: c.in, ...BASE_KEY }, b = { t: c.out, ...BASE_KEY };
+  if (kind === "push") return [a, { ...b, s: 1.15 }];
+  if (kind === "pull") return [{ ...a, s: 1.15 }, b];
+  if (kind === "pan-left") return [{ ...a, s: 1.15, x: 0.06 }, { ...b, s: 1.15, x: -0.06 }];
+  if (kind === "pan-right") return [{ ...a, s: 1.15, x: -0.06 }, { ...b, s: 1.15, x: 0.06 }];
+  return undefined;
 }
 
 // --- undo / redo ---------------------------------------------------------------------------
@@ -191,13 +285,16 @@ export const undo = (h: History): History => h.past.length ? { past: h.past.slic
 export const redo = (h: History): History => h.future.length ? { past: [...h.past, h.present], present: h.future[0], future: h.future.slice(1) } : h;
 
 // --- export (quantize once) ----------------------------------------------------------------
-export type ExportClip = { id: string; startFrame: number; endFrame: number; sourceIn: number; sourceOut: number };
+export type ExportClip = { id: string; startFrame: number; endFrame: number; sourceIn: number; sourceOut: number; into?: "dip"; fx?: Record<string, unknown> };
 export function exportList(d: EditDoc, fps = d.base.fps) {
   let seq = 0;
   const clips: ExportClip[] = d.clips.map(c => {
     const startFrame = Math.round((seq * fps) / TB); seq += clipLen(c);
-    return { id: c.id, startFrame, endFrame: Math.round((seq * fps) / TB), sourceIn: +(sec(c.in)).toFixed(6), sourceOut: +(sec(c.out)).toFixed(6) };
+    return { id: c.id, startFrame, endFrame: Math.round((seq * fps) / TB), sourceIn: +(sec(c.in)).toFixed(6), sourceOut: +(sec(c.out)).toFixed(6),
+      ...(c.into === "dip" ? { into: "dip" as const } : {}),
+      ...(c.fx ? { fx: { ...c.fx, keys: c.fx.keys?.map(k => ({ ...k, t: +(sec(k.t)).toFixed(6) })), fadeIn: c.fx.fadeIn ? sec(c.fx.fadeIn) : undefined, fadeOut: c.fx.fadeOut ? sec(c.fx.fadeOut) : undefined } } : {}) };
   });
   return { schema: SCHEMA, fps, base: { kind: d.base.kind, label: d.base.label, url: d.base.url }, frames: Math.round((totalLen(d) * fps) / TB), clips,
+           capStyle: d.capStyle || CAP_DEFAULT,
            captions: mapCues(d).map(q => ({ start: +(sec(q.start)).toFixed(3), end: +(sec(q.end)).toFixed(3), text: q.text })) };
 }
