@@ -2,6 +2,7 @@ import { AddVideo } from "./AddVideo";
 import { useEffect, useRef, useState } from "react";
 import { loadVideos, type Video } from "../lib/labDocs";
 import { stageOf } from "../lib/stage";
+import { COLUMNS, columnOf, stuckDays } from "../lib/board";
 
 type Tone = "ok" | "busy" | "warn" | "idle";
 type Group = "needs" | "working" | "footage" | "done";
@@ -96,6 +97,8 @@ export function Projects({ onOpen, onUpload, onResults, filter, onFilter }: {
   const [err, setErr] = useState("");
   const [attempt, setAttempt] = useState(0);
   const [showDone, setShowDone] = useState(false);
+  const [view, setView] = useState<"list" | "board">(() => { try { return localStorage.getItem("studio.videosView") === "board" ? "board" : "list"; } catch { return "list"; } });
+  const pickView = (v: "list" | "board") => { setView(v); try { localStorage.setItem("studio.videosView", v); } catch { /* private mode */ } };
   useEffect(() => {
     let active = true;
     const request = new AbortController();
@@ -132,9 +135,14 @@ export function Projects({ onOpen, onUpload, onResults, filter, onFilter }: {
             {g.title} <b>{g.rows.length}</b>
           </button>)}
       </div>
-      {!(active?.rows ?? matched).length ? <p role="status">No videos here. {query || active ?
+      <div className="view-switch" role="group" aria-label="Show videos as">
+        <button aria-pressed={view === "list"} onClick={() => pickView("list")}>List</button>
+        <button aria-pressed={view === "board"} onClick={() => pickView("board")}>Board</button>
+      </div>
+      {view === "board" ? <Board videos={active ? active.rows : matched} onOpen={onOpen} /> : null}
+      {view === "board" ? null : !(active?.rows ?? matched).length ? <p role="status">No videos here. {query || active ?
         <button className="link" onClick={() => onFilter({query:"",status:""})}>Clear filters</button> : null}</p> : null}
-      {(active ? [active] : groups).map(group => {
+      {view === "board" ? null : (active ? [active] : groups).map(group => {
         const rows = group.rows;
         if (!rows.length) return null;
         const collapsed = group.id === "done" && !showDone && !query && !active;
@@ -161,4 +169,23 @@ export function Projects({ onOpen, onUpload, onResults, filter, onFilter }: {
       <AddVideo onAdded={onOpen} />
     </section>
   );
+}
+
+/** Pipeline board (12 features #2): the same videos in stage columns. Gold edge = your turn; red line = no change for 3+ days. */
+function Board({ videos, onOpen }: { videos: Video[]; onOpen: (v: Video) => void }) {
+  const cards = videos.map(v => { const s = statusOf(v), look = stageOf(s); return { v, s, look, col: columnOf(look), stuck: stuckDays(look, v.updatedAt) }; });
+  return <div className="board" role="list" aria-label="Videos by stage">
+    {COLUMNS.map(c => {
+      const here = cards.filter(x => x.col === c.id);
+      return <section key={c.id} className={"board-col col-" + c.id} role="listitem" aria-label={`${c.title}, ${here.length}`}>
+        <h3>{c.title} <span className="count">{here.length}</span></h3>
+        {!here.length ? <p className="meta">Nothing here.</p> : <ul className="list">{here.map(({ v, s, look, stuck }) =>
+          <li key={v.id}><button className={"board-card" + (v.turn === "you" || look === "review" ? " yours" : "")} onClick={() => onOpen(v)}>
+            <b>{v.title || "Untitled video"}</b>
+            <span className={`state ${s.tone} stamp st-${look}`}>{s.label}</span>
+            {stuck ? <span className="stuck">Stuck · {stuck} days</span> : null}
+          </button></li>)}</ul>}
+      </section>;
+    })}
+  </div>;
 }

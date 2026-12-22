@@ -208,3 +208,6 @@ Design "12 features" #1, approved by Peezy. The video page (Project.tsx) opens w
 
 ## Approved Decide tab (2026-12-22)
 Design "12 features" #5, approved by Peezy. The Inbox tab is now **Decide**: first every decision waiting on Peezy (`app/src/lib/decide.ts`, same rules as Today's "needs you" list, plus scripts to approve), each with what it holds up, Open and Later; then the team's messages, unchanged. Later only hides a card on that device until the end of the day (localStorage `aob.decide.later`); it never writes data. The tab badge counts unread messages plus decisions. No data, collection or field changes.
+
+## Approved pipeline board (2026-12-22)
+Design "12 features" #2, approved by Peezy. Videos has a List / Board switch (remembered on the device, localStorage `studio.videosView`). Board shows the same filtered videos in five swipeable columns (Footage, Editing, Your turn, Ready, Posted) from the stage look (`app/src/lib/board.ts`). Gold edge = your turn; "Stuck · N days" when an unfinished video hasn't changed (`updatedAt`) for 3+ days. No data, collection or field changes.

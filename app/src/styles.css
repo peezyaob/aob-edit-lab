@@ -692,3 +692,17 @@ body:has(.tp){overflow:hidden}
 .decide .decision .btn{min-height:44px;justify-content:center;text-align:center}
 .decide .list{display:grid;gap:10px}
 .inbox>h2+.decide{margin-bottom:18px}
+
+/* Pipeline board (12 features #2, 2026-12-22): swipe across stage columns. */
+.video-library .view-switch{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:10px 0}
+.video-library .view-switch button{min-height:44px;border:1px solid var(--line);border-radius:4px;background:var(--card);color:var(--ink);font:inherit;font-weight:700}
+.video-library .view-switch button[aria-pressed="true"]{border-color:var(--gold);color:var(--gold)}
+.board{display:grid;align-items:start;grid-auto-flow:column;grid-auto-columns:min(78vw,300px);gap:10px;overflow-x:auto;scroll-snap-type:x mandatory;margin:0 -16px;padding:4px 16px 12px;scroll-padding-inline:16px}
+.board-col{scroll-snap-align:start;min-width:0;background:var(--card);border:1px solid var(--line);border-radius:4px;padding:10px}
+.board-col h3{margin:0 0 8px;font-size:.95rem;text-transform:uppercase;letter-spacing:.04em}
+.board-col .list{display:grid;gap:8px}
+.board-card{display:grid;gap:6px;width:100%;min-height:44px;text-align:left;padding:10px;border:1px solid var(--line);border-radius:4px;background:var(--field);color:var(--ink);font:inherit;cursor:pointer}
+.board-card b{overflow-wrap:anywhere}
+.board-card.yours{border-left:3px solid var(--gold);box-shadow:0 0 0 1px rgba(201,170,98,.25)}
+.board-card .stuck{font:700 .72rem/1.2 ui-monospace,"SF Mono",Menlo,monospace;color:#F08A9C}
+@media (prefers-reduced-motion:reduce){.board{scroll-snap-type:none}}
