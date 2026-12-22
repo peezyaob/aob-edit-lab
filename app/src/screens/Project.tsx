@@ -4,7 +4,7 @@ import {
   type Assessment, type RenderRow, type SourceTranscript, type Treatment, type Video,
 } from "../lib/labDocs";
 import { tool, isReady } from "../lib/registry";
-import { statusOf } from "./Projects";
+import { statusOf, nextOf } from "./Projects";
 import { stageOf } from "../lib/stage";
 import { retryDirector } from "../lib/upload";
 import { loadVideos } from "../lib/labDocs";
@@ -180,14 +180,21 @@ function ProjectDetail({ video: initial, onBack }: { video: Video; onBack: () =>
         <h2>{video.title || "Untitled video"}</h2>
         <span className={`state ${s.tone} stamp st-${stageOf(s)}`}>{s.label}</span>
       </div>
+      <NextStep text={nextOf(video)} target={canRetry ? "retry" : canPost ? "post" : versions.length ? "watch" : ""} />
+      <nav className="jump" aria-label="On this video">
+        {versions.length ? <button className="chip" onClick={() => jumpTo("watch")}>Watch</button> : null}
+        {versions.length ? <button className="chip" onClick={() => jumpTo("change")}>Changes</button> : null}
+        <button className="chip" onClick={() => jumpTo("vset-" + video.id)}>Settings</button>
+        <button className="chip" onClick={() => jumpTo("more")}>Notes</button>
+      </nav>
       {video.directorError ? <p className="warn">{video.directorError}</p> : null}
-      {canRetry && <div className="say">
+      {canRetry && <div className="say" id="retry">
         <p>{retrySay || (video.directorStatus === "needs_retry" ? "Your clip is saved. The AI Director needs another pass." : video.directorStatus === "analyzing" ? "The AI Director stopped before it finished. Your clip is saved." : "The AI Director hasn't looked at this clip yet.")}</p>
         <button className="btn primary wide" disabled={working === "retry"} onClick={() => void retry()}>{working === "retry" ? "Working… keep this screen open" : "Try the AI Director again"}</button>
       </div>}
 
       {!versions.length ? <p className="meta">{video.upload?.done ? "The AI Director hasn't planned this video yet." : "Upload the footage and the AI Director edits it for you."}</p> : <>
-        <div className={expanded ? "screening expanded" : "screening"}>
+        <div id="watch" className={expanded ? "screening expanded" : "screening"}>
         <div className="stage-player" aria-live="polite"
           onTouchStart={e => {
             const a = e.touches[0], box = e.currentTarget.getBoundingClientRect();
@@ -228,7 +235,7 @@ function ProjectDetail({ video: initial, onBack }: { video: Video; onBack: () =>
 
         {t ? <p className="meta why">{lastRevision?.summary ? "Last change: " + lastRevision.summary : t.why || [t.styleName, t.renderFamily].filter(Boolean).join(" · ")}</p> : null}
 
-        {canPost ? <div className="post">
+        {canPost ? <div className="post" id="post">
           <h3>Ready to post</h3>
           <p className="meta">The Editor's finished versions of this video. Tap one to post it.</p>
           {variants.map(x => {
@@ -241,7 +248,7 @@ function ProjectDetail({ video: initial, onBack }: { video: Video; onBack: () =>
 
         {say ? <p className="say" role="status">{say}</p> : null}
 
-        <details className="change">
+        <details className="change" id="change">
           <summary>Request changes{asks.length || note ? " · Draft" : ""}</summary>
           <div className="chips">
             {CHANGE_TAPS.map(c => <button key={c.id} className={asks.includes(c.id) ? "chip on" : "chip"} aria-pressed={asks.includes(c.id)}
@@ -266,7 +273,7 @@ function ProjectDetail({ video: initial, onBack }: { video: Video; onBack: () =>
         {uploadId ? <details className="more"><summary>Cinematic effects · Paid</summary><CinematicEffects uploadId={uploadId} /></details> : null}
       <VideoSettings video={video} onSaved={setVideo} onDeleted={setGone} />
 
-      <details className="more">
+      <details className="more" id="more">
         <summary>Compare, notes and transcript</summary>
         <Compare renders={renders || []} />
         {ready && r ? <CutNotes player={player} cutId={r.id} name={t?.name || "This cut"} /> : null}
@@ -277,6 +284,25 @@ function ProjectDetail({ video: initial, onBack }: { video: Video; onBack: () =>
       </details>
     </section>
   );
+}
+
+/** Scroll to a section of the video page; opens it if it's a closed drop-down. */
+function jumpTo(id: string) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  if (el instanceof HTMLDetailsElement) el.open = true;
+  el.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
+}
+
+/** One home per video (12 features #1): the next thing to do, from the same real fields as the status. */
+function NextStep({ text, target }: { text: string; target: string }) {
+  if (!text) return null;
+  const quiet = text.startsWith("Nothing to do");
+  return <div className={quiet ? "next-step quiet" : "next-step"}>
+    <span className="eyebrow">Next step</span>
+    <p>{text}</p>
+    {!quiet && target ? <button className="btn primary" onClick={() => jumpTo(target)}>Go</button> : null}
+  </div>;
 }
 
 function Details({ t }: { t: Treatment }) {
