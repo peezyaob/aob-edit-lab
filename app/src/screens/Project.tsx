@@ -81,7 +81,24 @@ function ProjectDetail({ video: initial, onBack }: { video: Video; onBack: () =>
   const variants = (video.variants || []).filter(x => x && x.pickUrl?.startsWith("https://"));
   const canPost = video.stage === "variants" && video.source !== "personal" && !video.pickedVariant && variants.length > 0;
 
-  function selectTab(i: number) { setTab(i); setAsks([]); setNote(""); setSay(""); setLiked({}); }
+  const drafts = useRef(new Map<number, { asks: string[]; note: string; liked: Record<string, boolean> }>());
+  const touch = useRef<{ x: number; y: number } | null>(null);
+  const [expanded, setExpanded] = useState(false);
+  const focusButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!expanded) return;
+    const escape = (e: KeyboardEvent) => { if (e.key === "Escape") setExpanded(false); };
+    window.addEventListener("keydown", escape);
+    focusButton.current?.focus({ preventScroll: true });
+    return () => window.removeEventListener("keydown", escape);
+  }, [expanded]);
+  function selectTab(i: number) {
+    if (working || i === tab || !versions[i]) return;
+    drafts.current.set(tab, { asks, note, liked });
+    player.current?.pause();
+    const saved = drafts.current.get(i);
+    setTab(i); setAsks(saved?.asks || []); setNote(saved?.note || ""); setSay(""); setLiked(saved?.liked || {});
+  }
   function toggleAsk(id: string) {
     const tap = CHANGE_TAPS.find(x => x.id === id);
     setAsks(list => list.includes(id) ? list.filter(x => x !== id) : [...list.filter(x => x !== tap?.not), id]);
@@ -169,23 +186,40 @@ function ProjectDetail({ video: initial, onBack }: { video: Video; onBack: () =>
       </div>}
 
       {!versions.length ? <p className="meta">{video.upload?.done ? "The AI Director hasn't planned this video yet." : "Upload the footage and the AI Director edits it for you."}</p> : <>
-        <div className="stage-player" aria-live="polite">
+        <div className={expanded ? "screening expanded" : "screening"}>
+        <div className="stage-player" aria-live="polite"
+          onTouchStart={e => {
+            const a = e.touches[0], box = e.currentTarget.getBoundingClientRect();
+            touch.current = e.touches.length === 1 && a.clientY < box.bottom - 66 && a.clientX > 24 && a.clientX < innerWidth - 24
+              ? { x: a.clientX, y: a.clientY } : null;
+          }}
+          onTouchCancel={() => { touch.current = null; }}
+          onTouchEnd={e => {
+            const start = touch.current; touch.current = null;
+            if (!start || e.touches.length) return;
+            const a = e.changedTouches[0], dx = a.clientX - start.x;
+            if (Math.abs(dx) > Math.max(55, Math.abs(a.clientY - start.y) * 2)) selectTab(tab + (dx < 0 ? 1 : -1));
+          }}>
           {ready ? <video key={r!.output_url!} ref={player} src={r!.output_url!} controls playsInline preload="metadata" /> :
             <p className="meta">{rErr ? "Can't reach the renders right now." : renders === null ? "Checking the renders…" :
               r?.status === "failed" ? "This version didn't render: " + (r.error || "unknown error") :
               busy(r) ? renderLine(r) + "…" : "Not rendered yet."}</p>}
         </div>
 
+        <button ref={focusButton} className="focus-toggle" aria-pressed={expanded} onClick={() => setExpanded(x => !x)}>
+          {expanded ? "Exit full screen" : "Full screen"}
+        </button>
         <div className="cuts" role="tablist" aria-label="Versions">
           {versions.map((v, i) => {
             const row = (renders || []).find(x => x.version_index === i);
             const sub = i === chosen ? (picked ? "Your pick" : "AI pick") : busy(row) ? "Rendering" : row?.status === "failed" ? "Failed" : "";
-            return <button key={i} role="tab" aria-selected={tab === i} className={tab === i ? "cut on" : "cut"} onClick={() => selectTab(i)}>
+            return <button key={i} role="tab" disabled={!!working} aria-selected={tab === i} className={tab === i ? "cut on" : "cut"} onClick={() => selectTab(i)}>
               <span>{SHORT[v.name || ""] || v.name || `Version ${i + 1}`}</span>{sub ? <small>{sub}</small> : null}
             </button>;
           })}
         </div>
 
+        </div>
         {ready ? <div className="ed-tools two">
           <button className="btn ghost" onClick={() => { player.current?.pause(); setEditing("timeline"); }}>Edit timeline</button>
           {video.source !== "personal" ? <button className="btn ghost" onClick={() => { player.current?.pause(); setEditing("post"); }}>Prepare to post</button> : null}
@@ -206,8 +240,8 @@ function ProjectDetail({ video: initial, onBack }: { video: Video; onBack: () =>
 
         {say ? <p className="say" role="status">{say}</p> : null}
 
-        <div className="change">
-          <h3>Change something</h3>
+        <details className="change">
+          <summary>Request changes{asks.length || note ? " · Draft" : ""}</summary>
           <div className="chips">
             {CHANGE_TAPS.map(c => <button key={c.id} className={asks.includes(c.id) ? "chip on" : "chip"} aria-pressed={asks.includes(c.id)}
               onClick={() => toggleAsk(c.id)}>{c.label}</button>)}
@@ -217,7 +251,7 @@ function ProjectDetail({ video: initial, onBack }: { video: Video; onBack: () =>
             onChange={e => setNote(e.target.value)} />
           <button className="btn ghost wide" disabled={!!working || busy(r) || !ready} onClick={redo}>
             {working === "revise" ? "Revising…" : busy(r) ? "Rendering — change it when it's done" : "Redo this version"}</button>
-        </div>
+        </details>
 
         {ready ? <div className="liked">
           <span className="meta">Liked:</span>
@@ -226,17 +260,17 @@ function ProjectDetail({ video: initial, onBack }: { video: Video; onBack: () =>
         </div> : null}
       </>}
 
+        <AssessmentPanel assessment={assessment && Object.keys(assessment).length ? assessment : plan?.assessment} />
+        {t ? <Details t={t} /> : null}
+        {uploadId ? <details className="more"><summary>Cinematic effects · Paid</summary><CinematicEffects uploadId={uploadId} /></details> : null}
       <VideoSettings video={video} onSaved={setVideo} onDeleted={setGone} />
 
       <details className="more">
-        <summary>More</summary>
+        <summary>Compare, notes and transcript</summary>
         <Compare renders={renders || []} />
         {ready && r ? <CutNotes player={player} cutId={r.id} name={t?.name || "This cut"} /> : null}
-        <AssessmentPanel assessment={assessment && Object.keys(assessment).length ? assessment : plan?.assessment} />
         <TranscriptReview video={video} latest={transcript} />
         <ProjectDebrief video={video} />
-        {t ? <Details t={t} /> : null}
-        {uploadId ? <CinematicEffects uploadId={uploadId} /> : null}
         {uploadId && plan ? <OpenInResolve uploadId={uploadId} /> : null}
         {uploadId && plan ? <button className="link" onClick={() => setRefresh(n => n + 1)}>Check the renders again</button> : null}
       </details>
