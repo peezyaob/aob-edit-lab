@@ -111,3 +111,16 @@ input{min-height:48px;border-radius:12px;border:1px solid #3a3a3a;background:var
 .song{display:flex;flex-direction:column;gap:12px}
 .upload .say{margin-top:12px}
 .upload .field .meta{font-weight:400}
+/* Inbox in the Studio (owner, 2026-12-21) */
+.tabs{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:8px 0 4px}
+.tab{min-height:44px;border-radius:12px;border:1px solid #3a3a3a;background:transparent;color:var(--cream);font:600 .95rem var(--body);cursor:pointer}
+.tab.on{background:var(--gold);border-color:var(--gold);color:var(--black)}
+.tab:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+.msg{display:grid;gap:6px;background:var(--char);border:1px solid #2c2c2c;border-radius:14px;padding:12px 14px;overflow-wrap:anywhere}
+.msg.unread{border-color:var(--gold-d)}
+.msg p,.msg ul{margin:0} .msg ul{padding-left:18px;display:grid;gap:4px}
+.msg-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:6px}
+.msg-actions .btn{padding:0 16px;display:inline-flex;align-items:center;text-decoration:none}
+.msg-form{display:grid;gap:10px;margin-top:4px}
+.msg-form textarea{width:100%;min-height:64px;border-radius:12px;border:1px solid #3a3a3a;background:#111;color:var(--cream);font:16px var(--body);padding:10px 12px}
+.inbox h2{display:flex;align-items:center;gap:8px}

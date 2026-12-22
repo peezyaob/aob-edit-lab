@@ -100,6 +100,9 @@ Peezy asked for a simpler Studio: upload, let the AI edit, then revise easily. B
 - "Liked" taps send `liked_style` feedback through the existing `feedback` action.
 - The second look runs once per video; a re-render reuses the saved plan so a revision is not undone.
 
+## Approved Inbox in the Studio (2026-12-21)
+Peezy asked to keep moving the old Lab into the Studio; Inbox is the next screen. `app/src/screens/Inbox.tsx` and `app/src/lib/inbox.ts` port the classic Inbox (index.html `inboxBox` / `msgEl`) with the same collection (`inbox`), fields and writes: `read: true`, `answers` (keyed "0", "1", ...) with `answeredAt` and `read: true`, and delete with a 30-second Undo that puts the whole message back. Same limits: 20 messages shown, 14 lines, 6 https links, 6 questions. The classic Inbox stays as it is.
+
 ## Approved resumable uploads (2026-12-21)
 Peezy approved changing the upload code so an interrupted upload picks up where it stopped. The RPCs, storage paths, upload settings and saved fields are unchanged.
 - Both pages send files through `sendAll` / `tusPut` (`index.html` and `app/src/lib/upload.ts`; keep the two in step). `window.labUpload` and `window.labUploadClips` keep their names, inputs and results.
