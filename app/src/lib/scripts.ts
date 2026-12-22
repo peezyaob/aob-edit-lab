@@ -119,3 +119,28 @@ export function editPatch(s: Script, hookIn: string, bodyIn: string): Record<str
   if (hs.length) patch.hooks = hs.map((x, i) => i === cur ? { ...x, text: hook } : { ...x });
   return patch;
 }
+
+/** Classic setupOf: where he films it ("Desk", "Car"...), from `setup` or "<WORD> SETUP" at the start of `filming`. */
+export function setupOf(s: Script) {
+  if (s.setup) return String(s.setup);
+  const m = /^\s*([A-Za-z][A-Za-z ]{1,18}?)\s+SETUP/i.exec(String(s.filming || ""));
+  if (!m) return "Any spot";
+  const w = m[1].trim().toLowerCase();
+  return w.charAt(0).toUpperCase() + w.slice(1);
+}
+
+/** Classic scriptFormats: the script as a post caption and a carousel outline (one pair per hook when filming all). */
+export function scriptFormats(s: Script): [string, string][] {
+  const hooks = hookList(s), selected = hooks[Number(s.hookPick || 0)];
+  const openings = s.hookPick === "all" && hooks.length ? hooks.map(h => String(h.text)) : [selected ? String(selected.text) : String(s.hook || "")];
+  const body = (Array.isArray(s.body) ? s.body : []).filter((l): l is string => typeof l === "string" && !!l.trim());
+  const out: [string, string][] = [];
+  openings.forEach((opening, i) => {
+    const lines = [opening, ...body, String(s.cta || "")].filter(Boolean);
+    if (!lines.length) return;
+    const suffix = openings.length > 1 ? " · hook " + (i + 1) : "";
+    out.push(["Post caption" + suffix, lines.join("\n\n")]);
+    out.push(["Carousel outline" + suffix, lines.map((l, j) => "Slide " + (j + 1) + "\n" + l).join("\n\n")]);
+  });
+  return out;
+}
