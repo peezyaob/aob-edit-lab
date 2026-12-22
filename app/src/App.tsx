@@ -64,27 +64,27 @@ function AccountWorkspace() {
   const [unread, setUnread] = useState(0);
   const onUnread = useCallback((n: number) => setUnread(n), []);
   useEffect(() => { loadInbox().then(m => setUnread(m.filter(x => !x.read).length), () => {}); }, []);
+  useEffect(() => { window.scrollTo(0, 0); }, [tab]);
   const home = !uploading && !open && !results;
   const [focus, setFocus] = useState<{ id: string; filmed: boolean; n: number } | null>(null);
   return (
     <main className="shell">
       <header className="top">
-        <h1>Studio</h1>
-        <span className="pill">AOB Edit Lab</span>
+        <h1>AOB Edit Lab</h1>
+        {home ? <button className="btn ghost team-link" aria-pressed={tab === "studio"} onClick={() => setTab("studio")}>Team</button> : null}
       </header>
       <Offline />
       {home ? <LabSearch onVideo={v => { setTab("videos"); setOpen(v); }} onScript={(id, filmed) => { setTab("scripts"); setFocus(f => ({ id, filmed, n: (f?.n || 0) + 1 })); }}
         onCarousels={() => setTab("plan")} /> : null}
-      {home ? <nav className="tabs" aria-label="Sections">
-        <button className={"tab" + (tab === "today" ? " on" : "")} aria-current={tab === "today" ? "page" : undefined} onClick={() => setTab("today")}>Today</button>
-        <button className={"tab" + (tab === "videos" ? " on" : "")} aria-current={tab === "videos" ? "page" : undefined} onClick={() => setTab("videos")}>Videos</button>
-        <button className={"tab" + (tab === "scripts" ? " on" : "")} aria-current={tab === "scripts" ? "page" : undefined} onClick={() => setTab("scripts")}>Scripts</button>
-        <button className={"tab" + (tab === "plan" ? " on" : "")} aria-current={tab === "plan" ? "page" : undefined} onClick={() => setTab("plan")}>Plan</button>
-        <button className={"tab" + (tab === "inbox" ? " on" : "")} aria-current={tab === "inbox" ? "page" : undefined} onClick={() => setTab("inbox")}>
-          Inbox{unread ? ` (${unread} new)` : ""}</button>
-        <button className={"tab" + (tab === "studio" ? " on" : "")} aria-current={tab === "studio" ? "page" : undefined} onClick={() => setTab("studio")}>Team</button>
+      {home ? <nav className="tabs dock" aria-label="Sections">
+        <button className={"tab" + (tab === "today" ? " on" : "")} aria-current={tab === "today" ? "page" : undefined} onClick={() => setTab("today")}><svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round"><path d="M3 10L12 3L21 10V21H15V14H9V21H3Z" /></svg>Today</button>
+        <button className={"tab" + (tab === "videos" ? " on" : "")} aria-current={tab === "videos" ? "page" : undefined} onClick={() => setTab("videos")}><svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round"><path d="M3 5H16V19H3ZM16 10L22 6V18L16 14" /></svg>Videos</button>
+        <button className={"tab" + (tab === "scripts" ? " on" : "")} aria-current={tab === "scripts" ? "page" : undefined} onClick={() => setTab("scripts")}><svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round"><path d="M5 2H19V22H5ZM9 8H15M9 12H15M9 16H13" /></svg>Scripts</button>
+        <button className={"tab" + (tab === "plan" ? " on" : "")} aria-current={tab === "plan" ? "page" : undefined} onClick={() => setTab("plan")}><svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round"><path d="M3 5H21V21H3ZM3 10H21M8 3V7M16 3V7" /></svg>Plan</button>
+        <button className={"tab" + (tab === "inbox" ? " on" : "")} aria-current={tab === "inbox" ? "page" : undefined} onClick={() => setTab("inbox")}><svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round"><path d="M3 14L6 4H18L21 14V20H3ZM3 14H9L10 16H14L15 14H21" /></svg>
+          Inbox{unread ? <small aria-label={unread + " unread"}>{unread > 99 ? "99+" : unread}</small> : null}</button>
       </nav> : null}
-      {home && tab === "today" ? <Today go={(t, v) => { setTab(t); if (v) setOpen(v); }} /> : home && tab === "scripts" ? <><Scripts focus={focus} /><Ideas /></> : home && tab === "studio" ? <YourStudio /> : home && tab === "plan" ? <Plan /> : home && tab === "inbox" ? <><Inbox onUnread={onUnread} /><TellTeam /></>
+      {home && tab === "today" ? <Today onFlag={id => { setTab("scripts"); setFocus(f => ({ id, filmed: false, n: (f?.n || 0) + 1 })); }} go={(t, v) => { setTab(t); if (v) setOpen(v); }} /> : home && tab === "scripts" ? <><Scripts focus={focus} /><Ideas /></> : home && tab === "studio" ? <YourStudio /> : home && tab === "plan" ? <Plan /> : home && tab === "inbox" ? <><Inbox onUnread={onUnread} /><TellTeam /></>
         : results && !open ? <Results videos={results} onOpen={setOpen} onBack={() => setResults(null)} />
         : uploading ? <Upload onBack={() => setUploading(false)} onDone={id => void openById(id)} />
         : open ? <Project video={open} onBack={() => setOpen(null)} />
