@@ -1,6 +1,7 @@
 import { ago as agoRaw } from "./inbox";
 import type { Script } from "./scripts";
 import { KIND, PILLARS, scriptText } from "./scripts";
+import { BASE_LAYOUTS } from "./catalog.ts";
 
 // "Everything about this video" for one script: a port of the classic records() / recOf("s") / recordBox.
 // Reads only. Rows with an empty value are left out, the same as the classic kv().
@@ -9,7 +10,6 @@ export type RecData = { videos: AnyDoc[]; cars: AnyDoc[]; ideas: AnyDoc[]; cal: 
 export type RecGroup = { title: string; rows: [string, string][]; script?: string[]; note?: string };
 
 const TZ = "America/Los_Angeles";
-const BASE_LAYOUTS: [string, string][] = [["full", "Full frame"], ["split", "Split explainer"], ["raw", "Raw style"]];
 const JOBS: Record<string, string> = { reach: "Reach new people", trust: "Build trust", lead: "Get leads with a comment keyword", offer: "Sell Standard Access" };
 const norm = (s: unknown) => String(s || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 const okId = (x: unknown) => typeof x === "string" && /^[A-Za-z0-9_-]{6,200}$/.test(x);
