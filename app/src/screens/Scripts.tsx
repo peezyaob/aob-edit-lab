@@ -226,7 +226,7 @@ function EditScript({ s, onSet, onDone }: { s: Script; onSet: OnSet; onDone: () 
     <label className="field"><span className="meta">Your hook</span>
       <textarea maxLength={300} rows={2} value={hook} onChange={e => setHook(e.target.value)} /></label>
     <label className="field"><span className="meta">What you say. Leave a blank line between parts.</span>
-      <textarea maxLength={4000} rows={10} value={body} onChange={e => setBody(e.target.value)} /></label>
+      <textarea className="edit-body" maxLength={4000} rows={6} value={body} onChange={e => setBody(e.target.value)} /></label>
     {msg ? <p className="warn" role="alert">{msg}</p> : null}
     <div className="msg-actions">
       <button className="btn" type="submit" disabled={busy}>Save my edit</button>

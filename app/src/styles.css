@@ -190,6 +190,7 @@ input{min-height:48px;border-radius:12px;border:1px solid var(--line);background
 .later{margin-top:18px}
 .filmhook{grid-template-columns:repeat(2,minmax(0,1fr))}
 .filmhook .cut{font-size:.95rem}
+.script-body textarea.edit-body{min-height:0;max-height:40vh;resize:vertical;overflow-y:auto}
 .sug{display:grid;gap:4px;padding:10px 12px;border-radius:12px;border:1px solid var(--line);background:var(--note)}
 .sug.ok{border-color:var(--gold)}
 .script-body input[type=date]{max-width:100%;width:100%}
