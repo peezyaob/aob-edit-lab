@@ -11,7 +11,7 @@ import { tool } from "../lib/registry";
 
 type Result = ReturnType<typeof setFx>;
 type Edit = { live: (r: Result) => void; begin: () => void; end: () => void; apply: (r: Result, say?: string) => void };
-const TABS = ["Frame", "Motion", "Captions", "Layers", "Audio", "Color"] as const;
+const TABS = ["Frame", "Motion", "Captions", "Layers", "Audio", "Color", "Transitions"] as const;
 type Tab = typeof TABS[number];
 
 function Slider(p: { label: string; min: number; max: number; step: number; value: number; fmt?: (v: number) => string;
@@ -53,7 +53,7 @@ export function ControlSheet(p: { doc: EditDoc; sel?: Clip; peaks: number[] | nu
     const patch: Record<Tab, Partial<ClipFx>> = {
       Frame: { fit: undefined, focalX: undefined, focalY: undefined }, Motion: { keys: undefined, ease: undefined },
       Audio: { gain: undefined, mute: undefined, fadeIn: undefined, fadeOut: undefined }, Color: { look: undefined, amount: undefined },
-      Captions: {}, Layers: {},
+      Captions: {}, Layers: {}, Transitions: {},
     };
     e.apply(fxSet(patch[tab]), `${tab} reset${all ? " on every clip" : " on this clip"}.`);
   };
@@ -71,12 +71,12 @@ export function ControlSheet(p: { doc: EditDoc; sel?: Clip; peaks: number[] | nu
         <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? "on" : ""} onClick={() => setTab(t)}>{t}</button>)}</div>
       <button className="ed-icon" aria-label="Close controls" onClick={p.onClose}>✕</button>
     </div>
-    {tab !== "Captions" && tab !== "Layers" ? <div className="scope">
+    {tab !== "Captions" && tab !== "Layers" && tab !== "Transitions" ? <div className="scope">
       <Seg label="Apply to" value={all ? "all" : "one"} onPick={v => setAll(v === "all")}
         options={[{ v: "one", label: "This clip", off: sel ? undefined : "Tap a clip on the timeline first" }, { v: "all", label: "All clips" }]} />
       <button className="chip" onClick={resetTab} disabled={none}>Reset</button>
     </div> : null}
-    {none && tab !== "Captions" && tab !== "Layers" ? <p className="meta">Tap a clip on the timeline, or choose All clips.</p> : null}
+    {none && tab !== "Captions" && tab !== "Layers" && tab !== "Transitions" ? <p className="meta">Tap a clip on the timeline, or choose All clips.</p> : null}
 
     {tab === "Frame" ? <div className="ctl">
       <Seg label="Frame" value={fx.fit || "fill"} onPick={v => e.apply(fxSet({ fit: v }))}
@@ -142,12 +142,17 @@ export function ControlSheet(p: { doc: EditDoc; sel?: Clip; peaks: number[] | nu
         options={[{ v: "on", label: "Sound on" }, { v: "off", label: "Mute" }]} />
       <Slider label="Fade in" min={0} max={3} step={0.1} value={sec(fx.fadeIn || 0)} fmt={v => v.toFixed(1) + " s"} e={e} disabled={none} onLive={v => e.live(fxSet({ fadeIn: Math.round(v * TB) }))} />
       <Slider label="Fade out" min={0} max={3} step={0.1} value={sec(fx.fadeOut || 0)} fmt={v => v.toFixed(1) + " s"} e={e} disabled={none} onLive={v => e.live(fxSet({ fadeOut: Math.round(v * TB) }))} />
-      <h4>Into this clip</h4>
+      <p className="meta">Previews at up to 100%; the export uses the full volume. {p.peaks ? "" : "The sound wave is still loading."}</p>
+      <Off why="Music mix and speech ducking aren't available: this draft is one finished render with the sound already mixed." />
+    </div> : null}
+
+    {tab === "Transitions" ? <div className="ctl">
+      {!sel || clipStart(doc, sel.id) === 0 ? <p className="meta">Split the timeline and select a clip after the first to add a transition.</p> : <>
+      <h4>Into the selected clip</h4>
       <Seg label="Transition" value={sel?.into || "cut"} onPick={v => sel && e.apply(setFx(doc, [sel.id], sel.fx ? {} : null, { into: v as "cut" | "dip" }))}
         options={[{ v: "cut", label: "Cut" }, { v: "dip", label: "Dip to black", off: !sel || clipStart(doc, sel.id) === 0 ? "Pick a clip after the first one" : undefined },
           { v: "dissolve" as "cut", label: "Dissolve", off: "Needs extra footage around each cut (handles). This render has none." }]} />
-      <p className="meta">Previews at up to 100%; the export uses the full volume. {p.peaks ? "" : "The sound wave is still loading."}</p>
-      <Off why="Music mix and speech ducking aren't available: this draft is one finished render with the sound already mixed." />
+      </>}
     </div> : null}
 
     {tab === "Color" ? <div className="ctl">
