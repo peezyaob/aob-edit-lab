@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import { closerLines, editPatch, editStart, FILMHOOKS, FILMHOW, hookList, KIND, loadScripts, okDate, patchScript, PILLARS, restoreScript, scriptText, snapPrev, trashScript, type Script } from "../lib/scripts";
+import { loadVideos, type Video } from "../lib/labDocs";
+import { loadCollection, type Doc } from "../lib/studioDocs";
+import { Teleprompter } from "./Teleprompter";
+import { closerLines, editPatch, editStart, FILMHOOKS, FILMHOW, hookList, KIND, loadScripts, okDate, patchScript, PILLARS, restoreScript, scriptFormats, scriptText, setupOf, snapPrev, trashScript, type Script } from "../lib/scripts";
 
 type Undo = { id: string; label: string; prev?: Record<string, unknown>; whole?: Record<string, unknown> };
 const FAIL = "That change did not save. Check your connection and try again.";
@@ -10,12 +13,22 @@ export function Scripts() {
   const [list, setList] = useState<Script[] | null>(null);
   const [err, setErr] = useState("");
   const [open, setOpen] = useState<string | null>(null);
-  const [showFilmed, setShowFilmed] = useState(false);
+  const [mode, setMode] = useState<"film" | "lib">("film");
+  const [q, setQ] = useState("");
+  const [made, setMade] = useState<{ videos: Video[]; cars: Doc[] } | null>(null);
+  const [tp, setTp] = useState<Script[] | null>(null);
   const [say, setSay] = useState("");
   const [undo, setUndo] = useState<Undo | null>(null);
   const timer = useRef<number>();
   const reload = () => loadScripts().then(setList, e => setErr(String(e?.message || e)));
   useEffect(() => { void reload(); return () => window.clearTimeout(timer.current); }, []);
+  useEffect(() => {
+    if (mode !== "lib" || made) return;
+    let live = true;
+    Promise.all([loadVideos().catch(() => [] as Video[]), loadCollection("carousels").catch(() => [] as Doc[])])
+      .then(([videos, cars]) => { if (live) setMade({ videos, cars }); });
+    return () => { live = false; };
+  }, [mode, made]);
 
   function offerUndo(u: Undo) {
     setUndo(u); window.clearTimeout(timer.current);
@@ -52,27 +65,30 @@ export function Scripts() {
   const todo = live.filter(x => x.status !== "filmed").sort(newest);
   const filmed = live.filter(x => x.status === "filmed").sort(newest);
   const card = (s: Script) => <li key={s.id}><ScriptCard s={s} open={open === s.id} onToggle={() => setOpen(o => o === s.id ? null : s.id)}
-    onSet={(p, label) => set(s, p, label)} onTrash={() => trash(s)} /></li>;
+    onSet={(p, label, fail) => set(s, p, label, fail)} onTrash={() => trash(s)} onTp={() => setTp([s])} /></li>;
   return (
     <section className="scripts">
-      <h2>To film <span className="count">{todo.length}</span></h2>
-      <p className="meta">Don's scripts, newest first. Tap one to read it.</p>
+      {tp ? <Teleprompter list={tp} onClose={() => setTp(null)} /> : null}
+      <div className="hookpick modes" role="group" aria-label="Which scripts">
+        <button className="cut" aria-pressed={mode === "film"} onClick={() => setMode("film")}>To film <b>{todo.length}</b></button>
+        <button className="cut" aria-pressed={mode === "lib"} onClick={() => setMode("lib")}>Search</button>
+      </div>
       {say ? <p className="say" role="status">{say}</p> : null}
       {undo ? <p className="say" role="status">{undo.label} <button className="link" onClick={putBack}>Undo</button></p> : null}
-      {todo.length ? <ul className="list">{todo.map(card)}</ul> : <p className="meta">Nothing waiting to film. Don's next five arrive tonight.</p>}
-      {filmed.length ? <div className="group">
-        <h2>Filmed <span className="count">{filmed.length}</span></h2>
-        {showFilmed ? <ul className="list">{filmed.map(card)}</ul>
-          : <button className="link" onClick={() => setShowFilmed(true)}>Show {filmed.length} filmed scripts</button>}
-      </div> : null}
-      <p className="meta later">Regenerate, the teleprompter and recording are still in the current Lab for now.</p>
+      {mode === "film" ? <>
+        <FilmDay todo={todo} onPick={l => setTp(l)} />
+        <h2>To film <span className="count">{todo.length}</span></h2>
+        <p className="meta">Don's scripts, newest first. Tap one to read it.</p>
+        {todo.length ? <ul className="list">{todo.map(card)}</ul> : <p className="meta">Nothing waiting to film. Don's next five arrive tonight.</p>}
+      </> : <Library q={q} setQ={setQ} filmed={filmed} made={made} card={card} />}
+      <p className="meta later">Regenerate is still in the current Lab for now.</p>
     </section>
   );
 }
 
-function ScriptCard({ s, open, onToggle, onSet, onTrash }: {
+function ScriptCard({ s, open, onToggle, onSet, onTrash, onTp }: {
   s: Script; open: boolean; onToggle: () => void;
-  onSet: OnSet; onTrash: () => Promise<void>;
+  onSet: OnSet; onTrash: () => Promise<void>; onTp: () => void;
 }) {
   const filmed = s.status === "filmed";
   const [editing, setEditing] = useState(false);
@@ -111,11 +127,13 @@ function ScriptCard({ s, open, onToggle, onSet, onTrash }: {
         {s.cover ? <Field label="Cover headline"><p>{String(s.cover)}</p></Field> : null}
         <Personal s={s} onSet={onSet} />
         {s.angle ? <Field label="Why this angle"><p>{String(s.angle)}</p></Field> : null}
+        <Repurpose s={s} />
         <div className="msg-actions">
           {filmed ? null : s.approved
             ? <button className="btn ghost" onClick={() => void onSet({ approved: false }, "Saved.")}>Approved. Undo</button>
             : <button className="btn" onClick={() => void onSet({ approved: true, approvedAt: new Date().toISOString() }, "Saved.")}>Approve</button>}
           {filmed ? null : <button className="btn ghost" aria-expanded={editing} onClick={() => setEditing(e => !e)}>{editing ? "Close edit" : "Edit"}</button>}
+          <button className={"btn" + (s.approved || filmed ? "" : " ghost")} onClick={onTp}>Open teleprompter</button>
           {filmed ? <button className="btn ghost" onClick={() => void onSet({ status: "new" }, "Saved.")}>Not filmed yet</button>
             : <button className="btn ghost" onClick={() => void onSet({ status: "filmed" }, "Marked as filmed.")}>I filmed this</button>}
           {filmed ? null : <button className="btn ghost" onClick={() => void onSet({ status: "skipped" }, "Script skipped.")}>Skip</button>}
@@ -258,5 +276,63 @@ function Personal({ s, onSet }: { s: Script; onSet: OnSet }) {
           onChange={e => { const t = e.target.value; setSaved(false); setVals(v => v.map((x, j) => j === i ? t : x)); }} /></label>)}
       <button className="btn ghost" type="submit" disabled={busy}>{saved ? "Saved. Don uses these on his next run" : "Save my answers"}</button>
     </form>
+  </details>;
+}
+
+/** Classic filmDay: group what's left to film by setup; one tap runs them all in the teleprompter. */
+function FilmDay({ todo, onPick }: { todo: Script[]; onPick: (l: Script[]) => void }) {
+  if (!todo.length) return null;
+  const g: Record<string, Script[]> = {};
+  todo.forEach(x => { (g[setupOf(x)] ||= []).push(x); });
+  const keys = Object.keys(g).sort((a, b) => g[b].length - g[a].length);
+  return <div className="msg filmday">
+    <h2>Film day</h2>
+    <p>Pick a setup and the teleprompter runs every script for that spot back to back. It stops between scripts and counts you in.</p>
+    <div className="hookpick filmhook">{keys.map(k => <button key={k} className="cut" onClick={() => onPick(g[k])}>{k} · {g[k].length}</button>)}</div>
+  </div>;
+}
+
+/** Classic library ("Search"): filmed scripts, posted videos and carousels grouped by topic. Reads only. */
+function Library({ q, setQ, filmed, made, card }: {
+  q: string; setQ: (v: string) => void; filmed: Script[]; made: { videos: Video[]; cars: Doc[] } | null; card: (s: Script) => React.ReactNode;
+}) {
+  const needle = q.trim().toLowerCase(), g: Record<string, React.ReactNode[]> = {};
+  const put = (topic: unknown, node: React.ReactNode, hay: unknown[]) => {
+    if (needle && hay.map(x => String(x ?? "")).join(" ").toLowerCase().indexOf(needle) < 0) return;
+    (g[String(topic || "No topic yet")] ||= []).push(node);
+  };
+  filmed.forEach(x => put(x.topic, card(x), [x.title, x.topic, x.hook, (Array.isArray(x.body) ? x.body : []).join(" ")]));
+  (made?.videos || []).filter(v => v.stage === "posted" || v.stage === "variants").forEach(v => {
+    const topic = (v as Video & { topic?: string }).topic;
+    put(topic, <li key={"v" + v.id} className="slot"><span className="tag idle">{v.stage === "posted" ? "Posted video" : "Video"}</span><span>{String(v.title || "")}</span>
+      {v.debrief && v.debrief.views != null ? <span className="meta">{Number(v.debrief.views).toLocaleString()} views</span> : null}</li>, [v.title, topic]);
+  });
+  (made?.cars || []).forEach(c => put(c.topic, <li key={"c" + c.id} className="slot"><span className="tag idle">Carousel</span><span>{String(c.title || "")}</span></li>, [c.title, c.topic, c.from]));
+  const keys = Object.keys(g).sort();
+  return <>
+    <label className="field libq">Search what you've made
+      <input value={q} maxLength={60} placeholder="collections, car, medical" autoComplete="off" onChange={e => setQ(e.target.value)} /></label>
+    {!made ? <p className="meta">Loading your videos and carousels…</p> : null}
+    {keys.length ? keys.map(k => <div key={k} className="group"><h2>{k} <span className="count">{g[k].length}</span></h2><ul className="list">{g[k]}</ul></div>)
+      : made ? <p className="meta">{needle ? "Nothing matches that." : "Nothing filmed yet. Once the Editor matches a clip to its script, it moves here under its topic."}</p> : null}
+  </>;
+}
+
+/** Classic repurposeSection: copy the script as a caption or a carousel outline. Reads only. */
+function Repurpose({ s }: { s: Script }) {
+  const formats = scriptFormats(s);
+  const [i, setI] = useState(0), [msg, setMsg] = useState("");
+  if (!formats.length) return null;
+  const cur = formats[Math.min(i, formats.length - 1)];
+  async function copy() {
+    try { await navigator.clipboard.writeText(cur[1]); setMsg("Copied."); } catch { setMsg("Copy did not work here. Press and hold the text to copy it."); }
+  }
+  return <details className="opt">
+    <summary>Repurpose this script</summary>
+    <select aria-label="Content format" value={String(i)} onChange={e => { setI(Number(e.target.value)); setMsg(""); }}>
+      {formats.map((f, j) => <option key={j} value={String(j)}>{f[0]}</option>)}</select>
+    <textarea className="edit-body" readOnly rows={6} aria-label="Formatted script" value={cur[1]} />
+    <div className="msg-actions"><button className="btn ghost" onClick={() => void copy()}>Copy {cur[0].toLowerCase()}</button></div>
+    {msg ? <p className="meta" role="status">{msg}</p> : null}
   </details>;
 }
