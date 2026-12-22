@@ -6,6 +6,7 @@ import { Projects, type LibraryFilter } from "./screens/Projects";
 import { Project } from "./screens/Project";
 import { Upload } from "./screens/Upload";
 import { Inbox } from "./screens/Inbox";
+import { TellTeam } from "./screens/TellTeam";
 import { loadInbox } from "./lib/inbox";
 import { loadVideos, type Video } from "./lib/labDocs";
 
@@ -50,7 +51,7 @@ function AccountWorkspace() {
         <button className={"tab" + (tab === "inbox" ? " on" : "")} aria-current={tab === "inbox" ? "page" : undefined} onClick={() => setTab("inbox")}>
           Inbox{unread ? ` (${unread} new)` : ""}</button>
       </nav> : null}
-      {home && tab === "inbox" ? <Inbox onUnread={onUnread} /> : uploading ? <Upload onBack={() => setUploading(false)} onDone={id => void openById(id)} />
+      {home && tab === "inbox" ? <><Inbox onUnread={onUnread} /><TellTeam /></> : uploading ? <Upload onBack={() => setUploading(false)} onDone={id => void openById(id)} />
         : open ? <Project video={open} onBack={() => setOpen(null)} />
         : <Projects onOpen={setOpen} onUpload={() => setUploading(true)} filter={filter} onFilter={setFilter} />}
       <footer className="foot"><a href="/">Back to the current Lab</a></footer>

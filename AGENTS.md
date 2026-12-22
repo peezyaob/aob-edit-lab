@@ -102,6 +102,7 @@ Peezy asked for a simpler Studio: upload, let the AI edit, then revise easily. B
 
 ## Approved Inbox in the Studio (2026-12-21)
 Peezy asked to keep moving the old Lab into the Studio; Inbox is the next screen. `app/src/screens/Inbox.tsx` and `app/src/lib/inbox.ts` port the classic Inbox (index.html `inboxBox` / `msgEl`) with the same collection (`inbox`), fields and writes: `read: true`, `answers` (keyed "0", "1", ...) with `answeredAt` and `read: true`, and delete with a 30-second Undo that puts the whole message back. Same limits: 20 messages shown, 14 lines, 6 https links, 6 questions. The classic Inbox stays as it is.
+- "Tell your team" sits under the Inbox (`app/src/screens/TellTeam.tsx`, `app/src/lib/notes.ts`), ported from the classic `tellBox`: it adds a `notes` document `{to, text, at, status: "new"}` with a random 16-character id, and lists the last 4 notes with `seenBy` and `reply` (written by the team). It never edits or deletes a note.
 
 ## Approved resumable uploads (2026-12-21)
 Peezy approved changing the upload code so an interrupted upload picks up where it stopped. The RPCs, storage paths, upload settings and saved fields are unchanged.
