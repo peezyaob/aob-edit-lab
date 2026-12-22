@@ -76,6 +76,20 @@ def assert_progress_never_blocks():
     print("PASS: render progress is reported per step and a failed update never blocks the render.")
 
 
+def assert_failure_reason():
+    killed = subprocess.CalledProcessError(-9, ["ffmpeg", "-y", "-i", "x" * 900], stderr=b"frame= 10\n")
+    note = renderer.failure_reason(killed)
+    if not note.startswith("ffmpeg was stopped by SIGKILL (usually out of memory)"):
+        raise AssertionError(f"An out-of-memory stop is not named first: {note!r}")
+    failed = subprocess.CalledProcessError(1, ["ffmpeg", "-i", "x" * 900], stderr=b"banner\nline\n[Parsed_crop_1] Invalid too big or non positive size\n")
+    note = renderer.failure_reason(failed)
+    if "status 1" not in note or "Invalid too big" not in note or "xxxx" in note or len(note) > 450:
+        raise AssertionError(f"The ffmpeg reason is missing or the command was kept: {note!r}")
+    if renderer.failure_reason(ValueError("plain")) != "plain":
+        raise AssertionError("Other errors should pass through unchanged")
+    print("PASS: a failed render records ffmpeg's own reason (exit status, signal, last error lines), not the command.")
+
+
 def run():
     expected_ai_url = "https://example.invalid/functions/v1/aob-director-render"
     if renderer.AI_DIRECTOR_API != expected_ai_url:
@@ -213,6 +227,7 @@ def run():
 
 
 if __name__ == "__main__":
+    assert_failure_reason()
     run()
     # The exact-recipe roles (clean, hype, cinematic) run in the same CI step.
     subprocess.run([sys.executable, str(ROOT / "scripts" / "test_director_recipe.py")], check=True)

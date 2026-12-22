@@ -117,6 +117,27 @@ def verify_render(path, *, expect_audio):
         raise ValueError(f"Output QC failed: {exc}") from exc
 
 
+def failure_reason(exc, limit=450):
+    """A short failure note that leads with why a command failed, not the command itself."""
+    if isinstance(exc, subprocess.CalledProcessError):
+        tool = os.path.basename(str((exc.cmd or ["command"])[0])) if isinstance(exc.cmd, (list, tuple)) else "command"
+        code = exc.returncode
+        if code is not None and code < 0:
+            name = {9: "SIGKILL (usually out of memory)", 11: "SIGSEGV (crash)", 15: "SIGTERM"}.get(-code, f"signal {-code}")
+            head = f"{tool} was stopped by {name}"
+        else:
+            head = f"{tool} exited with status {code}"
+        err = exc.stderr or b""
+        if isinstance(err, bytes):
+            err = err.decode("utf-8", "replace")
+        lines = [ln.strip() for ln in str(err).splitlines() if ln.strip()]
+        tail = " | ".join(lines[-4:])
+        return (f"{head}: {tail}" if tail else head)[:limit]
+    if isinstance(exc, subprocess.TimeoutExpired):
+        return f"{os.path.basename(str(exc.cmd[0])) if isinstance(exc.cmd, (list, tuple)) else 'command'} timed out after {int(exc.timeout)}s"[:limit]
+    return str(exc)[:limit]
+
+
 def _write_text(tempdir, name, value):
     path = os.path.join(tempdir, name)
     # drawtext reads UTF-8 text files, avoiding filter-graph injection and quote escaping.
@@ -802,7 +823,7 @@ def _render_jobs(jobs, audio_refined, analyses, joined, join_dir):
                 request({"action": "complete", "jobId": jid, "outputPath": job["output"]["path"]}, job["workerToken"])
                 print(f"Completed treatment {job.get('version_index')} for job {jid}")
         except Exception as exc:
-            message = str(exc)[:450]
+            message = failure_reason(exc)
             try:
                 request({"action": "fail", "jobId": jid, "error": message}, job["workerToken"])
             except Exception as report_exc:
