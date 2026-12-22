@@ -277,8 +277,8 @@ a.btn{display:flex;align-items:center;justify-content:center;text-decoration:non
 .tell select{min-height:48px;border-radius:12px;border:1px solid var(--line);background:var(--field);color:var(--ink);padding:0 12px;font:16px var(--body)}
 .tell .list{margin-top:14px}
 /* Your studio in the Studio (owner, 2026-12-21) */
-.tabs{grid-template-columns:repeat(4,minmax(0,1fr))}
-.tabs .tab{padding:0 4px;font-size:.88rem;line-height:1.15}
+.tabs{display:flex;overflow-x:auto;scrollbar-width:none;gap:6px}
+.tabs .tab{flex:1 0 auto;padding:0 12px;font-size:.9rem;line-height:1.15;white-space:nowrap}
 .st-tabs{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
 .st-tabs button{flex:1 1 30%;min-height:44px;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:999px;font:600 .88rem var(--body);cursor:pointer}
 .st-tabs button.on{background:var(--burg);border-color:var(--burg);color:#F3EBDD}
@@ -302,3 +302,15 @@ a.btn{display:flex;align-items:center;justify-content:center;text-decoration:non
 .gd-sec ul{padding-left:20px}
 .ai-req{border:1px solid var(--line);border-radius:12px;padding:10px 12px;display:flex;flex-direction:column;gap:6px;background:var(--card)}
 .ai-pill{display:inline-block;font-size:.75rem;font-weight:600;padding:2px 8px;border-radius:999px;border:1px solid var(--line);margin-left:6px}
+/* Plan tab (owner, 2026-12-21) */
+.plan{display:grid;gap:14px}
+.box-s{border:1px solid var(--line);border-radius:14px;padding:12px 14px;background:var(--card);display:grid;gap:6px;min-width:0}
+.box-s h2{margin:0 0 2px;font-size:1.3rem}
+.cc-w{margin:8px 0 2px;font-weight:700;color:var(--link)}
+.cc-r{display:grid;grid-template-columns:5.5em 1fr;gap:8px;padding:6px 0;border-top:1px solid var(--line)}.cc-r .t{display:grid;gap:2px;min-width:0;overflow-wrap:anywhere}
+.slot{display:flex;align-items:center;gap:8px;padding:8px 0;border-top:1px solid var(--line);min-width:0}
+.slot .t{flex:none;font-variant-numeric:tabular-nums;font-weight:600;min-width:4.2em}.slot .x{flex:1;min-width:0;overflow-wrap:anywhere}
+.slot .btn{min-height:44px;padding:0 10px;flex:none}
+.pill.done{background:#2D6A3E;border-color:#2D6A3E;color:#fff}.pill.you{background:var(--burg);border-color:var(--burg);color:#F3EBDD}
+.plan .label{font-weight:700;color:var(--link);margin:8px 0 0}
+.plan input{background:var(--field);color:var(--ink);border-color:var(--line);width:100%}
