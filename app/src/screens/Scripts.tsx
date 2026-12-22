@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { hookList, KIND, loadScripts, patchScript, PILLARS, restoreScript, scriptText, snapPrev, trashScript, type Script } from "../lib/scripts";
+import { closerLines, editPatch, editStart, FILMHOOKS, FILMHOW, hookList, KIND, loadScripts, okDate, patchScript, PILLARS, restoreScript, scriptText, snapPrev, trashScript, type Script } from "../lib/scripts";
 
 type Undo = { id: string; label: string; prev?: Record<string, unknown>; whole?: Record<string, unknown> };
 const FAIL = "That change did not save. Check your connection and try again.";
@@ -22,12 +22,13 @@ export function Scripts() {
     timer.current = window.setTimeout(() => setUndo(null), 30000);
   }
   const swap = (s: Script) => setList(l => (l || []).map(x => x.id === s.id ? s : x));
-  async function set(s: Script, p: Record<string, unknown>, label?: string) {
+  async function set(s: Script, p: Record<string, unknown>, label?: string, fail = FAIL) {
     const prev = snapPrev(s, p);
     try {
       swap(await patchScript(s.id, { ...p, updatedAt: new Date().toISOString() })); setSay("");
       if (label) offerUndo({ id: s.id, label, prev });
-    } catch { setSay(FAIL); }
+      return true;
+    } catch { setSay(fail); return false; }
   }
   async function trash(s: Script) {
     try {
@@ -64,16 +65,17 @@ export function Scripts() {
         {showFilmed ? <ul className="list">{filmed.map(card)}</ul>
           : <button className="link" onClick={() => setShowFilmed(true)}>Show {filmed.length} filmed scripts</button>}
       </div> : null}
-      <p className="meta later">Editing, rewrites, the teleprompter and post dates are still in the current Lab for now.</p>
+      <p className="meta later">Regenerate, the teleprompter and recording are still in the current Lab for now.</p>
     </section>
   );
 }
 
 function ScriptCard({ s, open, onToggle, onSet, onTrash }: {
   s: Script; open: boolean; onToggle: () => void;
-  onSet: (p: Record<string, unknown>, label?: string) => Promise<void>; onTrash: () => Promise<void>;
+  onSet: OnSet; onTrash: () => Promise<void>;
 }) {
   const filmed = s.status === "filmed";
+  const [editing, setEditing] = useState(false);
   const score = Number(s.grade?.score), hasScore = score >= 1 && score <= 10;
   const [armed, setArmed] = useState(false);
   useEffect(() => { if (!armed) return; const t = window.setTimeout(() => setArmed(false), 6000); return () => window.clearTimeout(t); }, [armed]);
@@ -99,16 +101,21 @@ function ScriptCard({ s, open, onToggle, onSet, onTrash }: {
           {(["See", "Read", "Hear"] as const).map(k => { const v = s.hook3?.[k.toLowerCase() as "see"]; return v ? <div key={k}><dt>{k}</dt><dd>{String(v)}</dd></div> : null; })}
         </dl></Field> : null}
         <HookPick s={s} onSet={onSet} />
-        <Field label="What you say">{scriptText(s).map((p, i) => <p key={i}>{p}</p>)}</Field>
+        {filmed ? null : <PostDate s={s} onSet={onSet} />}
+        {filmed ? null : <FilmHook s={s} onSet={onSet} />}
+        {editing && !filmed ? <EditScript s={s} onSet={onSet} onDone={() => setEditing(false)} />
+          : <Field label="What you say">{scriptText(s).map((p, i) => <p key={i}>{p}</p>)}</Field>}
         {Array.isArray(s.shots) && s.shots.length ? <Field label="Shot list"><ol>{s.shots.map((x, i) =>
           <li key={i}>{String(x?.what || "")}{x?.where ? <span className="meta"> · {String(x.where)}</span> : null}</li>)}</ol></Field> : null}
         {s.filming ? <Field label="Filming plan"><p>{String(s.filming)}</p></Field> : null}
         {s.cover ? <Field label="Cover headline"><p>{String(s.cover)}</p></Field> : null}
+        <Personal s={s} onSet={onSet} />
         {s.angle ? <Field label="Why this angle"><p>{String(s.angle)}</p></Field> : null}
         <div className="msg-actions">
           {filmed ? null : s.approved
             ? <button className="btn ghost" onClick={() => void onSet({ approved: false }, "Saved.")}>Approved. Undo</button>
             : <button className="btn" onClick={() => void onSet({ approved: true, approvedAt: new Date().toISOString() }, "Saved.")}>Approve</button>}
+          {filmed ? null : <button className="btn ghost" aria-expanded={editing} onClick={() => setEditing(e => !e)}>{editing ? "Close edit" : "Edit"}</button>}
           {filmed ? <button className="btn ghost" onClick={() => void onSet({ status: "new" }, "Saved.")}>Not filmed yet</button>
             : <button className="btn ghost" onClick={() => void onSet({ status: "filmed" }, "Marked as filmed.")}>I filmed this</button>}
           {filmed ? null : <button className="btn ghost" onClick={() => void onSet({ status: "skipped" }, "Script skipped.")}>Skip</button>}
@@ -127,6 +134,8 @@ function ScriptCard({ s, open, onToggle, onSet, onTrash }: {
     </article>
   );
 }
+
+type OnSet = (p: Record<string, unknown>, label?: string, fail?: string) => Promise<boolean>;
 
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return <div className="field"><span className="label">{label}</span>{children}</div>;
@@ -156,7 +165,7 @@ function Grade({ s }: { s: Script }) {
   </Field>;
 }
 
-function HookPick({ s, onSet }: { s: Script; onSet: (p: Record<string, unknown>) => Promise<void> }) {
+function HookPick({ s, onSet }: { s: Script; onSet: OnSet }) {
   const hs = hookList(s); if (hs.length < 2) return null;
   const cur = s.hookPick == null ? "0" : String(s.hookPick);
   return <Field label="Pick your hook"><div className="hookpick">
@@ -165,4 +174,89 @@ function HookPick({ s, onSet }: { s: Script; onSet: (p: Record<string, unknown>)
     <button className="cut" aria-pressed={cur === "all"} onClick={() => void onSet({ hookPick: "all" })}>
       <small>Strongest test</small>Film all {hs.length}. Each version opens with a different one.</button>
   </div></Field>;
+}
+
+/** Classic dateField: your plan for the content calendar, not a schedule. Saves {postDate} ("" clears it). */
+function PostDate({ s, onSet }: { s: Script; onSet: OnSet }) {
+  const [v, setV] = useState(okDate(s.postDate) ? s.postDate : "");
+  useEffect(() => setV(okDate(s.postDate) ? s.postDate : ""), [s.postDate]);
+  const id = "pd-s-" + s.id;
+  return <div className="field">
+    <label className="label" htmlFor={id}>Planned post date</label>
+    <input id={id} type="date" value={v} onChange={e => { const d = e.target.value; setV(d); if (d === "" || okDate(d)) void onSet({ postDate: d }); }} />
+    <p className="meta">Shows on your content calendar in the Plan tab. It is your plan, not a schedule: nothing posts from this date.</p>
+  </div>;
+}
+
+/** Classic "Visual hook to film": writes {filmHook}; "Use it" copies Don's filmHookPick.id. */
+function FilmHook({ s, onSet }: { s: Script; onSet: OnSet }) {
+  const cur = String(s.filmHook || ""), pick = s.filmHookPick && typeof s.filmHookPick === "object" ? s.filmHookPick as { id?: string; why?: string } : null;
+  const pickId = pick && FILMHOW[String(pick.id)] ? String(pick.id) : "", usingPick = pickId !== "" && cur === pickId;
+  const ends = closerLines(s);
+  return <Field label="Visual hook to film">
+    <div className="hookpick filmhook" role="group" aria-label="Visual hook to film">
+      {FILMHOOKS.map(([k, name]) => <button key={k || "none"} className="cut" aria-pressed={cur === k} onClick={() => void onSet({ filmHook: k })}>{name}</button>)}
+    </div>
+    {cur && FILMHOW[cur] ? <p>{FILMHOW[cur]}</p> : <p className="meta">A move you do on camera in the first second. Optional, but filmed hooks beat edited ones.</p>}
+    {ends.length ? <div className="sug ok"><b>How to end this one</b>{ends.map((l, i) => <span key={i} className="meta">{l}</span>)}
+      <span className="meta">These are suggestions. The opinion has to be what you really think.</span></div> : null}
+    {pickId ? <div className={"sug" + (usingPick ? " ok" : "")}>
+      <b>{(usingPick ? "You're using Don's pick: " : "Don suggests: ") + (FILMHOOKS.find(f => f[0] === pickId) || ["", ""])[1]}</b>
+      {pick?.why ? <span className="meta">{String(pick.why)}</span> : null}
+      {usingPick ? null : <div className="msg-actions"><button className="btn" onClick={() => void onSet({ filmHook: pickId })}>Use it</button></div>}
+    </div> : null}
+  </Field>;
+}
+
+/** Classic scriptEdit: hook + lines (blank line between parts); saves with recheck so Don checks it again. */
+function EditScript({ s, onSet, onDone }: { s: Script; onSet: OnSet; onDone: () => void }) {
+  const start = editStart(s);
+  const [hook, setHook] = useState(start.hook), [body, setBody] = useState(start.body);
+  const [busy, setBusy] = useState(false), [msg, setMsg] = useState("");
+  async function save(e: React.FormEvent) {
+    e.preventDefault();
+    const p = editPatch(s, hook, body);
+    if (!p) { setMsg("A script needs a hook and at least one line."); return; }
+    setMsg(""); setBusy(true);
+    const ok = await onSet(p, "Your edit is saved.", "Your edit did not save. Check your connection and try again.");
+    setBusy(false); if (ok) onDone();
+  }
+  return <form className="field msg-form" onSubmit={save}>
+    <span className="label">Edit the script</span>
+    <label className="field"><span className="meta">Your hook</span>
+      <textarea maxLength={300} rows={2} value={hook} onChange={e => setHook(e.target.value)} /></label>
+    <label className="field"><span className="meta">What you say. Leave a blank line between parts.</span>
+      <textarea maxLength={4000} rows={10} value={body} onChange={e => setBody(e.target.value)} /></label>
+    {msg ? <p className="warn" role="alert">{msg}</p> : null}
+    <div className="msg-actions">
+      <button className="btn" type="submit" disabled={busy}>Save my edit</button>
+      <button className="btn ghost" type="button" onClick={onDone}>Cancel</button>
+    </div>
+  </form>;
+}
+
+/** Classic qSection: Don's questions; saves {answers: {0: "...", ...}, answeredAt}. Optional. */
+function Personal({ s, onSet }: { s: Script; onSet: OnSet }) {
+  const qs = (Array.isArray(s.questions) ? s.questions : []) as unknown[];
+  const had = s.answers && typeof s.answers === "object" ? s.answers as Record<string, unknown> : {};
+  const [vals, setVals] = useState(() => qs.map((_, i) => String(had[i] || "")));
+  const [busy, setBusy] = useState(false), [saved, setSaved] = useState(false);
+  if (!qs.length) return null;
+  async function save(e: React.FormEvent) {
+    e.preventDefault(); setBusy(true);
+    const out: Record<string, string> = {}; vals.forEach((v, i) => { out[i] = v.trim(); });
+    const ok = await onSet({ answers: out, answeredAt: new Date().toISOString() }, undefined, "Your answers did not save. Check your connection and try again.");
+    setBusy(false); setSaved(ok);
+  }
+  return <details className="opt">
+    <summary>Make it more personal (optional)</summary>
+    <p className="meta">This script is ready as it is. Answer only if you want your own details in it. Don rewrites it with them on his next run.</p>
+    <form className="field msg-form" onSubmit={save}>
+      <span className="label">Your own details</span>
+      {qs.map((q, i) => <label key={i} className="field"><span>{String(q)}</span>
+        <textarea maxLength={600} placeholder="Your real answer. Leave blank to skip." value={vals[i] || ""}
+          onChange={e => { const t = e.target.value; setSaved(false); setVals(v => v.map((x, j) => j === i ? t : x)); }} /></label>)}
+      <button className="btn ghost" type="submit" disabled={busy}>{saved ? "Saved. Don uses these on his next run" : "Save my answers"}</button>
+    </form>
+  </details>;
 }
