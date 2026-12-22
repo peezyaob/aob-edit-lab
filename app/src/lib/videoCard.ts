@@ -1,45 +1,14 @@
 // Per-video settings from the classic card (index.html card(), colorSection … activitySection).
-// Pure logic only, so Node tests can run it. Same field names and the same rules as classic.
+// Pure logic, so Node tests can run it. The effect, visual and style lists come from ./catalog.ts.
+
+import { BASE_LAYOUTS, BASE_WHAT, HOOKFX, NOT_IN_RENDERS, VIS } from "./catalog.ts";
+export { BASE_LAYOUTS, BASE_WHAT, HOOKFX, NOT_IN_RENDERS, VIS };
 
 export type Card = Record<string, any> & { id: string };
 export type Style = { id: string; name?: string; what?: string };
 
 export const COLORS: [string, string][] = [["original", "Original phone color"], ["grade", "Light grade"]];
-export const BASE_LAYOUTS: [string, string][] = [["full", "Full frame"], ["split", "Split explainer"], ["raw", "Raw style"]];
-export const BASE_WHAT: Record<string, string> = {
-  full: "You full frame with punch-ins, pop-up graphics beside your face and captions low.",
-  split: "Graphics or proof on top, your face on the bottom, captions on the seam.",
-  raw: "Hook banner, a clean tight cut and captions. Little or no other motion.",
-};
 export const ASK: Record<string, string> = { cut: "Approve the cut", storyboard: "Approve the storyboard", review: "Looks good" };
-
-export const HOOKFX: [string, string, string][] = [
-  ["", "Editor picks", "Three different effects, one per version."],
-  ["bar", "Highlight bar", "Small italic line, big caps, and a color bar wipes in behind the key line."],
-  ["behind", "Behind the head", "A giant word sits behind your head."],
-  ["slam", "Big word slam", "The hook lands one huge word at a time."],
-  ["burst", "Fast burst", "Five flash cuts, then the title lands on you."],
-  ["card", "Proof card", "A card pops in beside your head."],
-  ["doodle", "Handwritten arrow", "A handwritten note and arrow draw on."],
-  ["replay", "Replay card", "Opens on a card of the payoff moment, then cuts to you."],
-  ["zoom", "Zoom through", "The camera punches through a word and lands on your face."],
-  ["split", "Before and after", "The screen splits: the wrong way and the right way."],
-  ["count", "Countdown", "A big number counts beside you as you say the hook."],
-  ["typeswap", "Type swap", "Your hook stays put but its lettering changes."],
-  ["stamp", "Stamp slam", "A stamp slams the key word onto the screen."],
-];
-
-export const VIS: [string, [string, string, string][]][] = [
-  ["Behind you", [["pinned", "Pinned notes", "Paper notes pin up on the wall around you, one at a time."], ["window", "Report window", "A mock app or report window opens behind your head, with a highlight moving across it."], ["magazine", "Magazine cover", "A magazine masthead behind you with three teaser lines, like you're on the cover."]]],
-  ["On top", [["checklist", "Checklist card", "A short list beside you that ticks off one item at a time."], ["step", "Step label", "A small numbered pill that names the step you're on."], ["sticky", "Sticky note", "One line from the video on a sticky note in the corner."]]],
-  ["Screen moments", [["chat", "Prompt and reply", "A chat window types out a real question, then the answers appear."], ["click", "Click-through", "A small browser page loads, the cursor clicks, and it confirms."], ["walkthrough", "Page walkthrough", "A page scrolls and clicks on its own, like a screen recording."]]],
-  ["Comment to get it", [["commentbar", "Comment bar", "Your keyword types into a comment box, sends and posts."], ["commentthread", "Comment thread", "Your caption, a viewer's keyword comment, then your reply."], ["keywordpill", "Keyword pill", "One big pill with your keyword."]]],
-  ["Delivered", [["email", "Email arrives", "An email notification lands with your freebie's name and cover."], ["dm", "DM arrives", "Typing dots, then your message with the freebie and a link."], ["inbox", "Inbox fan-out", "The email lands, then every page of the freebie fans out."]]],
-  ["Full screen", [["statement", "Statement", "One big line fills the screen with a marker highlight."], ["equation", "Equation", "A plus B equals C, stacked as three blocks."], ["beforeafter", "Before and after", "The old way gets crossed out over the new way."], ["board", "Lesson board", "A full color board with a step label, a big title and a simple diagram while you keep talking."]]],
-  ["Effects", [["papercut", "Paper cut-outs", "You get a white cut-out edge and torn paper pieces land around you."], ["phonefan", "Phone fan", "Three or four phone screens fan out beside you."], ["scribble", "Scribble marks", "Hand-drawn circles, underlines and arrows mark what you point at."], ["chatframe", "Chat frame", "Your video plays inside a chat window, like it was sent in a message."], ["pullback", "Pullback wall", "The shot pulls back to show every earlier moment as a wall of small screens."]]],
-];
-/** Visuals the renderer does not draw yet. Still pickable so saved choices keep working. */
-export const NOT_IN_RENDERS: Record<string, true> = { commentthread: true, email: true, dm: true, inbox: true, beforeafter: true };
 
 export const CTEXT: [string, string, string][] = [["cream", "#F3EBDD", "Cream"], ["yellow", "#FFD23F", "Yellow"], ["white", "#FFFFFF", "White"], ["burgundy", "#6B2438", "Burgundy"], ["black", "#191919", "Black"]];
 export const CBG: [string, string, string][] = [["burgundy", "#6B2438", "Burgundy"], ["charcoal", "#191919", "Charcoal"], ["cream", "#F3EBDD", "Cream"], ["gold", "#B89A55", "Gold"]];
