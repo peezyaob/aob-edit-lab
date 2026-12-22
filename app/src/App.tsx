@@ -11,6 +11,7 @@ import { Scripts } from "./screens/Scripts";
 import { YourStudio } from "./screens/YourStudio";
 import { Ideas } from "./screens/Ideas";
 import { Plan } from "./screens/Plan";
+import { Today } from "./screens/Today";
 import { loadInbox } from "./lib/inbox";
 import { loadVideos, type Video } from "./lib/labDocs";
 import { Results } from "./screens/Results";
@@ -58,7 +59,7 @@ function AccountWorkspace() {
   }
   const [filter, setFilter] = useState<LibraryFilter>({ query: "", status: "" });
   // Inbox moved from the classic page (owner, 2026-12-21).
-  const [tab, setTab] = useState<"videos" | "scripts" | "plan" | "inbox" | "studio">(() => location.hash === "#inbox" ? "inbox" : location.hash === "#scripts" ? "scripts" : location.hash === "#plan" ? "plan" : location.hash === "#studio" ? "studio" : "videos");
+  const [tab, setTab] = useState<"today" | "videos" | "scripts" | "plan" | "inbox" | "studio">(() => location.hash === "#today" ? "today" : location.hash === "#inbox" ? "inbox" : location.hash === "#scripts" ? "scripts" : location.hash === "#plan" ? "plan" : location.hash === "#studio" ? "studio" : "videos");
   const [unread, setUnread] = useState(0);
   const onUnread = useCallback((n: number) => setUnread(n), []);
   useEffect(() => { loadInbox().then(m => setUnread(m.filter(x => !x.read).length), () => {}); }, []);
@@ -71,6 +72,7 @@ function AccountWorkspace() {
       </header>
       <Offline />
       {home ? <nav className="tabs" aria-label="Sections">
+        <button className={"tab" + (tab === "today" ? " on" : "")} aria-current={tab === "today" ? "page" : undefined} onClick={() => setTab("today")}>Today</button>
         <button className={"tab" + (tab === "videos" ? " on" : "")} aria-current={tab === "videos" ? "page" : undefined} onClick={() => setTab("videos")}>Videos</button>
         <button className={"tab" + (tab === "scripts" ? " on" : "")} aria-current={tab === "scripts" ? "page" : undefined} onClick={() => setTab("scripts")}>Scripts</button>
         <button className={"tab" + (tab === "plan" ? " on" : "")} aria-current={tab === "plan" ? "page" : undefined} onClick={() => setTab("plan")}>Plan</button>
@@ -78,7 +80,7 @@ function AccountWorkspace() {
           Inbox{unread ? ` (${unread} new)` : ""}</button>
         <button className={"tab" + (tab === "studio" ? " on" : "")} aria-current={tab === "studio" ? "page" : undefined} onClick={() => setTab("studio")}>Team</button>
       </nav> : null}
-      {home && tab === "scripts" ? <><Scripts /><Ideas /></> : home && tab === "studio" ? <YourStudio /> : home && tab === "plan" ? <Plan /> : home && tab === "inbox" ? <><Inbox onUnread={onUnread} /><TellTeam /></>
+      {home && tab === "today" ? <Today go={(t, v) => { setTab(t); if (v) setOpen(v); }} /> : home && tab === "scripts" ? <><Scripts /><Ideas /></> : home && tab === "studio" ? <YourStudio /> : home && tab === "plan" ? <Plan /> : home && tab === "inbox" ? <><Inbox onUnread={onUnread} /><TellTeam /></>
         : results && !open ? <Results videos={results} onOpen={setOpen} onBack={() => setResults(null)} />
         : uploading ? <Upload onBack={() => setUploading(false)} onDone={id => void openById(id)} />
         : open ? <Project video={open} onBack={() => setOpen(null)} />
