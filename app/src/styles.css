@@ -167,6 +167,22 @@ input{min-height:48px;border-radius:12px;border:1px solid #3a3a3a;background:var
 .msg-form{display:grid;gap:10px;margin-top:4px}
 .msg-form textarea{width:100%;min-height:64px;border-radius:12px;border:1px solid #3a3a3a;background:#111;color:var(--cream);font:16px var(--body);padding:10px 12px}
 .inbox h2{display:flex;align-items:center;gap:8px}
+/* Scripts in the Studio (owner, 2026-12-21) */
+.tabs{grid-template-columns:repeat(3,minmax(0,1fr))}
+.scripts h2{display:flex;align-items:center;gap:8px}
+.script{padding:0}
+.script-head{all:unset;box-sizing:border-box;display:grid;gap:6px;width:100%;min-height:56px;padding:12px 14px;cursor:pointer;overflow-wrap:anywhere}
+.script-head:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+.script .chips{margin:0}
+.script-body{display:grid;gap:14px;padding:0 14px 14px}
+.script-body .field{display:grid;gap:4px}
+.script-body .label{color:var(--gold);font-weight:700;font-size:.85rem;text-transform:uppercase;letter-spacing:.04em}
+.script-body p,.script-body ul,.script-body ol{margin:0} .script-body ul,.script-body ol{padding-left:18px;display:grid;gap:4px}
+.hooktext{font:800 1.3rem/1.2 var(--display);text-transform:uppercase}
+.hookpick{display:grid;gap:6px}
+.hookpick .cut{text-align:left;padding:10px 12px;font-weight:500;min-height:48px}
+.hookpick .cut[aria-pressed=true]{border:2px solid var(--gold);background:#2a2419}
+.later{margin-top:18px}
 
 /* Batch 3 creative controls */
 .ed-viewer{container-type:inline-size}

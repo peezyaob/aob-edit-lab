@@ -6,6 +6,7 @@ import { Projects, type LibraryFilter } from "./screens/Projects";
 import { Project } from "./screens/Project";
 import { Upload } from "./screens/Upload";
 import { Inbox } from "./screens/Inbox";
+import { Scripts } from "./screens/Scripts";
 import { loadInbox } from "./lib/inbox";
 import { loadVideos, type Video } from "./lib/labDocs";
 
@@ -34,7 +35,7 @@ function AccountWorkspace() {
   }
   const [filter, setFilter] = useState<LibraryFilter>({ query: "", status: "" });
   // Inbox moved from the classic page (owner, 2026-12-21).
-  const [tab, setTab] = useState<"videos" | "inbox">(() => location.hash === "#inbox" ? "inbox" : "videos");
+  const [tab, setTab] = useState<"videos" | "scripts" | "inbox">(() => location.hash === "#inbox" ? "inbox" : location.hash === "#scripts" ? "scripts" : "videos");
   const [unread, setUnread] = useState(0);
   const onUnread = useCallback((n: number) => setUnread(n), []);
   useEffect(() => { loadInbox().then(m => setUnread(m.filter(x => !x.read).length), () => {}); }, []);
@@ -47,10 +48,11 @@ function AccountWorkspace() {
       </header>
       {home ? <nav className="tabs" aria-label="Sections">
         <button className={"tab" + (tab === "videos" ? " on" : "")} aria-current={tab === "videos" ? "page" : undefined} onClick={() => setTab("videos")}>Videos</button>
+        <button className={"tab" + (tab === "scripts" ? " on" : "")} aria-current={tab === "scripts" ? "page" : undefined} onClick={() => setTab("scripts")}>Scripts</button>
         <button className={"tab" + (tab === "inbox" ? " on" : "")} aria-current={tab === "inbox" ? "page" : undefined} onClick={() => setTab("inbox")}>
           Inbox{unread ? ` (${unread} new)` : ""}</button>
       </nav> : null}
-      {home && tab === "inbox" ? <Inbox onUnread={onUnread} /> : uploading ? <Upload onBack={() => setUploading(false)} onDone={id => void openById(id)} />
+      {home && tab === "scripts" ? <Scripts /> : home && tab === "inbox" ? <Inbox onUnread={onUnread} /> : uploading ? <Upload onBack={() => setUploading(false)} onDone={id => void openById(id)} />
         : open ? <Project video={open} onBack={() => setOpen(null)} />
         : <Projects onOpen={setOpen} onUpload={() => setUploading(true)} filter={filter} onFilter={setFilter} />}
       <footer className="foot"><a href="/">Back to the current Lab</a></footer>
