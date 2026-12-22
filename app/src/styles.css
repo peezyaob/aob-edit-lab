@@ -471,14 +471,6 @@ a.btn{display:flex;align-items:center;justify-content:center;text-decoration:non
 .lab-results small{color:var(--muted)}
 .addvid form{display:grid;gap:10px}.addvid label.field{display:grid;gap:4px}
 .addvid{margin-top:18px}
-.howto{border:1px solid var(--line);border-radius:12px;padding:0 12px;margin-top:18px;background:var(--card)}
-.howto>summary{min-height:48px;display:flex;align-items:center;cursor:pointer;font-weight:700}
-.howto[open]{padding-bottom:14px}
-.howto .tl{list-style:none;margin:12px 0 0 12px;padding:0 0 0 22px;border-left:2px solid var(--line);display:flex;flex-direction:column;gap:18px;counter-reset:tl}
-.howto .tl li{position:relative;display:flex;flex-direction:column;gap:2px;counter-increment:tl}
-.howto .tl li::before{content:counter(tl);position:absolute;left:-35px;top:0;width:24px;height:24px;border-radius:50%;background:var(--gold);color:#191919;font:700 12px/24px var(--body);text-align:center}
-.howto .tl-when{font-size:12px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
-.howto .tl b{font-size:17px}
 
 /* Studio — mobile review and navigation */
 :root{color-scheme:dark;--paper:#100d0f;--card:#1c171a;--field:#241e21;--ink:#fff5e7;--muted:#d0c4c5;--gold:#f2cd87;--link:#efcc92;--burg:#9e0739;--burg-d:#73032b;--danger:#ffa8ae;--line:#403338;--line2:#635154;--note:#30212a}
@@ -648,3 +640,12 @@ body:has(.tp){overflow:hidden}
 .saved-edit .receipt{padding:20px;border:1px solid var(--line);border-radius:16px;background:linear-gradient(150deg,#36121f,var(--card) 65%);overflow-wrap:anywhere}
 .saved-edit .receipt summary{cursor:pointer;color:var(--gold);min-height:44px;padding-block:10px}
 .saved-edit .receipt .btn{margin:12px 0 0}
+
+.howto{border:1px solid var(--line);border-radius:12px;padding:0 12px;margin-top:18px;background:var(--card)}
+.howto>summary{min-height:48px;display:flex;align-items:center;cursor:pointer;font-weight:700}
+.howto[open]{padding-bottom:14px}
+.howto .tl{list-style:none;margin:12px 0 0 12px;padding:0 0 0 22px;border-left:2px solid var(--line);display:flex;flex-direction:column;gap:18px;counter-reset:tl}
+.howto .tl li{position:relative;display:flex;flex-direction:column;gap:2px;counter-increment:tl}
+.howto .tl li::before{content:counter(tl);position:absolute;left:-35px;top:0;width:24px;height:24px;border-radius:50%;background:var(--gold);color:#191919;font:700 12px/24px var(--body);text-align:center}
+.howto .tl-when{font-size:12px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
+.howto .tl b{font-size:17px}
