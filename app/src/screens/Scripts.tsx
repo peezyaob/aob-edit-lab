@@ -3,6 +3,7 @@ import { loadVideos, type Video } from "../lib/labDocs";
 import { loadCollection, loadDoc, type Doc } from "../lib/studioDocs";
 import { recordGroups, type RecData } from "../lib/record";
 import { Teleprompter } from "./Teleprompter";
+import { Create } from "./Create";
 import { closerLines, editPatch, editStart, FILMHOOKS, FILMHOW, hookList, KIND, loadScripts, okDate, patchScript, PILLARS, restoreScript, scriptFormats, scriptText, setupOf, snapPrev, trashScript, type Script } from "../lib/scripts";
 
 type Undo = { id: string; label: string; prev?: Record<string, unknown>; whole?: Record<string, unknown> };
@@ -82,6 +83,7 @@ export function Scripts() {
         <h2>To film <span className="count">{todo.length}</span></h2>
         <p className="meta">Don's scripts, newest first. Tap one to read it.</p>
         {todo.length ? <ul className="list">{todo.map(card)}</ul> : <p className="meta">Nothing waiting to film. Don's next five arrive tonight.</p>}
+        <Create scripts={list} onTp={l => setTp(l)} onSaved={() => void reload()} />
       </> : <Library q={q} setQ={setQ} filmed={filmed} made={made} card={card} />}
       <p className="meta later">Regenerate is still in the current Lab for now.</p>
     </section>
