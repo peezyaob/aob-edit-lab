@@ -56,7 +56,7 @@ function AccountWorkspace() {
   async function openById(id: string) {
     const v = (await loadVideos().catch(() => [])).find(x => x.id === id);
     setUploading(false);
-    if (v) setOpen(v);
+    if (v) { setTab("videos"); setOpen(v); }
   }
   const [filter, setFilter] = useState<LibraryFilter>({ query: "", status: "" });
   // Inbox moved from the classic page (owner, 2026-12-21).
@@ -84,7 +84,7 @@ function AccountWorkspace() {
         <button className={"tab" + (tab === "inbox" ? " on" : "")} aria-current={tab === "inbox" ? "page" : undefined} onClick={() => setTab("inbox")}><svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round"><path d="M3 14L6 4H18L21 14V20H3ZM3 14H9L10 16H14L15 14H21" /></svg>
           Inbox{unread ? <small aria-label={unread + " unread"}>{unread > 99 ? "99+" : unread}</small> : null}</button>
       </nav> : null}
-      {home && tab === "today" ? <Today onFlag={id => { setTab("scripts"); setFocus(f => ({ id, filmed: false, n: (f?.n || 0) + 1 })); }} go={(t, v) => { setTab(t); if (v) setOpen(v); }} /> : home && tab === "scripts" ? <><Scripts focus={focus} /><Ideas /></> : home && tab === "studio" ? <YourStudio /> : home && tab === "plan" ? <Plan /> : home && tab === "inbox" ? <><Inbox onUnread={onUnread} /><TellTeam /></>
+      {home && tab === "today" ? <Today onUpload={() => { window.scrollTo(0, 0); setUploading(true); }} onFlag={id => { setTab("scripts"); setFocus(f => ({ id, filmed: false, n: (f?.n || 0) + 1 })); }} go={(t, v) => { setTab(t); if (v) setOpen(v); }} /> : home && tab === "scripts" ? <><Scripts focus={focus} /><Ideas /></> : home && tab === "studio" ? <YourStudio /> : home && tab === "plan" ? <Plan /> : home && tab === "inbox" ? <><Inbox onUnread={onUnread} /><TellTeam /></>
         : results && !open ? <Results videos={results} onOpen={setOpen} onBack={() => setResults(null)} />
         : uploading ? <Upload onBack={() => setUploading(false)} onDone={id => void openById(id)} />
         : open ? <Project video={open} onBack={() => setOpen(null)} />
