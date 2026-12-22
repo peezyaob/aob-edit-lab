@@ -682,3 +682,13 @@ body:has(.tp){overflow:hidden}
 .review .jump .chip{flex:none;min-height:44px}
 .review :is(#watch,#change,#more,#post,#retry,.vset){scroll-margin-top:12px}
 .review:has(.screening video) :is(#change,#more,#post,.vset){scroll-margin-top:49dvh}
+
+/* Decide (12 features #5, 2026-12-22): one card per decision, gold edge = your turn. */
+.decide .decision{display:grid;gap:4px;padding:12px 14px;border:1px solid var(--line);border-left:3px solid var(--gold);border-radius:4px;background:var(--card)}
+.decide .decision .eyebrow{font:700 .68rem/1.2 ui-monospace,"SF Mono",Menlo,monospace;letter-spacing:.1em;text-transform:uppercase;color:var(--gold)}
+.decide .decision b{font-size:1.02rem;overflow-wrap:anywhere}
+.decide .decision .meta{overflow-wrap:anywhere}
+.decide .decision .msg-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:6px}
+.decide .decision .btn{min-height:44px;justify-content:center;text-align:center}
+.decide .list{display:grid;gap:10px}
+.inbox>h2+.decide{margin-bottom:18px}

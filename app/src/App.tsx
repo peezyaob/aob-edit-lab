@@ -6,6 +6,8 @@ import { SignIn } from "./screens/SignIn";
 import { Projects, type LibraryFilter } from "./screens/Projects";
 import { Today } from "./screens/Today";
 import { loadInbox } from "./lib/inbox";
+import { decisionsOf } from "./lib/decide";
+import { loadCollection } from "./lib/studioDocs";
 import { loadVideos, type Video } from "./lib/labDocs";
 
 function ScreenUnavailable() {
@@ -71,7 +73,11 @@ function AccountWorkspace() {
   const [tab, setTab] = useState<"today" | "videos" | "scripts" | "plan" | "inbox" | "studio">(() => location.hash === "#today" ? "today" : location.hash === "#inbox" ? "inbox" : location.hash === "#scripts" ? "scripts" : location.hash === "#plan" ? "plan" : location.hash === "#studio" ? "studio" : "videos");
   const [unread, setUnread] = useState(0);
   const onUnread = useCallback((n: number) => setUnread(n), []);
-  useEffect(() => { loadInbox().then(m => setUnread(m.filter(x => !x.read).length), () => {}); }, []);
+  // Decide badge (12 features #5): unread messages plus decisions waiting on you. Later-hidden cards count once the tab opens.
+  useEffect(() => {
+    Promise.all([loadInbox(), loadVideos(), loadCollection("carousels"), loadCollection("scripts")])
+      .then(([m, v, c, s]) => setUnread(m.filter(x => !x.read).length + decisionsOf(v as never, c, s).length), () => {});
+  }, []);
   useEffect(() => { window.scrollTo(0, 0); }, [tab]);
   const home = !uploading && !open && !results;
   const [focus, setFocus] = useState<{ id: string; filmed: boolean; n: number } | null>(null);
@@ -90,10 +96,10 @@ function AccountWorkspace() {
         <button className={"tab" + (tab === "scripts" ? " on" : "")} aria-current={tab === "scripts" ? "page" : undefined} onClick={() => setTab("scripts")}><svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round"><path d="M5 2H19V22H5ZM9 8H15M9 12H15M9 16H13" /></svg>Scripts</button>
         <button className={"tab" + (tab === "plan" ? " on" : "")} aria-current={tab === "plan" ? "page" : undefined} onClick={() => setTab("plan")}><svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round"><path d="M3 5H21V21H3ZM3 10H21M8 3V7M16 3V7" /></svg>Plan</button>
         <button className={"tab" + (tab === "inbox" ? " on" : "")} aria-current={tab === "inbox" ? "page" : undefined} onClick={() => setTab("inbox")}><svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round"><path d="M3 14L6 4H18L21 14V20H3ZM3 14H9L10 16H14L15 14H21" /></svg>
-          Inbox{unread ? <small aria-label={unread + " unread"}>{unread > 99 ? "99+" : unread}</small> : null}</button>
+          Decide{unread ? <small aria-label={unread + " waiting"}>{unread > 99 ? "99+" : unread}</small> : null}</button>
       </nav> : null}
       <Suspense fallback={<p role="status" className="screen-loading">Opening workspace…</p>}>
-      {home && tab === "today" ? <Today onUpload={() => { window.scrollTo(0, 0); setUploading(true); }} onFlag={id => { setTab("scripts"); setFocus(f => ({ id, filmed: false, n: (f?.n || 0) + 1 })); }} go={(t, v) => { setTab(t); if (v) setOpen(v); }} /> : home && tab === "scripts" ? <><Scripts focus={focus} /><Ideas /></> : home && tab === "studio" ? <YourStudio /> : home && tab === "plan" ? <Plan /> : home && tab === "inbox" ? <><Inbox onUnread={onUnread} /><TellTeam /></>
+      {home && tab === "today" ? <Today onUpload={() => { window.scrollTo(0, 0); setUploading(true); }} onFlag={id => { setTab("scripts"); setFocus(f => ({ id, filmed: false, n: (f?.n || 0) + 1 })); }} go={(t, v) => { setTab(t); if (v) setOpen(v); }} /> : home && tab === "scripts" ? <><Scripts focus={focus} /><Ideas /></> : home && tab === "studio" ? <YourStudio /> : home && tab === "plan" ? <Plan /> : home && tab === "inbox" ? <><Inbox onUnread={onUnread} onOpen={d => { if (d.videoId) void openById(d.videoId); else setTab(d.kind === "scripts" ? "scripts" : "plan"); }} /><TellTeam /></>
         : results && !open ? <Results videos={results} onOpen={setOpen} onBack={() => setResults(null)} />
         : uploading ? <Upload onBack={() => setUploading(false)} onDone={openById} />
         : open ? <Project video={open} onBack={() => setOpen(null)} />
