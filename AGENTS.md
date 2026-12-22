@@ -193,3 +193,10 @@ Peezy approved the switch once every classic feature had moved. `/` now serves t
 - Old `/next/` links and home-screen icons get a 301 to `/`. `/next/tool-registry.json` is still published as a real file (as well as `/tool-registry.json`), because `aob-ai-director` reads that address by default.
 - Same data, collections, fields and functions as before; nothing changed for the team.
 - Where this file says "the new app" or "/next/", read the Studio at `/`; "the classic page" now lives at `/classic/`.
+
+## Publishing runs from the `live` branch (owner, 2026-12-21)
+Netlify charges 15 credits for every production build, and this month's credits ran out. Peezy approved moving production to a separate branch:
+- Netlify's production branch is `live`, not `main`. Merging into `main` builds nothing on Netlify and costs nothing. Pull request previews still build and are free. Branch previews stay off.
+- To publish (at most once a day, batched): fast-forward `live` to `main` (`git push origin origin/main:live`). That makes one production build. Then, in Netlify, open that deploy, check its commit, and tap Publish deploy (auto-publish stays off).
+- Never push anything to `live` that isn't already merged into `main`. To roll back, publish an earlier production deploy in Netlify (free) or move `live` back.
+- Never start Netlify Agent Runners: two runs used about half of a month's credits.
