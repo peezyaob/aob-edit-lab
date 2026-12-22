@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { loadVideos, type Video } from "../lib/labDocs";
 import { Carousels } from "./Carousels";
+import { Profile } from "./Profile";
 import { loadCollection, loadDoc, updateDoc, addDoc, deleteDoc, restoreDoc, type Doc } from "../lib/studioDocs";
 
 // Plan tab, moved from the classic page (index.html renderCC, renderPlan, renderTeam): content calendar
@@ -50,6 +51,7 @@ export function Plan() {
     <Report reports={d.reports} />
     <Vault vault={d.vault} say={setSay} reload={reload} />
     <Broll broll={d.broll} />
+    <Profile />
   </section>;
 }
 

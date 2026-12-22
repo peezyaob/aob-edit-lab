@@ -332,3 +332,7 @@ a.btn{display:flex;align-items:center;justify-content:center;text-decoration:non
 .ck{flex:none;width:44px;height:44px;border-radius:10px;border:1px solid var(--line2);background:var(--field);color:var(--ink);font-weight:800;cursor:pointer}.ck.on{background:#2D6A3E;color:#fff;border-color:#2D6A3E}
 .box-s,.car,.today,.plan{grid-template-columns:minmax(0,1fr)}
 .car video.player{width:100%;max-width:100%;border-radius:12px;margin:0}
+.profile-pages{display:grid;gap:14px;grid-template-columns:minmax(0,1fr)}
+.box-s>summary{min-height:44px;display:flex;align-items:center;font:800 1.2rem var(--display);text-transform:uppercase;cursor:pointer}
+.box-s textarea,.box-s select{width:100%;border-radius:12px;border:1px solid var(--line);background:var(--field);color:var(--ink);padding:10px 12px;font:16px var(--body);min-height:48px}
+.playbook ul{padding-left:20px}

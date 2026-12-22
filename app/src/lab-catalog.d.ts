@@ -3,3 +3,8 @@ declare module "virtual:lab-catalog" {
   const catalog: { effects: Item[]; visuals: Item[]; base: Item[] };
   export default catalog;
 }
+
+declare module "*.html?raw" {
+  const text: string;
+  export default text;
+}

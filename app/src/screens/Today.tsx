@@ -79,11 +79,12 @@ export function Today({ go }: { go: Go }) {
   todos.forEach((t, i) => { if (t && t.text) items.push({ title: String(t.text), p: (Number(t.p) || 2) - 0.5 + (t.done ? 10 : 0), todo: i }); });
   items.sort((a, b) => a.p - b.p);
   const shown = all ? items : items.slice(0, 6);
-  const goal = d.goal, start = goal?.startDate ? new Date(goal.startDate + "T12:00:00") : null;
-  const dayN = start && !isNaN(+start) ? Math.max(1, Math.floor((Date.now() - +start) / 86400000) + 1) : null;
+  // classic hello(): day N of D, counted from midnight of startDate and capped at D
+  const goal = d.goal, start = goal?.startDate ? new Date(String(goal.startDate) + "T00:00:00") : null;
+  const dayN = start && !isNaN(+start) && Number(goal?.days) > 0 ? Math.max(1, Math.min(Math.floor((Date.now() - +start) / 86400000) + 1, Number(goal!.days))) : null;
 
   return <section className="today">
-    {goal?.label ? <p className="meta">{String(goal.label)}{dayN ? ` · Day ${dayN}${goal.days ? ` of ${goal.days}` : ""}` : ""}{goal.postsPerWeek ? ` · ${goal.postsPerWeek} posts a week` : ""}</p> : null}
+    <p className="meta">{dayN ? `Day ${dayN} of ${Number(goal!.days)}${goal!.label ? " · " + String(goal!.label) : ""}${goal!.postsPerWeek ? ` · ${Number(goal!.postsPerWeek)} posts a week` : ""}` : "Set a goal at the bottom of this page to start your day count."}</p>
     <form className="qi" onSubmit={e => { e.preventDefault(); void quickIdea(); }}>
       <label className="sr-only" htmlFor="qi-in">New idea</label>
       <input id="qi-in" maxLength={600} value={idea} placeholder="Catch an idea before it's gone" autoComplete="off" onChange={e => setIdea(e.target.value)} />
