@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { Session } from "@supabase/supabase-js";
 import { sb } from "./lib/supabase";
 import { SignIn } from "./screens/SignIn";
@@ -8,6 +8,7 @@ import { Upload } from "./screens/Upload";
 import { Inbox } from "./screens/Inbox";
 import { loadInbox } from "./lib/inbox";
 import { loadVideos, type Video } from "./lib/labDocs";
+import { Results } from "./screens/Results";
 
 export function App() {
   const [session, setSession] = useState<Session | null | undefined>(undefined);
@@ -24,8 +25,26 @@ export function App() {
   return <AccountWorkspace key={session.user.id} />;
 }
 
+function Offline() {
+  const [off, setOff] = useState(() => typeof navigator !== "undefined" && !navigator.onLine);
+  useEffect(() => {
+    const on = () => setOff(false), down = () => setOff(true);
+    addEventListener("online", on); addEventListener("offline", down);
+    return () => { removeEventListener("online", on); removeEventListener("offline", down); };
+  }, []);
+  return off ? <p className="banner" role="alert">You're offline. Your drafts are kept on this phone; anything that needs the Lab waits until you're back online.</p> : null;
+}
+
 function AccountWorkspace() {
-  const [open, setOpen] = useState<Video | null>(null);
+  const [open, setOpenRaw] = useState<Video | null>(null);
+  const [results, setResults] = useState<Video[] | null>(null);
+  const scroll = useRef(0);
+  // Remember the list position and the last project, and come back to the same place.
+  const setOpen = (v: Video | null) => {
+    if (v) { scroll.current = window.scrollY; try { localStorage.setItem("studio.lastOpen", v.id); } catch { /* private mode */ } window.scrollTo(0, 0); }
+    setOpenRaw(v);
+    if (!v) requestAnimationFrame(() => requestAnimationFrame(() => window.scrollTo(0, scroll.current)));
+  };
   const [uploading, setUploading] = useState(() => location.hash === "#upload");
   async function openById(id: string) {
     const v = (await loadVideos().catch(() => [])).find(x => x.id === id);
@@ -38,21 +57,24 @@ function AccountWorkspace() {
   const [unread, setUnread] = useState(0);
   const onUnread = useCallback((n: number) => setUnread(n), []);
   useEffect(() => { loadInbox().then(m => setUnread(m.filter(x => !x.read).length), () => {}); }, []);
-  const home = !uploading && !open;
+  const home = !uploading && !open && !results;
   return (
     <main className="shell">
       <header className="top">
         <h1>Studio</h1>
         <span className="pill">AOB Edit Lab</span>
       </header>
+      <Offline />
       {home ? <nav className="tabs" aria-label="Sections">
         <button className={"tab" + (tab === "videos" ? " on" : "")} aria-current={tab === "videos" ? "page" : undefined} onClick={() => setTab("videos")}>Videos</button>
         <button className={"tab" + (tab === "inbox" ? " on" : "")} aria-current={tab === "inbox" ? "page" : undefined} onClick={() => setTab("inbox")}>
           Inbox{unread ? ` (${unread} new)` : ""}</button>
       </nav> : null}
-      {home && tab === "inbox" ? <Inbox onUnread={onUnread} /> : uploading ? <Upload onBack={() => setUploading(false)} onDone={id => void openById(id)} />
+      {home && tab === "inbox" ? <Inbox onUnread={onUnread} /> : results && !open ? <Results videos={results} onOpen={setOpen} onBack={() => setResults(null)} />
+        : uploading ? <Upload onBack={() => setUploading(false)} onDone={id => void openById(id)} />
         : open ? <Project video={open} onBack={() => setOpen(null)} />
-        : <Projects onOpen={setOpen} onUpload={() => setUploading(true)} filter={filter} onFilter={setFilter} />}
+        : <Projects onOpen={setOpen} onUpload={() => setUploading(true)} filter={filter} onFilter={setFilter}
+            onResults={() => void loadVideos().then(setResults, () => setResults([]))} />}
       <footer className="foot"><a href="/">Back to the current Lab</a></footer>
     </main>
   );

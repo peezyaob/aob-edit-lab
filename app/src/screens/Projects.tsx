@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { loadVideos, type Video } from "../lib/labDocs";
 
 type Tone = "ok" | "busy" | "warn" | "idle";
@@ -17,6 +17,47 @@ export function statusOf(v: Video): { label: string; tone: Tone; group: Group } 
   return { label: v.stage ? v.stage[0].toUpperCase() + v.stage.slice(1) : "Uploaded", tone: "busy", group: "working" };
 }
 
+/** The one thing to do next, in plain words (from the same real fields as the status). */
+export function nextOf(v: Video): string {
+  const s = statusOf(v);
+  if (s.label === "Review the cuts") return "Watch the 3 versions and pick one";
+  if (s.label === "Ready to post") return "Pick the version to post";
+  if (s.label === "Needs attention") return "Open it and try the AI Director again";
+  if (s.group === "footage") return "Upload the clips";
+  if (s.group === "working") return "Nothing to do: it's being edited";
+  return "";
+}
+
+// Thumbnails: only for videos with a finished file link, drawn one at a time when the row is on screen
+// (one decoder at a time; the video element is dropped right after).
+let queue: Promise<void> = Promise.resolve();
+const isClipUrl = (u?: string) => !!u && /^https:\/\/.+\.(mp4|mov)(\?|$)/i.test(u);
+function Thumb({ v }: { v: Video }) {
+  const box = useRef<HTMLCanvasElement>(null);
+  const [ok, setOk] = useState(false);
+  const url = isClipUrl(v.link) ? v.link! : "";
+  useEffect(() => {
+    const c = box.current; if (!url || !c) return;
+    let live = true;
+    const io = new IntersectionObserver(([e]) => {
+      if (!e.isIntersecting) return; io.disconnect();
+      queue = queue.then(() => new Promise<void>(done => {
+        if (!live) return done();
+        const el = document.createElement("video");
+        const end = () => { el.removeAttribute("src"); el.load(); clearTimeout(t); done(); };
+        const t = setTimeout(end, 8000);
+        el.muted = true; el.preload = "metadata"; el.playsInline = true; el.src = url + "#t=0.5";
+        el.onloadeddata = () => { const ctx = c.getContext("2d"); if (ctx && live) { ctx.drawImage(el, 0, 0, c.width, c.height); setOk(true); } end(); };
+        el.onerror = end;
+      }));
+    }, { rootMargin: "200px" });
+    io.observe(c);
+    return () => { live = false; io.disconnect(); };
+  }, [url]);
+  const letter = (v.title || "?").trim()[0]?.toUpperCase() || "?";
+  return <span className="thumb" aria-hidden="true">{url ? <canvas ref={box} width={40} height={56} style={{ display: ok ? "block" : "none", borderRadius: 8 }} /> : null}{ok ? null : letter}</span>;
+}
+
 export type LibraryFilter = { query: string; status: string };
 
 const GROUPS: { id: Group; title: string; empty?: string }[] = [
@@ -26,8 +67,8 @@ const GROUPS: { id: Group; title: string; empty?: string }[] = [
   { id: "done", title: "Done" },
 ];
 
-export function Projects({ onOpen, onUpload, filter, onFilter }: {
-  onOpen: (v: Video) => void; onUpload: () => void; filter: LibraryFilter; onFilter: (filter: LibraryFilter) => void;
+export function Projects({ onOpen, onUpload, onResults, filter, onFilter }: {
+  onOpen: (v: Video) => void; onUpload: () => void; onResults: () => void; filter: LibraryFilter; onFilter: (filter: LibraryFilter) => void;
 }) {
   const [videos, setVideos] = useState<Video[] | null>(null);
   const [err, setErr] = useState("");
@@ -47,19 +88,19 @@ export function Projects({ onOpen, onUpload, filter, onFilter }: {
 
   const query = filter.query.trim().toLowerCase();
   const matched = videos.filter(v => !query || [v.title || "Untitled video", v.id, v.upload?.name].some(t => t?.toLowerCase().includes(query)));
-  const counts = { needs: 0, working: 0 };
-  for (const v of videos) { const g = statusOf(v).group; if (g === "needs" || g === "working") counts[g]++; }
+  let lastId = ""; try { lastId = localStorage.getItem("studio.lastOpen") || ""; } catch { /* private mode */ }
+  const last = videos.find(v => v.id === lastId);
 
   return (
     <section>
       {upload}
-      <div className="stats" aria-label="Summary">
-        <div><b>{counts.needs}</b><span>need you</span></div>
-        <div><b>{counts.working}</b><span>being edited</span></div>
-      </div>
+      {last ? <button className="resume" onClick={() => onOpen(last)}>
+        <span><span className="meta">Pick up where you left off</span><br /><b>{last.title || "Untitled video"}</b></span><span aria-hidden="true" className="chev">›</span>
+      </button> : null}
       <label className="sr-only" htmlFor="find">Find a video</label>
       <input id="find" className="find" type="search" value={filter.query} placeholder="Find a video"
         onChange={e => onFilter({ ...filter, query: e.target.value })} />
+      <button className="link" onClick={onResults}>Results from posted videos ›</button>
       {GROUPS.map(group => {
         const rows = matched.filter(v => statusOf(v).group === group.id);
         if (!rows.length && !(group.empty && !query)) return null;
@@ -72,9 +113,11 @@ export function Projects({ onOpen, onUpload, filter, onFilter }: {
               <ul className="list">
                 {rows.map(v => {
                   const s = statusOf(v);
+                  const next = nextOf(v);
                   return <li key={v.id}><button className="row" onClick={() => onOpen(v)}>
+                    <Thumb v={v} />
                     <span className="row-text"><span className="title">{v.title || "Untitled video"}</span>
-                      <span className={`state ${s.tone}`}>{s.label}</span></span>
+                      <span className={`state ${s.tone}`}>{s.label}</span>{next ? <span className="next">{next}</span> : null}</span>
                     <span aria-hidden="true" className="chev">›</span>
                   </button></li>;
                 })}

@@ -12,6 +12,7 @@ import { ProjectDebrief } from "./ProjectDebrief";
 import { TranscriptReview } from "./TranscriptReview";
 import { CinematicEffects, OpenInResolve } from "./Extras";
 import { Editor } from "./Editor";
+import { Publish } from "./Publish";
 
 function problems(t: Treatment): string[] {
   const out: string[] = [];
@@ -51,7 +52,7 @@ function ProjectDetail({ video: initial, onBack }: { video: Video; onBack: () =>
   const [say, setSay] = useState("");
   const [liked, setLiked] = useState<Record<string, boolean>>({});
   const player = useRef<HTMLVideoElement>(null);
-  const [editing, setEditing] = useState(false);
+  const [editing, setEditing] = useState<"" | "timeline" | "post">("");
 
   useEffect(() => {
     let current = true;
@@ -143,8 +144,13 @@ function ProjectDetail({ video: initial, onBack }: { video: Video; onBack: () =>
     } catch { setSay("The pick didn't save. Check your connection and tap it again."); }
   }
 
-  if (editing && ready && t && r) return <Editor videoId={video.id} versionIndex={tab} versionName={SHORT[t.name || ""] || t.name || `Version ${tab + 1}`}
-    renderId={r.id} url={r.output_url!} captions={t.captionCues} onBack={() => setEditing(false)} />;
+  const vName = t ? SHORT[t.name || ""] || t.name || `Version ${tab + 1}` : "";
+  if (editing === "timeline" && ready && t && r) return <Editor videoId={video.id} versionIndex={tab} versionName={vName}
+    renderId={r.id} url={r.output_url!} captions={t.captionCues} onBack={() => setEditing("")} />;
+  if (editing === "post" && ready && t && r) return <Publish videoId={video.id} title={video.title || "Untitled video"} versionName={vName}
+    renderId={r.id} url={r.output_url!} posted={video.stage === "posted"} cues={t.captionCues || []}
+    suggestedCaption={(video.variants || []).find(x => x && typeof x.caption === "string" && x.caption.trim())?.caption}
+    onBack={() => setEditing("")} />;
 
   return (
     <section className="review">
@@ -177,7 +183,10 @@ function ProjectDetail({ video: initial, onBack }: { video: Video; onBack: () =>
           })}
         </div>
 
-        {ready ? <button className="btn ghost wide" onClick={() => { player.current?.pause(); setEditing(true); }}>Edit timeline</button> : null}
+        {ready ? <div className="ed-tools two">
+          <button className="btn ghost" onClick={() => { player.current?.pause(); setEditing("timeline"); }}>Edit timeline</button>
+          {video.source !== "personal" ? <button className="btn ghost" onClick={() => { player.current?.pause(); setEditing("post"); }}>Prepare to post</button> : null}
+        </div> : null}
 
         {t ? <p className="meta why">{lastRevision?.summary ? "Last change: " + lastRevision.summary : t.why || [t.styleName, t.renderFamily].filter(Boolean).join(" · ")}</p> : null}
 
