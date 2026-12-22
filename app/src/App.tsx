@@ -1,3 +1,4 @@
+import { LabSearch } from "./screens/LabSearch";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Session } from "@supabase/supabase-js";
 import { sb } from "./lib/supabase";
@@ -64,6 +65,7 @@ function AccountWorkspace() {
   const onUnread = useCallback((n: number) => setUnread(n), []);
   useEffect(() => { loadInbox().then(m => setUnread(m.filter(x => !x.read).length), () => {}); }, []);
   const home = !uploading && !open && !results;
+  const [focus, setFocus] = useState<{ id: string; filmed: boolean; n: number } | null>(null);
   return (
     <main className="shell">
       <header className="top">
@@ -71,6 +73,8 @@ function AccountWorkspace() {
         <span className="pill">AOB Edit Lab</span>
       </header>
       <Offline />
+      {home ? <LabSearch onVideo={v => { setTab("videos"); setOpen(v); }} onScript={(id, filmed) => { setTab("scripts"); setFocus(f => ({ id, filmed, n: (f?.n || 0) + 1 })); }}
+        onCarousels={() => setTab("plan")} /> : null}
       {home ? <nav className="tabs" aria-label="Sections">
         <button className={"tab" + (tab === "today" ? " on" : "")} aria-current={tab === "today" ? "page" : undefined} onClick={() => setTab("today")}>Today</button>
         <button className={"tab" + (tab === "videos" ? " on" : "")} aria-current={tab === "videos" ? "page" : undefined} onClick={() => setTab("videos")}>Videos</button>
@@ -80,7 +84,7 @@ function AccountWorkspace() {
           Inbox{unread ? ` (${unread} new)` : ""}</button>
         <button className={"tab" + (tab === "studio" ? " on" : "")} aria-current={tab === "studio" ? "page" : undefined} onClick={() => setTab("studio")}>Team</button>
       </nav> : null}
-      {home && tab === "today" ? <Today go={(t, v) => { setTab(t); if (v) setOpen(v); }} /> : home && tab === "scripts" ? <><Scripts /><Ideas /></> : home && tab === "studio" ? <YourStudio /> : home && tab === "plan" ? <Plan /> : home && tab === "inbox" ? <><Inbox onUnread={onUnread} /><TellTeam /></>
+      {home && tab === "today" ? <Today go={(t, v) => { setTab(t); if (v) setOpen(v); }} /> : home && tab === "scripts" ? <><Scripts focus={focus} /><Ideas /></> : home && tab === "studio" ? <YourStudio /> : home && tab === "plan" ? <Plan /> : home && tab === "inbox" ? <><Inbox onUnread={onUnread} /><TellTeam /></>
         : results && !open ? <Results videos={results} onOpen={setOpen} onBack={() => setResults(null)} />
         : uploading ? <Upload onBack={() => setUploading(false)} onDone={id => void openById(id)} />
         : open ? <Project video={open} onBack={() => setOpen(null)} />

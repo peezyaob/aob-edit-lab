@@ -1,3 +1,4 @@
+import { HowItWorks } from "./HowItWorks";
 import { useEffect, useState } from "react";
 import { loadVideos, type Video } from "../lib/labDocs";
 import { loadCollection, loadDoc, addDoc, type Doc } from "../lib/studioDocs";
@@ -110,6 +111,7 @@ export function Today({ go }: { go: Go }) {
       <button className="btn" type="submit" disabled={!td.trim()}>Add</button>
     </form>
     <Goal goal={goal} say={setSay} />
+    <HowItWorks />
   </section>;
 }
 

@@ -11,7 +11,7 @@ const FAIL = "That change did not save. Check your connection and try again.";
 const newest = (a: Script, b: Script) => String(b.createdAt || "").localeCompare(String(a.createdAt || ""));
 
 /** Don's scripts, moved from the classic page's Scripts tab (same fields, same writes). */
-export function Scripts() {
+export function Scripts({ focus }: { focus?: { id: string; filmed: boolean; n: number } | null } = {}) {
   const [list, setList] = useState<Script[] | null>(null);
   const [err, setErr] = useState("");
   const [open, setOpen] = useState<string | null>(null);
@@ -24,6 +24,12 @@ export function Scripts() {
   const timer = useRef<number>();
   const reload = () => loadScripts().then(setList, e => setErr(String(e?.message || e)));
   useEffect(() => { void reload(); return () => window.clearTimeout(timer.current); }, []);
+  // Opened from the Lab search: show that script open, in the right list, and scroll to it.
+  useEffect(() => {
+    if (!focus || !list) return;
+    setMode(focus.filmed ? "lib" : "film"); setQ(""); setOpen(focus.id);
+    requestAnimationFrame(() => requestAnimationFrame(() => document.getElementById("script-card-" + focus.id)?.scrollIntoView({ block: "start" })));
+  }, [focus?.n, !!list]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if ((mode !== "lib" && !open) || made) return;
     let live = true;
@@ -67,7 +73,7 @@ export function Scripts() {
   const live = list.filter(x => x.status !== "skipped");
   const todo = live.filter(x => x.status !== "filmed").sort(newest);
   const filmed = live.filter(x => x.status === "filmed").sort(newest);
-  const card = (s: Script) => <li key={s.id}><ScriptCard s={s} open={open === s.id} onToggle={() => setOpen(o => o === s.id ? null : s.id)}
+  const card = (s: Script) => <li key={s.id} id={"script-card-" + s.id}><ScriptCard s={s} open={open === s.id} onToggle={() => setOpen(o => o === s.id ? null : s.id)}
     onSet={(p, label, fail) => set(s, p, label, fail)} onTrash={() => trash(s)} onTp={() => setTp([s])} made={made} /></li>;
   return (
     <section className="scripts">

@@ -122,6 +122,12 @@ Teleprompter (`app/src/screens/Teleprompter.tsx`, a port of the classic `openTp`
 ## Approved Scripts Create tools in the Studio (2026-12-22)
 `app/src/screens/Create.tsx`, under the To film list: the classic script builder (`renderSB`), Plan the shoot (`renderPL`), Shoot day kit, Hook starters and Five checks. Same writes: "Save to my scripts" adds a `scripts` document with the classic fields (`source: "you"`, `setup: "Any spot"`, `structure`, `openLoop`...); "Send to Don to polish" adds an `ideas` document `{text, from: "script builder", status: "new", createdAt}`; "Save my filming plan" updates `scripts/<id>` with `{plan: {beats, gather, madeAt}, shots, filming, updatedAt}`. Filming spots come from `profile/voice.spots`. Nothing here uses AI.
 
+## Approved search, Add a video and How it works in the Studio (2026-12-22)
+- `LabSearch.tsx` (top of every home tab): the classic "Search clips, scripts and notes" (`renderGlobalSearch`/`searchText`), same matching and first 14 results. Reads only. A script result opens that script on the Scripts tab (`Scripts` takes a `focus` prop); a carousel result opens Plan.
+- `AddVideo.tsx` (bottom of the Videos list): the classic `#add` form. Same write: a `videos` document `{title, kind, source, stage: "dropped", turn: "editor", color, layout, code, draftFirst, notes: [], createdAt, updatedAt}`; `code` is 4 characters from the classic alphabet. It has its own `newCode` so `upload.ts` stays untouched.
+- `HowItWorks.tsx` (bottom of Today): the classic `#howto` timeline, copied word for word.
+- "Put the Lab on your Mac" stays classic-only: it uses the Claude app's desktop install, which the Studio page doesn't have.
+
 ## Approved upload in the Studio (2026-12-19)
 Peezy asked to move the old Lab into the Studio, starting with upload. `app/src/lib/upload.ts` is a line-by-line port of the classic upload: the same RPCs (`lab_new_upload` / `lab_finish_upload`, `lab_new_upload_parts` / `lab_finish_upload_parts`), the same resumable upload settings and storage paths, the same card reuse (the script's waiting card, or a dropped card with the same title), and the same `videos` fields written the same way (`code`, `sentAt`, `upload`, `directorStatus`, `directorPlan`, `suggest`, `layout`, `color`, `hookFx`, `visuals`, `songTitle`, `lyrics`).
 - The Director catalog (hook effects, visuals, base styles) is read from the classic `index.html` at build time (`scripts/lab-catalog.mjs`), so both pages always send the same list. Edit the lists in `index.html` only.
