@@ -493,7 +493,7 @@ body{background:radial-gradient(ellipse 95vw 440px at 80% 0,#320f1f,transparent)
 .dock .tab small{position:absolute;left:54%;top:0;background:var(--burg);color:white;border-radius:20px;padding:2px 4px;font-size:10px}
 .dock .tab:focus-visible{outline-offset:-2px}
 .spotlight{width:100%;display:grid;gap:12px;text-align:left;padding:0;border-radius:16px;border:1px solid var(--line);overflow:hidden;color:var(--cream);background:repeating-linear-gradient(120deg,transparent 0 18px,#ffddaa09 18px 19px),linear-gradient(150deg,#8b1e40,#21131a 65%);cursor:pointer}
-.spotlight span{margin:24px auto 4px;display:grid;place-items:center;border:2px solid;border-radius:50%;width:46px;height:46px;font-size:18px}
+.spotlight .play-symbol{margin:24px auto 4px;display:grid;place-items:center;border:2px solid;border-radius:50%;width:46px;height:46px;font-size:18px}
 .spotlight strong{padding:0 16px;font:800 2rem/1.1 var(--display);text-transform:uppercase;overflow-wrap:anywhere;min-width:0}
 .spotlight b,.btn.primary{background:linear-gradient(105deg,#ad063d,#79022a);color:white}
 .spotlight b{text-align:center;font:800 1.26rem var(--display);text-transform:uppercase;letter-spacing:.04em;padding:12px}
@@ -615,3 +615,32 @@ body:has(.tp){overflow:hidden}
 .upload .field,.upload .field>*{min-width:0;max-width:100%}
 .upload .transfer{width:100%;height:10px;accent-color:var(--gold);margin-top:12px}
 .editor .tabs6 button:last-child{grid-column:1/-1;min-height:44px}
+
+/* Thumbnail slots retain dimensions while their media loads. */
+.video-library .thumb{position:relative;overflow:hidden}
+.video-library .thumb canvas,.spotlight .cover-frame,.cover-frame canvas,.cover-frame:after{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.spotlight{position:relative;isolation:isolate;min-height:220px}
+.spotlight .cover-frame{z-index:-1}
+.spotlight .cover-frame:after{content:"";background:linear-gradient(180deg,#10091215,#10091238 35%,#100912ec 79%)}
+.spotlight .play-symbol{background:#0005;align-self:center}
+.spotlight strong{align-self:end}
+.spotlight b{align-self:end}
+.screen-loading{padding:24px 0;color:var(--muted);text-align:center}
+.shell :focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+.shell .dock button:focus-visible{outline-offset:-3px}
+.shell:has(>.dock) :is(input,textarea,select,button,summary){scroll-margin-bottom:calc(85px + env(safe-area-inset-bottom))}
+@media(prefers-reduced-motion:no-preference){
+ @keyframes studio-enter{from{opacity:.45}to{opacity:1}}
+ .shell>.today,.shell>.video-library,.shell>.upload,.review .change[open]>.chips{animation:studio-enter .18s ease-out}
+ .thumb canvas,.cover-frame canvas{transition:opacity .25s ease}
+ .library-filters button,.dock .tab,.cut{transition:color .16s,background-color .16s,border-color .16s}
+}
+@media(min-width:960px){
+ .shell:has(>.dock){max-width:880px}
+ .video-library .group .list{grid-template-columns:repeat(2,minmax(0,1fr));column-gap:22px}
+ .day-head h2{font-size:2.2rem}
+ .spotlight{min-height:300px}
+}
+.today>.meta:empty{display:none}
+.today .qi input::placeholder,.upload input::placeholder,.video-library input::placeholder,.scripts .script-find::placeholder{color:#bdb1b5;opacity:1}
+.spotlight .play-symbol{color:#fff}
