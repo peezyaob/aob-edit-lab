@@ -1,3 +1,4 @@
+import { AddVideo } from "./AddVideo";
 import { useEffect, useRef, useState } from "react";
 import { loadVideos, type Video } from "../lib/labDocs";
 
@@ -125,6 +126,7 @@ export function Projects({ onOpen, onUpload, onResults, filter, onFilter }: {
           </div>
         );
       })}
+      <AddVideo onAdded={onOpen} />
     </section>
   );
 }
