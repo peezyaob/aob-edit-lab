@@ -1,0 +1,256 @@
+import { useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from "react";
+import {
+  TB, createDoc, split, trim, move, remove, history, commit, undo, redo, locate, mapCues, exportList, parseDoc, serialize,
+  totalLen, clipLen, clipStart, frameTicks, sec, ticks, type EditDoc, type History, type Ticks,
+} from "../lib/editModel";
+
+// Batch 2 timeline editor. Everything here is local to this phone: the draft lives in this
+// browser's storage, and nothing is uploaded, saved to lab_docs, queued, approved or posted.
+// The finished render is never changed: an edit is a new draft on top of it.
+
+type Props = {
+  videoId: string; versionIndex: number; versionName: string; renderId: string; url: string;
+  captions?: { start: number; end: number; text: string }[];
+  onBack: () => void;
+};
+
+const KEY = (p: Pick<Props, "videoId" | "versionIndex" | "renderId">) => `studio.edit.v1.${p.videoId}.${p.versionIndex}.${p.renderId}`;
+const PX_PER_SEC = 64;
+
+function store(key: string, value?: string) {
+  try { if (value === undefined) return localStorage.getItem(key); localStorage.setItem(key, value); } catch { /* private mode */ }
+  return null;
+}
+const clock = (t: Ticks) => { const s = Math.max(0, sec(t)); return `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, "0")}`; };
+
+export function Editor(p: Props) {
+  const [h, setH] = useState<History | null>(null);
+  const [problem, setProblem] = useState("");
+  const [say, setSay] = useState("");
+  const [head, setHead] = useState<Ticks>(0);
+  const [playing, setPlaying] = useState(false);
+  const [sel, setSel] = useState<string>("");
+  const [guides, setGuides] = useState(false);
+  const [peaks, setPeaks] = useState<number[] | null>(null);
+  const vid = useRef<HTMLVideoElement>(null);
+  const strip = useRef<HTMLDivElement>(null);
+  const doc = h?.present;
+
+  // Open: an existing local draft for this exact render, or a new one once the video's length is known.
+  useEffect(() => {
+    const saved = store(KEY(p));
+    if (saved) {
+      try {
+        const r = parseDoc(JSON.parse(saved));
+        if (r.doc && r.doc.base.url.split("?")[0] === p.url.split("?")[0]) {
+          setH(history({ ...r.doc, base: { ...r.doc.base, url: p.url } }));
+          setHead(Number(r.doc.extra.playhead) || 0);
+          return;
+        }
+        if (r.error) setProblem("Your saved draft couldn't be opened: " + r.error + " A new draft starts from the finished version.");
+      } catch { setProblem("Your saved draft was damaged. A new draft starts from the finished version."); }
+    }
+  }, [p.videoId, p.versionIndex, p.renderId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  function onMeta() {
+    const v = vid.current;
+    if (!v || h) return;
+    if (!isFinite(v.duration) || v.duration <= 0) { setProblem("This video's length can't be read, so it can't be edited here."); return; }
+    try {
+      setH(history(createDoc({ videoId: p.videoId, versionIndex: p.versionIndex, renderId: p.renderId,
+        base: { kind: "render", url: p.url, duration: ticks(v.duration), fps: 30, label: p.versionName }, captions: p.captions })));
+    } catch (e) { setProblem(e instanceof Error ? e.message : "This video can't be edited here."); }
+  }
+
+  // Keep the draft and the playhead on this phone so Back and reopen land in the same place.
+  useEffect(() => { if (doc) store(KEY(p), serialize({ ...doc, extra: { ...doc.extra, playhead: head } })); }, [doc, head]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Waveform from the real audio of the render (read only).
+  useEffect(() => {
+    let live = true;
+    (async () => {
+      try {
+        const buf = await (await fetch(p.url)).arrayBuffer();
+        const ctx = new OfflineAudioContext(1, 1, 44100);
+        const audio = await ctx.decodeAudioData(buf);
+        const ch = audio.getChannelData(0), per = Math.max(1, Math.floor(audio.sampleRate / 20));
+        const out: number[] = [];
+        for (let i = 0; i < ch.length; i += per) { let m = 0; for (let j = i; j < Math.min(i + per, ch.length); j++) m = Math.max(m, Math.abs(ch[j])); out.push(m); }
+        if (live) setPeaks(out);
+      } catch { if (live) setPeaks([]); }
+    })();
+    return () => { live = false; };
+  }, [p.url]);
+
+  // Show the sequence frame at the playhead.
+  function show(t: Ticks) {
+    if (!doc || !vid.current) return;
+    const l = locate(doc, Math.min(t, totalLen(doc)));
+    if (l) vid.current.currentTime = sec(l.clip.in + l.offset);
+  }
+  function seek(t: Ticks) { const c = Math.max(0, Math.min(t, doc ? totalLen(doc) : 0)); setHead(c); show(c); }
+
+  // Playback through cuts: when a clip's out point is reached, jump to the next clip's in point.
+  useEffect(() => {
+    if (!playing || !doc) return;
+    let raf = 0;
+    const tick = () => {
+      const v = vid.current; if (!v) return;
+      const src = ticks(v.currentTime);
+      const l = locate(doc, head);
+      if (l) {
+        if (src >= l.clip.out || src < l.clip.in - frameTicks(30)) {
+          const nextStart = l.seqStart + clipLen(l.clip);
+          if (nextStart >= totalLen(doc)) { v.pause(); setPlaying(false); setHead(totalLen(doc)); return; }
+          const n = locate(doc, nextStart)!; v.currentTime = sec(n.clip.in); setHead(nextStart);
+        } else setHead(l.seqStart + (src - l.clip.in));
+      }
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [playing, doc]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  function play() {
+    const v = vid.current; if (!v || !doc) return;
+    if (playing) { v.pause(); setPlaying(false); return; }
+    if (head >= totalLen(doc) - frameTicks(30)) seek(0); else show(head);
+    void v.play().then(() => setPlaying(true)).catch(() => setSay("Tap play again to start the video."));
+  }
+  function step(n: number) { if (playing) play(); seek(head + n * frameTicks(doc?.base.fps || 30)); }
+
+  function apply(r: Parameters<typeof commit>[1], done?: string) {
+    if (!h) return;
+    const out = commit(h, r);
+    if (out.error) { setSay(out.error); return; }
+    setH(out.h); setSay(done || "");
+  }
+  const selected = doc?.clips.find(c => c.id === sel);
+
+  // Drag a clip edge to trim it (pointer events work for touch and mouse).
+  const drag = useRef<{ id: string; edge: "in" | "out"; x: number; at: Ticks; base: EditDoc } | null>(null);
+  function edgeDown(e: RPointerEvent, id: string, edge: "in" | "out") {
+    if (!doc) return;
+    e.stopPropagation(); (e.target as HTMLElement).setPointerCapture(e.pointerId);
+    const c = doc.clips.find(x => x.id === id)!;
+    drag.current = { id, edge, x: e.clientX, at: edge === "in" ? c.in : c.out, base: doc };
+    setSel(id);
+  }
+  function edgeMove(e: RPointerEvent) {
+    const d = drag.current; if (!d || !h) return;
+    const r = trim(d.base, d.id, d.edge, d.at + ((e.clientX - d.x) / PX_PER_SEC) * TB);
+    if (!("error" in r)) setH({ ...h, present: r.doc });
+  }
+  function edgeUp() {
+    const d = drag.current; drag.current = null;
+    if (!d || !h || h.present === d.base) return;
+    setH({ past: [...h.past, d.base].slice(-100), present: h.present, future: [] });
+  }
+
+  function exportDraft() {
+    if (!doc) return;
+    const list = exportList(doc);
+    const srt = list.captions.map((c, i) => `${i + 1}\n${srtTime(c.start)} --> ${srtTime(c.end)}\n${c.text}\n`).join("\n");
+    download(`${slug(p.versionName)}-edit.json`, JSON.stringify(list, null, 1), "application/json");
+    if (srt) download(`${slug(p.versionName)}-captions.srt`, srt, "text/plain");
+    setSay("Saved the edit list" + (srt ? " and captions" : "") + " to this phone. Rendering an edited cut on the server comes in a later step and needs your OK.");
+  }
+
+  const total = doc ? totalLen(doc) : 0;
+  const cues = useMemo(() => (doc ? mapCues(doc) : []), [doc]);
+  // Keep the playhead centred: the strip scrolls under a fixed line.
+  useEffect(() => { if (strip.current) strip.current.scrollLeft = sec(head) * PX_PER_SEC; }, [head]);
+  function stripTap(e: React.MouseEvent<HTMLDivElement>) {
+    const el = strip.current; if (!el) return;
+    const x = e.clientX - el.getBoundingClientRect().left + el.scrollLeft - el.clientWidth / 2;
+    seek(ticks(x / PX_PER_SEC));
+  }
+
+  return (
+    <section className="editor" aria-label="Timeline editor">
+      <div className="ed-bar">
+        <button className="link" onClick={() => { vid.current?.pause(); p.onBack(); }}>‹ Back</button>
+        <strong className="ed-title">{p.versionName}</strong>
+        <button className="ed-icon" aria-label="Undo" disabled={!h?.past.length} onClick={() => h && setH(undo(h))}>↶</button>
+        <button className="ed-icon" aria-label="Redo" disabled={!h?.future.length} onClick={() => h && setH(redo(h))}>↷</button>
+        <button className="btn ed-export" disabled={!doc} onClick={exportDraft}>Export</button>
+      </div>
+      <p className="meta ed-note">Editing the finished render as one clip. The original stays as it is; this is a new draft on this phone.</p>
+      {problem ? <p className="warn" role="alert">{problem}</p> : null}
+
+      <div className="ed-viewer">
+        <video ref={vid} src={p.url} playsInline preload="auto" muted={false} onLoadedMetadata={onMeta}
+          onPause={() => setPlaying(false)} />
+        {guides ? <div className="ed-guides" aria-hidden /> : null}
+      </div>
+      <div className="ed-transport">
+        <button className="ed-icon" aria-label="Back one frame" onClick={() => step(-1)}>‹|</button>
+        <button className="ed-icon ed-play" aria-label={playing ? "Pause" : "Play"} onClick={play} disabled={!doc}>{playing ? "❚❚" : "▶"}</button>
+        <button className="ed-icon" aria-label="Forward one frame" onClick={() => step(1)}>|›</button>
+        <span className="ed-time" aria-live="off">{clock(head)} / {clock(total)}</span>
+        <button className={guides ? "chip on" : "chip"} aria-pressed={guides} onClick={() => setGuides(g => !g)}>Safe area</button>
+      </div>
+
+      {doc ? <>
+        <div className="ed-wrap"><div className="ed-strip" ref={strip} onClick={stripTap}>
+          <div className="ed-track" style={{ width: sec(total) * PX_PER_SEC, paddingInline: "50%" }}>
+            <div className="ed-ruler">{Array.from({ length: Math.ceil(sec(total)) + 1 }, (_, s) =>
+              <span key={s} style={{ left: s * PX_PER_SEC }}>{s % 5 === 0 ? `${s}s` : "·"}</span>)}</div>
+            <div className="ed-lane ed-clips">
+              {doc.clips.map(c => {
+                const start = clipStart(doc, c.id)!;
+                return <div key={c.id} className={c.id === sel ? "ed-clip on" : "ed-clip"} role="button" tabIndex={0}
+                  aria-label={`Clip from ${clock(c.in)} to ${clock(c.out)} of the render`} aria-pressed={c.id === sel}
+                  style={{ left: sec(start) * PX_PER_SEC, width: sec(clipLen(c)) * PX_PER_SEC }}
+                  onClick={e => { e.stopPropagation(); setSel(c.id); }} onKeyDown={e => { if (e.key === "Enter") setSel(c.id); }}>
+                  <span className="ed-edge in" aria-hidden onPointerDown={e => edgeDown(e, c.id, "in")} onPointerMove={edgeMove} onPointerUp={edgeUp} onPointerCancel={edgeUp} />
+                  <small>{clock(c.in)}–{clock(c.out)}</small>
+                  <span className="ed-edge out" aria-hidden onPointerDown={e => edgeDown(e, c.id, "out")} onPointerMove={edgeMove} onPointerUp={edgeUp} onPointerCancel={edgeUp} />
+                </div>;
+              })}
+            </div>
+            {peaks && peaks.length ? <Wave doc={doc} peaks={peaks} /> : null}
+            {cues.length ? <div className="ed-lane ed-caps" aria-label="Captions">{cues.map((q, i) =>
+              <span key={q.id + i} style={{ left: sec(q.start) * PX_PER_SEC, width: sec(q.end - q.start) * PX_PER_SEC }} title={q.text}>{q.text}</span>)}</div> : null}
+          </div>
+        </div><div className="ed-head" aria-hidden /></div>
+        {peaks && !peaks.length ? <p className="meta">The sound wave couldn't be read for this file.</p> : null}
+        {cues.length ? <p className="meta">Captions are already in the picture. This lane shows where the plan placed them.</p> : null}
+
+        <div className="ed-tools">
+          <button className="btn ghost" onClick={() => apply(split(doc, head), "Split at the playhead.")}>Split</button>
+          <button className="btn ghost" disabled={!selected} onClick={() => selected && apply(move(doc, selected.id, doc.clips.indexOf(selected) - 1))}>◀ Earlier</button>
+          <button className="btn ghost" disabled={!selected} onClick={() => selected && apply(move(doc, selected.id, doc.clips.indexOf(selected) + 1))}>Later ▶</button>
+          <button className="btn ghost" disabled={!selected} onClick={() => { if (selected) { apply(remove(doc, selected.id), "Clip removed. Undo brings it back."); setSel(""); } }}>Delete</button>
+        </div>
+        <p className="meta">Tap the timeline to move the playhead. Tap a clip to select it, drag its ends to trim.</p>
+      </> : !problem ? <p className="meta">Loading the video…</p> : null}
+      {say ? <p className="say" role="status">{say}</p> : null}
+    </section>
+  );
+}
+
+function Wave({ doc, peaks }: { doc: EditDoc; peaks: number[] }) {
+  // 20 peaks per second of the render, drawn in sequence order so cuts and moves show.
+  const bars: { x: number; h: number }[] = [];
+  let seq = 0;
+  for (const c of doc.clips) {
+    for (let t = c.in; t < c.out; t += TB / 20) bars.push({ x: sec(seq + (t - c.in)) * PX_PER_SEC, h: peaks[Math.floor(sec(t) * 20)] || 0 });
+    seq += clipLen(c);
+  }
+  return <svg className="ed-lane ed-wave" width={sec(totalLen(doc)) * PX_PER_SEC} height="32" aria-label="Sound wave">
+    {bars.map((b, i) => <rect key={i} x={b.x} y={16 - b.h * 15} width="2" height={Math.max(1, b.h * 30)} />)}
+  </svg>;
+}
+
+function srtTime(s: number) {
+  const ms = Math.round(s * 1000), h = Math.floor(ms / 3600000), m = Math.floor(ms / 60000) % 60, ss = Math.floor(ms / 1000) % 60;
+  return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${String(ss).padStart(2, "0")},${String(ms % 1000).padStart(3, "0")}`;
+}
+const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "edit";
+function download(name: string, text: string, type: string) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([text], { type }));
+  a.download = name; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
