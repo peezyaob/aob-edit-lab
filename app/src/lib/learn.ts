@@ -1,6 +1,7 @@
 // "Learn from this": talking to lab-learn and saving, the same calls and writes as the classic page
 // (index.html window.labLearn, lrWire, lrSave, lrUndo, lrDone).
 import { sb } from "./supabase";
+import { forget } from "./cache";
 import { grabFrames, toDataUrl } from "./upload";
 import { loadCollection, loadDoc, restoreDoc, updateDoc, updateOrSet } from "./studioDocs";
 import { appendPatch, filterOut, framesFor, planSave, planUndo, type LearnItem, type LearnResult, type Learned } from "./learnModel";
@@ -39,6 +40,7 @@ export async function readIt(input: { url: string; text: string; want: string; f
 export async function clearTray(qid?: string) {
   if (!qid) return;
   await sb.from("lab_docs").delete().eq("collection", "learnq").eq("id", qid);
+  forget();
 }
 
 /** Add the ticked lessons (classic lrSave): append to each profile document, set new styles, log to learned. */
@@ -64,6 +66,7 @@ export async function removeLearned(e: Learned) {
     ...plan.styleDocs.map(async path => {
       const [c, id] = path.split("/");
       const { error } = await sb.from("lab_docs").delete().eq("collection", c).eq("id", id);
+      forget();
       if (error) throw error;
     }),
     ...plan.docs.map(async d => {
@@ -74,6 +77,7 @@ export async function removeLearned(e: Learned) {
     }),
   ]);
   const { error } = await sb.from("lab_docs").delete().eq("collection", "learned").eq("id", e.id);
+  forget();
   if (error) throw error;
 }
 

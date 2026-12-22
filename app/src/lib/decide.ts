@@ -4,7 +4,7 @@
 type V = { id: string; title?: string; stage?: string; turn?: string; directorStatus?: string; retest?: { approved?: unknown; approveUrl?: unknown } } & Record<string, unknown>;
 type D = { id: string } & Record<string, unknown>;
 
-export type Decision = { key: string; kind: "video" | "carousel" | "scripts"; title: string; what: string; blocks: string; mins: number; videoId?: string };
+export type Decision = { key: string; kind: "video" | "carousel" | "scripts"; title: string; what: string; blocks: string; mins: number; videoId?: string; carouselId?: string };
 
 const https = (x: unknown) => typeof x === "string" && x.startsWith("https://");
 
@@ -23,7 +23,7 @@ export function decisionsOf(videos: V[], cars: D[], scripts: D[]): Decision[] {
       out.push({ key: "v-retest-" + v.id, kind: "video", title, what: "Approve the tighter cut", blocks: "Blocks the retest", mins: 2, videoId: v.id });
   }
   for (const c of cars) if (!c.pickedVersion && c.status !== "posted" && c.status !== "skipped")
-    out.push({ key: "c-" + c.id, kind: "carousel", title: String(c.title || "Carousel"), what: "Pick a carousel version", blocks: "Blocks posting", mins: 2 });
+    out.push({ key: "c-" + c.id, kind: "carousel", title: String(c.title || "Carousel"), what: "Pick a carousel version", blocks: "Blocks posting", mins: 2, carouselId: c.id });
   const live = scripts.filter(s => s.status === "new");
   const fix = live.filter(s => (s.gate as { verdict?: string } | undefined)?.verdict === "FIX").length;
   const waiting = live.filter(s => !s.approved).length;

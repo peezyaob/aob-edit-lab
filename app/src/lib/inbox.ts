@@ -1,4 +1,5 @@
 import { sb } from "./supabase";
+import { forget } from "./cache";
 
 // The team's updates (collection `inbox`), read and written with the same field names and the same
 // writes as the classic page's Inbox (index.html msgEl / inboxBox): read, answers, answeredAt, delete.
@@ -32,6 +33,7 @@ export async function updateMsg(id: string, patch: Partial<InboxMsg>): Promise<I
   if (!data) throw new Error("That message no longer exists.");
   const next = { ...(data.data || {}), ...patch };
   const { error: w } = await sb.from("lab_docs").upsert({ collection: "inbox", id, data: next }, { onConflict: "collection,id" });
+  forget();
   if (w) throw w;
   return { ...next, id } as InboxMsg;
 }
@@ -40,12 +42,14 @@ export async function updateMsg(id: string, patch: Partial<InboxMsg>): Promise<I
 export async function deleteMsg(m: InboxMsg): Promise<Record<string, unknown>> {
   const { id, ...copy } = m;
   const { error } = await sb.from("lab_docs").delete().eq("collection", "inbox").eq("id", id);
+  forget();
   if (error) throw error;
   return copy;
 }
 
 export async function restoreMsg(id: string, data: Record<string, unknown>) {
   const { error } = await sb.from("lab_docs").upsert({ collection: "inbox", id, data }, { onConflict: "collection,id" });
+  forget();
   if (error) throw error;
 }
 

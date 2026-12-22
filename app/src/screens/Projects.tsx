@@ -25,7 +25,7 @@ export function nextOf(v: Video): string {
   const s = statusOf(v);
   if (s.label === "Review the cuts") { const n = v.directorPlan?.versions?.length || 0; return n > 1 ? `Watch the ${n} versions and pick one` : "Watch the cut and pick it"; }
   if (s.label === "Ready to post") return "Pick the version to post";
-  if (s.label === "Needs attention") return "Open it and try the AI Director again";
+  if (s.label === "Needs attention") return "Try the AI Director again";
   if (s.group === "footage") return "Upload the clips";
   if (s.group === "working") return "Nothing to do: it's being edited";
   return "";

@@ -12,7 +12,7 @@ const isHttps = (x: unknown): x is string => typeof x === "string" && x.startsWi
 const okId = (x: unknown): x is string => typeof x === "string" && /^[A-Za-z0-9_-]{6,200}$/.test(x);
 const img = (id: string) => isHttps(id) ? id : "/_blob/" + id; // same fallback as the classic blob()
 
-export function Carousels() {
+export function Carousels({ focus }: { focus?: { id: string; n: number } | null } = {}) {
   const [cars, setCars] = useState<Doc[] | null>(null), [err, setErr] = useState("");
   const [n, setN] = useState(0), [say, setSay] = useState("");
   const [sel, setSel] = useState<Record<string, number>>({});
@@ -20,6 +20,14 @@ export function Carousels() {
   useEffect(() => { let live = true; loadCollection("carousels").then(x => { if (live) setCars(x); }, e => { if (live) setErr(String(e?.message || e)); }); return () => { live = false; }; }, [n]);
   useEffect(() => { if (!undo) return; const t = setTimeout(() => setUndo(null), 30000); return () => clearTimeout(t); }, [undo]);
   const reload = () => setN(x => x + 1);
+  // Open from Decide or Today: scroll to that carousel and mark it for a moment.
+  useEffect(() => {
+    if (!cars || !focus?.id) return;
+    const el = document.getElementById("car-" + focus.id);
+    if (!el) return;
+    el.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
+    el.classList.add("focus"); const t = setTimeout(() => el.classList.remove("focus"), 2500); return () => clearTimeout(t);
+  }, [cars, focus?.id, focus?.n]);
   const save = (id: string, patch: Record<string, unknown>) => updateDoc("carousels", id, { ...patch, updatedAt: new Date().toISOString() }).then(reload, () => {});
   async function del(c: Doc) {
     if (arm !== c.id) { setArm(c.id); setTimeout(() => setArm(a => a === c.id ? "" : a), 6000); return; }
@@ -41,7 +49,7 @@ export function Carousels() {
       const slides = (Array.isArray(cur.slides) ? cur.slides : []).filter((x: unknown) => okId(x) || isHttps(x)) as string[];
       const cap = s(cur.caption), key = s(cur.label) || "Version " + (i + 1), picked = !!c.pickedVersion;
       const gate = c.gate as Record<string, any> | undefined, reel = c.reel as Record<string, any> | undefined;
-      return <article key={c.id} className="car">
+      return <article key={c.id} id={"car-" + c.id} className="car">
         <div className="st-row"><span className={"pill " + (picked ? "done" : "you")}>{picked ? "Picked" : "Your move"}</span>{gate?.verdict === "FIX" ? <span className="pill you">Needs a look</span> : null}</div>
         <b className="title">{s(c.title) || "Carousel"}</b>
         {c.from ? <span className="meta">From your Reel: {s(c.from)}</span> : c.why ? <span className="meta">{s(c.why)}</span> : null}

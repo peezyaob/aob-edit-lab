@@ -1,4 +1,5 @@
 import { sb } from "./supabase";
+import { cached, forget } from "./cache";
 
 // Generic lab_docs helpers for screens moved from the classic page. Same storage and the same
 // write styles as the classic db shim (index.html): doc().update = fresh read + top-level merge,
@@ -6,7 +7,12 @@ import { sb } from "./supabase";
 
 export type Doc = Record<string, unknown> & { id: string };
 
-export async function loadCollection(collection: string): Promise<Doc[]> {
+/** Every document in a collection. Shared for 15 s across screens (lib/cache.ts). */
+export function loadCollection(collection: string): Promise<Doc[]> {
+  return cached("c:" + collection, () => fetchCollection(collection)).then(list => list.slice());
+}
+
+async function fetchCollection(collection: string): Promise<Doc[]> {
   const out: Doc[] = [];
   let after: string | undefined;
   while (true) {
@@ -34,6 +40,7 @@ export async function updateDoc(collection: string, id: string, patch: Record<st
   if (!before) throw new Error("That record no longer exists.");
   const { error } = await sb.from("lab_docs").upsert({ collection, id, data: { ...before, ...patch } }, { onConflict: "collection,id" });
   if (error) throw error;
+  forget();
 }
 
 /** classic stSave(): update when the document exists, set it when it doesn't. */
@@ -41,6 +48,7 @@ export async function updateOrSet(collection: string, id: string, body: Record<s
   const before = await loadDoc(collection, id);
   const { error } = await sb.from("lab_docs").upsert({ collection, id, data: before ? { ...before, ...body } : body }, { onConflict: "collection,id" });
   if (error) throw error;
+  forget();
 }
 
 export function newId() {
@@ -52,6 +60,7 @@ export async function addDoc(collection: string, data: Record<string, unknown>):
   const id = newId();
   const { error } = await sb.from("lab_docs").upsert({ collection, id, data }, { onConflict: "collection,id" });
   if (error) throw error;
+  forget();
   return id;
 }
 
@@ -60,11 +69,13 @@ export async function deleteDoc(collection: string, doc: Doc): Promise<Record<st
   const { id, ...copy } = doc;
   const { error } = await sb.from("lab_docs").delete().eq("collection", collection).eq("id", id);
   if (error) throw error;
+  forget();
   return copy;
 }
 export async function restoreDoc(collection: string, id: string, data: Record<string, unknown>) {
   const { error } = await sb.from("lab_docs").upsert({ collection, id, data }, { onConflict: "collection,id" });
   if (error) throw error;
+  forget();
 }
 
 /** Style history rows, exactly as the classic page reads them (select only). */
