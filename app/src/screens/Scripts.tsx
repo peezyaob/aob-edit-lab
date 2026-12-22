@@ -12,6 +12,7 @@ const newest = (a: Script, b: Script) => String(b.createdAt || "").localeCompare
 
 /** Don's scripts, moved from the classic page's Scripts tab (same fields, same writes). */
 export function Scripts({ focus }: { focus?: { id: string; filmed: boolean; n: number } | null } = {}) {
+  const [find, setFind] = useState("");
   const [list, setList] = useState<Script[] | null>(null);
   const [err, setErr] = useState("");
   const [open, setOpen] = useState<string | null>(null);
@@ -27,7 +28,7 @@ export function Scripts({ focus }: { focus?: { id: string; filmed: boolean; n: n
   // Opened from the Lab search: show that script open, in the right list, and scroll to it.
   useEffect(() => {
     if (!focus || !list) return;
-    setMode(focus.filmed ? "lib" : "film"); setQ(""); setOpen(focus.id);
+    setMode(focus.filmed ? "lib" : "film"); setQ(""); setFind(""); setOpen(focus.id);
     requestAnimationFrame(() => requestAnimationFrame(() => document.getElementById("script-card-" + focus.id)?.scrollIntoView({ block: "start" })));
   }, [focus?.n, !!list]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
@@ -72,6 +73,8 @@ export function Scripts({ focus }: { focus?: { id: string; filmed: boolean; n: n
   if (!list) return <section><p className="meta">Loading your scripts…</p></section>;
   const live = list.filter(x => x.status !== "skipped");
   const todo = live.filter(x => x.status !== "filmed").sort(newest);
+  const query = find.trim().toLowerCase();
+  const matches = query ? todo.filter(s => [s.title, s.topic, s.hook, setupOf(s)].some(v => String(v || "").toLowerCase().includes(query))) : todo;
   const filmed = live.filter(x => x.status === "filmed").sort(newest);
   const card = (s: Script) => <li key={s.id} id={"script-card-" + s.id}><ScriptCard s={s} open={open === s.id} onToggle={() => setOpen(o => o === s.id ? null : s.id)}
     onSet={(p, label, fail) => set(s, p, label, fail)} onTrash={() => trash(s)} onTp={() => setTp([s])} made={made} /></li>;
@@ -80,15 +83,17 @@ export function Scripts({ focus }: { focus?: { id: string; filmed: boolean; n: n
       {tp ? <Teleprompter list={tp} onClose={() => setTp(null)} /> : null}
       <div className="hookpick modes" role="group" aria-label="Which scripts">
         <button className="cut" aria-pressed={mode === "film"} onClick={() => setMode("film")}>To film <b>{todo.length}</b></button>
-        <button className="cut" aria-pressed={mode === "lib"} onClick={() => setMode("lib")}>Search</button>
+        <button className="cut" aria-pressed={mode === "lib"} onClick={() => setMode("lib")}>Library</button>
       </div>
       {say ? <p className="say" role="status">{say}</p> : null}
       {undo ? <p className="say" role="status">{undo.label} <button className="link" onClick={putBack}>Undo</button></p> : null}
       {mode === "film" ? <>
-        <FilmDay todo={todo} onPick={l => setTp(l)} />
-        <h2>To film <span className="count">{todo.length}</span></h2>
-        <p className="meta">Don's scripts, newest first. Tap one to read it.</p>
-        {todo.length ? <ul className="list">{todo.map(card)}</ul> : <p className="meta">Nothing waiting to film. Don's next five arrive tonight.</p>}
+        {todo.length ? <>
+          <input type="search" className="script-find" aria-label="Find a script to film" placeholder="Search titles, hooks, topics or setups" value={find} onChange={e => setFind(e.target.value)} />
+          <FilmDay todo={matches} onPick={l => setTp(l)} />
+          <h2>{query ? "Matches" : "Scripts"} <span className="count">{matches.length}</span></h2>
+          {matches.length ? <ul className="list">{matches.map(card)}</ul> : <button className="btn ghost wide" onClick={() => setFind("")}>No matches · Clear search</button>}
+        </> : <p className="meta">Nothing waiting to film.</p>}
         <Create scripts={list} onTp={l => setTp(l)} onSaved={() => void reload()} />
       </> : <Library q={q} setQ={setQ} filmed={filmed} made={made} card={card} />}
       <p className="meta later">Regenerate is still in the current Lab for now.</p>
@@ -119,6 +124,8 @@ function ScriptCard({ s, open, onToggle, onSet, onTrash, onTp, made }: {
         {PILLARS[String(s.pillar)] ? <span className="meta">Pillar: {PILLARS[String(s.pillar)]}</span> : null}
         {s.onScreenHook || s.hookType ? <span className="meta">{String(s.onScreenHook || s.hookType + " hook")}</span> : null}
       </button>
+      {!filmed && !open && s.gate?.verdict !== "FIX" && !s.recheck ?
+        <button className="quick-read" aria-label={"Open teleprompter for " + s.title} onClick={onTp}>▶ Teleprompter</button> : null}
       {open ? <div className="script-body">
         {s.onScreenHook ? <Field label="On-screen hook"><p className="hooktext">{String(s.onScreenHook)}</p></Field> : null}
         <Gate s={s} />
@@ -293,13 +300,14 @@ function Personal({ s, onSet }: { s: Script; onSet: OnSet }) {
 /** Classic filmDay: group what's left to film by setup; one tap runs them all in the teleprompter. */
 function FilmDay({ todo, onPick }: { todo: Script[]; onPick: (l: Script[]) => void }) {
   if (!todo.length) return null;
-  const g: Record<string, Script[]> = {};
+  const g: Record<string, Script[]> = Object.create(null);
   todo.forEach(x => { (g[setupOf(x)] ||= []).push(x); });
   const keys = Object.keys(g).sort((a, b) => g[b].length - g[a].length);
   return <div className="msg filmday">
     <h2>Film day</h2>
-    <p>Pick a setup and the teleprompter runs every script for that spot back to back. It stops between scripts and counts you in.</p>
-    <div className="hookpick filmhook">{keys.map(k => <button key={k} className="cut" onClick={() => onPick(g[k])}>{k} · {g[k].length}</button>)}</div>
+    <p className="meta">Tap a setup to read its scripts in order.</p>
+    <div className="hookpick filmhook">{keys.map(k => <button key={k} className="cut" onClick={() => onPick(g[k])}>{k} · {g[k].length}
+      {g[k].some(s => s.gate?.verdict === "FIX" || s.recheck) ? <small>Review needed</small> : null}</button>)}</div>
   </div>;
 }
 
