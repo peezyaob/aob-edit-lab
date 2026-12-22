@@ -1,3 +1,4 @@
+import { Thumb } from "./Projects";
 import { HowItWorks } from "./HowItWorks";
 import { useEffect, useState } from "react";
 import { loadVideos, type Video } from "../lib/labDocs";
@@ -90,7 +91,8 @@ export function Today({ go, onFlag, onUpload }: { onUpload: () => void; go: Go; 
   return <section className="today">
     <div className="day-head"><h2>Today</h2><button className="btn primary" onClick={onUpload}>＋ Upload</button></div>
     {next ? <button className="spotlight" onClick={() => go("videos", next)}>
-      <span aria-hidden="true">▶</span>
+      <Thumb v={next} cover />
+      <span className="play-symbol" aria-hidden="true"><svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><path d="M7 3.5 21 12 7 20.5Z"/></svg></span>
       <strong>{next.title || "Untitled edit"}</strong>
       <b>Review edit</b>
     </button> : null}
