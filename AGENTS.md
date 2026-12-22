@@ -165,7 +165,8 @@ Next part of the move: the classic card's per-video settings sit in the Studio r
 - `videos` fields: `color`, `layout` (base styles plus the `styles` collection), `postDate`, `hookFx`, `hookWord` (24 characters), `visuals` (up to 6, "not in renders yet" flagged), `sugKept`, the Editor's picks ("Use this pick" / "Use it"), `draftFirst`, `notes` (`{t, text}` sorted by time), `coverFrame` + `coverRequested`, cover studio `variants[].coverEdit` + `coverRequested`, `retest: {approved: true}` (the approve link opens only on Peezy's tap), the stage approvals (`turn: "editor"`, `approved: {<stage>: time}`), `redraft` and `fixRequested`.
 - `cuts/<video>` `{lines, updatedAt}` and `boards/<video>` `{beats, updatedAt}` are updated like the classic cut list and storyboard, one change at a time; `profile/words` `{list, updatedAt}` like the classic caption word fix.
 - Read-only: checklist, Did the Editor use your picks, safety check, covers, stories, audio check and activity.
-- "Remove from the Lab" deletes only the `videos` document (tap twice, 30-second Undo puts it back). Deleting the clip and its files stays in the classic page for now.
+- "Remove from the Lab" deletes only the `videos` document (tap twice, 30-second Undo puts it back).
+- "Delete video and files" (only when the card has `engineId` or `upload.id`) calls `lab-delete` with `{cardId}` exactly like the classic `window.labDeleteVideo`: tap twice, no Undo; the function refuses while posts are waiting or scheduled and removes the clip, every version, `cuts`, `boards` and the card.
 - Stored media ids resolve through the video's own links like the classic `labBlob` (`mediaMap`), then `/_blob/<id>`.
 
 ## Approved Learn from this in the Studio (2026-12-21)

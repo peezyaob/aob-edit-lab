@@ -144,3 +144,14 @@ export const LIKE_TAPS: { id: string; label: string; field: string; value: (t: T
   { id: "pace", label: "Pace", field: "cuts", value: t => t.pacing || "" },
   { id: "style", label: "Overall style", field: "layout", value: t => t.styleId || "" },
 ];
+
+/** "Delete video and files" (classic window.labDeleteVideo): lab-delete removes the clip, its files and the card for good. */
+export async function deleteVideoAndFiles(cardId: string): Promise<{ ok: true; removed?: number }> {
+  const { data, error } = await sb.functions.invoke("lab-delete", { body: { cardId } });
+  if (error) {
+    const j = await (error as { context?: Response }).context?.json?.().catch(() => null);
+    throw new Error(j?.error || "That did not delete. Try again.");
+  }
+  if (!data?.ok) throw new Error(data?.error || "That did not delete. Try again.");
+  return data;
+}
