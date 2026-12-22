@@ -100,6 +100,12 @@ Peezy asked for a simpler Studio: upload, let the AI edit, then revise easily. B
 - "Liked" taps send `liked_style` feedback through the existing `feedback` action.
 - The second look runs once per video; a re-render reuses the saved plan so a revision is not undone.
 
+## Approved resumable uploads (2026-12-21)
+Peezy approved changing the upload code so an interrupted upload picks up where it stopped. The RPCs, storage paths, upload settings and saved fields are unchanged.
+- Both pages send files through `sendAll` / `tusPut` (`index.html` and `app/src/lib/upload.ts`; keep the two in step). `window.labUpload` and `window.labUploadClips` keep their names, inputs and results.
+- The unfinished upload's id, paths and finished-file count sit in that browser's localStorage under `labup::…` for up to 23 hours (Supabase drops unfinished uploads after 24). The same files (name and size) for the same card continue it; anything else starts a new upload.
+- Every upload request asks for the current sign-in instead of reusing the one from the start.
+
 ## Approved upload in the Studio (2026-12-19)
 Peezy asked to move the old Lab into the Studio, starting with upload. `app/src/lib/upload.ts` is a line-by-line port of the classic upload: the same RPCs (`lab_new_upload` / `lab_finish_upload`, `lab_new_upload_parts` / `lab_finish_upload_parts`), the same resumable upload settings and storage paths, the same card reuse (the script's waiting card, or a dropped card with the same title), and the same `videos` fields written the same way (`code`, `sentAt`, `upload`, `directorStatus`, `directorPlan`, `suggest`, `layout`, `color`, `hookFx`, `visuals`, `songTitle`, `lyrics`).
 - The Director catalog (hook effects, visuals, base styles) is read from the classic `index.html` at build time (`scripts/lab-catalog.mjs`), so both pages always send the same list. Edit the lists in `index.html` only.

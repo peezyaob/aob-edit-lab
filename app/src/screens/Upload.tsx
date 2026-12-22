@@ -54,7 +54,7 @@ export function Upload({ onBack, onDone }: { onBack: () => void; onDone: (videoI
       if (input.current) input.current.value = "";
       if (songInput.current) songInput.current.value = "";
     } catch (err) {
-      setSay(`The upload did not finish: ${String((err as Error)?.message || err).slice(0, 160)} Nothing was marked as sent. Tap Upload to try again.`);
+      setSay(`The upload did not finish: ${String((err as Error)?.message || err).slice(0, 160)} Nothing was marked as sent. Tap Upload to pick up where it stopped. If this page closed, pick the same clips first.`);
     }
     setBusy(false);
   }
