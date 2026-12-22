@@ -862,9 +862,10 @@ JSON SHAPE
     if (!images.length) return reply({ error: "The video frames could not be prepared for analysis." }, 422);
     let modelUsed = DIRECTOR_MODELS[0];
     const ask = async (extra: string) => {
-      const { response, raw, model } = await callClaude(String(secret.value), { max_tokens: 12000, messages: [{ role: "user", content: [{ type: "text", text: prompt(extra) }, ...images] }] });
+      const { response, raw, model } = await callClaude(String(secret.value), { max_tokens: 32000, messages: [{ role: "user", content: [{ type: "text", text: prompt(extra) }, ...images] }] });
       modelUsed = model;
       if (!response.ok) throw new Error(`AI analysis failed (${response.status}): ${String(raw?.error?.message || "Provider error").slice(0, 220)}`);
+      // The model thinks before answering, and that counts toward max_tokens: 12000 cut off 1 in 4 plans (2026-12-22).
       if (raw?.stop_reason === "max_tokens") throw new Error("The AI Director response was cut off before all three treatments were complete.");
       const text = (raw?.content || []).filter((x: any) => x.type === "text").map((x: any) => x.text).join("\n");
       try { return JSON.parse(text.replace(/^\s*```(?:json)?\s*/i, "").replace(/\s*```\s*$/, "")); }

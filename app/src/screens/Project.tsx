@@ -6,6 +6,7 @@ import {
 import { tool, isReady } from "../lib/registry";
 import { statusOf, nextOf } from "./Projects";
 import { stageOf } from "../lib/stage";
+import { forget } from "../lib/cache";
 import { retryDirector } from "../lib/upload";
 import { loadVideos } from "../lib/labDocs";
 import { CutNotes } from "./CutNotes";
@@ -85,6 +86,9 @@ function ProjectDetail({ video: initial, onBack }: { video: Video; onBack: () =>
   const drafts = useRef(new Map<number, { asks: string[]; note: string; liked: Record<string, boolean> }>());
   const touch = useRef<{ x: number; y: number } | null>(null);
   const [expanded, setExpanded] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const [playErr, setPlayErr] = useState("");
+  useEffect(() => { setPlayErr(""); }, [r?.output_url]);
   const focusButton = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (!expanded) return;
@@ -105,16 +109,17 @@ function ProjectDetail({ video: initial, onBack }: { video: Video; onBack: () =>
     setAsks(list => list.includes(id) ? list.filter(x => x !== id) : [...list.filter(x => x !== tap?.not), id]);
   }
 
-  // Same rule as the classic retry box: failed, never started, or stuck "analyzing" for 3+ minutes.
+  // Failed, never started, or stuck "analyzing" for 3+ minutes. Personal videos too: they go through the same AI Director (2026-12-22).
   const startedAt = Date.parse(video.updatedAt || "");
   const stuck = video.directorStatus === "analyzing" && (!isFinite(startedAt) || Date.now() - startedAt >= 180000);
-  const canRetry = working === "retry" || (!working && video.source !== "personal" && !!video.upload?.done &&
+  const canRetry = working === "retry" || (!working && !!video.upload?.done &&
     (video.directorStatus === "needs_retry" || stuck || !video.directorStatus || (!video.directorPlan && video.directorStatus === "ready")));
   const [retrySay, setRetrySay] = useState("");
   async function retry() {
     setWorking("retry"); setRetrySay("");
     try {
       await retryDirector(video.id, setRetrySay);
+      forget();
       const fresh = (await loadVideos()).find(x => x.id === video.id);
       if (fresh) setVideo(fresh);
       setRefresh(n => n + 1);
@@ -208,7 +213,10 @@ function ProjectDetail({ video: initial, onBack }: { video: Video; onBack: () =>
             const a = e.changedTouches[0], dx = a.clientX - start.x;
             if (Math.abs(dx) > Math.max(55, Math.abs(a.clientY - start.y) * 2)) selectTab(tab + (dx < 0 ? 1 : -1));
           }}>
-          {ready ? <video key={r!.output_url!} ref={player} src={r!.output_url!} controls playsInline preload="metadata" /> :
+          {ready && playErr ? <div className="meta play-err"><p>{playErr}</p>
+            <button className="btn ghost" onClick={() => { setPlayErr(""); setRefresh(n => n + 1); }}>Reload video</button></div> :
+          ready ? <video key={r!.output_url!} ref={player} src={r!.output_url!} controls playsInline preload="metadata"
+            onError={() => setPlayErr("This version didn't load on this phone. Reload to get a fresh link.")} /> :
             <p className="meta">{rErr ? "Can't reach the renders right now." : renders === null ? "Checking the renders…" :
               r?.status === "failed" ? "This version didn't render: " + (r.error || "unknown error") :
               busy(r) ? renderLine(r) + "…" : "Not rendered yet."}</p>}
@@ -273,9 +281,10 @@ function ProjectDetail({ video: initial, onBack }: { video: Video; onBack: () =>
         {uploadId ? <details className="more"><summary>Cinematic effects · Paid</summary><CinematicEffects uploadId={uploadId} /></details> : null}
       <VideoSettings video={video} onSaved={setVideo} onDeleted={setGone} />
 
-      <details className="more" id="more">
+      <details className="more" id="more" onToggle={e => setMoreOpen(e.currentTarget.open)}>
         <summary>Compare, notes and transcript</summary>
-        <Compare renders={renders || []} />
+        {/* Phones limit how many videos load at once; Compare's two players load only while this is open. */}
+        {moreOpen ? <Compare renders={renders || []} /> : null}
         {ready && r ? <CutNotes player={player} cutId={r.id} name={t?.name || "This cut"} /> : null}
         <TranscriptReview video={video} latest={transcript} />
         <ProjectDebrief video={video} />

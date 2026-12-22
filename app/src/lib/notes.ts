@@ -1,4 +1,5 @@
 import { sb } from "./supabase";
+import { forget } from "./cache";
 
 // Notes to the AI team (collection `notes`), same shape and id style as the classic page's
 // "Tell your team" (index.html tellBox): {to, text, at, status: "new"}; the team adds seenBy and reply.
@@ -20,6 +21,7 @@ export async function loadNotes(): Promise<Note[]> {
 export async function sendNote(to: string, text: string): Promise<Note> {
   const id = newId(), data = { to, text, at: new Date().toISOString(), status: "new" };
   const { error } = await sb.from("lab_docs").upsert({ collection: "notes", id, data }, { onConflict: "collection,id" });
+  forget();
   if (error) throw error;
   return { ...data, id };
 }

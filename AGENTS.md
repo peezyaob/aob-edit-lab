@@ -211,3 +211,10 @@ Design "12 features" #5, approved by Peezy. The Inbox tab is now **Decide**: fir
 
 ## Studio files are cached on phones (2026-12-22)
 `netlify.toml` gives `/assets/*` a one-year `immutable` cache. Vite puts a content hash in every file name there, so a changed file always gets a new name and a publish still shows at once (`index.html` is not cached). Never put a file without a hash under `/assets/`.
+
+## Phone fixes from Peezy's screen recording (2026-12-22)
+- Personal videos can retry the AI Director like any other (the classic page hid it; the Studio's status, Today and Decide already asked for it).
+- The AI Director's three-version call has `max_tokens` 32000 (was 12000). The model thinks before answering and that counts toward the limit; 1 of 4 plans was cut off.
+- Video page: Compare's two players load only while its section is open (phones limit how many videos load at once). If the main player fails, it shows "Reload video", which fetches fresh links.
+- Opening a carousel from Decide or Today scrolls Plan to that carousel.
+- `lib/cache.ts`: list loads (`loadVideos`, `loadCollection`) are shared for 15 s. Every write helper calls `forget()`; so must any new direct write to `lab_docs`. `upload.ts` is locked, so App and Project call `forget()` before reloading after an upload or retry.

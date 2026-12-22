@@ -26,7 +26,7 @@ const needsYou = (v: Video & Record<string, any>) => (v.turn === "you" && v.stag
 type Data = { videos: Video[]; ideas: Doc[]; scripts: Doc[]; reports: Doc[]; vault: Doc[]; broll: Doc[]; health: Doc[];
   cal: Record<string, any> | null; mix: Record<string, any> | null; kws: Record<string, any> | null };
 
-export function Plan() {
+export function Plan({ focus }: { focus?: { id: string; n: number } | null } = {}) {
   const [d, setD] = useState<Data | null>(null), [err, setErr] = useState("");
   const [n, setN] = useState(0), [say, setSay] = useState("");
   useEffect(() => {
@@ -44,7 +44,7 @@ export function Plan() {
   return <section className="plan">
     {say ? <p className="say" role="status">{say}</p> : null}
     <Learn />
-    <Carousels />
+    <Carousels focus={focus} />
     <ContentCalendar d={d} say={setSay} reload={reload} />
     <PostingCalendar cal={d.cal} />
     <Mix cal={d.cal} mix={d.mix} />

@@ -1,4 +1,5 @@
 import { sb } from "./supabase";
+import { forget } from "./cache";
 
 // Don's scripts (collection `scripts`), with the same fields and writes as the classic page's
 // Scripts tab (index.html scriptCard / scriptActions / hookField).
@@ -41,6 +42,7 @@ export async function patchScript(id: string, patch: Record<string, unknown>): P
   if (!data) throw new Error("That script no longer exists.");
   const next = { ...(data.data || {}), ...patch };
   const { error: w } = await sb.from("lab_docs").upsert({ collection: "scripts", id, data: next }, { onConflict: "collection,id" });
+  forget();
   if (w) throw w;
   return { ...next, id } as Script;
 }
@@ -48,12 +50,14 @@ export async function patchScript(id: string, patch: Record<string, unknown>): P
 export async function trashScript(s: Script): Promise<Record<string, unknown>> {
   const { id, ...copy } = s;
   const { error } = await sb.from("lab_docs").delete().eq("collection", "scripts").eq("id", id);
+  forget();
   if (error) throw error;
   return copy;
 }
 
 export async function restoreScript(id: string, data: Record<string, unknown>) {
   const { error } = await sb.from("lab_docs").upsert({ collection: "scripts", id, data }, { onConflict: "collection,id" });
+  forget();
   if (error) throw error;
 }
 

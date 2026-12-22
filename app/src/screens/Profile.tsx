@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { forget } from "../lib/cache";
 import playbook from "./playbook.html?raw";
 import { loadDoc } from "../lib/studioDocs";
 import { sb } from "../lib/supabase";
@@ -11,6 +12,7 @@ import { sb } from "../lib/supabase";
 
 async function setDoc(collection: string, id: string, data: Record<string, unknown>) {
   const { error } = await sb.from("lab_docs").upsert({ collection, id, data }, { onConflict: "collection,id" });
+  forget();
   if (error) throw error;
 }
 const s = (x: unknown) => x == null ? "" : String(x);

@@ -8,6 +8,7 @@ import { Today } from "./screens/Today";
 import { loadInbox } from "./lib/inbox";
 import { decisionsOf } from "./lib/decide";
 import { loadCollection } from "./lib/studioDocs";
+import { forget } from "./lib/cache";
 import { loadVideos, type Video } from "./lib/labDocs";
 
 function ScreenUnavailable() {
@@ -62,6 +63,7 @@ function AccountWorkspace() {
   };
   const [uploading, setUploading] = useState(() => location.hash === "#upload");
   async function openById(id: string) {
+    forget();
     const v = (await loadVideos().catch(() => [])).find(x => x.id === id);
     if (!v) return false;
     setUploading(false);
@@ -81,6 +83,8 @@ function AccountWorkspace() {
   useEffect(() => { window.scrollTo(0, 0); }, [tab]);
   const home = !uploading && !open && !results;
   const [focus, setFocus] = useState<{ id: string; filmed: boolean; n: number } | null>(null);
+  const [carFocus, setCarFocus] = useState<{ id: string; n: number } | null>(null);
+  const toCarousel = (id?: string) => { setTab("plan"); if (id) setCarFocus(f => ({ id, n: (f?.n || 0) + 1 })); };
   return (
     <main className="shell">
       <header className="top">
@@ -99,7 +103,7 @@ function AccountWorkspace() {
           Decide{unread ? <small aria-label={unread + " waiting"}>{unread > 99 ? "99+" : unread}</small> : null}</button>
       </nav> : null}
       <Suspense fallback={<p role="status" className="screen-loading">Opening workspace…</p>}>
-      {home && tab === "today" ? <Today onUpload={() => { window.scrollTo(0, 0); setUploading(true); }} onFlag={id => { setTab("scripts"); setFocus(f => ({ id, filmed: false, n: (f?.n || 0) + 1 })); }} go={(t, v) => { setTab(t); if (v) setOpen(v); }} /> : home && tab === "scripts" ? <><Scripts focus={focus} /><Ideas /></> : home && tab === "studio" ? <YourStudio /> : home && tab === "plan" ? <Plan /> : home && tab === "inbox" ? <><Inbox onUnread={onUnread} onOpen={d => { if (d.videoId) void openById(d.videoId); else setTab(d.kind === "scripts" ? "scripts" : "plan"); }} /><TellTeam /></>
+      {home && tab === "today" ? <Today onUpload={() => { window.scrollTo(0, 0); setUploading(true); }} onFlag={id => { setTab("scripts"); setFocus(f => ({ id, filmed: false, n: (f?.n || 0) + 1 })); }} go={(t, v, c) => { if (t === "plan") toCarousel(c); else setTab(t); if (v) setOpen(v); }} /> : home && tab === "scripts" ? <><Scripts focus={focus} /><Ideas /></> : home && tab === "studio" ? <YourStudio /> : home && tab === "plan" ? <Plan focus={carFocus} /> : home && tab === "inbox" ? <><Inbox onUnread={onUnread} onOpen={d => { if (d.videoId) void openById(d.videoId); else if (d.kind === "scripts") setTab("scripts"); else toCarousel(d.carouselId); }} /><TellTeam /></>
         : results && !open ? <Results videos={results} onOpen={setOpen} onBack={() => setResults(null)} />
         : uploading ? <Upload onBack={() => setUploading(false)} onDone={openById} />
         : open ? <Project video={open} onBack={() => setOpen(null)} />

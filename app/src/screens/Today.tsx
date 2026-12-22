@@ -1,4 +1,5 @@
 import { Thumb } from "./Projects";
+import { forget } from "../lib/cache";
 import { HowItWorks } from "./HowItWorks";
 import { useEffect, useState } from "react";
 import { loadVideos, type Video } from "../lib/labDocs";
@@ -10,7 +11,7 @@ import { sb } from "../lib/supabase";
 // quick idea → ideas add {text, link: "", status: "new", at, createdAt}; to-dos → profile/todos set
 // {list, updatedAt}; goal → profile/goal set {label, days, postsPerWeek, startDate, updatedAt}.
 
-export type Go = (tab: "videos" | "scripts" | "plan" | "inbox" | "studio", video?: Video) => void;
+export type Go = (tab: "videos" | "scripts" | "plan" | "inbox" | "studio", video?: Video, carouselId?: string) => void;
 type Todo = { text?: string; p?: number; done?: boolean; at?: string };
 type Item = { title: string; sub?: string; mins?: number; alert?: boolean; p: number; go?: () => void; todo?: number };
 const TEAM: [string, string][] = [["don", "Don"], ["editor", "Editor"], ["stan", "Stan"], ["joan", "Joan"]];
@@ -22,6 +23,7 @@ const isHttps = (x: unknown) => typeof x === "string" && x.startsWith("https://"
 
 async function setDoc(collection: string, id: string, data: Record<string, unknown>) {
   const { error } = await sb.from("lab_docs").upsert({ collection, id, data }, { onConflict: "collection,id" });
+  forget();
   if (error) throw error;
 }
 
@@ -69,7 +71,7 @@ export function Today({ go, onFlag, onUpload }: { onUpload: () => void; go: Go; 
     add(t[0], v.title || "", t[1], () => go("videos", v));
   });
   vids.filter(v => v.retest && !v.retest.approved && isHttps(v.retest.approveUrl)).forEach(v => add("Approve the tighter cut", v.title || "", 2, () => go("videos", v)));
-  d.cars.filter(c => !c.pickedVersion && c.status !== "posted" && c.status !== "skipped").forEach(c => add("Pick a carousel version", String(c.title || ""), 2, () => go("plan")));
+  d.cars.filter(c => !c.pickedVersion && c.status !== "posted" && c.status !== "skipped").forEach(c => add("Pick a carousel version", String(c.title || ""), 2, () => go("plan", undefined, c.id)));
   const live = d.scripts.filter(x => x.status === "new");
   const flags = live.filter(x => (x.gate as any)?.verdict === "FIX");
   mins += flags.length * 2;

@@ -1,3 +1,4 @@
+import { cached, forget } from "./cache";
 import { sb } from "./supabase";
 
 // The AI team and scheduled tasks share lab_docs. This app reads it with the
@@ -26,14 +27,13 @@ export type Video = {
   updatedAt?: string; createdAt?: string;
 };
 
-export async function loadVideos(signal?: AbortSignal): Promise<Video[]> {
+async function fetchVideos(): Promise<Video[]> {
   const videos: Video[] = [];
   let after: string | undefined;
   while (true) {
     let query = sb.from("lab_docs").select("id,data").eq("collection", "videos")
       .order("id", { ascending: true }).limit(1000);
     if (after !== undefined) query = query.gt("id", after);
-    if (signal) query = query.abortSignal(signal);
     const { data, error } = await query;
     if (error) throw error;
     if (!data?.length) break;
@@ -43,6 +43,14 @@ export async function loadVideos(signal?: AbortSignal): Promise<Video[]> {
     after = last;
   }
   return videos.sort((a, b) => String(b.updatedAt || "").localeCompare(String(a.updatedAt || "")));
+}
+
+/** All videos, newest first. Shared for 15 s across screens (lib/cache.ts); a caller's abort only stops its own wait. */
+export async function loadVideos(signal?: AbortSignal): Promise<Video[]> {
+  const shared = cached("videos", fetchVideos).then(list => list.slice());
+  if (!signal) return shared;
+  if (signal.aborted) throw new DOMException("Aborted", "AbortError");
+  return Promise.race([shared, new Promise<never>((_, bad) => signal.addEventListener("abort", () => bad(new DOMException("Aborted", "AbortError")), { once: true }))]);
 }
 
 export type SourceTranscript = { text: string; cues: { start: number; end: number; text: string }[] };
@@ -103,6 +111,7 @@ export async function saveVideo(id: string, patch: Record<string, unknown>): Pro
   const next = { ...before, ...patch, updatedAt: new Date().toISOString() };
   const { error: writeError } = await sb.from("lab_docs").upsert({ collection: "videos", id, data: next }, { onConflict: "collection,id" });
   if (writeError) throw writeError;
+  forget();
   void sendFeedback(id, before, patch);
   return { ...(next as Video), id };
 }

@@ -692,3 +692,8 @@ body:has(.tp){overflow:hidden}
 .decide .decision .btn{min-height:44px;justify-content:center;text-align:center}
 .decide .list{display:grid;gap:10px}
 .inbox>h2+.decide{margin-bottom:18px}
+
+/* Opened from Decide/Today: the carousel you tapped (2026-12-22). */
+.car{scroll-margin-top:12px;transition:box-shadow .3s}
+.car.focus{box-shadow:0 0 0 2px var(--gold)}
+.review .play-err{display:grid;gap:8px;place-items:center;min-height:180px;text-align:center;padding:16px}

@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { forget } from "../lib/cache";
 import { deleteVideoAndFiles, saveVideo, sendFeedback, type Video } from "../lib/labDocs";
 import { loadCollection, loadDoc, updateDoc, restoreDoc } from "../lib/studioDocs";
 import { sb, SUPABASE_URL } from "../lib/supabase";
@@ -427,6 +428,7 @@ function WordFix({ setSay }: { setSay: (s: string) => void }) {
       const doc = await loadDoc("profile", "words");
       const list = addWord(Array.isArray(doc?.list) ? doc!.list as { wrong: string; right: string }[] : [], w, r, new Date().toISOString());
       const { error } = await sb.from("lab_docs").upsert({ collection: "profile", id: "words", data: { list, updatedAt: new Date().toISOString() } }, { onConflict: "collection,id" });
+      forget();
       if (error) throw error;
       setWrong(""); setRight("");
       setSay(`Saved. The Editor spells it "${r}" from now on. Send a note if this video needs re-captioning.`);
@@ -503,6 +505,7 @@ function RemoveCard({ v, offerUndo, setSay }: { v: Card; offerUndo: (l: string, 
       const copy = await loadDoc("videos", v.id);
       if (!copy) { setSay("That card is already gone."); return; }
       const { error } = await sb.from("lab_docs").delete().eq("collection", "videos").eq("id", v.id);
+      forget();
       if (error) throw error;
       offerUndo("Card removed from the Lab. Your clip and files are kept. Go back to the list when you are done.", () => restoreDoc("videos", v.id, copy));
     } catch { setSay("That did not delete. Check your connection and try again."); }
