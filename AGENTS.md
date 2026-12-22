@@ -193,3 +193,6 @@ Peezy approved the switch once every classic feature had moved. `/` now serves t
 - Old `/next/` links and home-screen icons get a 301 to `/`. `/next/tool-registry.json` is still published as a real file (as well as `/tool-registry.json`), because `aob-ai-director` reads that address by default.
 - Same data, collections, fields and functions as before; nothing changed for the team.
 - Where this file says "the new app" or "/next/", read the Studio at `/`; "the classic page" now lives at `/classic/`.
+
+## Approved stage colors (2026-12-22)
+Design "12 features" #6, approved by Peezy. `app/src/lib/stage.ts` maps the existing plain status (`statusOf` in Projects.tsx) and script state to one of seven looks (`.stamp.st-*` in styles.css): script, film, edit, review (gold, your turn), ready, posted, stuck. Words never change; only how the label is drawn. The Studio is always dark, so there is one palette; every label passes 4.5:1 on --paper, --card and --field. Gold is only for "your turn". No data, collection or field changes.

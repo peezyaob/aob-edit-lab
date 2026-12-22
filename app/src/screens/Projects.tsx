@@ -1,6 +1,7 @@
 import { AddVideo } from "./AddVideo";
 import { useEffect, useRef, useState } from "react";
 import { loadVideos, type Video } from "../lib/labDocs";
+import { stageOf } from "../lib/stage";
 
 type Tone = "ok" | "busy" | "warn" | "idle";
 type Group = "needs" | "working" | "footage" | "done";
@@ -149,7 +150,7 @@ export function Projects({ onOpen, onUpload, onResults, filter, onFilter }: {
                   return <li key={v.id}><button className="row" onClick={() => onOpen(v)}>
                     <Thumb v={v} />
                     <span className="row-text"><span className="title">{v.title || "Untitled video"}</span>
-                      <span className={`state ${s.tone}`}>{s.label}</span>{next ? <span className="next">{next}</span> : null}</span>
+                      <span className={`state ${s.tone} stamp st-${stageOf(s)}`}>{s.label}</span>{next ? <span className="next">{next}</span> : null}</span>
                     <span aria-hidden="true" className="chev">›</span>
                   </button></li>;
                 })}

@@ -5,6 +5,7 @@ import {
 } from "../lib/labDocs";
 import { tool, isReady } from "../lib/registry";
 import { statusOf } from "./Projects";
+import { stageOf } from "../lib/stage";
 import { retryDirector } from "../lib/upload";
 import { loadVideos } from "../lib/labDocs";
 import { CutNotes } from "./CutNotes";
@@ -177,7 +178,7 @@ function ProjectDetail({ video: initial, onBack }: { video: Video; onBack: () =>
       <button className="link" onClick={onBack}>‹ All videos</button>
       <div className="review-head">
         <h2>{video.title || "Untitled video"}</h2>
-        <span className={`state ${s.tone}`}>{s.label}</span>
+        <span className={`state ${s.tone} stamp st-${stageOf(s)}`}>{s.label}</span>
       </div>
       {video.directorError ? <p className="warn">{video.directorError}</p> : null}
       {canRetry && <div className="say">
