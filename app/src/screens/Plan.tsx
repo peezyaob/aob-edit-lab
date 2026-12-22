@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { loadVideos, type Video } from "../lib/labDocs";
 import { Carousels } from "./Carousels";
 import { Profile } from "./Profile";
+import { Learn } from "./Learn";
 import { loadCollection, loadDoc, updateDoc, addDoc, deleteDoc, restoreDoc, type Doc } from "../lib/studioDocs";
 
 // Plan tab, moved from the classic page (index.html renderCC, renderPlan, renderTeam): content calendar
@@ -42,6 +43,7 @@ export function Plan() {
   if (!d) return err ? <p className="warn">Couldn't load your plan: {err}</p> : <p className="meta">Loading your plan…</p>;
   return <section className="plan">
     {say ? <p className="say" role="status">{say}</p> : null}
+    <Learn />
     <Carousels />
     <ContentCalendar d={d} say={setSay} reload={reload} />
     <PostingCalendar cal={d.cal} />

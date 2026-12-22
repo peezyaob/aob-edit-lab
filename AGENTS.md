@@ -161,3 +161,10 @@ Next part of the move: the classic card's per-video settings sit in the Studio r
 - Read-only: checklist, Did the Editor use your picks, safety check, covers, stories, audio check and activity.
 - "Remove from the Lab" deletes only the `videos` document (tap twice, 30-second Undo puts it back). Deleting the clip and its files stays in the classic page for now.
 - Stored media ids resolve through the video's own links like the classic `labBlob` (`mediaMap`), then `/_blob/<id>`.
+
+## Approved Learn from this in the Studio (2026-12-21)
+Learn from this sits at the top of the Studio's Plan tab (`app/src/screens/Learn.tsx`, `app/src/lib/learn.ts`, pure logic in `app/src/lib/learnModel.ts`), ported from the classic `lrWire` / `renderLearnResult` / `lrSave` / `lrUndo`. Same calls and writes:
+- Reads go to `lab-learn` with `{url, text, want, frames (up to 12 data URLs), prep}`; screenshots plus stills from one screen recording; a video link that answers `{needFrames, videoUrl}` gets 10 stills from the copy and a second call with `prep`. Nothing is saved until Add.
+- Add appends each ticked lesson (never replaces) to the same profile documents and keys, with the same row shapes and `learnedId`, sets new `styles/learn-…` documents (`from: "learn"`), then writes `learned/<lid>` with the log. `profile/style` keeps a date-only `updatedAt`.
+- "Remove what this added" (tap twice) deletes the style documents, filters this save's items out of each profile list (plain-string carousel rules by text) and deletes the `learned` document.
+- A reading waiting in the `learnq` tray shows when the Plan tab opens; Add or Skip deletes that `learnq` document, like the classic `lrDone`.

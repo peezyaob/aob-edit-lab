@@ -168,7 +168,7 @@ async function sendFiles(files: File[], title: string, note: string, onProg: OnP
 }
 
 // --- Stills for the AI Director: grabFrames / grabClipFrames ---
-function grabFrames(file: File | string, n: number): Promise<{ frames: Blob[]; len: number }> {
+export function grabFrames(file: File | string, n: number): Promise<{ frames: Blob[]; len: number }> {
   return new Promise((resolve, reject) => {
     const owns = typeof file !== "string", url = owns ? URL.createObjectURL(file) : file, v = document.createElement("video"), out: Blob[] = [], times: number[] = [];
     let done = false, i = 0, tok = 0, wait: number | undefined, started = false;
@@ -231,7 +231,7 @@ async function grabClipFrames(files: File[] | string, n: number) {
   for (let i = 0; i < k; i++) out.push(all[Math.floor(i * all.length / k)]);
   return { frames: out, len };
 }
-const toDataUrl = (b: Blob) => new Promise<string>((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result || "")); r.onerror = () => rej(r.error); r.readAsDataURL(b); });
+export const toDataUrl = (b: Blob) => new Promise<string>((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result || "")); r.onerror = () => rej(r.error); r.readAsDataURL(b); });
 
 async function directorError(error: any): Promise<Error> {
   const detail = await error?.context?.json?.().catch(() => null);
