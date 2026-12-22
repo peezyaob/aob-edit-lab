@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { loadVideos, type Video } from "../lib/labDocs";
-import { loadCollection, type Doc } from "../lib/studioDocs";
+import { loadCollection, loadDoc, type Doc } from "../lib/studioDocs";
+import { recordGroups, type RecData } from "../lib/record";
 import { Teleprompter } from "./Teleprompter";
 import { closerLines, editPatch, editStart, FILMHOOKS, FILMHOW, hookList, KIND, loadScripts, okDate, patchScript, PILLARS, restoreScript, scriptFormats, scriptText, setupOf, snapPrev, trashScript, type Script } from "../lib/scripts";
 
@@ -15,7 +16,7 @@ export function Scripts() {
   const [open, setOpen] = useState<string | null>(null);
   const [mode, setMode] = useState<"film" | "lib">("film");
   const [q, setQ] = useState("");
-  const [made, setMade] = useState<{ videos: Video[]; cars: Doc[] } | null>(null);
+  const [made, setMade] = useState<RecData | null>(null);
   const [tp, setTp] = useState<Script[] | null>(null);
   const [say, setSay] = useState("");
   const [undo, setUndo] = useState<Undo | null>(null);
@@ -23,12 +24,13 @@ export function Scripts() {
   const reload = () => loadScripts().then(setList, e => setErr(String(e?.message || e)));
   useEffect(() => { void reload(); return () => window.clearTimeout(timer.current); }, []);
   useEffect(() => {
-    if (mode !== "lib" || made) return;
+    if ((mode !== "lib" && !open) || made) return;
     let live = true;
-    Promise.all([loadVideos().catch(() => [] as Video[]), loadCollection("carousels").catch(() => [] as Doc[])])
-      .then(([videos, cars]) => { if (live) setMade({ videos, cars }); });
+    Promise.all([loadVideos().catch(() => [] as Video[]), loadCollection("carousels").catch(() => [] as Doc[]), loadCollection("ideas").catch(() => [] as Doc[]),
+      loadDoc("calendar", "current").catch(() => null), loadCollection("styles").catch(() => [] as Doc[])])
+      .then(([videos, cars, ideas, cal, styles]) => { if (live) setMade({ videos: videos as RecData["videos"], cars: cars as RecData["cars"], ideas: ideas as RecData["ideas"], cal, styles: styles as RecData["styles"] }); });
     return () => { live = false; };
-  }, [mode, made]);
+  }, [mode, made, open]);
 
   function offerUndo(u: Undo) {
     setUndo(u); window.clearTimeout(timer.current);
@@ -65,7 +67,7 @@ export function Scripts() {
   const todo = live.filter(x => x.status !== "filmed").sort(newest);
   const filmed = live.filter(x => x.status === "filmed").sort(newest);
   const card = (s: Script) => <li key={s.id}><ScriptCard s={s} open={open === s.id} onToggle={() => setOpen(o => o === s.id ? null : s.id)}
-    onSet={(p, label, fail) => set(s, p, label, fail)} onTrash={() => trash(s)} onTp={() => setTp([s])} /></li>;
+    onSet={(p, label, fail) => set(s, p, label, fail)} onTrash={() => trash(s)} onTp={() => setTp([s])} made={made} /></li>;
   return (
     <section className="scripts">
       {tp ? <Teleprompter list={tp} onClose={() => setTp(null)} /> : null}
@@ -86,9 +88,9 @@ export function Scripts() {
   );
 }
 
-function ScriptCard({ s, open, onToggle, onSet, onTrash, onTp }: {
+function ScriptCard({ s, open, onToggle, onSet, onTrash, onTp, made }: {
   s: Script; open: boolean; onToggle: () => void;
-  onSet: OnSet; onTrash: () => Promise<void>; onTp: () => void;
+  onSet: OnSet; onTrash: () => Promise<void>; onTp: () => void; made: RecData | null;
 }) {
   const filmed = s.status === "filmed";
   const [editing, setEditing] = useState(false);
@@ -126,6 +128,7 @@ function ScriptCard({ s, open, onToggle, onSet, onTrash, onTp }: {
         {s.filming ? <Field label="Filming plan"><p>{String(s.filming)}</p></Field> : null}
         {s.cover ? <Field label="Cover headline"><p>{String(s.cover)}</p></Field> : null}
         <Personal s={s} onSet={onSet} />
+        <RecordBox s={s} made={made} />
         {s.angle ? <Field label="Why this angle"><p>{String(s.angle)}</p></Field> : null}
         <Repurpose s={s} />
         <div className="msg-actions">
@@ -294,7 +297,7 @@ function FilmDay({ todo, onPick }: { todo: Script[]; onPick: (l: Script[]) => vo
 
 /** Classic library ("Search"): filmed scripts, posted videos and carousels grouped by topic. Reads only. */
 function Library({ q, setQ, filmed, made, card }: {
-  q: string; setQ: (v: string) => void; filmed: Script[]; made: { videos: Video[]; cars: Doc[] } | null; card: (s: Script) => React.ReactNode;
+  q: string; setQ: (v: string) => void; filmed: Script[]; made: RecData | null; card: (s: Script) => React.ReactNode;
 }) {
   const needle = q.trim().toLowerCase(), g: Record<string, React.ReactNode[]> = {};
   const put = (topic: unknown, node: React.ReactNode, hay: unknown[]) => {
@@ -334,5 +337,20 @@ function Repurpose({ s }: { s: Script }) {
     <textarea className="edit-body" readOnly rows={6} aria-label="Formatted script" value={cur[1]} />
     <div className="msg-actions"><button className="btn ghost" onClick={() => void copy()}>Copy {cur[0].toLowerCase()}</button></div>
     {msg ? <p className="meta" role="status">{msg}</p> : null}
+  </details>;
+}
+
+/** Classic recordBox: "Everything about this video", from the script, its video, idea, carousel and the posting calendar. Reads only. */
+function RecordBox({ s, made }: { s: Script; made: RecData | null }) {
+  if (!made) return null;
+  const groups = recordGroups(s, made); if (!groups) return null;
+  return <details className="opt recd">
+    <summary>Everything about this video</summary>
+    {groups.map(g => <div key={g.title} className="rec">
+      <h3>{g.title}</h3>
+      {g.rows.length ? <dl className="kv">{g.rows.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl> : null}
+      {g.script ? <details className="opt"><summary>Read the script</summary>{g.script.map((p, i) => <p key={i}>{p}</p>)}</details> : null}
+      {g.note ? <p className="meta">{g.note}</p> : null}
+    </div>)}
   </details>;
 }

@@ -421,3 +421,8 @@ a.btn{display:flex;align-items:center;justify-content:center;text-decoration:non
 .vset .undo-row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 @media (min-width:560px){.vset .cs{grid-template-columns:220px minmax(0,1fr)}}
 .vset>.say{position:sticky;bottom:8px;z-index:3;background:var(--card);border:1px solid var(--line2);border-radius:12px;padding:10px 12px;box-shadow:0 4px 16px rgba(0,0,0,.12)}
+.recd .rec{display:grid;gap:6px;margin-top:6px}
+.recd .rec h3{margin:0;font-size:12px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--link)}
+.recd .kv{margin:0;display:grid;gap:4px}
+.recd .kv>div{display:grid;grid-template-columns:98px 1fr;gap:10px;font-size:14px}
+.recd .kv dt{color:var(--muted)} .recd .kv dd{margin:0;overflow-wrap:anywhere;min-width:0}
