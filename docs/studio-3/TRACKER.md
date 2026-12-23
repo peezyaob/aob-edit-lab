@@ -163,6 +163,8 @@ Peezy's go-ahead: "Do all for me".
 - Measured here on generated footage: the newer setting takes about 3 to 4 times as long as the one rain-ju used. The renderer's own log was not readable, so the cause is inferred from this and the timing.
 - Changed: `director_music.py` and `director_join.py` encode the working copy with `superfast` at the same CRF 12. In the test that was about 4 times quicker than `fast`, scored slightly higher for detail, and made a larger file.
 - Changed: a combined file is kept when saving it fails, so the next version saves it instead of building it again.
+- The worker then stopped at about 19:34 UTC, 72 minutes in, without handing version 1 back, and started the combining again for version 2. A normal stop hands the job back, so this looks like a hard kill for memory or disk. Not confirmed: that needs the DigitalOcean log.
+- Changed: each large working file is deleted as soon as it is used. One 4K encode here peaked at 1.3 GB with `superfast` and 2.0 GB with `fast`; the worker has 4 GB.
 - Not live until the render worker is deployed from `main`.
 
 ## Computer layout, 2026-12-23

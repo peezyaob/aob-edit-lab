@@ -270,6 +270,14 @@ def _cut(src: str, start: float, frames: int, out: str, loop: bool) -> None:
     subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=600)
 
 
+def _drop(paths: list[str]) -> None:
+    for path in paths:
+        try:
+            os.remove(path)
+        except OSError:
+            pass
+
+
 def build_music_video(parts: list[str], song_path: str, out: str, workdir: str,
                       luts: list[str | None] | None = None) -> dict:
     """Make one MP4 at `out`: the clips cut to the song, with the song as the sound."""
@@ -313,21 +321,19 @@ def build_music_video(parts: list[str], song_path: str, out: str, workdir: str,
         piece = os.path.join(workdir, f"music-cut-{k:03d}.mp4")
         _cut(normalized[c["clip"]], c["from"], frames, piece, bool(c.get("loop")))
         pieces.append(piece)
+    _drop(normalized)  # these files are large and the cloud machine's disk is small, so each goes once it is used
     with open(listing, "w", encoding="utf-8") as handle:
         for piece in pieces:
             handle.write("file '" + piece.replace("'", "'\\''") + "'\n")
     picture = os.path.join(workdir, "music-picture.mp4")
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", listing, "-c", "copy", picture],
                    check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=900)
+    _drop(pieces)
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", picture, "-i", song_path, "-map", "0:v:0", "-map", "1:a:0",
                     "-c:v", "copy", "-c:a", "aac", "-b:a", "256k", "-ar", "48000", "-ac", "2", "-t", f"{length:.3f}",
                     "-movflags", "+faststart", out],
                    check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=900)
-    for path in pieces + normalized + [picture, listing]:
-        try:
-            os.remove(path)
-        except OSError:
-            pass
+    _drop([picture, listing])
     synced = sum(1 for c in cuts if c["synced"])
     timeline = [{"start": round(c["start"], 2), "end": round(c["end"], 2), "clip": c["clip"] + 1, "synced": c["synced"]} for c in cuts]
     return {"clips": report, "cuts": len(cuts), "syncedCuts": synced, "seconds": round(length, 2), "timeline": timeline}
