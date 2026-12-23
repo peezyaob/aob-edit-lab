@@ -13,6 +13,7 @@ exactly as before.
 from __future__ import annotations
 
 import base64
+import multiprocessing
 import os
 import pathlib
 import signal
@@ -286,6 +287,10 @@ def run_fx_batch(request_fn, upload_fn) -> int:
 def _stop(*_args) -> None:
     """A deploy or restart sends SIGTERM. Leave through SystemExit so temp files go and jobs are handed back."""
     signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    # Analysis and transcription run in a child process, and leaving waits for it. End it, or the host's
+    # stop limit runs out before any job is handed back.
+    for child in multiprocessing.active_children():
+        child.terminate()
     sys.exit(143)
 
 
@@ -312,7 +317,15 @@ def loop(render_batch, request_fn, upload_fn) -> None:
                 except Exception as exc:
                     print(f"Render batch finished with errors: {str(exc)[:300]}")
             if int(q.get("fxConfirmed", 0)) > 0:
-                run_fx_batch(request_fn, upload_fn)
+                # A paid effect may already be charged, and it is never retried. Let it finish, then stop.
+                asked = []
+                signal.signal(signal.SIGTERM, lambda *_: asked.append(True))
+                try:
+                    run_fx_batch(request_fn, upload_fn)
+                finally:
+                    signal.signal(signal.SIGTERM, _stop)
+                    if asked:
+                        _stop()
         except Exception as exc:
             print(f"Queue check failed; retrying: {str(exc)[:200]}")
         time.sleep(poll)

@@ -813,8 +813,27 @@ def get_source(job, source, joined, join_dir):
 
 
 def _render_jobs(jobs, audio_refined, analyses, joined, join_dir):
+    settled = set()
+    try:
+        _render_each(jobs, settled, audio_refined, analyses, joined, join_dir)
+    except Exception:
+        raise
+    except BaseException:
+        # The worker is being stopped (a deploy or restart). Hand back every render not settled yet;
+        # otherwise they sit as "rendering" until the three-hour limit.
+        for left in jobs:
+            if left["id"] in settled:
+                continue
+            try:
+                request({"action": "fail", "jobId": left["id"], "error": "The render worker was restarted."}, left["workerToken"])
+            except Exception as report_exc:
+                print(f"Could not hand back {left['id']}: {report_exc}")
+        raise
+
+
+def _render_each(jobs, settled, audio_refined, analyses, joined, join_dir):
     failures = 0
-    for index, job in enumerate(jobs):
+    for job in jobs:
         jid = job["id"]
         try:
             with tempfile.TemporaryDirectory(prefix="aob-director-") as td:
@@ -893,15 +912,7 @@ def _render_jobs(jobs, audio_refined, analyses, joined, join_dir):
                 print(f"Could not report failure for {jid}: {report_exc}")
             print(f"Treatment {jid} failed: {message}")
             failures += 1
-        except BaseException:
-            # The worker is being stopped (a deploy or restart). Hand back this render and the ones behind
-            # it now; otherwise they sit as "rendering" until the three-hour limit.
-            for left in jobs[index:]:
-                try:
-                    request({"action": "fail", "jobId": left["id"], "error": "The render worker was restarted."}, left["workerToken"])
-                except Exception as report_exc:
-                    print(f"Could not hand back {left['id']}: {report_exc}")
-            raise
+        settled.add(jid)
     if failures:
         raise RuntimeError(f"{failures} Director treatment(s) failed; failed jobs were returned to the retry queue when attempts remain.")
 

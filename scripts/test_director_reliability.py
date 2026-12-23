@@ -7,6 +7,7 @@ import subprocess
 import tempfile
 import threading
 import time
+import types
 import unittest
 from unittest.mock import patch
 import urllib.error
@@ -39,13 +40,13 @@ class Reliability(unittest.TestCase):
         make(cls.good, 4, 4)
         make(cls.quiet_early, 4, 1)
 
-    def run_batch(self, jobs, request, **more):
+    def run_batch(self, jobs, request, heard=None, **more):
         """One claimed batch with the network, analysis and encoder replaced."""
         copy = lambda src: (lambda _, target, *a: Path(target).write_bytes(Path(src).read_bytes()))  # noqa: E731
         with patch.multiple(worker, **{"request": request, "download": copy(self.good), "render": copy(self.good),
                                        "upload": lambda *a: None, **more}), \
                 patch.object(worker.time, "sleep", lambda _: None), \
-                patch.dict("sys.modules", {"director_cloud": None, "director_transcription": None}):
+                patch.dict("sys.modules", {"director_cloud": None, "director_transcription": heard}):
             worker._render_jobs(jobs, set(), {}, {}, str(self.root))
 
     def test_one_dropped_message_does_not_lose_a_finished_render(self):
@@ -118,6 +119,61 @@ class Reliability(unittest.TestCase):
             self.run_batch([job("a"), job("b")], request, render=render)
         self.assertEqual([x for x in sent if x[0] != "stage"], [("fail", "a"), ("fail", "b")])
         self.assertFalse(seen[0].exists())
+
+    def test_a_stop_after_the_second_look_still_hands_back_every_job(self):
+        # The second look gives each sibling its plan; that must not lose track of which render is running.
+        sent = []
+
+        def request(payload, *a, **k):
+            sent.append((payload["action"], payload["jobId"]))
+            return {"versions": [{}, {}, {}]} if payload["action"] == "audio-refine" else {"ok": True}
+
+        def render(*_):
+            raise SystemExit(143)
+        heard = types.SimpleNamespace(transcribe_audio=lambda _: {"transcript": "hi", "cues": []})
+        jobs = [{**job(n), "content_video_id": "v", "version_index": i} for i, n in enumerate("abc")]
+        with self.assertRaises(SystemExit):
+            self.run_batch(jobs, request, render=render, heard=heard)
+        self.assertEqual([j for a, j in sent if a == "fail"], ["a", "b", "c"])
+
+    def test_a_stop_while_reporting_a_failure_hands_back_the_rest(self):
+        sent = []
+
+        def request(payload, *a, **k):
+            if payload["action"] == "fail":
+                sent.append(payload["jobId"])
+                if len(sent) == 1:
+                    raise SystemExit(143)
+            return {"ok": True}
+
+        def render(*_):
+            raise RuntimeError("bad clip")
+        with self.assertRaises(SystemExit):
+            self.run_batch([job("a"), job("b")], request, render=render)
+        self.assertEqual(sent, ["a", "a", "b"])
+
+    def test_a_stop_does_not_wait_for_transcription(self):
+        from director_transcription import run_isolated
+        before = signal.signal(signal.SIGTERM, director_cloud._stop)
+        self.addCleanup(signal.signal, signal.SIGTERM, before)
+        threading.Timer(2, os.kill, (os.getpid(), signal.SIGTERM)).start()
+        started = time.monotonic()
+        with self.assertRaises(SystemExit):
+            run_isolated(time.sleep, 25)
+        self.assertLess(time.monotonic() - started, 12)
+
+    def test_a_stop_lets_a_paid_effect_finish(self):
+        done = []
+
+        def paid(*_):
+            os.kill(os.getpid(), signal.SIGTERM)
+            time.sleep(0.1)
+            done.append(1)
+        before = signal.getsignal(signal.SIGTERM)
+        self.addCleanup(signal.signal, signal.SIGTERM, before)
+        with patch.object(director_cloud, "run_fx_batch", paid), self.assertRaises(SystemExit):
+            director_cloud.loop(None, lambda _: {"queue": {"fxConfirmed": 1}}, None)
+        self.assertEqual(done, [1])
 
     def test_an_idle_worker_asks_for_lost_jobs(self):
         def looped(queue, turns):

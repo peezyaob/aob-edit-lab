@@ -40,10 +40,16 @@ test("worker errors read in plain words", () => {
     ["Output QC failed: the render is 1.0s long but its footage is 4.0s.", /cut short/], ["curl exited with status 22: 413", /storage/], ["ffmpeg exited with status 1: bad", /couldn't process/], ["HTTP Error 401: Unauthorized", /lost its connection/], ["", /No reason/], ["zork", /doesn't recognise/]] as [string, RegExp][]) assert.match(plainWhy(e), want);
 });
 test("plans use the app's three minute rule", () => {
-  assert.equal(readPlan({ directorStatus: "ready" }, now), null);
+  assert.equal(readPlan({ directorStatus: "ready", directorPlan: {} }, now), null);
   assert.equal(readPlan({ directorStatus: "analyzing", updatedAt: ago(2) }, now)!.state, "rendering");
   assert.equal(readPlan({ directorStatus: "analyzing", updatedAt: ago(3) }, now)!.state, "stuck");
   assert.equal(readPlan({ directorStatus: "needs_retry", directorError: "Too long" }, now)!.raw, "Too long");
+});
+test("a clip nobody planned is reported, a finished older one is not", () => {
+  assert.equal(readPlan({ updatedAt: ago(10) }, now)!.state, "unsure");
+  assert.equal(readPlan({ directorStatus: "ready", updatedAt: ago(10) }, now)!.state, "unsure");
+  assert.equal(readPlan({ updatedAt: ago(1) }, now), null, "just uploaded");
+  assert.equal(readPlan({ updatedAt: ago(10), link: "https://x" }, now), null);
 });
 test("only uploaded, unposted videos are checked", () => {
   const up = { id: "u", done: true };

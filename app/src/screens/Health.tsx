@@ -4,7 +4,7 @@ import { Icon } from "./icons";
 import { forget } from "../lib/cache";
 import { loadRenderReview, loadVideos, renderLine, type Video } from "../lib/labDocs";
 import { loadCollection, loadDoc, type Doc } from "../lib/studioDocs";
-import { sb } from "../lib/supabase";
+import { sb, SUPABASE_URL } from "../lib/supabase";
 import { candidates, checkIns, readClip, readPlan, readRender, type Check, type Reading, type Row } from "../lib/health";
 
 // Health (Intelligence): what is rendering, waiting, stuck or failed, and why. It reads the same render-status
@@ -16,12 +16,16 @@ type Line = { key: string; v: Video; version: string; r: Reading; row?: Row; che
 type Kit = "loading" | "yes" | "no" | "unknown";
 
 async function owner<T>(body: Record<string, unknown>): Promise<T> {
-  const { data, error } = await sb.functions.invoke("aob-director-render", { body });
-  if (error) {
-    const res = (error as { context?: Response }).context, detail = await res?.json?.().catch(() => null);
-    throw Object.assign(new Error(detail?.error || "The render queue did not answer. Try again."), { status: res?.status });
-  }
-  return data as T;
+  // Plain fetch: the live server's browser rules refuse the extra header the Supabase client adds, and a
+  // refusal like that can't be told apart from no connection.
+  const { data: { session } } = await sb.auth.getSession(), stop = new AbortController(), timer = setTimeout(() => stop.abort(), 30000);
+  let res: Response | undefined, data: (T & { error?: string }) | null = null;
+  try {
+    res = await fetch(SUPABASE_URL + "/functions/v1/aob-director-render", { method: "POST", signal: stop.signal, headers: { Authorization: "Bearer " + (session?.access_token || ""), "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    data = await res.json();
+  } catch { /* no answer, or one that can't be read */ } finally { clearTimeout(timer); }
+  if (!res?.ok || !data) throw Object.assign(new Error(data?.error || "The render queue did not answer. Try again."), { status: res?.status });
+  return data;
 }
 const active = (rows?: Row[]) => !!rows?.some(r => r.status === "queued" || r.status === "rendering");
 const clock = (t: number) => new Date(t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
@@ -32,8 +36,8 @@ export function Health({ onOpen }: { onOpen: (videoId: string) => void }) {
   const [checking, setChecking] = useState(false), [at, setAt] = useState(0), [now, setNow] = useState(Date.now);
   const [kit, setKit] = useState<Kit>("loading"), [sent, setSent] = useState<Record<string, string>>({});
   const [team, setTeam] = useState<Doc[] | null | "err">(null), [clips, setClips] = useState<{ list: Doc[]; balance: number | null } | null | "err">(null);
-  const run = useRef(0), live = useRef<Record<string, Seen>>({}), can = useRef<Kit>("loading"), [idleSince, setIdleSince] = useState(0);
-  const stop = () => { run.current++; setChecking(false); };
+  const run = useRef(0), live = useRef<Record<string, Seen>>({}), can = useRef<Kit>("loading"), [idleSince, setIdleSince] = useState(0), [readAt, setReadAt] = useState(0), gone = useRef(false), going = useRef(new Set<string>());
+  const stop = () => { run.current++; setChecking(false); if (!videos) setErr("Stopped before your videos loaded."); };
 
   // One video at a time per lane, two lanes. Leaving the screen, Stop or a new check drops whatever is still out.
   const check = useCallback(async (list: Video[], quiet = false) => {
@@ -74,11 +78,11 @@ export function Health({ onOpen }: { onOpen: (videoId: string) => void }) {
     try {
       const list = candidates(await loadVideos());
       if (mine !== run.current) return;
-      live.current = {}; setSeen({}); setUpTo(BATCH); setVideos(list);
+      live.current = {}; setSeen({}); setUpTo(BATCH); setVideos(list); setReadAt(Date.now());
       await check(list.slice(0, BATCH));
     } catch { if (mine === run.current) { setErr("Couldn't load your videos. Check your connection and try again."); setChecking(false); } }
   }, [check]);
-  useEffect(() => { void start(false); return () => { run.current++; }; }, [start]);
+  useEffect(() => { gone.current = false; void start(false); return () => { gone.current = true; run.current++; }; }, [start]);
 
   const shown = (videos || []).slice(0, upTo), moving = shown.filter(v => active(seen[v.id]?.rows)), rest = (videos || []).filter(v => !seen[v.id]);
   // Look again only at videos with something moving, every 30 s, and never while the screen is hidden.
@@ -92,7 +96,8 @@ export function Health({ onOpen }: { onOpen: (videoId: string) => void }) {
   }, [key, checking, at, check]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const lines: Line[] = shown.flatMap(v => {
-    const s = seen[v.id], plan = readPlan(v, now), out: Line[] = [];
+    const s = seen[v.id], read = readPlan(v, readAt), plan = read?.state === "unsure" && s?.rows?.length ? null : read, // the card is only as fresh as its last read
+       out: Line[] = [];
     if (plan && s) out.push({ key: v.id + "-plan", v, version: "", r: plan });
     for (const row of s?.rows || []) { const c = s!.checks?.find(x => x.id === row.id); out.push({ key: row.id, v, version: row.version_name || `Version ${row.version_index + 1}`, r: readRender(row, now, renderLine(row as never), c), row, check: c }); }
     if (s?.rows && !s.rows.length && !plan && v.directorPlan?.versions?.length) out.push({ key: v.id + "-none", v, version: "", r: { state: "unsure", head: "It has a plan but nothing was put in line to render", detail: "The Lab can't tell why from the record." } });
@@ -110,12 +115,16 @@ export function Health({ onOpen }: { onOpen: (videoId: string) => void }) {
     setUpTo(n => Math.max(n, videos!.indexOf(next[next.length - 1]) + 1)); void check(next);
   }
   async function again(l: Line) {
+    if (going.current.has(l.key)) return;
+    going.current.add(l.key);
     setSent(s => ({ ...s, [l.key]: "sending" }));
     try {
       const r = await owner<{ queued?: boolean }>({ action: "owner-retry", contentVideoId: l.v.upload!.id, jobId: l.row!.id });
       if (!r?.queued) throw new Error("The render queue did not confirm it. Check again.");
+      if (gone.current) return;
       setSent(s => ({ ...s, [l.key]: "" })); await check([l.v], true);
     } catch (e) { setSent(s => ({ ...s, [l.key]: e instanceof Error ? e.message : "That didn't go through. Try again." })); }
+    finally { going.current.delete(l.key); }
   }
   const item = (l: Line) => {
     const busy = sent[l.key] === "sending", retry = l.r.state === "failed" && !!l.row && l.check?.retry === true;

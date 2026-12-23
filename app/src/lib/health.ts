@@ -10,7 +10,7 @@ export type Row = { id: string; version_index: number; version_name?: string; st
 export type Check = { id: string; retry?: boolean; why?: string; created_at?: string; updated_at?: string };
 export type State = "rendering" | "waiting" | "stuck" | "failed" | "unsure" | "removed" | "done";
 export type Reading = { state: State; head: string; detail?: string; next?: string; raw?: string };
-type Card = { stage?: string; upload?: { id?: string; done?: boolean }; directorStatus?: string; directorError?: string; updatedAt?: string };
+type Card = { stage?: string; link?: string; variants?: unknown[]; directorPlan?: unknown; upload?: { id?: string; done?: boolean }; directorStatus?: string; directorError?: string; updatedAt?: string };
 
 export const age = (t: unknown, now: number) => { const d = typeof t === "string" ? Date.parse(t) : NaN; return isFinite(d) ? Math.max(0, now - d) : null; };
 export function span(ms: number): string {
@@ -76,6 +76,12 @@ export function readRender(r: Row, now: number, label = "Rendering", check?: Che
 export function readPlan(v: Card, now: number): Reading | null {
   if (v.directorStatus === "needs_retry") return { state: "failed", head: "The AI Director didn't finish the plan", detail: v.directorError ? undefined : "No reason was recorded.", raw: v.directorError || undefined,
     next: "Open the video. If the plan was saved on the server it is picked up; if not, tap Try the AI Director again. It uses the saved clip." };
+  // Uploaded but never planned: the video page's own test for its Try the AI Director again button.
+  if (!v.directorStatus || (v.directorStatus === "ready" && !v.directorPlan)) {
+    const t = age(v.updatedAt, now);
+    if (v.link || v.variants?.length || (t !== null && t < PLAN)) return null;
+    return { state: "unsure", head: "The AI Director hasn't planned this video", detail: "No versions can render until it does. The record doesn't say why.", next: "Open the video and tap Try the AI Director again. It uses the saved clip." };
+  }
   if (v.directorStatus !== "analyzing") return null;
   const t = age(v.updatedAt, now);
   if (t !== null && t < PLAN) return { state: "rendering", head: "The AI Director is planning", detail: `Started ${span(t)} ago.` };

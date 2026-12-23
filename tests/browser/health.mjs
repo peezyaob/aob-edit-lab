@@ -43,6 +43,31 @@ async function old() {
   ok("without the server update there is no retry button, and it says why", !await p.getByRole("button", { name: "Render again" }).count() && (await group(p, "Failed").innerText()).includes("needs a server update that isn't live yet"));
   ok("and it stops asking after the first no", calls.filter(x => x.action === "owner-check").length <= 2, calls.length); ok("it says the wait can't be measured", (await group(p, "Waiting").innerText()).includes("isn't told how long")); await c.close();
 }
+// The live server today: it answers 401 and its browser rules allow only these headers.
+async function live() {
+  const { p, c } = await go(390, 844, server(base())), sent = [];
+  await c.route(/aob-director-render/, async r => { if (r.request().method() === "POST") sent.push(Object.keys(await r.request().allHeaders())); await r.fulfill({ status: r.request().method() === "POST" ? 401 : 200, headers: { "access-control-allow-origin": "*", "access-control-allow-headers": "authorization, apikey, content-type" }, contentType: "application/json", body: '{"error":"unauthorized"}' }); });
+  await settled(p); await p.getByRole("button", { name: "Check again" }).click(); await p.getByText("needs a server update that isn't live yet").waitFor({ timeout: 8000 }).catch(() => {}); await settled(p);
+  ok("today's server is recognised as needing an update", (await group(p, "Failed").innerText()).includes("needs a server update that isn't live yet") && !await p.getByRole("button", { name: "Render again" }).count(), await group(p, "Failed").innerText());
+  ok("and only headers it accepts are sent", sent.length > 0 && sent.every(h => !h.some(x => /^x-/.test(x))), sent); await c.close();
+}
+// Stop before the list arrives, a plan that was only just started, a refused retry, and hostile text.
+async function odd() {
+  const long = "W".repeat(180), more = [vid("v-new", "Fresh upload", { directorStatus: "analyzing", updatedAt: ago(1 / 60) }, 0), vid("v-never", long, { updatedAt: ago(3) }, 3)];
+  const state = base(); state["up-v-new"] = state["up-v-never"] = []; let tries = 0;
+  const { p, c } = await go(320, 568, server(state), { docs: [...docs.filter(d => !["v-err", "v-gone"].includes(d.id)), ...more].sort((a, d) => a.id < d.id ? -1 : 1) });
+  await c.route(/aob-director-render/, r => { if (!r.request().postData()?.includes("owner-retry")) return r.fallback(); tries++; return r.fulfill({ status: 409, headers: { "access-control-allow-origin": "*" }, contentType: "application/json", body: '{"error":"This version changed a moment ago. Check again."}' }); });
+  await settled(p); ok("a video that was never planned is not passed over", (await group(p, "Can't tell").innerText()).includes("hasn't planned this video"));
+  ok("a very long title fits at 320", await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth)); if (out) await p.screenshot({ path: out + "/health-odd.png", fullPage: true });
+  await p.getByRole("button", { name: "Render again" }).evaluate(e => { e.click(); e.click(); }); await p.getByRole("alert").waitFor();
+  ok("a double tap asks once, and a refusal is shown", tries === 1 && /changed a moment ago/.test(await p.getByRole("alert").innerText()), tries);
+  await p.clock.install(); await p.getByRole("button", { name: "Check again" }).click(); await settled(p); await p.clock.runFor(5 * 60000); await p.waitForTimeout(300);
+  ok("an old copy of the card can't turn a running plan into a stuck one", !(await text(p, ".health")).includes("plan is taking too long")); await c.close();
+  const s = await go(390, 844, server(base())); await settled(s.p); await s.p.getByRole("button", { name: "Leave" }).click(); let free; const held = new Promise(r => { free = r; });
+  await s.c.route(/lab_docs.*videos/, async r => { await held; await r.fallback(); }); await s.p.waitForTimeout(100); await s.p.evaluate(() => { const n = Date.now; Date.now = () => n() + 60000; });
+  await s.p.getByRole("button", { name: "Leave" }).click(); await s.p.getByRole("button", { name: "Stop checking" }).click(); free(); await s.p.waitForTimeout(300);
+  ok("stopping early doesn't leave it saying Loading", !(await text(s.p, ".health > .meta")).includes("Loading") && (await text(s.p, ".health")).includes("Stopped before"), await text(s.p, ".health > .meta")); await s.c.close();
+}
 async function pace() {
   const { p, c, calls } = await go(390, 844, server(base())); await settled(p); await p.clock.install(); await p.getByRole("button", { name: "Check again" }).click(); await p.waitForFunction(() => /Checked/.test(document.querySelector(".health .meta").textContent)); 
   let n = asks(calls).length; const since = () => asks(calls).slice(n);
@@ -64,6 +89,6 @@ async function fits(w, h) {
   ok(`${w}x${h}: fits and buttons are 44px tall`, !r.over && !r.wide.length && !r.small, r); if (out && w !== 390) await p.screenshot({ path: `${out}/health-${w}.png`, fullPage: true }); await c.close();
 }
 const run = async (n, f) => { try { await f(); } catch (e) { ok(n + " ran to the end", false, e.message.slice(0, 500)); } };
-await Promise.all([run("reads", reads), run("old server", old)]); await Promise.all([run("pace", pace), run("quiet", quiet)]);
+await Promise.all([run("reads", reads), run("old server", old)]); await Promise.all([run("pace", pace), run("quiet", quiet)]); await Promise.all([run("live server", live), run("odd", odd)]);
 for (const [w, h] of [[320, 568], [375, 667], [430, 932], [768, 1024], [1024, 768], [1440, 900]]) await run("fits " + w, () => fits(w, h));
 await b.close(); console.log(failed() ? failed() + " failed" : "all passed"); process.exit(failed() ? 1 : 0);

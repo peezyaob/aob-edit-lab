@@ -14,7 +14,7 @@ const ALLOWED_REFS = new Set([
 const jwks = createRemoteJWKSet(new URL("https://token.actions.githubusercontent.com/.well-known/jwks"));
 const cors = {
   "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, apikey, content-type",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
 const json = (body: unknown, status = 200) =>
@@ -110,6 +110,12 @@ async function reelExists(admin: any, path: string): Promise<boolean> {
   return (data || []).some((o: any) => o.name === path.slice(slash + 1));
 }
 
+// The file a render reads: the original (or joined) clip, or its graded copy when the plan has a match grade.
+async function readPathOf(sourcePath: string, parts: string[], grade: Record<string, unknown> | null): Promise<string> {
+  return grade && parts.length > 0
+    ? `${sourcePath.slice(0, sourcePath.lastIndexOf("/"))}/graded-${await shortHash(JSON.stringify(grade))}.mp4` : sourcePath;
+}
+
 // The Lab's Health screen (Studio 3): the signed-in owner, checked exactly like aob-ai-director does.
 // owner-check reads one video's renders and says which failed ones may go again; owner-retry puts one back
 // in line. Nothing here calls the AI Director, and only a job that is still failed can change.
@@ -141,10 +147,11 @@ async function ownerAction(req: Request, action: string, body: Record<string, un
     if (jobsError) throw jobsError;
     let footage = false;
     if ((jobs || []).some((j: any) => j.status === "failed")) {
-      footage = await reelExists(admin, sourcePath);
-      const parts: string[] = Array.isArray(video.source_parts) ? video.source_parts.map(String) : [];
-      if (!footage && parts.length) {
-        const wanted = [...parts, ...(video.song_path ? [String(video.song_path)] : [])];
+      // The same file claim opens, or everything it needs to build that file again.
+      const parts: string[] = Array.isArray(video.source_parts) ? video.source_parts.map(String) : [], song = String(video.song_path || "");
+      footage = await reelExists(admin, await readPathOf(sourcePath, parts, matchGrade(video.director_plan)));
+      if (!footage && (parts.length > 1 || (song && parts.length > 0))) {
+        const wanted = [...parts, ...(song ? [song] : [])];
         footage = (await Promise.all(wanted.map((path) => reelExists(admin, path)))).every(Boolean);
       }
     }
@@ -287,9 +294,7 @@ Deno.serve(async (req) => {
         // plan as `grade`. The worker builds a graded copy beside the original join; source_path and the
         // uploaded clips are never overwritten. A changed grade gets a new copy (the name carries its hash).
         const grade = matchGrade((video as Record<string, unknown>).director_plan);
-        const readPath = grade && parts.length > 0
-          ? `${video.source_path.slice(0, video.source_path.lastIndexOf("/"))}/graded-${await shortHash(JSON.stringify(grade))}.mp4`
-          : video.source_path;
+        const readPath = await readPathOf(video.source_path, parts, grade);
         let join: { parts: string[]; uploadUrl: string; song?: string; grade?: unknown } | null = null;
         if ((parts.length > 1 || (songPath && parts.length > 0)) && !(await reelExists(admin, readPath))) {
           const urls: string[] = [];

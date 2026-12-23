@@ -77,8 +77,23 @@ test("retry refuses anything unsafe", async () => {
     assert.equal(r.status, 409); assert.match(r.error, why); assert.deepEqual(db.jobs[0], before);
   }
   reset({}, { audio: { analyzed: true, note: "No source audio detected." } }); assert.equal((await retry()).status, 200, "silent footage costs nothing to look at again");
-  reset({}, done, [`incoming/${V}/part-01.mp4`]); db.videos[0].source_parts = [`incoming/${V}/part-01.mp4`]; assert.equal((await retry()).status, 200, "clips that were never joined still count");
+  const two = [`incoming/${V}/part-01.mp4`, `incoming/${V}/part-02.mp4`];
+  reset({}, done, two); db.videos[0].source_parts = two; assert.equal((await retry()).status, 200, "clips that were never joined still count");
   reset({}, done, [`incoming/${V}/part-01.mp4`]); Object.assign(db.videos[0], { source_parts: [`incoming/${V}/part-01.mp4`], song_path: `incoming/${V}/song.mp3` }); assert.equal((await retry()).status, 409, "a missing song stops it");
+});
+test("retry looks for the same file the worker will be given", async () => {
+  const claim = () => quiet(() => call({ action: "claim" }, env.DIRECTOR_WORKER_KEY)), one = [`incoming/${V}/part-01.mp4`], two = [...one, `incoming/${V}/part-02.mp4`];
+  // One clip is never joined, so without the original there is nothing to open.
+  reset({}, done, one); db.videos[0].source_parts = one; assert.equal((await retry()).status, 409);
+  // A match grade renders from a graded copy, built from the clips. The plain join alone is not enough.
+  const graded = { ...done, grade: { parts: [{ lut: 1 }] } };
+  reset({}, graded, [src]); db.videos[0].source_parts = two; assert.equal((await retry()).status, 409);
+  reset({}, graded, two); db.videos[0].source_parts = two; assert.equal((await retry()).status, 200);
+  const r = await claim(); assert.equal(r.jobs.length, 1); assert.equal(r.jobs[0].source.join.parts.length, 2);
+});
+test("the Lab's own page is allowed to call it", async () => {
+  const r = await handler(new Request("https://x.test", { method: "OPTIONS" })), allowed = r.headers.get("access-control-allow-headers")!.split(/,\s*/);
+  for (const h of ["authorization", "x-client-info", "apikey", "content-type"]) assert.ok(allowed.includes(h), h);
 });
 test("only the signed-in Lab owner gets in", async () => {
   reset(); assert.equal((await call({ action: "owner-check", contentVideoId: V }, "")).status, 401);
