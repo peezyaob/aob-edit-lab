@@ -524,7 +524,7 @@ Deno.serve(async (req: Request) => {
       if (!opt) return reply({ error: "That effect isn't available yet." }, 400);
       const seconds = Math.round(Number(body.seconds));
       const startSeconds = Math.max(0, Number(body.startSeconds) || 0);
-      const prompt = String(body.prompt || "").trim().slice(0, 1000);
+      const prompt = opt.provider === "higgsfield" ? String(body.prompt || "") : String(body.prompt || "").trim().slice(0, 1000);
       if (!(seconds >= 1 && seconds <= 30)) return reply({ error: "Pick 1 to 30 seconds." }, 400);
       if (opt.provider === "higgsfield" && !validPrompt(prompt)) return reply({ error: "Choose a performer effect for your uploaded clip." }, 400);
       if (prompt.length < 3) return reply({ error: "Describe the effect in a few words." }, 400);
