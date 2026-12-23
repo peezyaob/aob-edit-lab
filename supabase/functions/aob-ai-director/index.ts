@@ -1,3 +1,4 @@
+import { validPrompt } from "../_shared/performer.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import { applyAsks } from "./revise.ts";
 import { CHOICES, RECIPE_PROMPT, ROLE_NAMES, anyRecipe, assignRoles, cleanAnimations, cleanEdits, structured } from "./recipe.ts";
@@ -525,6 +526,7 @@ Deno.serve(async (req: Request) => {
       const startSeconds = Math.max(0, Number(body.startSeconds) || 0);
       const prompt = String(body.prompt || "").trim().slice(0, 1000);
       if (!(seconds >= 1 && seconds <= 30)) return reply({ error: "Pick 1 to 30 seconds." }, 400);
+      if (opt.provider === "higgsfield" && !validPrompt(prompt)) return reply({ error: "Choose a performer effect for your uploaded clip." }, 400);
       if (prompt.length < 3) return reply({ error: "Describe the effect in a few words." }, 400);
       const usd = Math.round(Math.max(opt.min, opt.perSec * seconds) * 100) / 100;
       const { data: row, error } = await admin.from("director_fx_jobs").insert({
@@ -544,9 +546,10 @@ Deno.serve(async (req: Request) => {
           .eq("id", quoteId).eq("status", "quoted");
         return reply({ ok: true });
       }
-      const { data: q, error: qError } = await admin.from("director_fx_jobs").select("id,quote_usd,status,created_at").eq("id", quoteId).maybeSingle();
+      const { data: q, error: qError } = await admin.from("director_fx_jobs").select("id,quote_usd,status,created_at,provider,prompt").eq("id", quoteId).maybeSingle();
       if (qError) throw qError;
       if (!q || q.status !== "quoted") return reply({ error: "This price is no longer open. Get a new price." }, 409);
+      if (q.provider === "higgsfield" && !validPrompt(q.prompt)) return reply({ error: "Request a new performer effect price." }, 409);
       if (Date.now() - new Date(q.created_at).getTime() > 30 * 60 * 1000) return reply({ error: "This price expired. Get a new price." }, 409);
       if (Number(body.usd) !== Number(q.quote_usd)) return reply({ error: "The price changed. Get a new price." }, 409);
       const spent = await fxSpentThisMonth(admin);
