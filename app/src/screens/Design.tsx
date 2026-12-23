@@ -25,7 +25,7 @@ function useParts(list: D.Design[]) {
   return { ver, pics, fonts, gone: (id: string) => held.current.get(id) === null, add: (id: string, p: Pic) => { held.current.set(id, p); bump(); } };
 }
 
-export function Design({ onBack, videos }: { onBack: () => void; videos?: Video[] }) {
+export function Design({ onBack, videos, ask }: { onBack: () => void; videos?: Video[]; ask?: { kind: "cover" | "quote" | "story"; text: string } }) {
   const [brands, setBrands] = useState<Brand[]>(SEEDS), [bad, setBad] = useState(false), [active, setActive] = useState(activeBrand), [at, setAt] = useState<{ kind?: D.Kind; open?: D.Design; full?: boolean; brands?: boolean }>({}), [saved, setSaved] = useState(savedDesigns), [gone, setGone] = useState<D.Design[]>([]), [say, setSay] = useState(""), [loading, setLoading] = useState(true);
   // Never waits more than 8 seconds; brands that turn up later are still used.
   const load = () => { setLoading(true); const late = setTimeout(() => { setBad(true); setLoading(false); }, 8000); return loadBrands().then(l => { setBrands(l); setBad(false); }, () => setBad(true)).finally(() => { clearTimeout(late); setLoading(false); }); };
@@ -34,6 +34,9 @@ export function Design({ onBack, videos }: { onBack: () => void; videos?: Video[
   const brand = brands.find(b => b.id === active) || brands[0], home = () => { setAt({}); setSaved(savedDesigns()); setActive(activeBrand()); };
   const parts = useParts(saved.list.slice(0, 60).map(d => ({ ...d, pages: d.pages.slice(0, 1) })));
   const start = (d: D.Design) => setAt({ open: d, full: !keepDesign(d) });
+  // Words sent from a campaign open as a design in the active brand, once the brands are in.
+  const asked = useRef(false);
+  useEffect(() => { if (!ask || loading || asked.current) return; asked.current = true; start(D.makeWith(ask.kind, ask.text, lookFor(brand), Date.now(), brand)); }, [ask, loading]); // eslint-disable-line react-hooks/exhaustive-deps
   if (at.open) return <Studio key={at.open.id} first={at.open} full={!!at.full} sure={!bad && !loading} brands={brands} videos={videos} onBack={home} />;
   if (at.brands) return <div className="ds-home"><button className="link back" onClick={() => { home(); void load(); }}><Icon n="back" size={20} />Designs</button><Brands /></div>;
   if (at.kind && loading) return <div className="ds-home"><button className="link back" onClick={home}><Icon n="back" size={20} />Designs</button><p className="meta" role="status">Loading your brands…</p><div className="skel"><i /><i /></div></div>;

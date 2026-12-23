@@ -4,8 +4,8 @@ import { Icon } from "./icons";
 import { usePickClip, type PhoneClip } from "./PhoneEdits";
 
 // The Create button. Only things that really work are here; what's still missing is listed in docs/studio-3/TRACKER.md.
-export function CreateSheet({ onClose, onUpload, onPhone, onScript, onRead, onClip }: {
-  onClose: () => void; onUpload: (k: "clip" | "music") => void; onPhone: (c: PhoneClip) => void; onScript: () => void; onRead: () => void; onClip: () => void;
+export function CreateSheet({ onClose, onUpload, onPhone, onScript, onRead, onClip, onDesign }: {
+  onClose: () => void; onUpload: (k: "clip" | "music") => void; onPhone: (c: PhoneClip) => void; onScript: () => void; onRead: () => void; onClip: () => void; onDesign: () => void;
 }) {
   const box = useRef<HTMLDialogElement>(null), [idea, setIdea] = useState(""), [say, setSay] = useState(""), [busy, setBusy] = useState(false);
   const clip = usePickClip(c => { onClose(); onPhone(c); });
@@ -28,6 +28,7 @@ export function CreateSheet({ onClose, onUpload, onPhone, onScript, onRead, onCl
         <button onClick={pick(() => onUpload("music"))}><Icon n="music" /><b>Music video</b><small>Clips matched to the song</small></button>
         <button onClick={pick(onScript)}><Icon n="script" /><b>Script</b><small>From your idea</small></button>
         <button onClick={pick(onRead)}><Icon n="record" /><b>Teleprompter</b><small>Read a script to film</small></button>
+        <button onClick={pick(onDesign)}><Icon n="image" /><b>Design</b><small>Covers, carousels, quotes</small></button>
         <button onClick={pick(onClip)}><Icon n="video" /><b>AI clip</b><small>Ask for a price first</small></button>
       </div>
       {clip.input}{clip.err ? <p className="warn" role="alert">{clip.err}</p> : null}

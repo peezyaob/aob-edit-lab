@@ -135,7 +135,7 @@ type Beat = { text: string; mode: string; tone: string; spot: string; screen: st
 /** Classic plSplit: the script's spoken lines, one sentence per beat, at most 24. */
 export function plSplit(s: Script): Beat[] {
   const out: Beat[] = [];
-  scriptText(s).forEach(par => String(par).replace(/^Hook \d+: /, "").split(/(?<=[.!?])\s+/).forEach(t => { t = t.trim(); if (t) out.push({ text: t, mode: "cam", tone: "calm", spot: "Any spot", screen: "", visual: "" }); }));
+  scriptText(s).forEach(par => String(par).replace(/^Hook \d+: /, "").replace(/([.!?])\s+/g, "$1\u0001").split("\u0001").forEach(t => { t = t.trim(); if (t) out.push({ text: t, mode: "cam", tone: "calm", spot: "Any spot", screen: "", visual: "" }); }));
   return out.slice(0, 24);
 }
 /** Classic savePlan: shots grouped by spot in first-seen order, the gather list and the filming line. */

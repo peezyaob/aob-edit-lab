@@ -147,6 +147,13 @@ export function make(kind: Kind, look: Look, now: number, o: { template?: string
   const d: Design = { v: 1, id: newKey(), name: k.name, kind, w: k.w, h: k.h, look, pages: t ? t.make(k.w, k.h, look, o.brand) : [blankPage()], made: now, at: now };
   return w === k.w && h === k.h ? d : resize(d, w, h);
 }
+/** A design that starts with a line brought from somewhere else (a campaign): it takes the place of the main starter words. */
+export function makeWith(kind: "cover" | "quote" | "story", text: string, look: Look, now: number, brand?: Brand): Design {
+  const d = make(kind === "quote" ? "quote" : "cover", look, now, { template: kind === "quote" ? "quote-plain" : "cover-words", brand }), t = text.trim();
+  const main = d.pages[0].items.filter(i => i.starter).sort((a, b) => (b.size || 0) - (a.size || 0))[0];
+  if (t && main) d.pages[0].items = d.pages[0].items.map(i => i === main ? { ...i, text: t.slice(0, 400), starter: undefined } : i);
+  return kind === "story" ? { ...d, name: "Story" } : d;
+}
 export const newText = (d: Design, big: boolean): Item => words(d.w, d.h, big ? "Your headline" : "Your words", 0.5, 0.5, 0.8, Math.min(big ? 0.13 : 0.055, ((d.h / d.w) * (big ? 0.2 : 0.09))), { ...(big ? {} : BODY), ...S });
 export const newShape = (d: Design, s: ShapeKind): Item => { const u = Math.min(d.w, d.h); return { id: newKey(), kind: "shape", shape: s, x: d.w / 2, y: s === "fade" ? d.h * 0.7 : d.h / 2, w: s === "fade" ? d.w : u * 0.5, h: s === "fade" ? d.h * 0.6 : s === "line" ? u * 0.012 : s === "arrow" ? u * 0.2 : u * 0.5, color: s === "fade" ? "@bg" : "@accent" }; };
 /** A picture dropped in the middle at its own shape. */
