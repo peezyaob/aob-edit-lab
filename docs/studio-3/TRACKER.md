@@ -149,6 +149,14 @@ Peezy's go-ahead: "Clients and do everything for me then publish".
 - PR #92 merged (`61ae3d1`), one Netlify build. Peezy published deploy `6b2bdabf5664eae071de9987` on 2026-12-23. Checked after: every file on lab.aobcg.com matches a build of `61ae3d1`, the sign-in page loads without errors at phone and desktop width, old links redirect, and the deploy is still locked. Not checked: anything behind sign-in. To go back, publish `6b2af19084cb669d012e8936`.
 - The render worker's code is the same as in the first release, so the DigitalOcean step above still stands.
 
+## Client colors in finished videos, 2026-12-23
+Peezy's go-ahead: "Do all for me".
+- A commercial made for a client is drawn in the client's saved accent, main and words colors: opening text, notes, lines, boxes, frames, captions, popped words and the word behind the head. A client with no saved colors gets plain gray and white. Words that would be too dark to read become white. The two graphics that write AOB's words are left out.
+- AOB's own videos: 23 plans covering every opening effect, graphic, style family and caption color give exactly the same drawing instructions as before.
+- `aob-director-render` sends the colors with each render, read fresh from the card and its brand. If the card can't be read twice in a row, AOB's colors are used and the log says so. An older worker ignores the colors.
+- Labels in What the Director decided no longer say gold, cream or burgundy. They show on the site after the next publish; `aob-ai-director` is redeployed then too. Nothing else waits on that.
+- Needs the DigitalOcean worker deployed from `main`. Not tried yet on a real client video.
+
 ## Final review, 2026-12-23 (PR #92)
 Five reviews (data, editor, server, everyday steps, design) gave 52 findings. Almost all were fixed, then rechecked by someone else. After client branding: 316 unit tests, 25 server tests, the build and every browser suite pass in desktop Chromium with pretend data. The saved-video suite had timing failures in full runs on the final code (length up to 0.26 s over, cuts or color marks off by up to 0.07 s). The version before client branding, which passed earlier, failed the same way when rerun, so it is not from that change; the affected sections pass twice each when run alone. Likely the test machine's speed, not proven.
 

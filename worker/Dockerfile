@@ -14,7 +14,8 @@ RUN pip install --no-cache-dir -r worker/requirements.txt
 COPY worker/ worker/
 COPY scripts/render_director_jobs.py scripts/director_cloud.py scripts/director_scenes.py \
      scripts/director_subject_framing.py scripts/director_transcription.py \
-     scripts/director_join.py scripts/director_music.py scripts/director_recipe.py scripts/director_grade.py scripts/
+     scripts/director_join.py scripts/director_music.py scripts/director_recipe.py scripts/director_grade.py \
+     scripts/director_brand.py scripts/
 RUN sh worker/fetch_models.sh
 ENV DIRECTOR_AUTO_CAPTIONS=1 DIRECTOR_WHISPER_MODEL=small DIRECTOR_WHISPER_DEVICE=cpu \
     DIRECTOR_WHISPER_COMPUTE_TYPE=int8 DIRECTOR_WHISPER_CPU_THREADS=2 \

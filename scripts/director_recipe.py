@@ -238,8 +238,14 @@ def _words(start, end, text):
     return out
 
 
-def caption_file(plan, recipe, tempdir, placement=None):
-    """An ASS file with the role's caption style and any word-pop animations, or None."""
+def caption_file(plan, recipe, tempdir, placement=None, colors=None):
+    """An ASS file with the role's caption style and any word-pop animations, or None.
+
+    `colors` (director_brand) are a client's: they replace AOB's burgundy box and gold popped word."""
+    box, on_box, popped = "&H0038246B", "&H00FFFFFF", "&H00559AB8"
+    if colors:
+        from director_brand import ass
+        box, on_box, popped = ass(colors["main"]), ass(colors["on_main"]), ass(colors["pop"])
     style = recipe["captions"]
     cues = []
     for c in (plan.get("captionCues") or [])[:500]:
@@ -256,6 +262,8 @@ def caption_file(plan, recipe, tempdir, placement=None):
     if (style == "none" or not cues) and not pops:
         return None
     color = COLORS.get(recipe["captionColor"], COLORS["white"])
+    if colors:
+        color = {"gold": popped, "cream": ass(colors["text"])}.get(recipe["captionColor"], color)
     size = SIZES.get(style, SIZES["lower-clean"]).get(recipe["captionSize"], 48)
     lift = 200
     if placement:
@@ -270,7 +278,7 @@ def caption_file(plan, recipe, tempdir, placement=None):
             for wa, wb, w in _words(a, b, t):
                 events.append((wa, wb, "Cap", "{\\fscx140\\fscy140\\t(0,90,\\fscx100\\fscy100)}" + _safe(w.upper())))
     elif style == "top-box":
-        line = f"Style: Cap,DejaVu Sans,{size},&H00FFFFFF,&H000000FF,&H0038246B,&H0038246B,-1,0,3,14,0,8,90,90,330,1"
+        line = f"Style: Cap,DejaVu Sans,{size},{on_box},&H000000FF,{box},{box},-1,0,3,14,0,8,90,90,330,1"
         events = [(a, b, "Cap", "{\\fad(120,80)}" + _safe(t)) for a, b, t in cues]
     elif style == "film-subtitle":
         # In the lower letterbox bar, serif italic, like a film's subtitles.
@@ -279,7 +287,7 @@ def caption_file(plan, recipe, tempdir, placement=None):
         events = [(a, b, "Cap", "{\\fad(250,200)}" + _safe(t)) for a, b, t in cues]
     else:
         line = "Style: Cap,DejaVu Sans,48,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,0,0,1,2,0,2,90,90,200,1"
-    pop = "Style: Pop,DejaVu Sans,128,&H00559AB8,&H000000FF,&H00000000,&H80000000,-1,0,1,7,3,5,60,60,0,1"
+    pop = f"Style: Pop,DejaVu Sans,128,{popped},&H000000FF,&H00000000,&H80000000,-1,0,1,7,3,5,60,60,0,1"
     for a, b, _kind, text in pops:
         if text:
             events.append((a, b, "Pop", "{\\fad(60,120)\\fscx160\\fscy160\\t(0,120,\\fscx100\\fscy100)}" + _safe(text.upper())))

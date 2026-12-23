@@ -378,7 +378,7 @@ def _visual_filters(visuals, tempdir, hook_file, idx, moments=None):
     return out
 
 
-def _caption_filter(plan, tempdir, idx, placement=None):
+def _caption_filter(plan, tempdir, idx, placement=None, colors=None):
     """Burn timed transcript cues using the Director's explicit caption treatment."""
     cues = plan.get("captionCues")
     if not isinstance(cues, list) or not cues:
@@ -419,6 +419,9 @@ def _caption_filter(plan, tempdir, idx, placement=None):
         primary = "&H0038246B"
     elif "cream" in description:
         primary = "&H00DDEBF3"
+    if colors and primary != "&H00FFFFFF":
+        import director_brand
+        primary = director_brand.ass(colors["text"] if "cream" in description else colors["pop"])
 
     ass = os.path.join(tempdir, "captions.ass")
     border_style = 3 if boxed else 1
@@ -627,7 +630,9 @@ def _prepare_automatic_captions(plan, source):
 
 
 def render(source, output, job, tempdir):
-    plan = dict(job.get("plan_snapshot") or {})
+    import director_brand
+    colors = director_brand.colors_of(job)  # a client's own colors; None for AOB's videos, which stay as they are
+    plan = director_brand.without_aob(dict(job.get("plan_snapshot") or {}), colors)
     analysis = job.get("_analysis")
     _prepare_automatic_captions(plan, source)
     idx = int(job.get("version_index", 0))
@@ -727,27 +732,27 @@ def render(source, output, job, tempdir):
         punch = dr.punch_graph(dr.edit_punches(plan) + dr.auto_punches(role, rec, plan, analysis, music), center)
         if punch:
             vf.append(punch)
-        vf.extend(dr.timed_filters(plan, rec, music, analysis))
+        vf.extend(director_brand.paint(dr.timed_filters(plan, rec, music, analysis), colors))
     else:
         vf.append(f"eq=contrast={contrast}:saturation={saturation}")
         if "monochrome" in direction or "black and white" in direction:
             vf.append("hue=s=0")
         if "grain" in direction or "analog texture" in direction:
             vf.append("noise=alls=3:allf=t+u")
-    vf.extend(base)
+    vf.extend(director_brand.paint(base, colors))
     effect = str(plan.get("hookFx") or "")
     if effect.lower() == "behind" and job.get("_behind_source"):
         effect = ""  # the word is already behind the head in the source copy
     else:
-        vf.extend(_hook_filters(effect, hook_file, idx))
-    vf.extend(_visual_filters(plan.get("visuals"), tempdir, hook_file, idx, plan.get("moments")))
+        vf.extend(director_brand.paint(_hook_filters(effect, hook_file, idx), colors))
+    vf.extend(director_brand.paint(_visual_filters(plan.get("visuals"), tempdir, hook_file, idx, plan.get("moments")), colors))
     placement = None
     try:
         from director_cloud import caption_placement
         placement = caption_placement(analysis)
     except Exception:
         placement = None
-    captions = dr.caption_file(plan, rec, tempdir, placement) if rec else _caption_filter(plan, tempdir, idx, placement)
+    captions = dr.caption_file(plan, rec, tempdir, placement, colors) if rec else _caption_filter(plan, tempdir, idx, placement, colors)
     if captions:
         vf.append(captions)
 
@@ -812,6 +817,11 @@ def render(source, output, job, tempdir):
     run_encode(cmd, limit, duration / speed)
     if not os.path.exists(output) or os.path.getsize(output) < 10_000:
         raise RuntimeError("FFmpeg returned without a valid rendered video")
+
+
+def _brand_colors(job):
+    import director_brand
+    return director_brand.colors_of(job)
 
 
 def report_stage(job, stage):
@@ -973,7 +983,7 @@ def _render_each(jobs, settled, audio_refined, analyses, joined, join_dir):
                 hook_word = str((job.get("plan_snapshot") or {}).get("hookWord") or "").strip()[:24]
                 if str((job.get("plan_snapshot") or {}).get("hookFx") or "").lower() == "behind" and analysis:
                     report_stage(job, "effects")
-                    behind = director_cloud.real_behind(source, hook_word, td, analysis)
+                    behind = director_cloud.real_behind(source, hook_word, td, analysis, _brand_colors(job))
                     if behind:
                         render_source, job["_behind_source"] = behind, True
                 # A music video keeps every frame: cutting pauses would pull the picture off the song.

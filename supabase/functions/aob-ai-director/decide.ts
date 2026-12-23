@@ -7,7 +7,7 @@ import { CHOICES, anyRecipe, cleanAnimations, cleanEdits, type Recipe } from "./
 /** What each recipe value looks like, in plain words. The Studio reads these too (app/src/lib/recipeView.ts). */
 export const WORDS: Record<string, Record<string, string>> = {
   look: { natural: "Natural color", warm: "Warm grade", punchy: "Punchy, bright color", cool: "Cool grade", film: "Film look with grain", mono: "Black and white" },
-  frame: { full: "Full frame", border: "Thin cream border", letterbox: "Black film bars" },
+  frame: { full: "Full frame", border: "Thin border", letterbox: "Black film bars" },
   captions: { "lower-clean": "Clean lines at the bottom", "word-pop": "One big word at a time", "top-box": "Boxed lines at the top", "film-subtitle": "Film subtitles in the lower bar", none: "No captions" },
   captionSize: { small: "Small", medium: "Medium", large: "Large" },
   captionColor: { white: "White", cream: "Cream", gold: "Gold" },
@@ -17,7 +17,7 @@ export const WORDS: Record<string, Record<string, string>> = {
   color: { grade: "Color grade", original: "Original phone color" },
 };
 export const TYPES: Record<string, string> = {
-  "punch-in": "Zoom in", "hard-punch": "Big zoom in", mono: "Black and white", flash: "Flash", shake: "Shake", "word-pop": "Word pops up", "gold-sweep": "Gold line sweeps across",
+  "punch-in": "Zoom in", "hard-punch": "Big zoom in", mono: "Black and white", flash: "Flash", shake: "Shake", "word-pop": "Word pops up", "gold-sweep": "Line sweeps across",
 };
 export const NAMES: Record<string, string> = { look: "Look", frame: "Frame", captions: "Captions", captionSize: "Caption size", captionColor: "Caption color",
   pace: "Pace", camera: "Camera", transition: "Transitions", color: "Color" };
@@ -26,13 +26,13 @@ export const NAMES: Record<string, string> = { look: "Look", frame: "Frame", cap
  *  when it appears if no moment times it. Paper cut-outs ignore moments and stay on for the whole video. */
 export const GRAPHICS: { ids: string[]; draws: string; from: number; always?: true; aob?: true }[] = [
   { ids: ["step", "checklist"], draws: "\"Step 01\" label", from: 2 },
-  { ids: ["sticky", "pinned"], draws: "Gold note with the hook word", from: 1.2 },
-  { ids: ["statement", "board", "equation"], draws: "Hook word on a gold line at the bottom", from: 2 },
-  { ids: ["scribble"], draws: "Gold marker lines", from: 1.5 },
+  { ids: ["sticky", "pinned"], draws: "Sticky note with the hook word", from: 1.2 },
+  { ids: ["statement", "board", "equation"], draws: "Hook word on a line at the bottom", from: 2 },
+  { ids: ["scribble"], draws: "Marker lines", from: 1.5 },
   { ids: ["chatframe", "chat"], draws: "Dark chat panel", from: 2 },
   { ids: ["commentbar", "keywordpill"], draws: "\"Join the conversation\" bar", from: 2, aob: true },
   { ids: ["phonefan", "pullback"], draws: "Two phone outlines", from: 2 },
-  { ids: ["papercut"], draws: "Cream strips down both sides", from: 0, always: true },
+  { ids: ["papercut"], draws: "Strips down both sides", from: 0, always: true },
   { ids: ["magazine", "window", "walkthrough", "click"], draws: "\"AOB / Key point\" bar at the top", from: 1.5, aob: true },
 ];
 export const graphicOf = (id: unknown) => GRAPHICS.find((g) => g.ids.includes(String(id)));
@@ -243,7 +243,7 @@ export function applyDecisions<T extends Plan>(original: T, raw: unknown, ctx: C
   if (r) {
     if (has("recipe.look")) v.color = r.look === "natural" ? "original" : "grade";
     if (has("recipe.captions") || has("recipe.captionSize") || has("recipe.captionColor"))
-      v.captionStyle = r.captions === "none" ? "No captions" : `${WORDS.captions[r.captions!]}, ${r.captionSize}, ${r.captions === "top-box" ? "white on burgundy" : r.captionColor}.`;
+      v.captionStyle = r.captions === "none" ? "No captions" : `${WORDS.captions[r.captions!]}, ${r.captionSize}, ${r.captions === "top-box" ? "on a box" : r.captionColor}.`;
     if (has("recipe.pace")) v.pacing = WORDS.pace[r.pace!] + ".";
     if (has("recipe.transition")) v.transitions = WORDS.transition[r.transition!] + ".";
     if (has("recipe.camera")) v.motion = `Camera: ${WORDS.camera[r.camera!]}. ${String(v.motion || "").replace(/^Camera: [^.]*\. ?/, "")}`.trim().slice(0, 280);
