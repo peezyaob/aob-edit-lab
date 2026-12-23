@@ -1,9 +1,10 @@
+import { Icon } from "./icons";
 import { useEffect, useRef, useState } from "react";
 import { clipOrder, isClip, isSong, loadScripts, mb, titleFromFile, uploadAndDirect, type Script } from "../lib/upload";
 
 // Upload in the Studio (owner, 2026-12-19): pick clips, the AI edits. Saves exactly what the classic
 // upload panel saves (see lib/upload.ts); script and song are optional, like the classic panel.
-export function Upload({ onBack, onDone }: { onBack: () => void; onDone: (videoId: string) => Promise<boolean> }) {
+export function Upload({ onBack, onDone, music = false }: { music?: boolean; onBack: () => void; onDone: (videoId: string) => Promise<boolean> }) {
   const [files, setFiles] = useState<File[]>([]);
   const [preview, setPreview] = useState<File | null>(null);
   const player = useRef<HTMLVideoElement>(null);
@@ -40,7 +41,7 @@ export function Upload({ onBack, onDone }: { onBack: () => void; onDone: (videoI
   const [autoTitle, setAutoTitle] = useState("");
   const [scripts, setScripts] = useState<Script[] | null>(null);
   const [scriptId, setScriptId] = useState("");
-  const [song, setSong] = useState(false);
+  const [song, setSong] = useState(music);
   const [songTitle, setSongTitle] = useState("");
   const [lyrics, setLyrics] = useState("");
   const [songFile, setSongFile] = useState<File | null>(null);
@@ -110,7 +111,7 @@ export function Upload({ onBack, onDone }: { onBack: () => void; onDone: (videoI
   }
 
   if (saved) return <section className="upload saved-edit">
-    <button className="link" disabled={opening} onClick={onBack}>‹ Back</button>
+    <button className="link back" disabled={opening} onClick={onBack}><Icon n="left" size={20} />Back</button>
     <div className="receipt">
       <span className="tag ok">Upload saved</span>
       <h2>{saved.title}</h2>
@@ -128,8 +129,8 @@ export function Upload({ onBack, onDone }: { onBack: () => void; onDone: (videoI
   const total = files.reduce((t, f) => t + f.size, 0);
   return (
     <section className="upload">
-      <button className="link" onClick={onBack} disabled={busy}>‹ Back</button>
-      <h2>New edit</h2>
+      <button className="link back" onClick={onBack} disabled={busy}><Icon n="left" size={20} />Back</button>
+      <h2>{song ? "New music video" : "New edit"}</h2>
       <p className="meta">Choose up to 10 clips. AI Director plans three cuts for review.</p>
       <form onSubmit={go} className={files.length ? "has-clips" : ""}>
         <label className="pickbox">

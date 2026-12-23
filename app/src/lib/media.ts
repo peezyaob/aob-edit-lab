@@ -1,4 +1,4 @@
-// Files he adds to an edit (music, voiceover, photos, B-roll). They stay in this browser's own
+// Files added to an edit (music, voiceover, photos, B-roll). They stay in this browser's own
 // storage (IndexedDB) and are never uploaded; the draft only holds their ids.
 export type Asset = { id: string; name: string; type: string; blob: Blob; seconds: number; at: number };
 const DB = "studio-media", STORE = "files";

@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { sb } from "../lib/supabase";
+import { Mark } from "./Brand";
 
 export function SignIn() {
   const [email, setEmail] = useState("");
@@ -20,7 +21,7 @@ export function SignIn() {
   }
   return (
     <main className="shell gate">
-      <h1>AOB Edit Lab</h1>
+      <Mark size={56} /><h1>AOB Edit Lab</h1>
       <p className="meta" role="status">{say}</p>
       <form onSubmit={submit} className="stack">
         <label>Email<input type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required /></label>

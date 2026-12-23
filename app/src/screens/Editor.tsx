@@ -25,6 +25,7 @@ type Props = {
   videoId: string; versionIndex: number; versionName: string; renderId: string; url: string; uploadId?: string;
   edits?: Timed[]; animations?: Timed[]; captions?: { start: number; end: number; text: string }[];
   onBack: () => void;
+  local?: boolean; // a file from this phone, edited without uploading
 };
 type Space = Props & { kind: "render" | "source"; toSource?: () => Promise<void>; toRender?: () => void };
 const KEY = (p: Pick<Props, "videoId" | "versionIndex" | "renderId">) => `studio.edit.v1.${p.videoId}.${p.versionIndex}.${p.renderId}`;
@@ -37,6 +38,10 @@ const clock = (t: Ticks) => { const s = Math.max(0, sec(t)); return `${Math.floo
 
 /** Two drafts can exist per version: one on the finished render, one on the original footage. */
 export function Editor(p: Props) {
+  if (p.local) return <Workspace {...p} kind="source" />;
+  return <LabEditor {...p} />;
+}
+function LabEditor(p: Props) {
   const [source, setSource] = useState("");
   if (source) return <Workspace key="source" {...p} kind="source" url={source} renderId={"source-" + p.uploadId} toRender={() => setSource("")} />;
   return <Workspace key="render" {...p} kind="render" toSource={p.uploadId ? async () => setSource(await loadSourceUrl(p.uploadId!)) : undefined} />;
@@ -78,7 +83,7 @@ function Workspace(p: Space) {
     const json = store(KEY(p)); let doc0: EditDoc | null = null;
     if (json) try {
       const r = parseDoc(JSON.parse(json));
-      if (r.doc && r.doc.base.url.split("?")[0] === p.url.split("?")[0]) doc0 = { ...r.doc, base: { ...r.doc.base, url: p.url } };
+      if (r.doc && (p.local || r.doc.base.url.split("?")[0] === p.url.split("?")[0])) doc0 = { ...r.doc, base: { ...r.doc.base, url: p.url } };
       else if (r.error) setProblem("Your saved draft couldn't be opened: " + r.error + " A new draft starts from the " + (burned ? "finished version." : "original footage."));
     } catch { setProblem("Your saved draft was damaged. A new draft was started."); }
     first.current = doc0;
@@ -240,7 +245,7 @@ function Workspace(p: Space) {
   return <section className="ws" aria-label="Editing workspace" data-full={full || undefined} data-panel={panel || undefined}>
     <header className="ws-bar">
       <button className="ed-icon" aria-label="Back" onClick={p.kind === "source" && p.toRender ? p.toRender : p.onBack}><Icon n="back" /></button>
-      <div className="ws-title"><strong>{p.versionName}</strong><small>{p.kind === "source" ? "Original footage" : "Finished version"} · {unsaved ? "not saved" : "draft on this phone"}</small></div>
+      <div className="ws-title"><strong>{p.versionName}</strong><small>{p.local ? "From this phone" : p.kind === "source" ? "Original footage" : "Finished version"} · {unsaved ? "not saved" : "draft on this phone"}</small></div>
       <button className="ed-icon" aria-label="Undo" disabled={!h?.past.length || !!trial} onClick={() => h && setH(undo(h))}><Icon n="undo" /></button>
       <button className="ed-icon" aria-label="Redo" disabled={!h?.future.length || !!trial} onClick={() => h && setH(redo(h))}><Icon n="redo" /></button>
       <button className="btn ws-export" disabled={!real || !!trial} onClick={() => setPanel(panel === "export" ? "" : "export")}>Export</button>

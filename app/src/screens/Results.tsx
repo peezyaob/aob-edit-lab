@@ -9,7 +9,7 @@ import { snapshotOf, dedupe, inWindow, aggregateRate, rate, pct, nextExperiment,
 const DAYS = [7, 30, 90] as const;
 const n = (v: number | null) => v === null ? "—" : v.toLocaleString();
 
-export function Results({ videos, onOpen, onBack }: { videos: Video[]; onOpen: (v: Video) => void; onBack: () => void }) {
+export function Results({ videos, onOpen, onBack }: { videos: Video[]; onOpen: (v: Video) => void; onBack?: () => void }) {
   const [days, setDays] = useState<number>(30);
   const [hookscores, setHookscores] = useState<Record<string, unknown> | null>(null);
   useEffect(() => { loadDoc("profile", "hookscores").then(setHookscores, () => {}); }, []);
@@ -22,7 +22,7 @@ export function Results({ videos, onOpen, onBack }: { videos: Video[]; onOpen: (
   const trend = list.slice().reverse().filter(s => s.counts.views !== null);
 
   return <section className="results">
-    <button className="link" onClick={onBack}>‹ All videos</button>
+    {onBack ? <button className="link" onClick={onBack}>All videos</button> : null}
     <h2>Results</h2>
     <p className="meta">Observed numbers from your recorded 48-hour debriefs. Personal videos are never included. A dash means not recorded; 0 means zero.</p>
     <div className="seg" role="radiogroup" aria-label="Time window">

@@ -1,3 +1,4 @@
+import { Icon } from "./icons";
 import { PromptEditor } from "./PromptEditor";
 import { looks, performerPrompt, validPrompt, direction, customPrompt } from "../../../supabase/functions/_shared/performer.ts";
 import { useEffect, useRef, useState, type RefObject } from "react";
@@ -184,7 +185,7 @@ function ProjectDetail({ video: initial, onBack }: { video: Video; onBack: () =>
     } catch { setSay("The pick didn't save. Check your connection and tap it again."); }
   }
 
-  if (gone) return <section className="review"><button className="link" onClick={onBack}>‹ All videos</button><p className="say" role="status">{gone}</p></section>;
+  if (gone) return <section className="review"><button className="link back" onClick={onBack}><Icon n="left" size={20} />All videos</button><p className="say" role="status">{gone}</p></section>;
   const vName = t ? SHORT[t.name || ""] || t.name || `Version ${tab + 1}` : "";
   if (editing === "timeline" && ready && t && r) return <Editor videoId={video.id} versionIndex={tab} versionName={vName}
     renderId={r.id} url={r.output_url!} uploadId={uploadId || undefined} captions={t.captionCues} edits={t.edits} animations={t.animations} onBack={() => setEditing("")} />;
@@ -195,7 +196,7 @@ function ProjectDetail({ video: initial, onBack }: { video: Video; onBack: () =>
 
   return (
     <section className="review">
-      <button className="link" onClick={onBack}>‹ All videos</button>
+      <button className="link back" onClick={onBack}><Icon n="left" size={20} />All videos</button>
       <div className="review-head">
         <h2>{video.title || "Untitled video"}</h2>
         <span className={`state ${s.tone} stamp st-${stageOf(s)}`}>{s.label}</span>

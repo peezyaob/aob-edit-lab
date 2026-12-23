@@ -7,6 +7,7 @@ import * as layers from "../src/lib/layers";
 import { saveVideo } from "../src/lib/player";
 import { keepFile } from "../src/lib/media";
 import "../src/styles.css";
+import "../src/theme.css";
 const url = new URL(new URLSearchParams(location.search).get("v") || "/dev/clip.webm", location.href).href;
 Object.assign(window, { lab: { model, layers, saveVideo, keepFile, url } });
 createRoot(document.getElementById("root")!).render(<Editor videoId="v1" versionIndex={0} versionName="Signature" renderId="r1" url={url}

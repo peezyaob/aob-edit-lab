@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef } from "react";
 import { addDoc, loadDoc } from "../lib/studioDocs";
 import { patchScript, scriptText, type Script } from "../lib/scripts";
 
@@ -23,14 +23,17 @@ const STRUCT: [string, string, string[]][] = [
 const words = (t: string) => { const s = String(t || "").trim(); return s ? s.split(/\s+/).length : 0; };
 const EMPTY_SB = { step: 0, who: "", point: "", st: "fix", beats: ["", "", "", "", ""], loop: "", title: "" };
 
-export function Create({ scripts, voice: voiceIn, onTp, onSaved }: { scripts: Script[]; voice?: Voice; onTp: (l: Script[]) => void; onSaved: () => void }) {
+export function Create({ write = 0, scripts, voice: voiceIn, onTp, onSaved }: { write?: number; scripts: Script[]; voice?: Voice; onTp: (l: Script[]) => void; onSaved: () => void }) {
   const [voice, setVoice] = useState<Voice>(voiceIn ?? null);
   const [say, setSay] = useState("");
   useEffect(() => { if (voiceIn !== undefined) return; loadDoc("profile", "voice").then(v => setVoice(v as Voice), () => setVoice(null)); }, [voiceIn]);
+  // Opened from the Create button: the writer is open and in view.
+  const writer = useRef<HTMLDetailsElement>(null);
+  useEffect(() => { if (!write || !writer.current) return; writer.current.open = true; const t = setTimeout(() => writer.current?.scrollIntoView({ block: "start" }), 60); return () => clearTimeout(t); }, [write]);
   return <div className="create">
     <h2>Create</h2>
     {say ? <p className="say" role="status">{say}</p> : null}
-    <details className="opt"><summary>Write a script from your idea</summary><Builder voice={voice} tell={setSay} onTp={onTp} onSaved={onSaved} /></details>
+    <details ref={writer} className="opt"><summary>Write a script from your idea</summary><Builder voice={voice} tell={setSay} onTp={onTp} onSaved={onSaved} /></details>
     <details className="opt"><summary>Plan the shoot for a script</summary><Planner scripts={scripts} voice={voice} tell={setSay} onSaved={onSaved} /></details>
     <details className="opt"><summary>Shoot day kit</summary><Kit /></details>
     <details className="opt"><summary>Hook starters</summary><Hooks tell={setSay} /></details>

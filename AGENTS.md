@@ -240,4 +240,9 @@ Status, limits and test results live in `docs/studio-3/TRACKER.md`; keep it curr
 - Added music, pictures and voice are kept in IndexedDB `studio-media` on the device. The editor still writes nothing to `lab_docs` and uploads nothing.
 - The original footage has its own draft (`source-<uploadId>`); the finished render's draft is separate.
 - Palette: Obsidian #09090D, Carbon #141419, Graphite #212129, Ruby Burgundy #A30D40, Electric Crimson #E32661, Champagne Gold #E8C581, Warm Ivory #FFF8ED, Silver #B7B7C5. JetBrains Mono is for timecodes and technical values only.
+- Five destinations replace the old tabs: Home, Projects, Create, Assets, Intelligence (`App.tsx`). Old hash links must keep working. Moving a screen is fine; losing one is not: update `tests/browser/shell.mjs` when you move something.
+- `theme.css` loads after `styles.css` and holds the visual system. Put new shared styling there.
+- The Create sheet lists only things that work. Add a tile when the feature is real, not before.
+- Library stills (`lib/stills.ts`) are drawn from the real video and kept in the browser cache `studio-stills`. Never show stock or generated art as a video's thumbnail.
+- "Edit it myself" opens a phone file in the editor with `local`; its draft key starts with `phone-` and nothing is uploaded.
 - `app/dev/` is a test page for `tests/browser`; Vite builds only `app/index.html`, so it never ships.

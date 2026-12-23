@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 import { loadVideos, type Video } from "../lib/labDocs";
 import { Carousels } from "./Carousels";
-import { Profile } from "./Profile";
 import { Learn } from "./Learn";
 import { loadCollection, loadDoc, updateDoc, addDoc, deleteDoc, restoreDoc, type Doc } from "../lib/studioDocs";
 
@@ -26,7 +25,8 @@ const needsYou = (v: Video & Record<string, any>) => (v.turn === "you" && v.stag
 type Data = { videos: Video[]; ideas: Doc[]; scripts: Doc[]; reports: Doc[]; vault: Doc[]; broll: Doc[]; health: Doc[];
   cal: Record<string, any> | null; mix: Record<string, any> | null; kws: Record<string, any> | null };
 
-export function Plan({ focus }: { focus?: { id: string; n: number } | null } = {}) {
+/** One loader, shown in the place each part belongs: Projects, Assets or Intelligence. */
+export function Plan({ part, focus }: { part: "carousels" | "calendar" | "library" | "team"; focus?: { id: string; n: number } | null }) {
   const [d, setD] = useState<Data | null>(null), [err, setErr] = useState("");
   const [n, setN] = useState(0), [say, setSay] = useState("");
   useEffect(() => {
@@ -43,17 +43,10 @@ export function Plan({ focus }: { focus?: { id: string; n: number } | null } = {
   if (!d) return err ? <p className="warn">Couldn't load your plan: {err}</p> : <p className="meta">Loading your plan…</p>;
   return <section className="plan">
     {say ? <p className="say" role="status">{say}</p> : null}
-    <Learn />
-    <Carousels focus={focus} />
-    <ContentCalendar d={d} say={setSay} reload={reload} />
-    <PostingCalendar cal={d.cal} />
-    <Mix cal={d.cal} mix={d.mix} />
-    <CheckIns health={d.health} />
-    <Keywords kws={d.kws} say={setSay} reload={reload} />
-    <Report reports={d.reports} />
-    <Vault vault={d.vault} say={setSay} reload={reload} />
-    <Broll broll={d.broll} />
-    <Profile />
+    {part === "carousels" ? <Carousels focus={focus} />
+      : part === "calendar" ? <><ContentCalendar d={d} say={setSay} reload={reload} /><PostingCalendar cal={d.cal} /><Mix cal={d.cal} mix={d.mix} /></>
+      : part === "library" ? <><Broll broll={d.broll} /><Keywords kws={d.kws} say={setSay} reload={reload} /><Vault vault={d.vault} say={setSay} reload={reload} /></>
+      : <><CheckIns health={d.health} /><Report reports={d.reports} /><Learn /></>}
   </section>;
 }
 
@@ -183,7 +176,7 @@ function Vault({ vault, say, reload }: { vault: Doc[]; say: (m: string) => void;
     {undo ? <p className="say">Removed. <button className="link" onClick={() => { const u = undo; setUndo(null); void restoreDoc("vault", u.id, u.data).then(reload, () => say("Couldn't put it back.")); }}>Undo</button></p> : null}
     {!vault.length ? <p className="meta">Nothing on hold.</p> : vault.map(x => <div key={x.id} className="st-rule">
       <b>{s(x.title) || "Old video"}</b>{x.note ? <span className="meta">{s(x.note)}</span> : null}
-      {x.status === "released" ? <span className="pill done">Released. Look for it on the Videos tab</span> : x.release ? <span className="pill you">Requested. The Editor picks it up next run</span>
+      {x.status === "released" ? <span className="pill done">Released. Look for it in Projects</span> : x.release ? <span className="pill you">Requested. The Editor picks it up next run</span>
         : <div className="st-row"><button className="btn ghost" onClick={() => void release(x)}>Release this one for three versions</button></div>}
       <div className="st-row"><button className={arm === x.id ? "btn" : "btn ghost"} onClick={() => void del(x)}>{arm === x.id ? "Tap again to delete" : "Delete from the vault"}</button></div>
     </div>)}

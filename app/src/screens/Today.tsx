@@ -1,4 +1,6 @@
-import { Thumb } from "./Projects";
+import { Thumb, nextOf, statusOf } from "./Projects";
+import { stageOf } from "../lib/stage";
+import { Icon } from "./icons";
 import { forget } from "../lib/cache";
 import { HowItWorks } from "./HowItWorks";
 import { useEffect, useState } from "react";
@@ -11,7 +13,7 @@ import { sb } from "../lib/supabase";
 // quick idea → ideas add {text, link: "", status: "new", at, createdAt}; to-dos → profile/todos set
 // {list, updatedAt}; goal → profile/goal set {label, days, postsPerWeek, startDate, updatedAt}.
 
-export type Go = (tab: "videos" | "scripts" | "plan" | "inbox" | "studio", video?: Video, carouselId?: string) => void;
+export type Go = (tab: "videos" | "scripts" | "plan" | "calendar" | "inbox" | "team" | "studio", video?: Video, carouselId?: string) => void;
 type Todo = { text?: string; p?: number; done?: boolean; at?: string };
 type Item = { title: string; sub?: string; mins?: number; alert?: boolean; p: number; go?: () => void; todo?: number };
 const TEAM: [string, string][] = [["don", "Don"], ["editor", "Editor"], ["stan", "Stan"], ["joan", "Joan"]];
@@ -27,7 +29,7 @@ async function setDoc(collection: string, id: string, data: Record<string, unkno
   if (error) throw error;
 }
 
-export function Today({ go, onFlag, onUpload }: { onUpload: () => void; go: Go; onFlag: (id: string) => void }) {
+export function Today({ go, onFlag, onUpload, waiting }: { waiting: number; onUpload: () => void; go: Go; onFlag: (id: string) => void }) {
   const [d, setD] = useState<{ videos: Video[]; cars: Doc[]; scripts: Doc[]; inbox: Doc[]; health: Doc[]; cal: Record<string, any> | null; goal: Record<string, any> | null } | null>(null);
   const [todos, setTodos] = useState<Todo[]>([]);
   const [err, setErr] = useState(""), [say, setSay] = useState(""), [all, setAll] = useState(false);
@@ -54,7 +56,7 @@ export function Today({ go, onFlag, onUpload }: { onUpload: () => void; go: Go; 
     try { await addDoc("ideas", { text: tx.slice(0, 600), link: "", status: "new", at: now, createdAt: now }); setIdea(""); setSay("Idea saved. Don turns it into a script on his next run."); }
     catch { setSay("That idea did not save. Check your connection and try again."); }
   }
-  if (!d) return err ? <p className="warn">Couldn't load your day: {err}</p> : <p className="meta">Loading your day.</p>;
+  if (!d) return err ? <p className="warn">Couldn't load your day: {err}</p> : <div className="skel" role="status"><span className="sr-only">Loading your day</span><i /><i /><i /></div>;
 
   const items: Item[] = []; let mins = 0;
   const add = (title: string, sub: string, m: number, goTo: () => void, alert = false) => {
@@ -81,50 +83,62 @@ export function Today({ go, onFlag, onUpload }: { onUpload: () => void; go: Go; 
   const g: Record<string, number> = {}; live.forEach(x => { const k = setupOf(x); g[k] = (g[k] || 0) + 1; });
   Object.keys(g).sort((a, b) => g[b] - g[a]).slice(0, 3).forEach(k => add(`Film ${g[k]} ${g[k] === 1 ? "script" : "scripts"}: ${k}`, "One setup, back to back with the teleprompter", g[k] * 6, () => go("scripts")));
   const up = Array.isArray(d.cal?.upcoming) ? d.cal!.upcoming : [], mains = up.filter((x: any) => x.role !== "drip" && new Date(x.at).getTime() > Date.now());
-  if (d.cal && !mains.length) add("Nothing new is scheduled to post", "Pick a version or drop a clip so the queue doesn't run dry", 0, () => go("plan"), true);
-  TEAM.forEach(([id, name]) => { const h = d.health.find(x => x.id === id); if (h && (h.ok === false || hoursSince(h.at) > STALE[id])) add("Check on " + name, h.ok === false ? String(h.note || "The last run reported a problem") : "No check-in since " + fmtDay(new Date(String(h.at))), 0, () => go("plan"), true); });
+  if (d.cal && !mains.length) add("Nothing new is scheduled to post", "Pick a version or drop a clip so the queue doesn't run dry", 0, () => go("calendar"), true);
+  TEAM.forEach(([id, name]) => { const h = d.health.find(x => x.id === id); if (h && (h.ok === false || hoursSince(h.at) > STALE[id])) add("Check on " + name, h.ok === false ? String(h.note || "The last run reported a problem") : "No check-in since " + fmtDay(new Date(String(h.at))), 0, () => go("team"), true); });
   todos.forEach((t, i) => { if (t && t.text) items.push({ title: String(t.text), p: (Number(t.p) || 2) - 0.5 + (t.done ? 10 : 0), todo: i }); });
   items.sort((a, b) => a.p - b.p);
-  const shown = all ? items : items.slice(0, 6);
+  const shown = all ? items : items.slice(0, 3);
   // classic hello(): day N of D, counted from midnight of startDate and capped at D
   const goal = d.goal, start = goal?.startDate ? new Date(String(goal.startDate) + "T00:00:00") : null;
   const dayN = start && !isNaN(+start) && Number(goal?.days) > 0 ? Math.max(1, Math.min(Math.floor((Date.now() - +start) / 86400000) + 1, Number(goal!.days))) : null;
 
+  // The big card is what's waiting on Peezy, or else the last project opened.
+  let lastId = ""; try { lastId = localStorage.getItem("studio.lastOpen") || ""; } catch { /* private mode */ }
+  const lead = next || vids.find(v => v.id === lastId) || vids[0];
+  const making = vids.filter(v => statusOf(v).group === "working"), recent = vids.filter(v => v !== lead).slice(0, 8);
+  const film = d.scripts.filter(x => x.status !== "filmed" && x.status !== "skipped").length;
+  const hour = new Date().getHours(), hello = hour < 5 ? "Late night" : hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
   return <section className="today">
-    <div className="day-head"><h2>Today</h2><button className="btn primary" onClick={onUpload}>＋ Upload</button></div>
-    {next ? <button className="spotlight" onClick={() => go("videos", next)}>
-      <Thumb v={next} cover />
-      <span className="play-symbol" aria-hidden="true"><svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><path d="M7 3.5 21 12 7 20.5Z"/></svg></span>
-      <strong>{next.title || "Untitled edit"}</strong>
-      <b>Review edit</b>
-    </button> : null}
-    <div className="day-actions">
-      <button onClick={() => go("scripts")}>Scripts to film <b>{d.scripts.filter(s => s.status !== "filmed" && s.status !== "skipped").length}</b></button>
-      <button onClick={() => go("inbox")}>Unread <b>{unr}</b></button>
+    <div className="hello"><p>{dayN ? `Day ${dayN} of ${Number(goal!.days)}${goal!.label ? ", " + String(goal!.label) : ""}` : fmtDay(new Date())}</p><h2>{hello}, Peezy</h2></div>
+    {lead ? <button className="lead" onClick={() => go("videos", lead)}>
+      <Thumb v={lead} cover />
+      <span className={"stamp st-" + stageOf(statusOf(lead))}>{next ? "Your turn" : statusOf(lead).label}</span>
+      <strong>{lead.title || "Untitled edit"}</strong>
+      <span className="lead-go"><Icon n={next ? "eye" : "right"} size={20} />{next ? "Review the edit" : nextOf(lead) || "Open project"}</span>
+    </button> : <button className="lead none" onClick={onUpload}><strong>Drop your first clip</strong><span className="lead-go"><Icon n="upload" size={20} />Upload</span></button>}
+    <div className="quick">
+      <button onClick={onUpload}><Icon n="upload" /><span>Upload</span></button>
+      <button onClick={() => go("scripts")}><Icon n="script" /><span>To film</span>{film ? <b>{film}</b> : null}</button>
+      <button onClick={() => go("inbox")}><Icon n="check" /><span>Decide</span>{waiting ? <b>{waiting}</b> : null}</button>
+      <button onClick={() => go("calendar")}><Icon n="calendar" /><span>Calendar</span></button>
     </div>
-    <p className="meta">{dayN ? `Day ${dayN} of ${Number(goal!.days)}${goal!.label ? " · " + String(goal!.label) : ""}${goal!.postsPerWeek ? ` · ${Number(goal!.postsPerWeek)} posts a week` : ""}` : null}</p>
-    <form className="qi" onSubmit={e => { e.preventDefault(); void quickIdea(); }}>
-      <label className="sr-only" htmlFor="qi-in">New idea</label>
-      <input id="qi-in" maxLength={600} value={idea} placeholder="Catch an idea before it's gone" autoComplete="off" onChange={e => setIdea(e.target.value)} />
-      <button className="btn" type="submit" disabled={!idea.trim()}>Save</button>
-    </form>
+    {making.length ? <><h3 className="rail-h">In production</h3><ul className="making">{making.slice(0, 4).map(v => <li key={v.id}><button onClick={() => go("videos", v)}>
+      <Thumb v={v} /><span><b>{v.title || "Untitled video"}</b><small>{statusOf(v).label}</small></span><i className="pulse" aria-hidden="true"><b /><b /><b /></i></button></li>)}</ul></> : null}
+    {recent.length ? <><h3 className="rail-h">Recent projects <button className="link" onClick={() => go("videos")}>See all</button></h3>
+      <ul className="rail">{recent.map(v => <li key={v.id}><button className="poster" onClick={() => go("videos", v)}><Thumb v={v} cover /><b>{v.title || "Untitled video"}</b><small>{statusOf(v).label}</small></button></li>)}</ul></> : null}
+    <h3 className="rail-h">Up next</h3>
     {say ? <p className="say" role="status">{say}</p> : null}
     <p className="meta">{next || flags.length || items.some(x => x.todo === undefined) ? (mins ? `Today: about ${mins} minutes.` : "Today: a couple of things to look at.") : unr ? "Your team left an update." : "Nothing needs you right now. Film something or send Don an idea."}</p>
     {flags.length ? <details className="flags">
       <summary>Safety flags · {flags.length}</summary>
-      {flags.map(x => <button key={x.id} className="row" onClick={() => onFlag(x.id)}>{String(x.title || "Untitled script")} ›</button>)}
+      {flags.map(x => <button key={x.id} className="row" onClick={() => onFlag(x.id)}>{String(x.title || "Untitled script")}<Icon n="right" size={18} /></button>)}
     </details> : null}
     <ul className="list">{shown.map((it, k) => it.todo !== undefined ? <li key={"t" + k} className="todo mine">
       <button className={"ck" + (todos[it.todo].done ? " on" : "")} aria-label={todos[it.todo].done ? "Mark not done" : "Mark done"}
-        onClick={() => saveTodos(todos.map((x, j) => j === it.todo ? { ...x, done: !x.done } : x))}>{todos[it.todo].done ? "✓" : ""}</button>
+        onClick={() => saveTodos(todos.map((x, j) => j === it.todo ? { ...x, done: !x.done } : x))}>{todos[it.todo].done ? <Icon n="check" size={18} /> : null}</button>
       <span className={"pb p" + (Number(todos[it.todo].p) || 2)}>P{Number(todos[it.todo].p) || 2}</span>
       <b className={todos[it.todo].done ? "x done" : "x"}>{it.title}</b>
       <button className="link" onClick={() => saveTodos(todos.filter((_, j) => j !== it.todo))}>Remove</button>
     </li> : <li key={k}><button className={"todo" + (it.alert ? " alert" : "")} onClick={it.go}>
       <span className={"pb p" + it.p}>P{it.p}</span><span className="x"><b>{it.title}</b>{it.sub ? <span className="meta">{it.sub}</span> : null}</span>
       {it.mins ? <span className="m">{it.mins} min</span> : null}</button></li>)}</ul>
-    {items.length > 6 ? <button className="btn ghost wide" onClick={() => setAll(a => !a)}>{all ? "Show less" : `Show ${items.length - 6} more`}</button> : null}
+    {items.length > 3 ? <button className="btn ghost wide" onClick={() => setAll(a => !a)}>{all ? "Show less" : `Show ${items.length - 3} more`}</button> : null}
     {todos.some(x => x && x.done) ? <button className="btn ghost wide" onClick={() => saveTodos(todos.filter(x => x && !x.done))}>Clear done</button> : null}
+    <form className="qi" onSubmit={e => { e.preventDefault(); void quickIdea(); }}>
+      <label className="sr-only" htmlFor="qi-in">New idea</label>
+      <input id="qi-in" maxLength={600} value={idea} placeholder="Catch an idea before it's gone" autoComplete="off" onChange={e => setIdea(e.target.value)} />
+      <button className="btn" type="submit" disabled={!idea.trim()}>Save</button>
+    </form>
     <form className="qi" onSubmit={e => { e.preventDefault(); const tx = td.trim(); if (!tx) return; saveTodos([...todos, { text: tx.slice(0, 140), p: Number(tp) || 2, done: false, at: new Date().toISOString() }]); setTd(""); }}>
       <label className="sr-only" htmlFor="td-in">New to-do</label>
       <input id="td-in" maxLength={140} value={td} placeholder="Add a to-do" autoComplete="off" onChange={e => setTd(e.target.value)} />

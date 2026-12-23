@@ -10,7 +10,7 @@ Last updated 2026-12-23. Nothing here is merged, published or deployed. Work is 
 |---|---|
 | 1 Audit | Done (below) |
 | 2 Editor | Verified in desktop Chromium; needs a real iPhone |
-| 3 Interface | Not started |
+| 3 Interface | Built and checked in desktop Chromium against pretend data; needs a real iPhone |
 | 4 Production workflow | Existing pieces only; unified project not started |
 | 5 AI Director | Partial: the plan shows on the timeline and can be added as editable layers |
 | 6 Higgsfield | Blocked: the edit endpoint is not verified (see Blockers) |
@@ -20,16 +20,16 @@ Last updated 2026-12-23. Nothing here is merged, published or deployed. Work is 
 ## The 20 upgrades
 | Upgrade | Status |
 |---|---|
-| Cinematic Home | Not started (Today tab exists) |
-| Premium Glassmorphism | Partial: editor only |
-| Visual Video Library | Existing list and board; redesign not started |
+| Cinematic Home | Built: greeting, big review card with a real still, quick actions, in production, recent projects, top 3 next steps |
+| Premium Glassmorphism | Built across the app |
+| Visual Video Library | Built: gallery with stills from the real footage, plus list and board |
 | AI Director Command Center | Partial |
 | Professional Editing Workspace | Verified in Chromium |
-| Motion & Microinteractions | Partial: editor only |
-| Redesigned Script Studio | Existing Scripts tab; redesign not started |
+| Motion & Microinteractions | Partial: opening sequence, screen changes, sheets, loading states, button feedback. No drag gestures outside the editor |
+| Redesigned Script Studio | Partial: new look only; scene view and new fields not started |
 | Visual Production Pipeline | Existing board; six phases not started |
-| Intelligent Decision Center | Existing Decide tab |
-| Signature AOB Branding | Partial: editor only |
+| Intelligent Decision Center | Existing decisions, now under Intelligence with a count on the dock |
+| Signature AOB Branding | Built: mark, opening sequence, palette and type everywhere |
 | Adaptive Creative Workspaces | Partial: Simple and Professional editor modes |
 | Infinity Creative Canvas | Not started |
 | AI Creative Copilot | Existing "tell the team"; no live copilot |
@@ -40,6 +40,19 @@ Last updated 2026-12-23. Nothing here is merged, published or deployed. Work is 
 | One Video to Complete Campaign | Not started |
 | Immersive Review Theater | Existing Results screen; redesign not started |
 | Creative Intelligence & Growth Center | Existing analytics; no new center |
+
+## Interface: where everything went
+| Section | Holds |
+|---|---|
+| Home | Greeting, review card, quick actions, in production, recent, next steps, to-dos, idea box, goal |
+| Projects | Videos (gallery, list, board), Scripts and Ideas, Carousels, Calendar (content, posting, mix) |
+| Create | Upload and auto edit, edit a phone video with no upload, music video, script, teleprompter, AI clip, idea |
+| Assets | Brand (house style, rotation, guides, profile), Library (B-roll, keywords, vault), Effects, This phone |
+| Intelligence | Decisions and tell the team, Results, Team (check-ins, weekly report, learn, learned), AI clips |
+
+Old links (`#upload #videos #scripts #plan #inbox #studio`) still open the right place. `tests/browser/shell.mjs` checks that every old screen is still reachable, that browsing writes nothing, and that 15 screens fit at 7 widths.
+
+Not in the Create menu because nothing real is behind them yet: podcast, commercial, design canvas, storyboard, thumbnail maker. Also not built: fonts, transitions, LUTs and favorites in Assets; commercials, designs and archived in Projects; a health and failed-render page in Intelligence.
 
 ## Editor: what works
 | Feature | Status | How it was checked |
@@ -57,6 +70,7 @@ Last updated 2026-12-23. Nothing here is merged, published or deployed. Work is 
 ## Test results (2026-12-23)
 - `npm test`: 89 pass, 0 fail. `npm run build`: pass.
 - `node tests/browser/export.mjs`: all pass. Files were saved by Chromium as WebM and measured with ffmpeg.
+- `node tests/browser/shell.mjs`: all pass. The real app with every Lab call answered by the test, so no live data was read or changed.
 - `node tests/browser/touch.mjs`: all pass, simulated phone sizes in Chromium.
 - Python worker tests: pass, except `test_director_transcription_model.py`, which needs `espeak-ng` and was not run.
 - Deno function tests: not run (Deno isn't installed here).
@@ -69,6 +83,8 @@ Last updated 2026-12-23. Nothing here is merged, published or deployed. Work is 
 - PR #91 broke the AI clip idea test. The test now matches the stricter prompt rule and checks that other prompts are refused.
 
 ## Known limits
+- Home and library stills need the video host to allow reading its pixels. If it does not, the card shows its initial instead. Not checked against live footage.
+- A video edited straight from the phone is not a Lab project: it stays in this browser and has no review or posting steps.
 - Saving plays the edit through once in real time with the screen open. A server or WebCodecs export is future work.
 - A saved file can start with up to 0.2 s of still first frame.
 - Added music, pictures and voice live only in this browser. Clearing site data removes them.

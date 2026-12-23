@@ -4,7 +4,11 @@ import type { Session } from "@supabase/supabase-js";
 import { sb } from "./lib/supabase";
 import { SignIn } from "./screens/SignIn";
 import { Projects, type LibraryFilter } from "./screens/Projects";
-import { Today } from "./screens/Today";
+import { Today, type Go } from "./screens/Today";
+import { Icon } from "./screens/icons";
+import { CreateSheet } from "./screens/CreateSheet";
+import { PhoneFiles, type PhoneClip } from "./screens/PhoneEdits";
+import { Mark, Opening } from "./screens/Brand";
 import { loadInbox } from "./lib/inbox";
 import { decisionsOf } from "./lib/decide";
 import { loadCollection } from "./lib/studioDocs";
@@ -16,6 +20,9 @@ function ScreenUnavailable() {
     <button className="btn wide" onClick={() => location.reload()}>Reload Lab</button></div>;
 }
 
+const Editor = lazy(() => import("./screens/Editor").then(m => ({ default: m.Editor })).catch(() => ({ default: ScreenUnavailable })));
+const Effects = lazy(() => import("./screens/Effects").then(m => ({ default: m.Effects })).catch(() => ({ default: ScreenUnavailable })));
+const Profile = lazy(() => import("./screens/Profile").then(m => ({ default: m.Profile })).catch(() => ({ default: ScreenUnavailable })));
 const Project = lazy(() => import("./screens/Project").then(m => ({ default: m.Project })).catch(() => ({ default: ScreenUnavailable })));
 const Upload = lazy(() => import("./screens/Upload").then(m => ({ default: m.Upload })).catch(() => ({ default: ScreenUnavailable })));
 const Scripts = lazy(() => import("./screens/Scripts").then(m => ({ default: m.Scripts })).catch(() => ({ default: ScreenUnavailable })));
@@ -36,9 +43,7 @@ export function App() {
     return () => data.subscription.unsubscribe();
   }, []);
 
-  if (session === undefined) return <main className="shell"><p className="meta">Opening your Lab…</p></main>;
-  if (!session) return <SignIn />;
-  return <AccountWorkspace key={session.user.id} />;
+  return <><Opening ready={session !== undefined} />{session === undefined ? null : session ? <AccountWorkspace key={session.user.id} /> : <SignIn />}</>;
 }
 
 function Offline() {
@@ -51,9 +56,37 @@ function Offline() {
   return off ? <p className="banner" role="alert">You're offline. Your drafts are kept on this phone; anything that needs the Lab waits until you're back online.</p> : null;
 }
 
+type Place = "home" | "projects" | "assets" | "mind";
+type ProjectsPart = "videos" | "scripts" | "carousels" | "calendar";
+type AssetsPart = "brand" | "library" | "effects" | "phone";
+type MindPart = "decide" | "results" | "team" | "spend";
+const PARTS = {
+  projects: [["videos", "Videos"], ["scripts", "Scripts"], ["carousels", "Carousels"], ["calendar", "Calendar"]],
+  assets: [["brand", "Brand"], ["library", "Library"], ["effects", "Effects"], ["phone", "This phone"]],
+  mind: [["decide", "Decisions"], ["results", "Results"], ["team", "Team"], ["spend", "AI clips"]],
+} as const;
+const DOCK: [Place, string, string][] = [["home", "Home", "home"], ["projects", "Projects", "projects"], ["assets", "Assets", "assets"], ["mind", "Intelligence", "mind"]];
+/** Old links and home-screen shortcuts keep working. */
+function fromHash(): { place: Place; projects?: ProjectsPart; assets?: AssetsPart; mind?: MindPart } {
+  switch (location.hash) {
+    case "#videos": return { place: "projects", projects: "videos" };
+    case "#scripts": return { place: "projects", projects: "scripts" };
+    case "#plan": return { place: "projects", projects: "calendar" };
+    case "#inbox": return { place: "mind", mind: "decide" };
+    case "#studio": return { place: "assets", assets: "brand" };
+    default: return { place: "home" };
+  }
+}
+
 function AccountWorkspace() {
+  const [first] = useState(fromHash);
+  const [place, setPlace] = useState<Place>(first.place);
+  const [projects, setProjects] = useState<ProjectsPart>(first.projects || "videos"), [assets, setAssets] = useState<AssetsPart>(first.assets || "brand"), [mind, setMind] = useState<MindPart>(first.mind || "decide");
   const [open, setOpenRaw] = useState<Video | null>(null);
   const [results, setResults] = useState<Video[] | null>(null);
+  const [uploading, setUploading] = useState<"" | "clip" | "music">(() => location.hash === "#upload" ? "clip" : "");
+  const [phone, setPhone] = useState<PhoneClip | null>(null);
+  const [creating, setCreating] = useState(false), [finding, setFinding] = useState(false);
   const scroll = useRef(0);
   // Remember the list position and the last project, and come back to the same place.
   const setOpen = (v: Video | null) => {
@@ -61,55 +94,76 @@ function AccountWorkspace() {
     setOpenRaw(v);
     if (!v) requestAnimationFrame(() => requestAnimationFrame(() => window.scrollTo(0, scroll.current)));
   };
-  const [uploading, setUploading] = useState(() => location.hash === "#upload");
+  const toProjects = (p: ProjectsPart) => { setPlace("projects"); setProjects(p); };
   async function openById(id: string) {
     forget();
     const v = (await loadVideos().catch(() => [])).find(x => x.id === id);
     if (!v) return false;
-    setUploading(false);
-    setTab("videos"); setOpen(v);
+    setUploading(""); toProjects("videos"); setOpen(v);
     return true;
   }
   const [filter, setFilter] = useState<LibraryFilter>({ query: "", status: "" });
-  // Inbox moved from the classic page (owner, 2026-12-21).
-  const [tab, setTab] = useState<"today" | "videos" | "scripts" | "plan" | "inbox" | "studio">(() => location.hash === "#today" ? "today" : location.hash === "#inbox" ? "inbox" : location.hash === "#scripts" ? "scripts" : location.hash === "#plan" ? "plan" : location.hash === "#studio" ? "studio" : "videos");
   const [unread, setUnread] = useState(0);
   const onUnread = useCallback((n: number) => setUnread(n), []);
-  // Decide badge (12 features #5): unread messages plus decisions waiting on you. Later-hidden cards count once the tab opens.
+  // Decisions badge: unread messages plus decisions waiting on you. Later-hidden cards count once the tab opens.
   useEffect(() => {
     Promise.all([loadInbox(), loadVideos(), loadCollection("carousels"), loadCollection("scripts")])
       .then(([m, v, c, s]) => setUnread(m.filter(x => !x.read).length + decisionsOf(v as never, c, s).length), () => {});
   }, []);
-  useEffect(() => { window.scrollTo(0, 0); }, [tab]);
-  const home = !uploading && !open && !results;
+  useEffect(() => { window.scrollTo(0, 0); }, [place, projects, assets, mind]);
+  useEffect(() => { if (place === "mind" && mind === "results" && !results) loadVideos().then(setResults, () => setResults([])); }, [place, mind, results]);
+  const shell = !uploading && !open;
   const [focus, setFocus] = useState<{ id: string; filmed: boolean; n: number } | null>(null);
+  const [write, setWrite] = useState(0);
   const [carFocus, setCarFocus] = useState<{ id: string; n: number } | null>(null);
-  const toCarousel = (id?: string) => { setTab("plan"); if (id) setCarFocus(f => ({ id, n: (f?.n || 0) + 1 })); };
+  const toCarousel = (id?: string) => { toProjects("carousels"); if (id) setCarFocus(f => ({ id, n: (f?.n || 0) + 1 })); };
+  const toScript = (id: string, filmed = false) => { toProjects("scripts"); setFocus(f => ({ id, filmed, n: (f?.n || 0) + 1 })); };
+  const upload = (kind: "clip" | "music") => { window.scrollTo(0, 0); setOpenRaw(null); setUploading(kind); };
+  const go: Go = (t, v, c) => { if (t === "plan") toCarousel(c); else if (t === "calendar") toProjects("calendar"); else if (t === "scripts") toProjects("scripts"); else if (t === "inbox") { setPlace("mind"); setMind("decide"); } else if (t === "studio" || t === "team") { setPlace("mind"); setMind("team"); } else toProjects("videos"); if (v) setOpen(v); };
+  const part = place === "projects" ? projects : place === "assets" ? assets : mind;
+  const setPart = (id: string) => { if (place === "projects") setProjects(id as ProjectsPart); else if (place === "assets") setAssets(id as AssetsPart); else setMind(id as MindPart); };
+
+  if (phone) return <Suspense fallback={<Loading />}><Editor local videoId={"phone-" + phone.id} versionIndex={0} versionName={phone.name} renderId={"phone-" + phone.id} url={phone.url}
+    onBack={() => { URL.revokeObjectURL(phone.url); setPhone(null); }} /></Suspense>;
   return (
-    <main className="shell">
-      <header className="top">
-        <h1>AOB Edit Lab</h1>
-        {home ? <button className="btn ghost team-link" aria-pressed={tab === "studio"} onClick={() => setTab("studio")}>Team</button> : null}
-      </header>
+    <main className={"shell at-" + (shell ? place : "work")}>
+      {shell ? <header className="bar">
+        <button className="brand" aria-label="Home" onClick={() => setPlace("home")}><Mark /><span>AOB <b>Edit Lab</b></span></button>
+        <button className="icon-btn" aria-label="Search your Lab" aria-expanded={finding} onClick={() => setFinding(!finding)}><Icon n={finding ? "close" : "search"} /></button>
+      </header> : null}
       <Offline />
-      {home ? <LabSearch onVideo={v => { setTab("videos"); setOpen(v); }} onScript={(id, filmed) => { setTab("scripts"); setFocus(f => ({ id, filmed, n: (f?.n || 0) + 1 })); }}
-        onCarousels={() => setTab("plan")} /> : null}
-      {home ? <nav className="tabs dock" aria-label="Sections">
-        <button className={"tab" + (tab === "today" ? " on" : "")} aria-current={tab === "today" ? "page" : undefined} onClick={() => setTab("today")}><svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round"><path d="M3 10L12 3L21 10V21H15V14H9V21H3Z" /></svg>Today</button>
-        <button className={"tab" + (tab === "videos" ? " on" : "")} aria-current={tab === "videos" ? "page" : undefined} onClick={() => setTab("videos")}><svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round"><path d="M3 5H16V19H3ZM16 10L22 6V18L16 14" /></svg>Videos</button>
-        <button className={"tab" + (tab === "scripts" ? " on" : "")} aria-current={tab === "scripts" ? "page" : undefined} onClick={() => setTab("scripts")}><svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round"><path d="M5 2H19V22H5ZM9 8H15M9 12H15M9 16H13" /></svg>Scripts</button>
-        <button className={"tab" + (tab === "plan" ? " on" : "")} aria-current={tab === "plan" ? "page" : undefined} onClick={() => setTab("plan")}><svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round"><path d="M3 5H21V21H3ZM3 10H21M8 3V7M16 3V7" /></svg>Plan</button>
-        <button className={"tab" + (tab === "inbox" ? " on" : "")} aria-current={tab === "inbox" ? "page" : undefined} onClick={() => setTab("inbox")}><svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round"><path d="M3 14L6 4H18L21 14V20H3ZM3 14H9L10 16H14L15 14H21" /></svg>
-          Decide{unread ? <small aria-label={unread + " waiting"}>{unread > 99 ? "99+" : unread}</small> : null}</button>
-      </nav> : null}
-      <Suspense fallback={<p role="status" className="screen-loading">Opening workspace…</p>}>
-      {home && tab === "today" ? <Today onUpload={() => { window.scrollTo(0, 0); setUploading(true); }} onFlag={id => { setTab("scripts"); setFocus(f => ({ id, filmed: false, n: (f?.n || 0) + 1 })); }} go={(t, v, c) => { if (t === "plan") toCarousel(c); else setTab(t); if (v) setOpen(v); }} /> : home && tab === "scripts" ? <><Scripts focus={focus} /><Ideas /></> : home && tab === "studio" ? <YourStudio /> : home && tab === "plan" ? <Plan focus={carFocus} /> : home && tab === "inbox" ? <><Inbox onUnread={onUnread} onOpen={d => { if (d.videoId) void openById(d.videoId); else if (d.kind === "scripts") setTab("scripts"); else toCarousel(d.carouselId); }} /><TellTeam /></>
-        : results && !open ? <Results videos={results} onOpen={setOpen} onBack={() => setResults(null)} />
-        : uploading ? <Upload onBack={() => setUploading(false)} onDone={openById} />
-        : open ? <Project video={open} onBack={() => setOpen(null)} />
-        : <Projects onOpen={setOpen} onUpload={() => setUploading(true)} filter={filter} onFilter={setFilter}
-            onResults={() => void loadVideos().then(setResults, () => setResults([]))} />}
+      {shell && finding ? <LabSearch onVideo={v => { setFinding(false); toProjects("videos"); setOpen(v); }} onScript={(id, filmed) => { setFinding(false); toScript(id, filmed); }}
+        onCarousels={() => { setFinding(false); toCarousel(); }} /> : null}
+      {shell && place !== "home" ? <nav className="parts" aria-label={DOCK.find(d => d[0] === place)![1]}>{PARTS[place].map(([id, label]) =>
+        <button key={id} aria-current={part === id ? "page" : undefined} onClick={() => setPart(id)} ref={el => { if (el && part === id) el.parentElement!.scrollTo({ left: el.offsetLeft - 60 }); }}>{label}{id === "decide" && unread ? <small aria-label={unread + " waiting"}>{unread > 99 ? "99+" : unread}</small> : null}</button>)}</nav> : null}
+      <Suspense fallback={<Loading />}>
+        <div className="screen" key={uploading || (open ? "open" + open.id : place + part)}>
+        {uploading ? <Upload music={uploading === "music"} onBack={() => setUploading("")} onDone={openById} />
+          : open ? <Project video={open} onBack={() => setOpen(null)} />
+          : place === "home" ? <Today waiting={unread} onUpload={() => upload("clip")} onFlag={id => toScript(id)} go={go} />
+          : place === "projects" ? projects === "videos" ? <Projects onOpen={setOpen} onUpload={() => upload("clip")} filter={filter} onFilter={setFilter} onResults={() => { setPlace("mind"); setMind("results"); }} />
+            : projects === "scripts" ? <><Scripts focus={focus} write={write} /><Ideas /></>
+            : <Plan key={projects} part={projects} focus={carFocus} />
+          : place === "assets" ? assets === "brand" ? <><YourStudio only={["house", "rot", "guides"]} title="Your brand" note="How your team edits and writes for you. Change a rule here and every teammate follows it from the next video." /><Profile /></>
+            : assets === "library" ? <Plan key="library" part="library" /> : assets === "effects" ? <Effects /> : <PhoneFiles onEdit={setPhone} />
+          : mind === "decide" ? <><Inbox onUnread={onUnread} onOpen={d => { if (d.videoId) void openById(d.videoId); else if (d.kind === "scripts") toProjects("scripts"); else toCarousel(d.carouselId); }} /><TellTeam /></>
+          : mind === "results" ? results ? <Results videos={results} onOpen={setOpen} /> : <Loading />
+          : mind === "team" ? <><Plan key="team" part="team" /><YourStudio only={["team", "learn"]} title="Your team" note="Who does what, and what they have learned from you." /></>
+          : <YourStudio only={["ai"]} title="AI clips" note="Nothing is made or charged until you approve its price." />}
+        </div>
       </Suspense>
+      {shell ? <nav className="dockbar" aria-label="Sections">
+        {DOCK.slice(0, 2).map(d => <DockTab key={d[0]} d={d} on={place === d[0]} go={setPlace} />)}
+        <button className="make" aria-label="Create" aria-haspopup="dialog" onClick={() => setCreating(true)}><Icon n="plus" size={28} /></button>
+        {DOCK.slice(2).map(d => <DockTab key={d[0]} d={d} on={place === d[0]} go={setPlace} badge={d[0] === "mind" ? unread : 0} />)}
+      </nav> : null}
+      {creating ? <CreateSheet onClose={() => setCreating(false)} onUpload={upload} onPhone={setPhone}
+        onScript={() => { toProjects("scripts"); setWrite(n => n + 1); }} onRead={() => { setWrite(0); toProjects("scripts"); }} onClip={() => { setPlace("mind"); setMind("spend"); }} /> : null}
     </main>
   );
+}
+const Loading = () => <div className="skel" role="status"><span className="sr-only">Loading</span><i /><i /><i /></div>;
+function DockTab({ d, on, go, badge = 0 }: { d: [Place, string, string]; on: boolean; go: (p: Place) => void; badge?: number }) {
+  return <button className={on ? "on" : ""} aria-current={on ? "page" : undefined} onClick={() => go(d[0])}><Icon n={d[2]} size={23} /><span>{d[1]}</span>
+    {badge ? <small aria-label={badge + " waiting"}>{badge > 99 ? "99+" : badge}</small> : null}</button>;
 }

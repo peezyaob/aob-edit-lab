@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ANIMS, CANVASES, EFFECTS, SHAPES, TB, sec, setCue, ticks, type Anim, type CanvasShape, type EditDoc, type Effect, type Layer, type Shape, type Ticks } from "../lib/editModel";
 import { addKey, clearKeys, isAudio, orderLayer, patchLayer, placeAt, placeLayer } from "../lib/layers";
-import { accepts, keepFile, type Want } from "../lib/media";
+import { accepts, keepFile, listAssets, type Asset, type Want } from "../lib/media";
 import { Seg, Slider, type Edit } from "./Controls";
 import { EFFECT_NAME, SHAPE_NAME, TRACKS } from "./Timeline";
 import { Icon } from "./icons";
@@ -65,6 +65,8 @@ export function AudioSheet({ add, onClose, onMix, mute }: { add: Add; onClose: (
     const kind = tag as "music" | "voice" | "sfx";
     add({ kind, media: a.id, name: a.name, mediaLen: ticks(a.seconds), gain: kind === "music" ? 0.5 : 1, ...(kind === "music" ? { duck: 0.6, fadeOut: TB } : {}) }, a.seconds, kind === "music" ? 0 : undefined);
   });
+  const [saved, setSaved] = useState<Asset[]>([]);
+  useEffect(() => { listAssets().then(l => setSaved(l.filter(a => a.type.startsWith("audio/") && a.name !== "Voiceover").slice(0, 8)), () => {}); }, []);
   const [rec, setRec] = useState<MediaRecorder | null>(null), dead = useRef(false);
   useEffect(() => () => { dead.current = true; }, []);
   useEffect(() => () => { if (rec && rec.state !== "inactive") rec.stop(); }, [rec]);
@@ -90,6 +92,7 @@ export function AudioSheet({ add, onClose, onMix, mute }: { add: Add; onClose: (
       <button className="rowbtn" disabled={!!rec} onClick={onMix}><Icon n="edit" /><span><b>Volume of the footage</b><small>Level, mute and fades</small></span></button>
     </div>
     {f.busy ? <p className="meta">Adding the file…</p> : null}{f.err ? <p className="warn" role="alert">{f.err}</p> : null}
+    {saved.length ? <><h4>Your sounds</h4><div className="chips">{saved.map(a => <button key={a.id} className="chip" onClick={() => add({ kind: "music", media: a.id, name: a.name, mediaLen: ticks(a.seconds), gain: 0.5, duck: 0.6, fadeOut: TB }, a.seconds, 0)}>{a.name.replace(/\.[a-z0-9]{2,4}$/i, "").slice(0, 28)}</button>)}</div></> : null}
     <p className="meta">Use music you have the right to post.</p></Sheet>;
 }
 

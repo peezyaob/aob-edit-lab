@@ -1,3 +1,4 @@
+import { Icon } from "./icons";
 import { useEffect, useRef, useState } from "react";
 import { scriptStage } from "../lib/stage";
 import { loadVideos, type Video } from "../lib/labDocs";
@@ -12,7 +13,7 @@ const FAIL = "That change did not save. Check your connection and try again.";
 const newest = (a: Script, b: Script) => String(b.createdAt || "").localeCompare(String(a.createdAt || ""));
 
 /** Don's scripts, moved from the classic page's Scripts tab (same fields, same writes). */
-export function Scripts({ focus }: { focus?: { id: string; filmed: boolean; n: number } | null } = {}) {
+export function Scripts({ focus, write = 0 }: { focus?: { id: string; filmed: boolean; n: number } | null; write?: number } = {}) {
   const [find, setFind] = useState("");
   const [list, setList] = useState<Script[] | null>(null);
   const [err, setErr] = useState("");
@@ -95,7 +96,7 @@ export function Scripts({ focus }: { focus?: { id: string; filmed: boolean; n: n
           <h2>{query ? "Matches" : "Scripts"} <span className="count">{matches.length}</span></h2>
           {matches.length ? <ul className="list">{matches.map(card)}</ul> : <button className="btn ghost wide" onClick={() => setFind("")}>No matches · Clear search</button>}
         </> : <p className="meta">Nothing waiting to film.</p>}
-        <Create scripts={list} onTp={l => setTp(l)} onSaved={() => void reload()} />
+        <Create write={write} scripts={list} onTp={l => setTp(l)} onSaved={() => void reload()} />
       </> : <Library q={q} setQ={setQ} filmed={filmed} made={made} card={card} />}
       <p className="meta later">Regenerate is still in the current Lab for now.</p>
     </section>
@@ -126,7 +127,7 @@ function ScriptCard({ s, open, onToggle, onSet, onTrash, onTp, made }: {
         {s.onScreenHook || s.hookType ? <span className="meta">{String(s.onScreenHook || s.hookType + " hook")}</span> : null}
       </button>
       {!filmed && !open && s.gate?.verdict !== "FIX" && !s.recheck ?
-        <button className="quick-read" aria-label={"Open teleprompter for " + s.title} onClick={onTp}>▶ Teleprompter</button> : null}
+        <button className="quick-read" aria-label={"Open teleprompter for " + s.title} onClick={onTp}><Icon n="play" size={18} />Teleprompter</button> : null}
       {open ? <div className="script-body">
         {s.onScreenHook ? <Field label="On-screen hook"><p className="hooktext">{String(s.onScreenHook)}</p></Field> : null}
         <Gate s={s} />

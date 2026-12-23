@@ -23,15 +23,15 @@ type Tab = typeof TABS[number][0];
 const arr = (x: unknown) => Array.isArray(x) ? x.filter((y): y is Record<string, unknown> => !!y && typeof y === "object") : [];
 const s = (x: unknown) => x == null ? "" : String(x);
 
-export function YourStudio() {
-  const [tab, setTab] = useState<Tab>("house");
+export function YourStudio({ only, title, note }: { only: Tab[]; title: string; note: string }) {
+  const [tab, setTab] = useState<Tab>(only[0]);
   const [say, setSay] = useState("");
   return <section className="your-studio">
-    <h2>Your studio</h2>
-    <p className="meta">How your AI team edits and writes for you. Change a rule here and every teammate follows it from the next video.</p>
-    <div className="st-tabs" role="tablist" aria-label="Your studio">
-      {TABS.map(([id, label]) => <button key={id} role="tab" aria-selected={tab === id} className={tab === id ? "on" : ""} onClick={() => { setTab(id); setSay(""); }}>{label}</button>)}
-    </div>
+    <h2>{title}</h2>
+    <p className="meta">{note}</p>
+    {only.length > 1 ? <div className="st-tabs" role="tablist" aria-label={title}>
+      {TABS.filter(t => only.includes(t[0])).map(([id, label]) => <button key={id} role="tab" aria-selected={tab === id} className={tab === id ? "on" : ""} onClick={() => { setTab(id); setSay(""); }}>{label}</button>)}
+    </div> : null}
     {say ? <p className="say" role="status">{say}</p> : null}
     {tab === "house" ? <House say={setSay} /> : tab === "rot" ? <Rotation /> : tab === "team" ? <Team /> : tab === "learn" ? <Learned />
       : tab === "guides" ? <Guides /> : <AiClips say={setSay} />}
@@ -66,7 +66,7 @@ function House({ say }: { say: (m: string) => void }) {
   const groups: Record<string, Rule[]> = {};
   for (const r of rules) { const g = GROUPS.includes(String(r.group)) ? String(r.group) : "Your rules"; (groups[g] = groups[g] || []).push(r); }
   return <div className="st-body">
-    <p className="meta">{rules.length} rules. Safety rules stay locked.{nLearn ? ` Plus ${nLearn} lessons you saved with Learn from this.` : ""}</p>
+    <p className="meta">{rules.length} rule{rules.length === 1 ? "" : "s"}. Safety rules stay locked.{nLearn ? ` Plus ${nLearn} lessons you saved with Learn from this.` : ""}</p>
     {GROUPS.map(g => {
       const list = groups[g] || [];
       if (!list.length && g !== "Your rules") return null;
