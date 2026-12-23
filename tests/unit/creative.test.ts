@@ -97,3 +97,14 @@ test("caption wrapping never drops words", () => {
   assert.equal(lines.length, 2);
   assert.equal(lines.join(" "), text);
 });
+
+test("Remove dead space keeps a clip's fades at its two ends only", () => {
+  const d = ok(setFx(fresh(), "all", { fadeIn: TB, fadeOut: TB })), peaks = Array(200).fill(0.5); peaks.fill(0, 60, 80); peaks.fill(0, 120, 140);
+  const p = propose(d, "dead", peaks); assert.ok("doc" in p);
+  assert.deepEqual(p.doc.clips.map(c => [c.fx!.fadeIn, c.fx!.fadeOut]), [[TB, 0], [0, 0], [0, TB]]);
+});
+test("Fewer effects also takes off flash and zoom", () => {
+  const s = ok(split(fresh(), ticks(5)));
+  for (const into of ["flash", "zoom", "dip"] as const) { const p = propose(ok(setFx(s, [s.clips[1].id], null, { into })), "fewer", null); assert.ok("doc" in p, into); assert.equal(p.doc.clips[1].into, "cut"); }
+  assert.ok("none" in propose(s, "fewer", null));
+});

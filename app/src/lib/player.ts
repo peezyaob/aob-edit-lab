@@ -6,10 +6,15 @@
 import { TB, clipLen, locate, offAt, sec, speedOf, srcAt, totalLen, type EditDoc, type Layer, type Ticks } from "./editModel.ts";
 import { FONTS_USED, Grader, compose, frameSize, mixAt, needsGrade, type Box, type Pic } from "./compose.ts";
 import { gainAt, pickMime } from "./renderDraft.ts";
-import { isAudio, layerGain, speech } from "./layers.ts";
+import { fitLayers, isAudio, layerGain, speech } from "./layers.ts";
 import { getAsset } from "./media.ts";
 
 const PRE = 0.12, AHEAD = 1.2;
+export const NO_PICTURE = "This browser can't show the picture of this video, so it can't be edited here. Try Safari, or save the video as an H.264 MP4 first.";
+// An iPhone refuses the microphone while the page is set to playback only, so recording switches it for a while.
+let mic = false;
+function soundMode() { const nav = navigator as Navigator & { audioSession?: { type: string } }; if (nav.audioSession) try { nav.audioSession.type = mic ? "play-and-record" : "playback"; } catch { /* older Safari */ } }
+export function micMode(on: boolean) { mic = on; soundMode(); }
 const wait = (ms: number) => new Promise<void>(r => setTimeout(r, ms));
 const heard = (el: HTMLElement, ev: string, ms: number) => new Promise<boolean>(r => {
   const end = (v: boolean) => { clearTimeout(t); el.removeEventListener(ev, yes); r(v); }, yes = () => end(true), t = setTimeout(() => end(false), ms);
@@ -35,7 +40,7 @@ export class Player {
   private ac: AudioContext | null = null; private bus: AudioNode | null = null;
   private t0 = 0; private raf = 0; private run = 0; private want: Ticks | null = null;
   private cors = true; private blessed = false; private dead = false;
-  private grader: Grader | null = null;
+  private grader: Grader | null = null; private remade = 0; private opens = 0;
   private pics = new Map<string, HTMLImageElement>(); private clips = new Map<string, HTMLVideoElement>();
   private sounds = new Map<string, AudioBuffer>(); private urls: string[] = [];
   private live: { src: AudioBufferSourceNode; g: GainNode }[] = [];
@@ -53,18 +58,27 @@ export class Player {
     v.playsInline = true; v.preload = "auto"; v.muted = muted; v.disableRemotePlayback = true; this.host.append(v);
     return v;
   }
+  /** Open a link. Opening another one later keeps the same elements, so a tap that unlocked them still counts. */
   load(url: string) {
-    this.els.forEach(e => e.remove()); this.els = [this.make(), this.make()];
-    const [a] = this.els;
+    if (!this.els.length) {
+      this.els = [this.make(), this.make()];
+      this.els.forEach(e => e.addEventListener("seeked", () => { if (this.playing) return; if (this.want !== null) { const t = this.want; this.want = null; this.seek(t); } else if (e === this.els[this.on]) this.draw(); }));
+    }
+    this.halt(); this.cors = true; this.colorOk = !!this.grader;
+    const [a] = this.els, n = ++this.opens; let opened = false, failed = false;
     const set = () => this.els.forEach(e => { if (this.cors) e.crossOrigin = "anonymous"; else e.removeAttribute("crossorigin"); e.src = url; });
-    a.onerror = () => {
-      if (this.dead) return;
-      if (this.cors && !url.startsWith("blob:")) { this.cors = false; this.colorOk = false; set(); return; } // plays, but its pixels can't be read
-      this.onFail();
+    const bad = () => {
+      if (this.dead || failed) return;
+      if (this.cors && !opened && !url.startsWith("blob:")) { this.cors = false; this.colorOk = false; set(); return; } // plays, but its pixels can't be read
+      failed = true; this.onFail();
     };
-    a.onloadedmetadata = () => { this.fit(); this.onReady(a.duration); };
+    this.els.forEach(e => { e.onerror = bad; });
+    a.onloadedmetadata = async () => {
+      opened = true;
+      if (!a.videoWidth) { await heard(a, "resize", 1500); if (this.dead || failed || n !== this.opens) return; }
+      this.fit(); this.onReady(a.duration);
+    };
     a.onloadeddata = () => this.draw();
-    this.els.forEach(e => e.addEventListener("seeked", () => { if (this.playing) return; if (this.want !== null) { const t = this.want; this.want = null; this.seek(t); } else if (e === this.els[this.on]) this.draw(); }));
     set();
   }
   /** Swap in a file already on the phone, keeping the elements the tap unlocked. */
@@ -133,7 +147,9 @@ export class Player {
   // --- drawing and seeking --------------------------------------------------------------------
   draw() {
     const d = this.doc; if (!d || this.dead) return;
-    const r = compose(this.ctx, d, Math.min(this.t, totalLen(d)), { main: this.els[this.on], media: this.media, grader: this.cors ? this.grader : null, original: this.original, quality: Math.max(this.canvas.width, this.canvas.height) });
+    const paint = () => compose(this.ctx, d, Math.min(this.t, totalLen(d)), { main: this.els[this.on], media: this.media, grader: this.cors ? this.grader : null, original: this.original, quality: Math.max(this.canvas.width, this.canvas.height) });
+    let r = paint();
+    if (!r.graded && this.grader?.lost && this.remade < 3) { this.remade++; try { this.grader = new Grader(); r = paint(); } catch { this.grader = null; } }
     if (!r.graded) this.colorOk = false;
     this.onTick(this.t, r.boxes);
   }
@@ -157,8 +173,7 @@ export class Player {
   }
   /** Call inside a tap. Phones only let sound start from one. */
   unlock() {
-    const nav = navigator as Navigator & { audioSession?: { type: string } };
-    if (nav.audioSession) try { nav.audioSession.type = "playback"; } catch { /* older Safari */ }
+    soundMode();
     const ac = this.audio(); if (ac && ac.state !== "running") void ac.resume();
     if (this.blessed) return; this.blessed = true;
     if (ac && this.cors) this.gains = this.els.map(e => { const g = ac.createGain(); g.gain.value = 0; ac.createMediaElementSource(e).connect(g).connect(this.bus!); return g; });
@@ -176,7 +191,7 @@ export class Player {
     this.run++; this.playing = false; cancelAnimationFrame(this.raf);
     this.els.forEach(e => e.pause()); this.clips.forEach(e => e.pause());
     this.gains.forEach(g => g.gain.cancelScheduledValues(0)); this.hush();
-    this.next = -1; this.rolling = false;
+    this.next = -1; this.rolling = false; this.want = null; // a scrub still settling must not pull the playhead back later
   }
   private hush() { const now = this.ac?.currentTime || 0; for (const { src, g } of this.live) { g.gain.cancelScheduledValues(now); g.gain.setTargetAtTime(0, now, 0.005); try { src.stop(now + 0.03); } catch { /* not started */ } } this.live = []; }
   private clock(): Ticks { return Math.round(((this.ac && this.ac.state === "running" ? this.ac.currentTime : performance.now() / 1000) - this.t0) * TB); }
@@ -204,9 +219,9 @@ export class Player {
     this.t0 = (this.ac && this.ac.state === "running" ? this.ac.currentTime : performance.now() / 1000) - sec(seq);
     this.onState("playing"); this.lay(d, seq); this.t = seq; this.frame();
   }
-  private lay(d: EditDoc, from: Ticks) {
+  private lay(doc: EditDoc, from: Ticks) {
     const ac = this.ac; if (!ac || !this.bus) return;
-    const talk = speech(d), total = totalLen(d);
+    const d = fitLayers(doc), talk = speech(d), total = totalLen(d);
     for (const l of d.layers || []) {
       const buf = isAudio(l) && !l.hidden ? this.sounds.get(l.media!) : null; if (!buf) continue;
       const a = Math.max(from, l.start), b = Math.min(l.end, total, l.start + Math.round(buf.duration * TB) - (l.mediaIn || 0)); if (b <= a) continue;
@@ -258,22 +273,28 @@ export type Saved = { blob: Blob; mime: string; seconds: number; width: number; 
 /** Does this edit use anything that needs the pixels of the footage? */
 export const usesColor = (d: EditDoc) => d.clips.some(c => needsGrade(c.fx, { ...mixAt({ ...d, layers: [] }, 0), mono: 0, glitch: 0 })) || (d.layers || []).some(l => !l.hidden && l.kind === "effect" && (l.effect === "mono" || l.effect === "glitch"));
 
-/** Plays the edit once and records it. Start this inside a tap. Nothing is uploaded. */
-export async function saveVideo(d: EditDoc, onProgress: (p: number) => void, signal: { stop: boolean }): Promise<Saved> {
+/** Plays the edit once and records it. Start this inside a tap. Nothing is uploaded.
+ *  `fresh` gives a new link to the same footage: links from the Lab stop working after a while. */
+export async function saveVideo(d: EditDoc, onProgress: (p: number) => void, signal: { stop: boolean }, fresh?: () => Promise<string>): Promise<Saved> {
   const mime = pickMime(); if (!mime) throw new Error("This browser can't record video. Try Safari or Chrome on a newer phone.");
   const canvas = document.createElement("canvas"), rec: { stream: MediaStreamAudioDestinationNode | null } = { stream: null };
   const pl = new Player(canvas, 1080, rec), total = totalLen(d);
-  let blobUrl = "", recorder: MediaRecorder | null = null;
+  let blobUrl = "", recorder: MediaRecorder | null = null, link = d.base.url;
+  const quit = () => { if (signal.stop) throw new Error("Saving stopped."); };
   try {
+    pl.load(link); pl.unlock(); // in the tap, before anything waits
+    if (fresh) { link = await Promise.race([fresh(), wait(15000).then(() => link)]).catch(() => link); quit(); }
     const ready = new Promise<void>((ok, no) => { pl.onReady = () => ok(); pl.onFail = () => no(new Error("The video didn't load, so nothing was saved.")); setTimeout(() => no(new Error("The video took too long to load. Check your connection.")), 30000); });
-    pl.load(d.base.url); pl.unlock(); await ready;
+    if (fresh) pl.load(link);
+    await ready; quit();
+    if (!pl.sourceSize[0]) throw new Error(NO_PICTURE);
     if (!pl.readable) throw new Error("This file's server doesn't allow saving an edited copy from the browser.");
     // Work from a full copy when it's a sensible size, so a slow connection can't stall the recording.
     try {
-      const r = await fetch(d.base.url), size = Number(r.headers.get("content-length"));
+      const r = await fetch(link), size = Number(r.headers.get("content-length"));
       if (r.ok && size > 0 && size < 300e6) { blobUrl = URL.createObjectURL(await r.blob()); await pl.swap(blobUrl); } else void r.body?.cancel();
     } catch { /* keep streaming it */ }
-    pl.setDoc(d); await pl.gather();
+    quit(); pl.setDoc(d); await pl.gather(); quit();
     if (pl.missing.length) throw new Error(`Missing from this phone: ${pl.missing.join(", ")}. Add the file again or remove that layer.`);
     if (usesColor(d) && !pl.colorOk) throw new Error("This browser can't apply color or glitch to a saved video. Remove them, or save from another device.");
     await Promise.all(FONTS_USED.map(f => document.fonts.load(f).catch(() => null)));
@@ -297,6 +318,7 @@ export async function saveVideo(d: EditDoc, onProgress: (p: number) => void, sig
       pl.onState = s => { if (R.state === "recording" && s === "waiting") R.pause(); else if (R.state === "paused" && s === "playing") R.resume(); };
       pl.onTick = t => {
         if (signal.stop) end(new Error("Saving stopped."));
+        else if (!pl.colorOk && usesColor(d)) end(new Error("This phone took the graphics away while saving, so the color would be wrong. Nothing was kept. Try again."));
         else if (pl.restarts > 40) end(new Error("This phone couldn't keep up with the video. Close other apps and try again."));
         else { if (t > at) { at = t; moved = performance.now(); } onProgress(Math.min(1, t / total)); }
       };

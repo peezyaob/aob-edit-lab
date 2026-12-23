@@ -5,7 +5,7 @@ import {
   type Clip, type ClipFx, type ColorSet, type EditDoc, type Layer, type Ticks,
 } from "./editModel.ts";
 import { dipLevel, frameAt, wrapLines } from "./renderDraft.ts";
-import { placeAt } from "./layers.ts";
+import { fitLayers, placeAt } from "./layers.ts";
 
 export type Pic = HTMLVideoElement | HTMLImageElement | ImageBitmap | HTMLCanvasElement;
 export type Box = { id: string; x: number; y: number; w: number; h: number };
@@ -82,7 +82,9 @@ export class Grader {
     for (const [k, v] of [[gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE], [gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR]] as const) gl.texParameteri(gl.TEXTURE_2D, k, v);
     for (const n of ["c", "mono", "grade", "glitch", "time"]) this.u[n] = gl.getUniformLocation(prog, n);
   }
-  /** Throws when the file's server doesn't allow reading its pixels; the caller says so. */
+  /** Phones can take the graphics context back. Drawing then gives black, with no error. */
+  get lost() { return this.gl.isContextLost(); }
+  /** Throws when the file's server doesn't allow reading its pixels, or the context is gone; the caller says so. */
   run(p: Pic, set: { color: ColorSet; mono: number; grade: number; glitch: number }, t: Ticks, max: number): HTMLCanvasElement {
     const gl = this.gl, [w, h] = picSize(p), k = Math.min(1, max / Math.max(w, h));
     const W = Math.max(2, Math.round(w * k)), H = Math.max(2, Math.round(h * k));
@@ -92,6 +94,7 @@ export class Grader {
     gl.uniform1fv(this.u.c, new Float32Array(COLOR_KEYS.map(n => set.color[n] || 0)));
     gl.uniform1f(this.u.mono, set.mono); gl.uniform1f(this.u.grade, set.grade); gl.uniform1f(this.u.glitch, set.glitch); gl.uniform1f(this.u.time, (t / 120000) % 100);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    if (this.lost) throw new Error("graphics context lost");
     return this.canvas;
   }
 }
@@ -113,7 +116,8 @@ function cover(ctx: CanvasRenderingContext2D, p: Pic, W: number, H: number, src:
 }
 
 /** Draws the frame at sequence time t and returns where each touchable layer landed (0..1 of the frame). */
-export function compose(ctx: CanvasRenderingContext2D, d: EditDoc, t: Ticks, sc: Scene): { boxes: Box[]; graded: boolean } {
+export function compose(ctx: CanvasRenderingContext2D, doc: EditDoc, t: Ticks, sc: Scene): { boxes: Box[]; graded: boolean } {
+  const d = fitLayers(doc);
   const W = ctx.canvas.width, H = ctx.canvas.height, boxes: Box[] = [];
   ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1; ctx.globalCompositeOperation = "source-over";
   ctx.fillStyle = "#000"; ctx.fillRect(0, 0, W, H);
@@ -256,7 +260,7 @@ function drawCaption(ctx: CanvasRenderingContext2D, d: EditDoc, t: Ticks) {
     ctx.fillStyle = "rgba(14,14,14,.78)"; ctx.fillRect(W / 2 - w / 2, top - size * 0.3, w, lines.length * lh + size * 0.6);
     if (!st.words) { ctx.fillStyle = st.emphasis; ctx.fillRect(W / 2 - w / 2, top - size * 0.3, size * 0.18, lines.length * lh + size * 0.6); }
   }
-  const hot = st.words ? wordAt(q.text, (t - q.start) / (q.end - q.start)) : -1;
+  const hot = st.words ? wordAt(q.text, q.p0 + ((q.p1 - q.p0) * (t - q.start)) / (q.end - q.start)) : -1;
   let n = 0;
   lines.forEach((l, i) => {
     const y = top + lh * (i + 0.5); let x = (W - ctx.measureText(l).width) / 2;

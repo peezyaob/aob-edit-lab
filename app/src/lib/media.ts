@@ -42,6 +42,7 @@ function length(file: Blob, sound: boolean): Promise<number> {
     const wait = setTimeout(() => end(0), 15000);
     el.preload = "metadata"; el.onerror = () => end(0);
     el.onloadedmetadata = () => {
+      if (!sound && !(el as HTMLVideoElement).videoWidth) return end(0); // sound only: this browser can't show the picture
       if (Number.isFinite(el.duration)) return end(el.duration);
       el.ondurationchange = () => { if (Number.isFinite(el.duration)) end(el.duration); }; el.currentTime = 1e7; // recordings with no length in the header
     };

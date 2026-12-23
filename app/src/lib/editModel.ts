@@ -244,19 +244,30 @@ export function clipStart(d: EditDoc, id: string): Ticks | null {
   return null;
 }
 
+/** A caption where it shows in the edit. p0 to p1 is the part of the phrase (0..1) said in that stretch. */
+export type SeqCue = { id: string; start: Ticks; end: Ticks; text: string; p0: number; p1: number };
 /** Captions mapped through trims, splits and reorders into sequence time. A cue that spans a
  *  cut is split; parts that were trimmed away are dropped. */
-export function mapCues(d: EditDoc): { id: string; start: Ticks; end: Ticks; text: string }[] {
-  const out: { id: string; start: Ticks; end: Ticks; text: string }[] = [];
+export function mapCues(d: EditDoc): SeqCue[] {
+  const out: SeqCue[] = [];
   let seq = 0;
   for (const c of d.clips) {
     for (const q of d.captions) {
       const a = Math.max(q.start, c.in), b = Math.min(q.end, c.out);
-      if (b > a) out.push({ id: q.id, start: seq + offAt(c, a), end: seq + offAt(c, b), text: q.text });
+      if (b > a) out.push({ id: q.id, start: seq + offAt(c, a), end: seq + offAt(c, b), text: q.text, p0: (a - q.start) / (q.end - q.start), p1: (b - q.start) / (q.end - q.start) });
     }
     seq += clipLen(c);
   }
   return out.sort((x, y) => x.start - y.start);
+}
+/** The same captions with the pieces of a phrase joined again where nothing was cut between them. */
+export function phrases(d: EditDoc): SeqCue[] {
+  const out: SeqCue[] = [], last = new Map<string, SeqCue>();
+  for (const q of mapCues(d)) {
+    const p = last.get(q.id);
+    if (p && p.end === q.start && p.p1 === q.p0) { p.end = q.end; p.p1 = q.p1; } else { out.push(q); last.set(q.id, q); }
+  }
+  return out;
 }
 
 // --- edits (pure; each returns a new doc or an error message) ------------------------------
@@ -386,6 +397,8 @@ export function commit(h: History, r: Result): { h: History; error?: string } {
   if ("error" in r) return { h, error: r.error };
   return { h: { past: [...h.past, h.present].slice(-LIMIT), present: r.doc, future: [] } };
 }
+/** Close a live change (a drag, a slider, typing) that began at `base`, as one undo step. */
+export const settle = (h: History, base: EditDoc | null): History => base && base !== h.present ? { past: [...h.past, base].slice(-LIMIT), present: h.present, future: [] } : h;
 export const undo = (h: History): History => h.past.length ? { past: h.past.slice(0, -1), present: h.past[h.past.length - 1], future: [h.present, ...h.future] } : h;
 export const redo = (h: History): History => h.future.length ? { past: [...h.past, h.present], present: h.future[0], future: h.future.slice(1) } : h;
 
@@ -403,5 +416,5 @@ export function exportList(d: EditDoc, fps = d.base.fps) {
            capStyle: d.capStyle || CAP_DEFAULT, ...(d.canvas ? { canvas: d.canvas } : {}),
            ...(d.layers?.length ? { layers: d.layers.map(l => ({ ...l, start: +sec(l.start).toFixed(3), end: +sec(l.end).toFixed(3), mediaIn: l.mediaIn ? +sec(l.mediaIn).toFixed(3) : undefined,
              keys: l.keys?.map(k => ({ ...k, t: +sec(k.t).toFixed(3) })) })) } : {}),
-           captions: mapCues(d).map(q => ({ start: +(sec(q.start)).toFixed(3), end: +(sec(q.end)).toFixed(3), text: q.text })) };
+           captions: phrases(d).map(q => ({ start: +(sec(q.start)).toFixed(3), end: +(sec(q.end)).toFixed(3), text: q.text })) };
 }

@@ -20,7 +20,7 @@ export function Slider(p: { label: string; min: number; max: number; step: numbe
   return <label className="ctl-row" htmlFor={id}>
     <span>{p.label}</span>
     <input id={id} type="range" min={p.min} max={p.max} step={p.step} value={p.value} disabled={p.disabled}
-      onPointerDown={p.e.begin} onKeyDown={p.e.begin} onPointerUp={p.e.end} onKeyUp={p.e.end} onBlur={p.e.end}
+      onPointerDown={p.e.begin} onKeyDown={ev => { if (!ev.repeat) p.e.begin(); }} onPointerUp={p.e.end} onKeyUp={p.e.end} onBlur={p.e.end}
       onChange={ev => p.onLive(Number(ev.target.value))} />
     <output>{p.fmt ? p.fmt(p.value) : p.value}</output>
   </label>;

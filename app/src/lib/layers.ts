@@ -1,6 +1,6 @@
 // Layer edits for the multilayer timeline. Pure: every function returns a new draft or a message.
 import {
-  TB, newId, validate, totalLen, clipLen, mapCues, sec, ticks, sampleKeys, keyAt,
+  TB, newId, validate, totalLen, clipLen, mapCues, offAt, sec, ticks, sampleKeys, keyAt,
   type EditDoc, type Layer, type LayerKind, type Marker, type Ticks, type Key,
 } from "./editModel.ts";
 import type { Timed } from "./recipeView.ts";
@@ -170,6 +170,12 @@ export function speech(d: EditDoc): [Ticks, Ticks][] {
   }
   return out;
 }
+/** The edit with every layer ending by the last frame, so fades, exits and progress bars finish on screen
+ *  even when the footage was cut shorter after they were added. */
+export function fitLayers(d: EditDoc): EditDoc {
+  const total = totalLen(d);
+  return d.layers?.some(l => l.end > total && l.start < total) ? { ...d, layers: d.layers.map(l => l.end > total && l.start < total ? { ...l, end: total } : l) } : d;
+}
 const RAMP = TB * 0.15;
 /** Volume of a sound layer at sequence time t: level, fades and ducking. */
 export function layerGain(l: Layer, t: Ticks, talk: [Ticks, Ticks][]): number {
@@ -190,21 +196,41 @@ const PLAN: Record<string, { effect: Layer["effect"]; amount: number; len: numbe
   "punch-in": { effect: "zoom", amount: 0.4, len: 1.5 }, "hard-punch": { effect: "zoom", amount: 0.8, len: 1.2 }, mono: { effect: "mono", amount: 1, len: 2 },
   flash: { effect: "flash", amount: 0.75, len: 0.12 }, shake: { effect: "shake", amount: 0.5, len: 0.5 },
 };
-/** Only for drafts cut from the original footage: a finished render already has these in the picture. */
-export function planLayers(d: EditDoc, edits: Timed[] = [], animations: Timed[] = []): { layers: Omit<Layer, "id">[]; skipped: string[] } {
+/** Where a stretch of footage shows in the edit: once per clip that holds its first moment, running on
+ *  through splits and stopping where the footage was cut. */
+function landings(d: EditDoc, from: Ticks, len: Ticks): [Ticks, Ticks][] {
+  const out: [Ticks, Ticks][] = [], to = from + len;
+  let seq = 0;
+  d.clips.forEach((c, i) => {
+    if (from >= c.in && from < c.out) {
+      const start = seq + offAt(c, from);
+      let k = i, end = seq + offAt(c, Math.min(to, c.out)), at = seq + clipLen(c);
+      while (d.clips[k].out < to && d.clips[k + 1]?.in === d.clips[k].out) { const n = d.clips[++k]; end = at + offAt(n, Math.min(to, n.out)); at += clipLen(n); }
+      out.push([start, end]);
+    }
+    seq += clipLen(c);
+  });
+  return out;
+}
+/** Only for drafts cut from the original footage: a finished render already has these in the picture.
+ *  Plan times are footage times, so each one is mapped through the clips. `cut` counts the ones whose moment is gone. */
+export function planLayers(d: EditDoc, edits: Timed[] = [], animations: Timed[] = []): { layers: Omit<Layer, "id">[]; skipped: string[]; cut: number } {
   const layers: Omit<Layer, "id">[] = [], skipped = new Set<string>(), total = totalLen(d);
+  let cut = 0;
   for (const x of [...edits, ...animations]) {
-    const type = String(x?.type || ""), at = Number(x?.at);
+    const type = String(x?.type || ""), at = Number(x?.at), until = Number(x?.until);
     if (!Number.isFinite(at) || at < 0) continue;
-    const start = ticks(at), until = Number(x.until);
-    const span = (len: number) => Math.min(total, start + ticks(Number.isFinite(until) && until > at ? until - at : len));
-    if (start >= total - MIN_LAYER) continue;
-    const p = PLAN[type];
-    if (p) layers.push({ kind: "effect", effect: p.effect, amount: p.amount, start, end: Math.max(start + MIN_LAYER, span(p.len)), name: "Director" });
-    else if (type === "word-pop" && x.text) layers.push({ kind: "text", text: String(x.text).toUpperCase().slice(0, 300), font: "display", size: 0.15, color: "#E8C581", bg: "outline",
-      animIn: "pop", animOut: "fade", x: 0.5, y: 0.4, start, end: Math.max(start + MIN_LAYER, span(1.2)), name: "Director" });
-    else if (type) skipped.add(type);
+    const p = PLAN[type], pop = type === "word-pop" && !!x.text;
+    if (!p && !pop) { if (type) skipped.add(type); continue; }
+    const spots = landings(d, ticks(at), ticks(Number.isFinite(until) && until > at ? until - at : p ? p.len : 1.2)).filter(([a]) => a < total - MIN_LAYER);
+    if (!spots.length) cut++;
+    for (const [start, b] of spots) {
+      const end = Math.max(start + MIN_LAYER, b);
+      if (p) layers.push({ kind: "effect", effect: p.effect, amount: p.amount, start, end, name: "Director" });
+      else layers.push({ kind: "text", text: String(x.text).toUpperCase().slice(0, 300), font: "display", size: 0.15, color: "#E8C581", bg: "outline",
+        animIn: "pop", animOut: "fade", x: 0.5, y: 0.4, start, end, name: "Director" });
+    }
   }
-  return { layers, skipped: [...skipped] };
+  return { layers, skipped: [...skipped], cut };
 }
 export const seconds = (l: Layer) => sec(l.end - l.start);

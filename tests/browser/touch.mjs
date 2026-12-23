@@ -5,7 +5,7 @@ const { chromium } = createRequire(import.meta.url)("playwright");
 const out = process.argv[2]; let bad = 0;
 const ok = (n, pass, got) => { console.log(`${pass ? "ok  " : "FAIL"} ${n}${pass ? "" : "  got " + JSON.stringify(got)}`); if (!pass) bad++; };
 const b = await chromium.launch({ args: ["--autoplay-policy=no-user-gesture-required"] });
-const open = async (w, h) => { const c = await b.newContext({ viewport: { width: w, height: h }, hasTouch: true, isMobile: w < 900, reducedMotion: "reduce" }), p = await c.newPage(); p.on("pageerror", e => ok("no page errors", false, e.message)); await p.goto("http://localhost:5199/dev/editor.html"); await p.waitForSelector(".tl-clip"); await p.waitForTimeout(500); return p; };
+const open = async (w, h) => { const c = await b.newContext({ viewport: { width: w, height: h }, hasTouch: true, isMobile: w < 900, reducedMotion: "reduce" }), p = await c.newPage(); p.on("pageerror", e => ok("no page errors", false, e.message)); await p.goto(`http://localhost:${process.env.LAB_PORT || 5199}/dev/editor.html`); await p.waitForSelector(".tl-clip"); await p.waitForTimeout(500); return p; };
 const tap = (p, name) => p.getByRole("button", { name, exact: true }).first().click();
 const draft = async p => { await p.waitForTimeout(260); return JSON.parse(await p.evaluate(() => localStorage.getItem("studio.edit.v1.v1.0.r1"))); };
 async function finger(p, x, y, dx, dy, { hold = 0, steps = 8 } = {}) {
