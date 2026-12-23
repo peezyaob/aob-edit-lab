@@ -129,7 +129,12 @@ export async function sendFeedback(videoId: string, before: Record<string, unkno
 }
 
 /** Exactly what the classic page's save() does: re-read the card, merge top-level fields, write it back. */
-export async function saveVideo(id: string, patch: Record<string, unknown>): Promise<Video> {
+export function saveVideo(id: string, patch: Record<string, unknown>): Promise<Video> {
+  // One at a time: each save writes the whole card, so two at once from this page would undo each other.
+  const mine = lastSave.then(() => writeVideo(id, patch)); lastSave = mine.catch(() => undefined); return mine;
+}
+let lastSave: Promise<unknown> = Promise.resolve();
+async function writeVideo(id: string, patch: Record<string, unknown>): Promise<Video> {
   const { data, error } = await sb.from("lab_docs").select("data").eq("collection", "videos").eq("id", id).maybeSingle();
   if (error) throw error;
   if (!data) throw new Error("That record no longer exists.");
