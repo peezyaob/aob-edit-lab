@@ -37,6 +37,15 @@ export function clientOf(card: unknown, doc: unknown = null): Client | null {
   const id = brandFor(card); if (obj(card).projectType !== "commercial" || !id || id === "aob") return null;
   return { id, name: plain(list(obj(doc).list).find((b) => b.id === id)?.name, 60) || (id === "born-peezy" ? "Born Peezy" : "") };
 }
+/** A client's colors for the renderer, or null for AOB's own videos, which keep AOB's. A client with none saved, or one that can't be read, gets
+ *  the Studio's plain ones (PLAIN in app/src/lib/brands.ts), never AOB's. */
+export type ClientColors = { accent: string; main: string; text: string };
+export function clientColors(card: unknown, doc: unknown): ClientColors | null {
+  const client = clientOf(card, doc); if (!client) return null;
+  const saved = obj(list(obj(doc).list).find((b) => b.id === client.id)?.colors);
+  const hex = (x: unknown, plain: string) => { const m = /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(typeof x === "string" ? x.trim() : ""); return !m ? plain : "#" + (m[1].length === 3 ? [...m[1]].map((c) => c + c).join("") : m[1]).toUpperCase(); };
+  return { accent: hex(saved.accent, "#D9D9D9"), main: hex(saved.main, "#444444"), text: hex(saved.text, "#FFFFFF") };
+}
 export type ProjectNotes = { kind?: "podcast" | "commercial"; notes: string[] };
 const LINK = /\b(?:https?:\/\/|www\.)\S+|\b(?:[a-z0-9-]+\.)+[a-z]{2,}\/\S*/gi;
 /** What must be said goes first, then the offer, then everything else with the newest first. */

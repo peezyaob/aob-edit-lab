@@ -44,6 +44,7 @@ jobs:
           python3 scripts/test_director_subject_framing.py
           python3 scripts/test_director_cloud.py
           python3 scripts/test_director_renderer.py
+          python3 scripts/test_director_brand.py
           python3 scripts/test_director_join.py
           /tmp/aob-director-speech-test/bin/pip install --disable-pip-version-check numpy
           /tmp/aob-director-speech-test/bin/python scripts/test_director_music.py

@@ -179,7 +179,7 @@ def pause_cut(job: dict, render_source: str, tempdir: str, analysis) -> str:
     return out
 
 
-def real_behind(source: str, hook: str, tempdir: str, analysis) -> str | None:
+def real_behind(source: str, hook: str, tempdir: str, analysis, colors=None) -> str | None:
     """Source copy with the hook word truly behind the head, or None to keep the old effect."""
     if not hook or not _on("DIRECTOR_REAL_BEHIND"):
         return None
@@ -188,7 +188,7 @@ def real_behind(source: str, hook: str, tempdir: str, analysis) -> str | None:
     try:
         from aob_worker.behind import behind_the_head
         out = os.path.join(tempdir, "source_behind.mp4")
-        behind_the_head(source, hook, out, start=0.2, end=3.2)
+        behind_the_head(source, hook, out, start=0.2, end=3.2, **({"color": "0x" + colors["pop"]} if colors else {}))
         return out if os.path.getsize(out) > 10_000 else None
     except Exception as exc:
         print(f"Real behind-the-head unavailable; using the standard effect: {str(exc)[:200]}")

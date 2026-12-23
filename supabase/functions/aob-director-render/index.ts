@@ -1,6 +1,7 @@
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import { createRemoteJWKSet, jwtVerify } from "npm:jose@5.9.6";
 import { retryVerdict } from "./retry.ts";
+import { clientColors } from "../_shared/brands.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_ROLE = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -315,11 +316,18 @@ Deno.serve(async (req) => {
           }
         }
         // His typed lyrics (the Lab card's `lyrics`) become the captions, timed to the song.
-        let lyrics = "";
-        if (songPath) {
-          const { data: card } = await admin.from("lab_docs").select("data").eq("collection", "videos")
-            .eq("data->upload->>id", video.id).limit(1).maybeSingle();
-          lyrics = String((card?.data as Record<string, unknown> | undefined)?.lyrics || "").slice(0, 6000);
+        // A client's commercial also gets the client's colors, read fresh for every render (2026-12-23).
+        const readCard = () => admin.from("lab_docs").select("data").eq("collection", "videos").eq("data->upload->>id", video.id).limit(1).maybeSingle();
+        let found = await readCard();
+        if (found.error) found = await readCard();
+        if (found.error) console.error("director render claim: the Lab card could not be read, so AOB's colors are used", claimed.id, found.error.message);
+        const card = found.data?.data;
+        const lyrics = songPath ? String((card as Record<string, unknown> | undefined)?.lyrics || "").slice(0, 6000) : "";
+        let palette = clientColors(card, null);
+        if (palette) {
+          const { data: brands, error: brandsError } = await admin.from("lab_docs").select("data").eq("collection", "profile").eq("id", "brands").maybeSingle();
+          if (brandsError) console.error("director render claim: the brands could not be read, so plain colors are used", claimed.id, brandsError.message);
+          else palette = clientColors(card, brands?.data);
         }
         const { data: source, error: sourceError } = join
           ? { data: { signedUrl: "" }, error: null }
@@ -338,7 +346,7 @@ Deno.serve(async (req) => {
         }
         jobs.push({
           ...claimed,
-          source: { url: source?.signedUrl || null, title: video.title, kind: video.kind, ...(join ? { join } : {}),
+          source: { url: source?.signedUrl || null, title: video.title, kind: video.kind, ...(join ? { join } : {}), ...(palette ? { palette } : {}),
             ...(songPath ? { music: true, ...(lyrics ? { lyrics } : {}) } : {}), ...(grade && parts.length > 0 ? { graded: true } : {}) },
           output: { path: outputPath, uploadUrl: upload.signedUrl, resolve },
           workerToken: await issueLease(claimed.id),

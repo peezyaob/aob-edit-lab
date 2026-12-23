@@ -6,10 +6,10 @@ import { registerHooks } from "node:module";
 type Row = Record<string, any>;
 const V = "11111111-1111-4111-8111-111111111111", V2 = "22222222-2222-4222-8222-222222222222";
 const J = (n: number) => `aaaaaaaa-0000-4000-8000-00000000000${n}`;
-const db: { jobs: Row[]; videos: Row[]; files: Set<string>; admin: boolean; user: boolean; onRead?: () => void } = { jobs: [], videos: [], files: new Set(), admin: true, user: true };
+const db: { jobs: Row[]; videos: Row[]; files: Set<string>; admin: boolean; user: boolean; onRead?: () => void; cards: Row[]; brands: Row[]; down: string } = { jobs: [], videos: [], files: new Set(), admin: true, user: true, cards: [], brands: [], down: "" };
 
 function table(name: string) {
-  const rows = () => name === "director_render_jobs" ? db.jobs : name === "content_videos" ? db.videos : [];
+  const rows = () => name === "director_render_jobs" ? db.jobs : name === "content_videos" ? db.videos : name === "lab_docs" ? [...db.cards.map(c => ({ collection: "videos", "data->upload->>id": V, data: c })), { collection: "profile", id: "brands", data: { list: db.brands } }] : [];
   const tests: ((r: Row) => boolean)[] = []; let patch: Row | null = null, max = Infinity;
   const run = () => {
     const hit = rows().filter(r => tests.every(t => t(r))).slice(0, max);
@@ -21,7 +21,7 @@ function table(name: string) {
   const q: any = {
     select: () => q, order: () => q, limit: (n: number) => (max = n, q), update: (p: Row) => (patch = p, q),
     eq: (k: string, v: any) => (tests.push(r => r[k] === v), q), lt: (k: string, v: any) => (tests.push(r => r[k] < v), q), gte: (k: string, v: any) => (tests.push(r => r[k] >= v), q),
-    maybeSingle: async () => ({ data: run()[0] || null, error: null }),
+    maybeSingle: async () => { const data = run()[0] || null; return data?.collection && data.collection === db.down ? { data: null, error: { message: "timed out" } } : { data, error: null }; },
     then: (ok: any, bad: any) => Promise.resolve({ data: run(), error: null }).then(ok, bad),
   };
   return q;
@@ -108,4 +108,17 @@ test("one clip that can't be opened does not take the other claimed renders with
   const r = await quiet(() => call({ action: "claim" }, env.DIRECTOR_WORKER_KEY));
   assert.equal(r.status, 200); assert.deepEqual(r.jobs.map((j: Row) => j.id), [J(1)]);
   assert.equal(db.jobs[1].status, "rendering"); assert.match(db.jobs[1].error, /open the saved clip/);
+});
+test("only a client's commercial brings colors to the renderer, and never AOB's", async () => {
+  const claim = async (card: Row | null, brands: Row[] = [], down = "") => {
+    reset({ status: "queued", attempts: 0 }); db.cards = card ? [card] : []; db.brands = brands; db.down = down;
+    const r = await quiet(() => call({ action: "claim", limit: 1 }, "w".repeat(40))); db.cards = []; db.brands = []; db.down = "";
+    assert.equal(r.status, 200, r.error); assert.equal(r.jobs.length, 1); return r.jobs[0].source;
+  };
+  const client = { projectType: "commercial", brandId: "b1" }, plain = { accent: "#D9D9D9", main: "#444444", text: "#FFFFFF" };
+  for (const card of [null, {}, { projectType: "commercial" }, { projectType: "commercial", brandId: "aob" }, { projectType: "video", brandId: "b1" }])
+    assert.equal("palette" in await claim(card), false, "AOB's own renders are sent exactly as before");
+  assert.deepEqual((await claim(client, [{ id: "b1", name: "Corner Bakery", colors: { accent: "#2e9bff", main: "0b3", bg: "#000000" } }])).palette, { accent: "#2E9BFF", main: "#00BB33", text: "#FFFFFF" });
+  assert.deepEqual((await claim(client, [{ id: "b1", name: "Corner Bakery", colors: { accent: "gold;drawbox" } }])).palette, plain, "a bad code never reaches the renderer");
+  assert.deepEqual((await claim(client)).palette, plain, "a client with no saved brand"); assert.deepEqual((await claim(client, [], "profile")).palette, plain, "brands that can't be read");
 });
