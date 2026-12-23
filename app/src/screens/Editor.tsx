@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from "react";
 import {
   CAP_DEFAULT, createDoc, split, trim, move, remove, duplicate, setFx, history, commit, undo, redo, settle, locate, phrases, exportList, parseDoc, serialize,
-  totalLen, clipStart, frameTicks, sec, srcAt, ticks, type EditDoc, type History, type Layer, type Ticks,
+  totalLen, masterOf, clipStart, frameTicks, sec, srcAt, ticks, type EditDoc, type History, type Layer, type Ticks,
 } from "../lib/editModel";
 import { addLayer, copyLayer, detectBeats, dropLayer, isAudio, isVisual, patchLayer, placeAt, placeLayer, planLayers, setBeats, splitLayer, toggleMarker, type Result } from "../lib/layers";
 import { directorMarks } from "../lib/directorMarks";
@@ -13,6 +13,9 @@ import { loadRenderReview, loadSourceUrl } from "../lib/labDocs";
 import { DirectorRail } from "./DirectorRail";
 import { ControlSheet, RevisionPanel, type Tab } from "./Controls";
 import { AudioSheet, CanvasSheet, CueSheet, EffectSheet, GraphicSheet, LayerSheet, Sheet, TextSheet } from "./LayerSheets";
+import { MusicSheet, useAddClips } from "./MusicSheet";
+import { songGap } from "../lib/song";
+import type { Eye } from "./ColorLab";
 import { TimelineView, ZOOM, loadPeaks, useFilm } from "./Timeline";
 import { Icon } from "./icons";
 import "./editor.css";
@@ -49,9 +52,9 @@ function LabEditor(p: Props) {
   return <Workspace key="render" {...p} kind="render" toSource={id ? async () => setSource(await loadSourceUrl(id)) : undefined} fresh={id ? again : undefined} />;
 }
 
-type Panel = "" | "export" | "ctl" | "rev" | "text" | "audio" | "graphics" | "effects" | "captions" | "cue" | "layer" | "motion" | "canvas" | "ai";
+type Panel = "" | "export" | "ctl" | "rev" | "text" | "audio" | "graphics" | "effects" | "captions" | "cue" | "layer" | "motion" | "canvas" | "ai" | "music";
 const TOOLS: { id: string; label: string; icon: string; pro?: boolean }[] = [
-  { id: "edit", label: "Edit", icon: "edit" }, { id: "audio", label: "Audio", icon: "audio" }, { id: "text", label: "Text", icon: "text" }, { id: "captions", label: "Captions", icon: "captions" },
+  { id: "edit", label: "Edit", icon: "edit" }, { id: "clips", label: "Add clips", icon: "plus" }, { id: "music", label: "Music video", icon: "music", pro: true }, { id: "audio", label: "Audio", icon: "audio" }, { id: "text", label: "Text", icon: "text" }, { id: "captions", label: "Captions", icon: "captions" },
   { id: "graphics", label: "Graphics", icon: "graphics" }, { id: "animation", label: "Animation", icon: "motion", pro: true }, { id: "effects", label: "Effects", icon: "effects" }, { id: "transitions", label: "Transitions", icon: "transitions", pro: true },
   { id: "color", label: "Color", icon: "color", pro: true }, { id: "speed", label: "Speed", icon: "speed", pro: true }, { id: "ai", label: "AI Tools", icon: "ai" }, { id: "canvas", label: "Canvas", icon: "canvas", pro: true },
 ];
@@ -75,7 +78,7 @@ function Workspace(p: Space) {
   const opener = useRef<HTMLElement | null>(null), selNow = useRef(sel); selNow.current = sel;
   const setPanel = (n: Panel) => { if (n && !panel) opener.current = document.activeElement as HTMLElement | null; setPanelRaw(n); if (!n) requestAnimationFrame(() => opener.current?.focus()); };
   const real = h?.present, doc = trial ?? real, playing = state !== "paused", burned = p.kind === "render";
-  const total = doc ? totalLen(doc) : 0;
+  const total = doc ? totalLen(doc) : 0, gap = real ? songGap(real) : 0;
   const film = useFilm(link, length);
 
   // The page behind doesn't scroll while the workspace is open.
@@ -168,10 +171,14 @@ function Workspace(p: Space) {
     const r = addLayer(real, { ...l, start, end });
     apply(r, ""); if ("doc" in r && r.id) { setSel(r.id); setPanel(l.kind === "text" ? "layer" : ""); if (!isAudio({ kind: l.kind })) scrub(Math.min(Math.round((start + end) / 2), start + ticks(0.4))); }
   }
+  const clips = useAddClips(() => now.current?.present, edit);
+  useEffect(() => { if (clips.err) setSay(clips.err); }, [clips.err]);
+  const eye = useMemo<Eye>(() => ({ sample: () => player.current?.sample() || null, painted: () => player.current?.painted || 0, flat: on => { const pl = player.current; if (pl && pl.flat !== on) { pl.flat = on; pl.draw(); } }, hasLut: id => !!player.current?.hasLut(id) }), []);
   const pickClip = (need: Tab) => { if (!clip && at) setSel(at.clip.id); setTab(need); setPanel("ctl"); };
   function tool(id: string) {
     if (trial) return;
-    if (id === "edit") { if (at) setSel(at.clip.id); setPanel(""); }
+    if (id === "clips") clips.pick();
+    else if (id === "edit") { if (at) setSel(at.clip.id); setPanel(""); }
     else if (id === "animation") { if (layer && isVisual(layer)) setPanel("motion"); else pickClip("Motion"); }
     else if (id === "transitions") {
       // Pick the clip after the cut nearest the playhead.
@@ -243,11 +250,11 @@ function Workspace(p: Space) {
     setSay(srt ? "Edit list and caption downloads requested." : "Edit list download requested.");
   }
   function findBeats() {
-    if (!real) return; const m = (layer?.kind === "music" ? layer : real.layers?.find(l => l.kind === "music")), buf = m && player.current?.sound(m.media!);
-    if (!m || !buf) { setSay("Add music first, then find the beats."); return; }
+    if (!real) return; const m = (layer?.kind === "music" ? layer : masterOf(real) || real.layers?.find(l => l.kind === "music")), buf = m && player.current?.sound(m.media!);
+    if (!m || !buf) { setSay(m ? "The song is still loading. Try again in a moment." : "Add music first, then find the beats."); return; }
     const beats = detectBeats(buf.getChannelData(0), buf.sampleRate).map(s => ticks(s) - (m.mediaIn || 0) + m.start).filter(t => t >= m.start && t < m.end);
     if (!beats.length) { setSay("No clear beat in that song."); return; }
-    apply(setBeats(real, beats), `${beats.length} beats marked. Clips and layers snap to them.`); setPanel("");
+    apply(setBeats(real, beats), `${beats.length} beats marked. Clips and layers snap to them.`); if (panel !== "music") setPanel("");
   }
   const [opening, setOpening] = useState(false);
   async function openSource() { setOpening(true); try { await p.toSource!(); } catch { setSay("The original upload couldn't be opened. Check your connection, or it may have been removed."); setOpening(false); } }
@@ -284,7 +291,7 @@ function Workspace(p: Space) {
     {problem || unsaved || missing.length ? <div className="ws-alerts">
       {problem ? <p className="warn" role="alert">{problem}</p> : null}
       {unsaved ? <p className="warn" role="alert">This phone's storage is full, so this draft isn't being saved. Export before you leave.</p> : null}
-      {missing.length ? <p className="warn" role="alert">Missing from this phone: {missing.join(", ")}. Remove that layer or add the file again before you export.</p> : null}
+      {missing.length ? <p className="warn" role="alert">Missing from this phone: {missing.join(", ")}. Add the file again, or remove it from the edit, before you export.</p> : null}
     </div> : null}
 
     <div className="ws-stage">
@@ -337,7 +344,7 @@ function Workspace(p: Space) {
         <button className="tool back" aria-label="Done with this layer" onClick={() => { setSel(""); setPanel(""); }}><Icon n="back" /></button>
         <T icon={isAudio(layer) ? "audio" : "edit"} label={isAudio(layer) ? "Volume" : "Edit"} on={panel === "layer"} act={() => setPanel(panel === "layer" ? "" : "layer")} />
         {isVisual(layer) ? <T icon="motion" label="Motion" on={panel === "motion"} act={() => setPanel(panel === "motion" ? "" : "motion")} /> : null}
-        <T icon="split" label="Split" act={() => apply(splitLayer(real, layer.id, head), "Split at the playhead.")} />
+        {layer.master ? <T icon="edit" label="Song" on={panel === "music"} act={() => setPanel(panel === "music" ? "" : "music")} /> : <T icon="split" label="Split" act={() => apply(splitLayer(real, layer.id, head), "Split at the playhead.")} />}
         <T icon="copy" label="Copy" act={() => { const r = copyLayer(real, layer.id); apply(r, "Copied."); if ("doc" in r && r.id) setSel(r.id); }} />
         {layer.kind === "music" ? <T icon="marker" label="Find beats" act={findBeats} /> : null}
         <T icon={layer.hidden ? "eye" : "hide"} label={layer.hidden ? "Show" : "Hide"} act={() => apply(patchLayer(real, layer.id, { hidden: !layer.hidden }), layer.hidden ? "Back on." : "Hidden here and in the saved video.")} />
@@ -357,13 +364,14 @@ function Workspace(p: Space) {
             : <><button className="btn wide" onClick={() => void keepSaved()}>Save to this phone</button><button className="btn ghost wide" onClick={() => void save()}>Make it again</button></>}
         </> : saving ? <><div className="ws-progress" role="progressbar" aria-valuenow={Math.round(saving.p * 100)} aria-valuemin={0} aria-valuemax={100} aria-label="Saving the video"><i style={{ transform: `scaleX(${saving.p})` }} /><b>{Math.round(saving.p * 100)}%</b></div>
           <p className="meta">Keep this screen open. It plays through once, about {Math.ceil(sec(totalLen(real)))} s.</p><button className="btn ghost wide" onClick={() => { saving.stop.stop = true; }}>Stop</button></>
-          : <>{canRecord ? <button className="btn wide" onClick={() => void save()}>Make the video</button> : <p className="warn">This browser can’t record video. You can still download the edit list and captions.</p>}
+          : <>{canRecord ? <>{gap > ticks(0.05) ? <p className="warn" role="status">The clips stop {sec(gap).toFixed(1)} s before the song does. That part will be black.</p> : null}<button className="btn wide" onClick={() => void save()}>Make the video</button></> : <p className="warn">This browser can’t record video. You can still download the edit list and captions.</p>}
             <p className="meta">Nothing is uploaded, queued or posted.</p></>}
         {!saving ? <button className="btn ghost wide" onClick={exportDraft}>{cues.length ? "Download the edit list and captions" : "Download the edit list"}</button> : null}
       </Sheet> : null}
-      {panel === "ctl" ? <ControlSheet key={tab} start={tab} doc={real} sel={clip} peaks={peaks?.peaks || null} e={edit} onClose={() => setPanel("")} at={clip && at?.clip.id === clip.id ? nowSrc : undefined} burned={burned} colorOk={colorOk} /> : null}
+      {panel === "ctl" ? <ControlSheet key={tab} start={tab} doc={real} sel={clip} peaks={peaks?.peaks || null} e={edit} onClose={() => setPanel("")} at={clip && at?.clip.id === clip.id ? nowSrc : undefined} burned={burned} colorOk={colorOk} pro={pro} eye={eye} /> : null}
       {panel === "captions" ? <ControlSheet key="cap" start="Captions" doc={real} sel={clip} peaks={peaks?.peaks || null} e={edit} onClose={() => setPanel("")} burned={burned} colorOk={colorOk} /> : null}
       {panel === "rev" ? <RevisionPanel doc={real} peaks={peaks?.peaks || null} onTrial={setTrial} onSeek={seek} onClose={() => setPanel("")} onAccept={(d, label) => { setTrial(null); apply({ doc: d }, `${label}: accepted. Undo takes it back.`); }} /> : null}
+      {panel === "music" ? <MusicSheet doc={real} e={edit} latest={() => now.current?.present} findBeats={findBeats} sel={sel} onClose={() => setPanel("")} /> : null}
       {panel === "text" ? <TextSheet add={add} onClose={() => setPanel("")} /> : null}
       {panel === "effects" ? <EffectSheet add={add} colorOk={colorOk} onClose={() => setPanel("")} /> : null}
       {panel === "graphics" ? <GraphicSheet add={add} onClose={() => setPanel("")} /> : null}
@@ -382,6 +390,7 @@ function Workspace(p: Space) {
         {peaks?.why ? <p className="meta">{peaks.why}</p> : null}
       </Sheet> : null}
     </div> : null}
+    {clips.input}{clips.busy ? <p className="ws-toast" role="status">{clips.busy}</p> : null}
     {say ? <p className="ws-toast" role="status">{say}</p> : null}
   </section>;
 }

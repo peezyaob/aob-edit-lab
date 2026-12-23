@@ -1,10 +1,11 @@
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import {
-  TB, CAP_DEFAULT, COLOR_KEYS, setFx, setSpeed, sampleKeys, keyAt, setCapStyle, motionPreset, sec, clipLen, clipStart,
-  type Clip, type ClipFx, type ColorSet, type Into, type EditDoc, type Key, type Ticks,
+  TB, CAP_DEFAULT, setFx, setSpeed, sampleKeys, keyAt, setCapStyle, motionPreset, sec, clipLen, clipStart,
+  type Clip, type ClipFx, type Into, type EditDoc, type Key, type Ticks,
 } from "../lib/editModel";
 import { REVISIONS, propose, type Proposal, type RevisionId } from "../lib/revisions";
-import { tool } from "../lib/registry";
+import { colorOf } from "../lib/color";
+import { ColorLab, type Eye } from "./ColorLab";
 
 // Batch 3: one bottom sheet with Frame, Motion, Captions, Layers, Audio and Color.
 // Every change goes through the edit model, so Undo, Reset and the export all see it.
@@ -34,13 +35,13 @@ export function Seg<T extends string>(p: { value: T; options: { v: T; label: str
 const Off = ({ why }: { why: string }) => <p className="meta off">{why}</p>;
 const pct = (v: number) => Math.round(v * 100) + "%";
 
-export function ControlSheet(p: { doc: EditDoc; sel?: Clip; peaks: number[] | null; e: Edit; onClose: () => void; start?: Tab; at?: Ticks; burned?: boolean; colorOk?: boolean }) {
+export function ControlSheet(p: { doc: EditDoc; sel?: Clip; peaks: number[] | null; e: Edit; onClose: () => void; start?: Tab; at?: Ticks; burned?: boolean; colorOk?: boolean; pro?: boolean; eye?: Eye }) {
   const [tab, setTab] = useState<Tab>(p.start || "Frame");
   const [spot, setSpot] = useState<"start" | "here" | "end">("start");
   const [all, setAll] = useState(false);
   const { doc, sel, e } = p;
   const target: string[] | "all" = all ? "all" : sel ? [sel.id] : [];
-  const fx: ClipFx = sel?.fx || {};
+  const fx: ClipFx = (sel || (all ? doc.clips[0] : undefined))?.fx || {};
   const none = !all && !sel;
   const fxSet = (patch: Partial<ClipFx>) => setFx(doc, target, patch);
   // Start and end are the clip's own first and last frame; "Playhead" is the frame on screen.
@@ -56,23 +57,24 @@ export function ControlSheet(p: { doc: EditDoc; sel?: Clip; peaks: number[] | nu
     if (tab === "Speed") return e.apply(setSpeed(doc, target, 1), "Speed back to normal.");
     const patch: Record<Tab, Partial<ClipFx>> = {
       Frame: { fit: undefined, focalX: undefined, focalY: undefined }, Motion: { keys: undefined, ease: undefined },
-      Audio: { gain: undefined, mute: undefined, fadeIn: undefined, fadeOut: undefined }, Color: { look: undefined, amount: undefined, color: undefined },
+      Audio: { gain: undefined, mute: undefined, fadeIn: undefined, fadeOut: undefined }, Color: colorOf(),
       Captions: {}, Speed: {}, Transitions: {},
     };
     e.apply(fxSet(patch[tab]), `${tab} reset${all ? " on every clip" : " on this clip"}.`);
   };
   const peakIn = (c?: Clip) => {
-    if (!c || !p.peaks?.length) return 0;
+    if (!c || c.media || !p.peaks?.length) return 0;
     let m = 0; for (let i = Math.floor(sec(c.in) * 20); i < Math.ceil(sec(c.out) * 20) && i < p.peaks.length; i++) m = Math.max(m, p.peaks[i]);
     return m;
   };
   const clipping = sel && !fx.mute && peakIn(sel) * (fx.gain ?? 1) > 0.99;
-  const grade = tool("color", "grade");
 
+  // Bring the open tab into the bar once. Doing it on every render moved the sheet under a finger.
+  const tabs = useRef<HTMLDivElement>(null); useLayoutEffect(() => { const bar = tabs.current, on = bar?.querySelector<HTMLElement>("[aria-selected=true]"); if (bar && on) bar.scrollLeft += on.getBoundingClientRect().left + on.offsetWidth / 2 - bar.getBoundingClientRect().left - bar.clientWidth / 2; }, []);
   return <div className="sheet" role="dialog" aria-label="Edit controls">
     <div className="sheet-head">
-      <div className="tabs6" role="tablist">{TABS.map(t =>
-        <button key={t} ref={t === p.start && t === tab ? el => el?.scrollIntoView({ block: "nearest", inline: "center" }) : undefined} role="tab" aria-selected={tab === t} className={tab === t ? "on" : ""} onClick={() => setTab(t)}>{t}</button>)}</div>
+      <div className="tabs6" role="tablist" ref={tabs}>{TABS.map(t =>
+        <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? "on" : ""} onClick={() => setTab(t)}>{t}</button>)}</div>
       <button className="ed-icon" aria-label="Close controls" onClick={p.onClose}>✕</button>
     </div>
     {tab !== "Captions" && tab !== "Transitions" ? <div className="scope">
@@ -152,20 +154,9 @@ export function ControlSheet(p: { doc: EditDoc; sel?: Clip; peaks: number[] | nu
       {sel && !all ? <p className="meta">This clip now lasts {sec(clipLen(sel)).toFixed(1)} s. The voice keeps its pitch.</p> : null}
     </div> : null}
 
-    {tab === "Color" ? <div className="ctl">
-      <Seg label="Look" value={fx.look || "original"} onPick={v => e.apply(fxSet({ look: v, amount: fx.amount ?? 1 }))}
-        options={[{ v: "original", label: "Original" }, { v: "mono", label: "Mono" },
-          { v: "grade", label: "Light grade", off: grade && (grade.status === "working" || grade.status === "approximate") ? undefined : "Not available" }]} />
-      <Slider label="Strength" min={0} max={1} step={0.05} value={fx.amount ?? 1} fmt={pct} e={e} disabled={none || !fx.look || fx.look === "original"}
-        onLive={v => e.live(fxSet({ amount: v }))} />
-      {COLOR_KEYS.map(k => <Slider key={k} label={COLOR_LABEL[k]} min={-1} max={1} step={0.02} value={fx.color?.[k] ?? 0} fmt={v => (v > 0 ? "+" : "") + Math.round(v * 100)} e={e} disabled={none}
-        onLive={v => e.live(fxSet({ color: { ...fx.color, [k]: v } }))} />)}
-      {p.colorOk === false ? <p className="warn">This browser can't apply color to the picture, so it won't show here and the video can't be saved with it.</p> : null}
-    </div> : null}
+    {tab === "Color" ? <ColorLab doc={doc} fx={fx} target={target} none={none} e={e} pro={p.pro !== false} colorOk={p.colorOk !== false} eye={p.eye} /> : null}
   </div>;
 }
-
-const COLOR_LABEL: Record<keyof ColorSet, string> = { exposure: "Exposure", contrast: "Contrast", saturation: "Saturation", temp: "Warmth", tint: "Tint", highlights: "Highlights", shadows: "Shadows" };
 
 function applyEach(doc: EditDoc, k: Parameters<typeof motionPreset>[1]) {
   let d = doc;

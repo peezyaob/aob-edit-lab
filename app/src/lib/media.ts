@@ -1,5 +1,6 @@
-// Files added to an edit (music, voiceover, photos, B-roll). They stay in this browser's own
+// Files added to an edit (music, voiceover, photos, clips, .cube color files). They stay in this browser's own
 // storage (IndexedDB) and are never uploaded; the draft only holds their ids.
+import { LUT_MAX, parseCube } from "./color.ts";
 export type Asset = { id: string; name: string; type: string; blob: Blob; seconds: number; at: number };
 const DB = "studio-media", STORE = "files";
 function open(): Promise<IDBDatabase> {
@@ -22,6 +23,14 @@ export const getAsset = (id: string) => run<Asset | undefined>("readonly", s => 
 export const listAssets = () => run<Asset[]>("readonly", s => s.getAll()).then(a => a.sort((x, y) => y.at - x.at));
 export const dropAsset = (id: string) => run("readwrite", s => s.delete(id));
 
+export const CUBE = "application/x-cube";
+/** Checks a .cube color file, then keeps it on this phone like any other added file. */
+export async function keepCube(file: File): Promise<Asset> {
+  if (file.size > LUT_MAX) throw new Error("That file is too big to be a .cube LUT.");
+  const c = parseCube(await file.text()); if ("error" in c) throw new Error(c.error);
+  return keep({ id: crypto.randomUUID(), name: file.name, type: CUBE, blob: new Blob([file], { type: CUBE }), seconds: 0, at: Date.now() });
+}
+async function keep(a: Asset) { try { await run("readwrite", s => s.put(a)); } catch { throw new Error("There isn't enough free storage in this browser to keep that file."); } return a; }
 export type Want = "sound" | "picture";
 export const accepts = (want: Want) => want === "sound" ? "audio/*,video/mp4,.m4a,.mp3,.wav" : "image/*,video/*";
 /** Reads a picked file's length, then keeps a copy on this phone. */
@@ -31,9 +40,7 @@ export async function keepFile(file: File, want: Want): Promise<Asset> {
   if (file.size > 500e6) throw new Error("That file is over 500 MB. Trim it on your phone first.");
   const seconds = image ? 0 : await length(file, want === "sound");
   if (!image && !(seconds > 0)) throw new Error("This phone can't read that file. Try an MP3, M4A, MP4 or MOV.");
-  const a: Asset = { id: crypto.randomUUID(), name: file.name, type: file.type, blob: file, seconds, at: Date.now() };
-  try { await run("readwrite", s => s.put(a)); } catch { throw new Error("There isn't enough free storage in this browser to keep that file."); }
-  return a;
+  return keep({ id: crypto.randomUUID(), name: file.name, type: file.type, blob: file, seconds, at: Date.now() });
 }
 function length(file: Blob, sound: boolean): Promise<number> {
   return new Promise(ok => {

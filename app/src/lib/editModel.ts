@@ -13,7 +13,8 @@ export const SCHEMA = 1;
 export type Ticks = number;
 export const TRANSITIONS = ["cut", "dip", "flash", "zoom"] as const;
 export type Into = typeof TRANSITIONS[number];
-export type Clip = { id: string; in: Ticks; out: Ticks; fx?: ClipFx; locked?: boolean; into?: Into; speed?: number };
+export type Clip = { id: string; in: Ticks; out: Ticks; fx?: ClipFx; locked?: boolean; into?: Into; speed?: number;
+  media?: string; mediaLen?: Ticks; name?: string }; // not set: cut from the main file. Set: its own file, kept on this phone (see media.ts)
 
 // Batch 3 creative settings. All optional: a clip without fx plays exactly as the render.
 // Keyframes are stored in SOURCE time, so trims and splits never move them on the picture.
@@ -23,7 +24,12 @@ export type ClipFx = {
   keys?: Key[]; ease?: "linear" | "ease";
   gain?: number; mute?: boolean; fadeIn?: Ticks; fadeOut?: Ticks;
   look?: "original" | "mono" | "grade"; amount?: number; color?: ColorSet;
+  curve?: Curves; tone?: { s?: Tone; m?: Tone; h?: Tone }; lut?: { id: string; name: string }; lutAmount?: number;
 };
+/** Tone curves: the height (0..1) of five evenly spaced points, dark to light. m is every color at once. */
+export type Curves = { m?: number[]; r?: number[]; g?: number[]; b?: number[] };
+/** Color balance of one zone: a spot on a color wheel, and its brightness. Each -1 to 1. */
+export type Tone = { x?: number; y?: number; l?: number };
 /** Hand color settings, each -1 to 1 with 0 meaning untouched. */
 export const COLOR_KEYS = ["exposure", "contrast", "saturation", "temp", "tint", "highlights", "shadows"] as const;
 export type ColorSet = Partial<Record<typeof COLOR_KEYS[number], number>>;
@@ -46,6 +52,7 @@ export type Layer = {
   media?: string; mediaIn?: Ticks; mediaLen?: Ticks; still?: boolean; // a file kept on this phone (see media.ts)
   effect?: Effect; amount?: number;
   gain?: number; fadeIn?: Ticks; fadeOut?: Ticks; duck?: number;
+  master?: boolean; // music only: the song the edit runs on. It starts at 0, and the edit is as long as it is.
 };
 export type Marker = { id: string; t: Ticks; label?: string; beat?: boolean };
 export const CANVASES = { "9:16": [1080, 1920], "4:5": [1080, 1350], "1:1": [1080, 1080], "16:9": [1920, 1080] } as const;
@@ -69,12 +76,13 @@ export type EditDoc = {
   layers?: Layer[]; // drawn in order: later ones are on top
   markers?: Marker[];
   canvas?: CanvasShape; // not set: follows the footage
+  sync?: Record<string, Ticks>; // takes lined up with the song: file ("" is the main one) to its time when the edit starts
   createdAt: string;
   updatedAt: string;
   extra: Record<string, unknown>;
 };
 
-const KNOWN = new Set(["schema", "id", "videoId", "versionIndex", "renderId", "base", "clips", "captions", "capStyle", "layers", "markers", "canvas", "createdAt", "updatedAt", "extra"]);
+const KNOWN = new Set(["schema", "id", "videoId", "versionIndex", "renderId", "base", "clips", "captions", "capStyle", "layers", "markers", "canvas", "sync", "createdAt", "updatedAt", "extra"]);
 
 export const sec = (t: Ticks) => t / TB;
 export const ticks = (seconds: number): Ticks => Math.round(seconds * TB);
@@ -85,7 +93,14 @@ export const clipLen = (c: Clip) => Math.max(1, Math.round((c.out - c.in) / spee
 /** Source time shown at an offset into the clip, and the reverse. */
 export const srcAt = (c: Clip, off: Ticks): Ticks => Math.min(c.out - 1, c.in + Math.round(off * speedOf(c)));
 export const offAt = (c: Clip, src: Ticks): Ticks => Math.round((src - c.in) / speedOf(c));
-export const totalLen = (d: Pick<EditDoc, "clips">) => d.clips.reduce((t, c) => t + clipLen(c), 0);
+/** The song this edit runs on, when there is one. */
+export const masterOf = (d: Pick<EditDoc, "layers">) => d.layers?.find(l => l.master && l.kind === "music");
+/** How long the footage runs, and how long the edit is: with a master song, exactly as long as the song. */
+export const footLen = (d: Pick<EditDoc, "clips">) => d.clips.reduce((t, c) => t + clipLen(c), 0);
+export const totalLen = (d: Pick<EditDoc, "clips" | "layers">) => masterOf(d)?.end ?? footLen(d);
+/** Which file a clip is cut from, and how long that file is. */
+export const fileOf = (c: Pick<Clip, "media">) => c.media || "";
+export const fileLen = (d: Pick<EditDoc, "base">, c: Clip): Ticks => c.media ? c.mediaLen || 0 : d.base.duration;
 
 let counter = 0;
 export function newId(prefix = "c"): string {
@@ -129,8 +144,9 @@ export function validate(d: EditDoc): string[] {
     if (!c || typeof c.id !== "string" || !c.id) { out.push("A clip has no id. Start a new draft."); continue; }
     if (seen.has(c.id)) out.push("Two clips share an id. Start a new draft."); seen.add(c.id);
     if (!Number.isInteger(c.in) || !Number.isInteger(c.out)) out.push("A clip has broken timing. Undo the last change.");
-    else if (c.in < 0 || c.out > d.base.duration || c.out - c.in < minLen) out.push("A clip is outside the video or shorter than one frame. Undo the last change.");
+    else if (c.in < 0 || c.out > fileLen(d, c) || c.out - c.in < minLen) out.push("A clip is outside the video or shorter than one frame. Undo the last change.");
     if (c.fx) out.push(...fxProblems(c.fx));
+    if (c.media !== undefined && (typeof c.media !== "string" || !c.media || !Number.isInteger(c.mediaLen))) out.push("An added clip can't be read. Undo the last change.");
     if (c.into && !(TRANSITIONS as readonly string[]).includes(c.into)) out.push("A transition isn't supported. Use a cut, dip, flash or zoom.");
     if (!inRange(c.speed, 0.25, 4) || c.speed === 0) out.push("Speed must be between 0.25x and 4x.");
   }
@@ -143,6 +159,8 @@ export function validate(d: EditDoc): string[] {
       if (seen.has(l.id)) out.push("Two items share an id. Undo the last change."); seen.add(l.id);
     }
   }
+  if (Array.isArray(d.layers) && d.layers.filter(l => l?.master).length > 1) out.push("Only one song can be the master track.");
+  if (d.sync !== undefined && (!d.sync || typeof d.sync !== "object" || Object.values(d.sync).some(v => !Number.isInteger(v)))) out.push("A lined-up clip has broken timing. Undo the last change.");
   if (d.markers !== undefined && (!Array.isArray(d.markers) || d.markers.some(m => !m || !Number.isInteger(m.t) || m.t < 0))) out.push("A marker has broken timing.");
   return out;
 }
@@ -158,10 +176,11 @@ export function layerProblem(l: Layer): string {
   if (!inRange(l.x, -0.5, 1.5) || !inRange(l.y, -0.5, 1.5) || !inRange(l.s, 0.05, 6) || !inRange(l.o, 0, 1) || !inRange(l.rot, -360, 360) || !inRange(l.size, 0.02, 0.4))
     return "A layer's position or size is out of range.";
   if (!inRange(l.gain, 0, 2) || !inRange(l.duck, 0, 1) || !inRange(l.amount, 0, 1) || !inRange(l.fadeIn, 0, TB * 30) || !inRange(l.fadeOut, 0, TB * 30)) return "A layer setting is out of range.";
+  if (l.master && (l.kind !== "music" || l.start !== 0)) return "The master song has to start with the edit. Undo the last change.";
   if (l.mediaIn !== undefined && (!Number.isInteger(l.mediaIn) || l.mediaIn < 0)) return "A layer has broken timing. Undo the last change.";
   return "";
 }
-function fxProblems(f: ClipFx): string[] {
+export function fxProblems(f: ClipFx): string[] {
   const out: string[] = [];
   if (f.fit && f.fit !== "fit" && f.fit !== "fill") out.push("Frame must be Fit or Fill.");
   if (!inRange(f.focalX, 0, 1) || !inRange(f.focalY, 0, 1)) out.push("The focal point is outside the frame.");
@@ -170,6 +189,9 @@ function fxProblems(f: ClipFx): string[] {
   if (f.look && !(LOOKS as readonly string[]).includes(f.look)) out.push(`The look "${f.look}" isn't available.`);
   if (!inRange(f.fadeIn, 0, TB * 10) || !inRange(f.fadeOut, 0, TB * 10)) out.push("Fades must be 0 to 10 seconds.");
   for (const k of COLOR_KEYS) if (!inRange(f.color?.[k], -1, 1)) { out.push("A color setting is out of range."); break; }
+  for (const k of ["m", "r", "g", "b"] as const) { const p = f.curve?.[k]; if (p !== undefined && (!Array.isArray(p) || p.length !== 5 || p.some(v => typeof v !== "number" || !inRange(v, 0, 1)))) { out.push("A tone curve can't be read. Reset the color on that clip."); break; } }
+  for (const k of ["s", "m", "h"] as const) { const z = f.tone?.[k]; if (z && (!inRange(z.x, -1, 1) || !inRange(z.y, -1, 1) || !inRange(z.l, -1, 1))) { out.push("A color balance setting is out of range."); break; } }
+  if (!inRange(f.lutAmount, 0, 1) || (f.lut && (typeof f.lut.id !== "string" || !f.lut.id))) out.push("The LUT on a clip can't be read. Remove it.");
   for (const k of f.keys || []) if (!inRange(k.s, 0.5, 4) || !inRange(k.x, -1, 1) || !inRange(k.y, -1, 1) || !inRange(k.o, 0, 1) || !Number.isInteger(k.t))
     { out.push("A motion keyframe is out of range. Reset Motion on that clip."); break; }
   return out;
@@ -223,7 +245,7 @@ export function serialize(d: EditDoc): string {
 // --- sequence <-> source mapping -----------------------------------------------------------
 export type Located = { index: number; clip: Clip; seqStart: Ticks; offset: Ticks };
 
-/** Which clip plays at sequence time t (half-open). The end of the timeline maps to the last frame. */
+/** Which clip plays at sequence time t (half-open). Nothing plays where a song runs on past the footage. The end of the timeline maps to the last frame. */
 export function locate(d: EditDoc, t: Ticks): Located | null {
   let start = 0;
   for (let i = 0; i < d.clips.length; i++) {
@@ -231,7 +253,7 @@ export function locate(d: EditDoc, t: Ticks): Located | null {
     if (t >= start && t < start + len) return { index: i, clip: c, seqStart: start, offset: t - start };
     start += len;
   }
-  if (d.clips.length && t === start) {
+  if (d.clips.length && t === start && totalLen(d) <= start) {
     const i = d.clips.length - 1, c = d.clips[i];
     return { index: i, clip: c, seqStart: start - clipLen(c), offset: clipLen(c) - 1 };
   }
@@ -252,7 +274,7 @@ export function mapCues(d: EditDoc): SeqCue[] {
   const out: SeqCue[] = [];
   let seq = 0;
   for (const c of d.clips) {
-    for (const q of d.captions) {
+    if (!c.media) for (const q of d.captions) { // captions are timed to the main file
       const a = Math.max(q.start, c.in), b = Math.min(q.end, c.out);
       if (b > a) out.push({ id: q.id, start: seq + offAt(c, a), end: seq + offAt(c, b), text: q.text, p0: (a - q.start) / (q.end - q.start), p1: (b - q.start) / (q.end - q.start) });
     }
@@ -290,7 +312,7 @@ function anchor(before: EditDoc, after: EditDoc) {
     const l = locate(before, t);
     if (!l) return t;
     const src = srcAt(l.clip, l.offset);
-    const holds = (c: Clip) => src >= c.in && src < c.out;
+    const holds = (c: Clip) => fileOf(c) === fileOf(l.clip) && src >= c.in && src < c.out;
     const same = after.clips.find(c => c.id === l.clip.id);
     const hit = same && holds(same) ? same : after.clips.find(c => !known.has(c.id) && holds(c));
     if (hit) return clipStart(after, hit.id)! + (hit.id === l.clip.id && hit.in === l.clip.in && speedOf(hit) === speedOf(l.clip) ? l.offset : offAt(hit, src));
@@ -321,7 +343,7 @@ export function trim(d: EditDoc, id: string, edge: "in" | "out", sourceTick: Tic
   const c = d.clips[i], min = frameTicks(d.base.fps);
   if (c.locked) return { error: "That clip is locked. Unlock it to trim it." };
   const t = Math.round(sourceTick);
-  const next = edge === "in" ? { ...c, in: Math.max(0, Math.min(t, c.out - min)) } : { ...c, out: Math.min(d.base.duration, Math.max(t, c.in + min)) };
+  const next = edge === "in" ? { ...c, in: Math.max(0, Math.min(t, c.out - min)) } : { ...c, out: Math.min(fileLen(d, c), Math.max(t, c.in + min)) };
   const clips = d.clips.slice(); clips[i] = next;
   return check(touch(d, clips));
 }
@@ -403,13 +425,13 @@ export const undo = (h: History): History => h.past.length ? { past: h.past.slic
 export const redo = (h: History): History => h.future.length ? { past: [...h.past, h.present], present: h.future[0], future: h.future.slice(1) } : h;
 
 // --- export (quantize once) ----------------------------------------------------------------
-export type ExportClip = { id: string; startFrame: number; endFrame: number; sourceIn: number; sourceOut: number; into?: Into; speed?: number; fx?: Record<string, unknown> };
+export type ExportClip = { id: string; startFrame: number; endFrame: number; sourceIn: number; sourceOut: number; file?: string; into?: Into; speed?: number; fx?: Record<string, unknown> };
 export function exportList(d: EditDoc, fps = d.base.fps) {
   let seq = 0;
   const clips: ExportClip[] = d.clips.map(c => {
     const startFrame = Math.round((seq * fps) / TB); seq += clipLen(c);
     return { id: c.id, startFrame, endFrame: Math.round((seq * fps) / TB), sourceIn: +(sec(c.in)).toFixed(6), sourceOut: +(sec(c.out)).toFixed(6),
-      ...(c.into && c.into !== "cut" ? { into: c.into } : {}), ...(c.speed ? { speed: c.speed } : {}),
+      ...(c.media ? { file: c.name || c.media } : {}), ...(c.into && c.into !== "cut" ? { into: c.into } : {}), ...(c.speed ? { speed: c.speed } : {}),
       ...(c.fx ? { fx: { ...c.fx, keys: c.fx.keys?.map(k => ({ ...k, t: +(sec(k.t)).toFixed(6) })), fadeIn: c.fx.fadeIn ? sec(c.fx.fadeIn) : undefined, fadeOut: c.fx.fadeOut ? sec(c.fx.fadeOut) : undefined } } : {}) };
   });
   return { schema: SCHEMA, fps, base: { kind: d.base.kind, label: d.base.label, url: d.base.url }, frames: Math.round((totalLen(d) * fps) / TB), clips,
