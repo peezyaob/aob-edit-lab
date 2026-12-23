@@ -232,3 +232,12 @@ Peezy: "include animations and edits and the Higgsfield plan/prompt in the ai di
 - `higgsfield`: up to two AI clip ideas `{idea, prompt, at, seconds, why}`. Ideas only. "Ask for this AI clip" on the video page adds a normal `higgsfield` request (`status: "suggested"`, `by: "AI Director"`, `videoId`, `why`); the usual price-then-approve flow applies and nothing is spent without his tap.
 - The renderer (`scripts/director_recipe.py`) follows the recipe exactly; plans without one render as before. Music videos keep the song's timing: the hype version punches in on every other shot and flashes on the cuts.
 - "Change something" quick taps set recipe values (`revise.ts`): bigger/smaller captions → `captionSize`, faster/slower → `pace`, grade/original → `look`, fewer effects halves timed edits and animations.
+
+## Studio 3 editing workspace (owner's brief, 2026-12-23)
+Status, limits and test results live in `docs/studio-3/TRACKER.md`; keep it current and never mark something done because its screen exists.
+- The editor (`Editor.tsx`, `Timeline.tsx`, `LayerSheets.tsx`, `lib/layers.ts`, `lib/compose.ts`, `lib/player.ts`) adds optional draft fields: `layers`, `markers`, `canvas`, clip `speed` and `fx.color`. Old drafts still open.
+- `compose.ts` draws both the preview and the saved file. Never add an effect to one without the other.
+- Added music, pictures and voice are kept in IndexedDB `studio-media` on the device. The editor still writes nothing to `lab_docs` and uploads nothing.
+- The original footage has its own draft (`source-<uploadId>`); the finished render's draft is separate.
+- Palette: Obsidian #09090D, Carbon #141419, Graphite #212129, Ruby Burgundy #A30D40, Electric Crimson #E32661, Champagne Gold #E8C581, Warm Ivory #FFF8ED, Silver #B7B7C5. JetBrains Mono is for timecodes and technical values only.
+- `app/dev/` is a test page for `tests/browser`; Vite builds only `app/index.html`, so it never ships.

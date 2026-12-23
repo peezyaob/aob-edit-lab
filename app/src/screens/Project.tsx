@@ -187,7 +187,7 @@ function ProjectDetail({ video: initial, onBack }: { video: Video; onBack: () =>
   if (gone) return <section className="review"><button className="link" onClick={onBack}>‹ All videos</button><p className="say" role="status">{gone}</p></section>;
   const vName = t ? SHORT[t.name || ""] || t.name || `Version ${tab + 1}` : "";
   if (editing === "timeline" && ready && t && r) return <Editor videoId={video.id} versionIndex={tab} versionName={vName}
-    renderId={r.id} url={r.output_url!} captions={t.captionCues} edits={t.edits} animations={t.animations} onBack={() => setEditing("")} />;
+    renderId={r.id} url={r.output_url!} uploadId={uploadId || undefined} captions={t.captionCues} edits={t.edits} animations={t.animations} onBack={() => setEditing("")} />;
   if (editing === "post" && ready && t && r) return <Publish videoId={video.id} title={video.title || "Untitled video"} versionName={vName}
     renderId={r.id} url={r.output_url!} posted={video.stage === "posted"} cues={t.captionCues || []}
     suggestedCaption={(video.variants || []).find(x => x && typeof x.caption === "string" && x.caption.trim())?.caption}

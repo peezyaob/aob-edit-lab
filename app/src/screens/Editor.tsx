@@ -1,351 +1,354 @@
-import { DirectorRail } from "./DirectorRail";
+import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from "react";
+import {
+  CAP_DEFAULT, createDoc, split, trim, move, remove, duplicate, setFx, history, commit, undo, redo, locate, mapCues, exportList, parseDoc, serialize,
+  totalLen, clipStart, frameTicks, sec, srcAt, ticks, type EditDoc, type History, type Layer, type Ticks,
+} from "../lib/editModel";
+import { addLayer, copyLayer, detectBeats, dropLayer, isAudio, isVisual, patchLayer, placeAt, placeLayer, planLayers, setBeats, splitLayer, toggleMarker, type Result } from "../lib/layers";
 import { directorMarks } from "../lib/directorMarks";
 import type { Timed } from "../lib/recipeView";
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as RPointerEvent } from "react";
-import {
-  TB, createDoc, split, trim, move, remove, history, commit, undo, redo, locate, mapCues, exportList, parseDoc, serialize,
-  totalLen, clipLen, clipStart, frameTicks, sec, ticks, type EditDoc, type History, type Ticks,
-  CAP_DEFAULT,
-} from "../lib/editModel";
-import { frameAt, dipLevel, gainAt, pickMime, renderDraft } from "../lib/renderDraft";
-import { ControlSheet, RevisionPanel } from "./Controls";
+import { pickMime } from "../lib/renderDraft";
+import { Player, saveVideo, type Saved } from "../lib/player";
+import type { Box } from "../lib/compose";
+import { loadSourceUrl } from "../lib/labDocs";
+import { DirectorRail } from "./DirectorRail";
+import { ControlSheet, RevisionPanel, type Tab } from "./Controls";
+import { AudioSheet, CanvasSheet, CueSheet, EffectSheet, GraphicSheet, LayerSheet, Sheet, TextSheet } from "./LayerSheets";
+import { TimelineView, ZOOM, loadPeaks, useFilm } from "./Timeline";
+import { Icon } from "./icons";
+import "./editor.css";
 
-// Batch 2 timeline editor. Everything here is local to this phone: the draft lives in this
-// browser's storage, and nothing is uploaded, saved to lab_docs, queued, approved or posted.
-// The finished render is never changed: an edit is a new draft on top of it.
+// The editing workspace. Everything here is local to this phone: the draft lives in this browser's
+// storage, added files stay in its file store, and nothing is uploaded, saved to lab_docs, queued,
+// approved or posted. The finished render and the original upload are never changed.
 
 type Props = {
-  videoId: string; versionIndex: number; versionName: string; renderId: string; url: string;
-  edits?: Timed[]; animations?: Timed[];
-  captions?: { start: number; end: number; text: string }[];
+  videoId: string; versionIndex: number; versionName: string; renderId: string; url: string; uploadId?: string;
+  edits?: Timed[]; animations?: Timed[]; captions?: { start: number; end: number; text: string }[];
   onBack: () => void;
 };
-
+type Space = Props & { kind: "render" | "source"; toSource?: () => Promise<void>; toRender?: () => void };
 const KEY = (p: Pick<Props, "videoId" | "versionIndex" | "renderId">) => `studio.edit.v1.${p.videoId}.${p.versionIndex}.${p.renderId}`;
-
-
+const MODE = "studio.editor.mode";
 function store(key: string, value?: string) {
   try { if (value === undefined) return localStorage.getItem(key); localStorage.setItem(key, value); } catch { /* private mode */ }
   return null;
 }
-const clock = (t: Ticks) => { const s = Math.max(0, sec(t)); return `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, "0")}`; };
+const clock = (t: Ticks) => { const s = Math.max(0, sec(t)); return `${Math.floor(s / 60)}:${(s % 60).toFixed(2).padStart(5, "0")}`; };
 
+/** Two drafts can exist per version: one on the finished render, one on the original footage. */
 export function Editor(p: Props) {
-  const [canRecord] = useState(() => typeof AudioContext !== "undefined" &&
-    typeof HTMLCanvasElement.prototype.captureStream === "function" &&
-    typeof MediaRecorder !== "undefined" && typeof MediaRecorder.isTypeSupported === "function" && !!pickMime());
-  const [scale, setScale] = useState(64);
-  const [h, setH] = useState<History | null>(null);
-  const [problem, setProblem] = useState("");
-  const [say, setSay] = useState("");
-  const [head, setHead] = useState<Ticks>(0);
-  const [playing, setPlaying] = useState(false);
-  const [sel, setSel] = useState<string>("");
-  const [guides, setGuides] = useState(false);
-  const [peaks, setPeaks] = useState<number[] | null>(null);
-  const vid = useRef<HTMLVideoElement>(null);
-  const strip = useRef<HTMLDivElement>(null);
-  const [trial, setTrial] = useState<EditDoc | null>(null); // a one-tap revision being previewed
-  const [compare, setCompare] = useState(false);            // hold to see the original
-  const [panel, setPanel] = useState<"" | "ctl" | "rev" | "export">("");
-  const [rendering, setRendering] = useState<{ p: number; stop: { stop: boolean } } | null>(null);
-  // Bottom sheets: return focus to the button that opened them.
-  const opener = useRef<HTMLElement | null>(null);
-  function openPanel(next: "" | "ctl" | "rev" | "export") {
-    if (next) opener.current = document.activeElement as HTMLElement | null;
-    setPanel(next);
-    if (!next) requestAnimationFrame(() => opener.current?.focus());
-  }
-  const real = h?.present;
-  const doc = trial ?? real;
-  const marks = useMemo(() => directorMarks(doc?.clips || [], p.edits, p.animations), [doc, p.edits, p.animations]);
+  const [source, setSource] = useState("");
+  if (source) return <Workspace key="source" {...p} kind="source" url={source} renderId={"source-" + p.uploadId} toRender={() => setSource("")} />;
+  return <Workspace key="render" {...p} kind="render" toSource={p.uploadId ? async () => setSource(await loadSourceUrl(p.uploadId!)) : undefined} />;
+}
 
-  // Open: an existing local draft for this exact render, or a new one once the video's length is known.
+type Panel = "" | "export" | "ctl" | "rev" | "text" | "audio" | "graphics" | "effects" | "captions" | "cue" | "layer" | "motion" | "canvas" | "ai";
+const TOOLS: { id: string; label: string; icon: string; pro?: boolean }[] = [
+  { id: "edit", label: "Edit", icon: "edit" }, { id: "audio", label: "Audio", icon: "audio" }, { id: "text", label: "Text", icon: "text" }, { id: "captions", label: "Captions", icon: "captions" },
+  { id: "graphics", label: "Graphics", icon: "graphics" }, { id: "animation", label: "Animation", icon: "motion", pro: true }, { id: "effects", label: "Effects", icon: "effects" }, { id: "transitions", label: "Transitions", icon: "transitions", pro: true },
+  { id: "color", label: "Color", icon: "color", pro: true }, { id: "speed", label: "Speed", icon: "speed", pro: true }, { id: "ai", label: "AI Tools", icon: "ai" }, { id: "canvas", label: "Canvas", icon: "canvas", pro: true },
+];
+
+function Workspace(p: Space) {
+  const [canRecord] = useState(() => typeof AudioContext !== "undefined" && typeof HTMLCanvasElement.prototype.captureStream === "function" && !!pickMime());
+  const [h, setH] = useState<History | null>(null), [problem, setProblem] = useState(""), [say, setSay] = useState("");
+  const [head, setHead] = useState<Ticks>(0), [state, setState] = useState<"playing" | "paused" | "waiting">("paused");
+  const [sel, setSel] = useState(""), [cue, setCue] = useState(""), [panel, setPanelRaw] = useState<Panel>(""), [tab, setTab] = useState<Tab>("Frame");
+  const [scale, setScale] = useState(64), [guides, setGuides] = useState(false), [full, setFull] = useState(false), [compare, setCompare] = useState(false);
+  const [pro, setPro] = useState(() => store(MODE) !== "simple"), [quality, setQuality] = useState(540);
+  const [peaks, setPeaks] = useState<{ peaks: number[]; why?: string } | null>(null), [length, setLength] = useState(0);
+  const [trial, setTrial] = useState<EditDoc | null>(null), [unsaved, setUnsaved] = useState(false);
+  const [saving, setSaving] = useState<{ p: number; stop: { stop: boolean } } | null>(null), [saved, setSaved] = useState<(Saved & { url: string; name: string }) | null>(null);
+  const [colorOk, setColorOk] = useState(true), [missing, setMissing] = useState<string[]>([]), [sounds, setSounds] = useState(0);
+  const canvas = useRef<HTMLCanvasElement>(null), player = useRef<Player | null>(null), boxes = useRef<Box[]>([]), frame = useRef<HTMLDivElement>(null);
+  const [box, setBox] = useState<Box | null>(null), [lines, setLines] = useState<"" | "x" | "y" | "xy">("");
+  const opener = useRef<HTMLElement | null>(null), selNow = useRef(sel); selNow.current = sel;
+  const setPanel = (n: Panel) => { if (n && !panel) opener.current = document.activeElement as HTMLElement | null; setPanelRaw(n); if (!n) requestAnimationFrame(() => opener.current?.focus()); };
+  const real = h?.present, doc = trial ?? real, playing = state !== "paused", burned = p.kind === "render";
+  const total = doc ? totalLen(doc) : 0;
+  const film = useFilm(p.url, length);
+
+  // The page behind doesn't scroll while the workspace is open.
+  useEffect(() => { const b = document.body.style, was = b.overflow; b.overflow = "hidden"; return () => { b.overflow = was; }; }, []);
+
+  // Open the saved draft for this exact version, or start one once the length is known.
+  const first = useRef<EditDoc | null>(null);
   useEffect(() => {
-    const saved = store(KEY(p));
-    if (saved) {
+    first.current = null;
+    const json = store(KEY(p)); let doc0: EditDoc | null = null;
+    if (json) try {
+      const r = parseDoc(JSON.parse(json));
+      if (r.doc && r.doc.base.url.split("?")[0] === p.url.split("?")[0]) doc0 = { ...r.doc, base: { ...r.doc.base, url: p.url } };
+      else if (r.error) setProblem("Your saved draft couldn't be opened: " + r.error + " A new draft starts from the " + (burned ? "finished version." : "original footage."));
+    } catch { setProblem("Your saved draft was damaged. A new draft was started."); }
+    first.current = doc0;
+    const pl = new Player(canvas.current!, 540); player.current = pl;
+    pl.onTick = (t, b) => { boxes.current = b; setHead(t); setBox(b.find(x => x.id === selNow.current) || null); if (!pl.colorOk) setColorOk(false); };
+    pl.onState = setState;
+    pl.onFail = () => setProblem(navigator.onLine ? "This video's file is missing or can't be played on this phone. Go back and check it." : "You're offline, so the video can't load. Your draft is safe on this phone.");
+    pl.onReady = seconds => {
+      if (!Number.isFinite(seconds) || seconds <= 0) { setProblem("This video's length can't be read, so it can't be edited here."); return; }
+      setLength(seconds);
       try {
-        const r = parseDoc(JSON.parse(saved));
-        if (r.doc && r.doc.base.url.split("?")[0] === p.url.split("?")[0]) {
-          setH(history({ ...r.doc, base: { ...r.doc.base, url: p.url } }));
-          setHead(Number(r.doc.extra.playhead) || 0);
-          return;
-        }
-        if (r.error) setProblem("Your saved draft couldn't be opened: " + r.error + " A new draft starts from the finished version.");
-      } catch { setProblem("Your saved draft was damaged. A new draft starts from the finished version."); }
-    }
-  }, [p.videoId, p.versionIndex, p.renderId]); // eslint-disable-line react-hooks/exhaustive-deps
+        const d = first.current || { ...createDoc({ videoId: p.videoId, versionIndex: p.versionIndex, renderId: p.renderId,
+          base: { kind: p.kind, url: p.url, duration: ticks(seconds), fps: 30, label: p.versionName }, captions: p.captions }), ...(p.kind === "source" && p.captions?.length ? { capStyle: CAP_DEFAULT } : {}) };
+        first.current = d; pl.t = Math.min(Number(d.extra.playhead) || 0, totalLen(d)); setH(x => x || history(d)); pl.setDoc(d); pl.seek(pl.t);
+      } catch (e) { setProblem(e instanceof Error ? e.message : "This video can't be edited here."); }
+    };
+    pl.load(p.url);
+    return () => { pl.close(); if (player.current === pl) player.current = null; };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { const pl = player.current; if (!pl || !doc) return; pl.setDoc(doc); void pl.gather().then(() => { setMissing(pl.missing); setSounds(n => n + 1); }); }, [doc]);
+  useEffect(() => { player.current?.setQuality(quality); }, [quality]);
+  useEffect(() => { if (player.current) { player.current.original = compare; player.current.draw(); } }, [compare]);
+  useEffect(() => { setBox(boxes.current.find(x => x.id === sel) || null); }, [sel, doc]);
+  useEffect(() => { let live = true; void loadPeaks(p.url).then(r => { if (live) setPeaks(r); }); return () => { live = false; }; }, [p.url]);
+  useEffect(() => { if (!say) return; const t = setTimeout(() => setSay(""), 6000); return () => clearTimeout(t); }, [say]);
 
-  function onMeta() {
-    const v = vid.current;
-    if (!v || h) return;
-    if (!isFinite(v.duration) || v.duration <= 0) { setProblem("This video's length can't be read, so it can't be edited here."); return; }
-    try {
-      setH(history(createDoc({ videoId: p.videoId, versionIndex: p.versionIndex, renderId: p.renderId,
-        base: { kind: "render", url: p.url, duration: ticks(v.duration), fps: 30, label: p.versionName }, captions: p.captions })));
-    } catch (e) { setProblem(e instanceof Error ? e.message : "This video can't be edited here."); }
-  }
-
-  // Keep the draft and the playhead on this phone so Back and reopen land in the same place.
-  const [full, setFull] = useState(false);
+  // Keep the draft and the playhead on this phone. While playing, only the draft matters.
+  const headKeep = playing ? -1 : head;
   useEffect(() => {
     if (!real) return;
-    try { localStorage.setItem(KEY(p), serialize({ ...real, extra: { ...real.extra, playhead: head } })); setFull(false); }
-    catch { setFull(true); } // storage full or private mode: keep editing, but say the draft isn't saved
-  }, [real, head]); // eslint-disable-line react-hooks/exhaustive-deps
+    const t = setTimeout(() => { try { localStorage.setItem(KEY(p), serialize({ ...real, extra: { ...real.extra, playhead: headKeep < 0 ? player.current?.t || 0 : headKeep } })); setUnsaved(false); } catch { setUnsaved(true); } }, 150);
+    return () => clearTimeout(t);
+  }, [real, headKeep]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Leaving within that 150 ms still keeps the last change.
+  const last = useRef(real); last.current = real;
+  useEffect(() => { const keep = () => { if (last.current) store(KEY(p), serialize({ ...last.current, extra: { ...last.current.extra, playhead: player.current?.t || 0 } })); }; addEventListener("pagehide", keep); return () => { removeEventListener("pagehide", keep); keep(); }; }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Waveform from the real audio of the render (read only).
-  useEffect(() => {
-    let live = true;
-    (async () => {
-      try {
-        const buf = await (await fetch(p.url)).arrayBuffer();
-        const ctx = new OfflineAudioContext(1, 1, 44100);
-        const audio = await ctx.decodeAudioData(buf);
-        const ch = audio.getChannelData(0), per = Math.max(1, Math.floor(audio.sampleRate / 20));
-        const out: number[] = [];
-        for (let i = 0; i < ch.length; i += per) { let m = 0; for (let j = i; j < Math.min(i + per, ch.length); j++) m = Math.max(m, Math.abs(ch[j])); out.push(m); }
-        if (live) setPeaks(out);
-      } catch { if (live) setPeaks([]); }
-    })();
-    return () => { live = false; };
-  }, [p.url]);
+  const seek = useCallback((t: Ticks) => { player.current?.seek(t); }, []);
+  const scrub = useCallback((t: Ticks) => { const pl = player.current; if (!pl) return; if (pl.playing) pl.pause(); pl.seek(t); }, []);
+  function toggle() { const pl = player.current; if (!pl || !doc) return; if (pl.playing) pl.pause(); else pl.play().catch(e => setSay(e instanceof Error ? e.message : "Tap play again.")); }
+  const step = (n: number) => scrub((player.current?.t || 0) + n * frameTicks(doc?.base.fps || 30));
 
-  // Show the sequence frame at the playhead.
-  function show(t: Ticks) {
-    if (!doc || !vid.current) return;
-    const l = locate(doc, Math.min(t, totalLen(doc)));
-    if (l) vid.current.currentTime = sec(l.clip.in + l.offset);
-  }
-  function seek(t: Ticks) { const c = Math.max(0, Math.min(t, doc ? totalLen(doc) : 0)); setHead(c); show(c); }
-
-  // Playback through cuts: when a clip's out point is reached, jump to the next clip's in point.
-  useEffect(() => {
-    if (!playing || !doc) return;
-    let raf = 0;
-    const tick = () => {
-      const v = vid.current; if (!v) return;
-      const src = ticks(v.currentTime);
-      const l = locate(doc, head);
-      if (l) {
-        if (src >= l.clip.out || src < l.clip.in - frameTicks(30)) {
-          const nextStart = l.seqStart + clipLen(l.clip);
-          if (nextStart >= totalLen(doc)) { v.pause(); setPlaying(false); setHead(totalLen(doc)); return; }
-          const n = locate(doc, nextStart)!; v.currentTime = sec(n.clip.in); setHead(nextStart);
-        } else setHead(l.seqStart + (src - l.clip.in));
-      }
-      raf = requestAnimationFrame(tick);
-    };
-    raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
-  }, [playing, doc]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  function play() {
-    const v = vid.current; if (!v || !doc) return;
-    if (playing) { v.pause(); setPlaying(false); return; }
-    if (head >= totalLen(doc) - frameTicks(30)) seek(0); else show(head);
-    void v.play().then(() => setPlaying(true)).catch(() => setSay("Tap play again to start the video."));
-  }
-  function step(n: number) { if (playing) play(); seek(head + n * frameTicks(doc?.base.fps || 30)); }
-
-  function apply(r: Parameters<typeof commit>[1], done?: string) {
-    if (!h) return;
-    const out = commit(h, r);
+  function apply(r: Result, done?: string) {
+    if (!h) return; const out = commit(h, r);
     if (out.error) { setSay(out.error); return; }
-    setH(out.h); setSay(done || "");
+    setH(out.h); if (done !== undefined) setSay(done);
   }
-  const selected = doc?.clips.find(c => c.id === sel);
-  // Sliders: show the change live, then record one undo step when the finger lifts.
+  // Sliders and drags show live, then count as one undo step when the finger lifts.
   const liveBase = useRef<EditDoc | null>(null);
   const edit = {
     begin: () => { if (h && !liveBase.current) liveBase.current = h.present; },
-    live: (r: Parameters<typeof commit>[1]) => { if (!h) return; if ("error" in r) { setSay(r.error); return; } setH({ ...h, present: r.doc }); },
-    end: () => {
-      const b = liveBase.current; liveBase.current = null;
-      if (b && h && h.present !== b) setH({ past: [...h.past, b].slice(-100), present: h.present, future: [] });
-    },
-    apply: (r: Parameters<typeof commit>[1], done?: string) => apply(r, done),
+    live: (r: Result) => { if ("error" in r) { setSay(r.error); return; } setH(x => x ? { ...x, present: r.doc } : x); },
+    end: () => { const b = liveBase.current; liveBase.current = null; if (b) setH(x => x && x.present !== b ? { past: [...x.past, b].slice(-100), present: x.present, future: [] } : x); },
+    apply,
   };
-  // What the viewer shows at the playhead: the same frame math the export uses.
-  const at = doc ? locate(doc, Math.min(head, totalLen(doc))) : null;
-  const look: CSSProperties = {};
-  let dim = 1, vol = 1;
-  if (at && !compare) {
-    const f = frameAt(at.clip, at.clip.in + at.offset);
-    dim = dipLevel(doc!, at.index, at.offset); vol = Math.min(1, gainAt(at.clip, at.offset));
-    look.objectFit = f.fill ? "cover" : "contain";
-    look.objectPosition = `${f.fx * 100}% ${f.fy * 100}%`;
-    look.transform = `translate(${f.x * 100}%, ${f.y * 100}%) scale(${f.s})`;
-    look.opacity = f.o;
-    look.filter = f.filter === "none" ? undefined : f.filter;
+  const clip = real?.clips.find(c => c.id === sel), layer = real?.layers?.find(l => l.id === sel);
+  const at = real ? locate(real, Math.min(head, totalLen(real))) : null;
+  function add(l: Omit<Layer, "id" | "start" | "end">, seconds: number, from?: Ticks) {
+    if (!real) return;
+    const all = totalLen(real), start = Math.max(0, Math.min(from ?? head, all - ticks(0.2))), end = Math.min(l.kind === "music" || l.kind === "voice" || l.kind === "sfx" || l.kind === "broll" ? Math.max(all, start + 1) : all, start + ticks(seconds));
+    const r = addLayer(real, { ...l, start, end });
+    apply(r, ""); if ("doc" in r && r.id) { setSel(r.id); setPanel(l.kind === "text" ? "layer" : ""); if (!isAudio({ kind: l.kind })) scrub(Math.min(Math.round((start + end) / 2), start + ticks(0.4))); }
   }
-  useEffect(() => { if (vid.current) vid.current.volume = compare ? 1 : vol; }, [vol, compare]);
-  const capNow = !compare && doc && doc.capStyle ? mapCues(doc).find(q => head >= q.start && head < q.end) : undefined;
-
-  async function renderVideo() {
-    if (!real || rendering) return;
-    const stop = { stop: false };
-    setRendering({ p: 0, stop }); setSay("");
-    try {
-      const out = await renderDraft(real, x => setRendering(r => r ? { ...r, p: x } : r), stop);
-      if (!out.blob.size) throw new Error("The recording was empty. Try again with the screen open.");
-      download(`${slug(p.versionName)}-edit.${out.mime.includes("mp4") ? "mp4" : "webm"}`, out.blob, out.blob.type);
-      setSay(`Video download requested (${(out.blob.size / 1e6).toFixed(1)} MB). Check Downloads and review the timing before posting.`);
-    } catch (e) { setSay(e instanceof Error ? e.message : "The export didn't finish."); }
-    setRendering(null);
+  const pickClip = (need: Tab) => { if (!clip && at) setSel(at.clip.id); setTab(need); setPanel("ctl"); };
+  function tool(id: string) {
+    if (trial) return;
+    if (id === "edit") { if (at) setSel(at.clip.id); setPanel(""); }
+    else if (id === "animation") { if (layer && isVisual(layer)) setPanel("motion"); else pickClip("Motion"); }
+    else if (id === "transitions") {
+      // Pick the clip after the cut nearest the playhead.
+      if (real && real.clips.length > 1) { const starts = real.clips.slice(1).map(c => ({ id: c.id, d: Math.abs(clipStart(real, c.id)! - head) })).sort((a, b) => a.d - b.d); if (!clip || clip.id === real.clips[0].id) setSel(starts[0].id); }
+      setTab("Transitions"); setPanel("ctl");
+    } else if (id === "color") pickClip("Color"); else if (id === "speed") pickClip("Speed");
+    else setPanel(panel === id ? "" : id as Panel);
   }
 
-  // Drag a clip edge to trim it (pointer events work for touch and mouse).
-  const drag = useRef<{ id: string; edge: "in" | "out"; x: number; at: Ticks; base: EditDoc } | null>(null);
-  function edgeDown(e: RPointerEvent, id: string, edge: "in" | "out") {
-    if (!doc) return;
-    e.stopPropagation(); (e.target as HTMLElement).setPointerCapture(e.pointerId);
-    const c = doc.clips.find(x => x.id === id)!;
-    drag.current = { id, edge, x: e.clientX, at: edge === "in" ? c.in : c.out, base: doc };
-    setSel(id);
+  // --- touch the picture: drag to place, two fingers to size -----------------------------------
+  const touch = useRef<{ id: string; base: EditDoc; at: Map<number, [number, number]>; from: [number, number]; gap: number; place: { x: number; y: number; s: number }; moved: boolean } | null>(null);
+  const spot = (e: RPointerEvent): [number, number] => { const r = frame.current!.getBoundingClientRect(); return [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height]; };
+  function down(e: RPointerEvent) {
+    if (!real || trial || compare) return;
+    const g = touch.current, pt = spot(e);
+    if (g) { g.at.set(e.pointerId, pt); (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); regrip(); return; }
+    const hit = boxes.current.slice().reverse().find(b => pt[0] >= b.x && pt[0] <= b.x + b.w && pt[1] >= b.y && pt[1] <= b.y + b.h), keep = boxes.current.find(b => b.id === sel);
+    const target = hit && hit.id !== sel && !(keep && pt[0] >= keep.x && pt[0] <= keep.x + keep.w && pt[1] >= keep.y && pt[1] <= keep.y + keep.h) ? hit : keep || hit;
+    if (!target) { toggleLater.current = true; return; }
+    if (playing) player.current?.pause();
+    const l = real.layers!.find(x => x.id === target.id)!, pl = placeAt(l, player.current!.t);
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); setSel(target.id); edit.begin();
+    touch.current = { id: target.id, base: real, at: new Map([[e.pointerId, pt]]), from: pt, gap: 0, place: pl, moved: false };
   }
-  function edgeMove(e: RPointerEvent) {
-    const d = drag.current; if (!d || !h) return;
-    const r = trim(d.base, d.id, d.edge, d.at + ((e.clientX - d.x) / scale) * TB);
-    if (!("error" in r)) setH({ ...h, present: r.doc });
+  const toggleLater = useRef(false);
+  function regrip() { const g = touch.current!; const v = [...g.at.values()], l = last.current!.layers!.find(x => x.id === g.id); if (!l) return; g.place = placeAt(l, player.current!.t); g.base = last.current!; g.from = v.length > 1 ? [(v[0][0] + v[1][0]) / 2, (v[0][1] + v[1][1]) / 2] : v[0]; g.gap = v.length > 1 ? gapOf(v) : 0; }
+  const gapOf = (v: [number, number][]) => { const r = frame.current!.getBoundingClientRect(); return Math.hypot((v[0][0] - v[1][0]) * r.width, (v[0][1] - v[1][1]) * r.height); };
+  function pull(e: RPointerEvent) {
+    const g = touch.current; if (!g || !g.at.has(e.pointerId)) return;
+    g.at.set(e.pointerId, spot(e)); const v = [...g.at.values()], c: [number, number] = v.length > 1 ? [(v[0][0] + v[1][0]) / 2, (v[0][1] + v[1][1]) / 2] : v[0];
+    let x = g.place.x + c[0] - g.from[0], y = g.place.y + c[1] - g.from[1]; if (!g.moved && Math.hypot(c[0] - g.from[0], c[1] - g.from[1]) < 0.008 && v.length < 2) return;
+    g.moved = true; const sx = Math.abs(x - 0.5) < 0.018, sy = Math.abs(y - 0.5) < 0.012; if (sx) x = 0.5; if (sy) y = 0.5;
+    const now = `${sx ? "x" : ""}${sy ? "y" : ""}` as typeof lines; if (now !== lines) { if (now.length > lines.length) navigator.vibrate?.(8); setLines(now); }
+    const s = g.gap && v.length > 1 ? Math.max(0.1, Math.min(6, (g.place.s * gapOf(v)) / g.gap)) : g.place.s;
+    edit.live(placeLayer(g.base, g.id, player.current!.t, { x: Math.max(-0.4, Math.min(1.4, x)), y: Math.max(-0.4, Math.min(1.4, y)), s }));
   }
-  function edgeUp() {
-    const d = drag.current; drag.current = null;
-    if (!d || !h || h.present === d.base) return;
-    setH({ past: [...h.past, d.base].slice(-100), present: h.present, future: [] });
+  function up(e: RPointerEvent) {
+    if (toggleLater.current) { toggleLater.current = false; if (sel) setSel(""); else toggle(); return; }
+    const g = touch.current; if (!g) return; g.at.delete(e.pointerId);
+    if (g.at.size) { regrip(); return; } touch.current = null; setLines(""); edit.end();
   }
 
+  // --- saving a finished file --------------------------------------------------------------------
+  async function save() {
+    if (!real || saving) return;
+    player.current?.pause(); const stop = { stop: false }; setSaving({ p: 0, stop }); setSay(""); if (saved) URL.revokeObjectURL(saved.url); setSaved(null);
+    try { const out = await saveVideo(real, x => setSaving(s => s ? { ...s, p: x } : s), stop); setSaved({ ...out, url: URL.createObjectURL(out.blob), name: `${slug(p.versionName)}-edit.${out.mime.includes("mp4") ? "mp4" : "webm"}` }); }
+    catch (e) { setSay(e instanceof Error ? e.message : "The video didn't finish saving."); }
+    setSaving(null);
+  }
+  async function keepSaved() {
+    if (!saved) return; const file = new File([saved.blob], saved.name, { type: saved.blob.type });
+    if (navigator.canShare?.({ files: [file] })) { try { await navigator.share({ files: [file] }); return; } catch (e) { if ((e as Error).name === "AbortError") return; } }
+    download(saved.name, saved.blob, saved.blob.type);
+  }
   function exportDraft() {
-    if (!doc) return;
-    const list = exportList(doc);
-    const srt = list.captions.map((c, i) => `${i + 1}\n${srtTime(c.start)} --> ${srtTime(c.end)}\n${c.text}\n`).join("\n");
+    if (!real) return; const list = exportList(real), srt = list.captions.map((c, i) => `${i + 1}\n${srtTime(c.start)} --> ${srtTime(c.end)}\n${c.text}\n`).join("\n");
     download(`${slug(p.versionName)}-edit.json`, JSON.stringify(list, null, 1), "application/json");
     if (srt) download(`${slug(p.versionName)}-captions.srt`, srt, "text/plain");
-    setSay(srt ? "Edit list and caption downloads requested. Check Downloads for both files." : "Edit list download requested. Check Downloads for the JSON file.");
+    setSay(srt ? "Edit list and caption downloads requested." : "Edit list download requested.");
+  }
+  function findBeats() {
+    if (!real) return; const m = (layer?.kind === "music" ? layer : real.layers?.find(l => l.kind === "music")), buf = m && player.current?.sound(m.media!);
+    if (!m || !buf) { setSay("Add music first, then find the beats."); return; }
+    const beats = detectBeats(buf.getChannelData(0), buf.sampleRate).map(s => ticks(s) - (m.mediaIn || 0) + m.start).filter(t => t >= m.start && t < m.end);
+    if (!beats.length) { setSay("No clear beat in that song."); return; }
+    apply(setBeats(real, beats), `${beats.length} beats marked. Clips and layers snap to them.`); setPanel("");
+  }
+  const [opening, setOpening] = useState(false);
+  async function openSource() { setOpening(true); try { await p.toSource!(); } catch { setSay("The original upload couldn't be opened. Check your connection, or it may have been removed."); setOpening(false); } }
+  function usePlan() {
+    if (!real) return; const plan = planLayers(real, p.edits, p.animations); let d = real;
+    for (const l of plan.layers) { const r = addLayer(d, l); if ("doc" in r) d = r.doc; }
+    if (d === real) { setSay("This version's plan has no effects to add."); return; }
+    apply({ doc: d }, `${plan.layers.length} effects added as layers.${plan.skipped.length ? ` Not available here: ${plan.skipped.join(", ")}.` : ""}`); setPanel("");
   }
 
-  const total = doc ? totalLen(doc) : 0;
   const cues = useMemo(() => (doc ? mapCues(doc) : []), [doc]);
-  // Keep the playhead centred: the strip scrolls under a fixed line.
-  useEffect(() => { if (strip.current) strip.current.scrollLeft = sec(head) * scale; }, [head, scale]);
-  function stripTap(e: React.MouseEvent<HTMLDivElement>) {
-    const el = strip.current; if (!el) return;
-    const x = e.clientX - el.getBoundingClientRect().left + el.scrollLeft - el.clientWidth / 2;
-    seek(ticks(x / scale));
-  }
+  const marks = useMemo(() => directorMarks(doc?.clips || [], p.edits, p.animations), [doc?.clips, p.edits, p.animations]); // eslint-disable-line react-hooks/exhaustive-deps
+  const soundOf = useCallback((id: string) => player.current?.sound(id), []);
+  const onSel = useCallback((id: string) => { setSel(id); setPanelRaw(x => x === "layer" || x === "motion" || x === "cue" ? "" : x); }, []);
+  const onCue = useCallback((id: string) => { setCue(id); setPanelRaw("cue"); }, []);
+  // Drags call the freshest edit functions without redrawing the timeline on every frame.
+  const live = useRef(edit); live.current = edit;
+  const steady = useMemo(() => ({ begin: () => live.current.begin(), live: (r: Result) => live.current.live(r), end: () => live.current.end(), apply: (r: Result, s?: string) => live.current.apply(r, s) }), []);
+  const size = player.current?.size[0] ? player.current.size : [1080, 1920], ratio = size[0] / size[1];
+  const nowSrc = at ? srcAt(at.clip, at.offset) : 0;
 
-  return (
-    <section className={panel === "ctl" || panel === "rev" ? "editor sheet-open" : "editor"} aria-label="Timeline editor">
-      <div className="ed-bar">
-        <button className="link" onClick={() => { vid.current?.pause(); p.onBack(); }}>‹ Back</button>
-        <strong className="ed-title">{p.versionName}</strong>
-        <button className="ed-icon" aria-label="Undo" disabled={!h?.past.length || !!trial} onClick={() => h && setH(undo(h))}>↶</button>
-        <button className="ed-icon" aria-label="Redo" disabled={!h?.future.length || !!trial} onClick={() => h && setH(redo(h))}>↷</button>
-        <button className="btn ed-export" disabled={!real || !!trial} onClick={() => openPanel(panel === "export" ? "" : "export")}>Export</button>
-      </div>
-      <p className="meta ed-note">Local draft · Original render preserved</p>
+  const T = ({ icon, label, on, act, off }: { icon: string; label: string; on?: boolean; act: () => void; off?: boolean }) =>
+    <button className={"tool" + (on ? " on" : "")} aria-pressed={on} disabled={off} onClick={act}><Icon n={icon} /><span>{label}</span></button>;
+
+  return <section className="ws" aria-label="Editing workspace" data-full={full || undefined} data-panel={panel || undefined}>
+    <header className="ws-bar">
+      <button className="ed-icon" aria-label="Back" onClick={p.kind === "source" && p.toRender ? p.toRender : p.onBack}><Icon n="back" /></button>
+      <div className="ws-title"><strong>{p.versionName}</strong><small>{p.kind === "source" ? "Original footage" : "Finished version"} · {unsaved ? "not saved" : "draft on this phone"}</small></div>
+      <button className="ed-icon" aria-label="Undo" disabled={!h?.past.length || !!trial} onClick={() => h && setH(undo(h))}><Icon n="undo" /></button>
+      <button className="ed-icon" aria-label="Redo" disabled={!h?.future.length || !!trial} onClick={() => h && setH(redo(h))}><Icon n="redo" /></button>
+      <button className="btn ws-export" disabled={!real || !!trial} onClick={() => setPanel(panel === "export" ? "" : "export")}>Export</button>
+    </header>
+    {problem || unsaved || missing.length ? <div className="ws-alerts">
       {problem ? <p className="warn" role="alert">{problem}</p> : null}
-      {full ? <p className="warn" role="alert">This phone's storage is full, so this draft isn't being saved. Export it before you leave this screen.</p> : null}
+      {unsaved ? <p className="warn" role="alert">This phone's storage is full, so this draft isn't being saved. Export before you leave.</p> : null}
+      {missing.length ? <p className="warn" role="alert">Missing from this phone: {missing.join(", ")}. Remove that layer or add the file again before you export.</p> : null}
+    </div> : null}
 
-      {panel === "export" && real ? <div className="sheet" role="dialog" aria-label="Export">
-        {canRecord ? <button className="btn wide" disabled={!!rendering} onClick={() => void renderVideo()}>{rendering ? `Rendering ${Math.round(rendering.p * 100)}%…` : "Save the edited video to this phone"}</button> : <p className="warn">This browser can’t record video. You can still download the edit list and any captions here.</p>}
-        {rendering ? <button className="btn ghost wide" onClick={() => { rendering.stop.stop = true; }}>Stop</button> : null}
-        <button className="btn ghost wide" onClick={exportDraft}>{cues.length ? "Save the edit list and captions" : "Save the edit list"}</button>
-        {canRecord ? <p className="meta">The video plays through once while it records (about {Math.ceil(sec(totalLen(real)))} s). Keep this screen open. Nothing is uploaded, queued or posted.</p> : null}
-        {say ? <p className="say" role="status">{say}</p> : null}
-      </div> : null}
-      <div className="ed-viewer">
-        <video ref={vid} src={p.url} playsInline preload="auto" muted={false} onLoadedMetadata={onMeta}
-          onPause={() => setPlaying(false)} style={look}
-          onError={() => setProblem(navigator.onLine ? "This version's file is missing or can't be played on this phone. Go back and check the render." : "You're offline, so the video can't load. Your draft is safe on this phone.")} />
-        {dim < 1 ? <div className="ed-dip" style={{ opacity: 1 - dim }} aria-hidden /> : null}
-        {capNow && doc?.capStyle ? <div className={doc.capStyle.bg ? "ed-cap bg" : "ed-cap"} style={{ top: `${doc.capStyle.anchor * 100}%`,
-          fontSize: `${doc.capStyle.size * 5.8}cqw`, borderLeftColor: doc.capStyle.emphasis }}>{capNow.text}</div> : null}
-        {compare ? <span className="ed-badge">Original</span> : trial ? <span className="ed-badge">Preview</span> : null}
-        {guides ? <div className="ed-guides" aria-hidden /> : null}
+    <div className="ws-stage">
+      <div className="ws-frame" ref={frame} style={{ aspectRatio: String(ratio), ["--r" as string]: ratio }} onPointerDown={down} onPointerMove={pull} onPointerUp={up} onPointerCancel={up}>
+        <canvas ref={canvas} role="img" aria-label="Video preview" />
+        {!doc && !problem ? <div className="ws-wait" role="status"><i aria-hidden="true"><b /><b /><b /><b /><b /></i>Loading the video</div> : null}
+        {box && !playing && !compare ? <div className="ws-box" style={{ left: box.x * 100 + "%", top: box.y * 100 + "%", width: box.w * 100 + "%", height: box.h * 100 + "%" }} /> : null}
+        {lines.includes("x") ? <i className="ws-guide x" /> : null}{lines.includes("y") ? <i className="ws-guide y" /> : null}
+        {guides ? <div className="ws-safe" aria-hidden="true"><span>Buttons and caption cover this</span></div> : null}
+        {compare ? <span className="ed-badge">{burned ? "Before your edits" : "Original footage"}</span> : trial ? <span className="ed-badge">Preview</span> : null}
+        {state === "waiting" ? <span className="ed-badge right">Getting ready</span> : null}
       </div>
-      <div className="ed-transport">
-        <button className="ed-icon" aria-label="Back one frame" onClick={() => step(-1)}>‹|</button>
-        <button className="ed-icon ed-play" aria-label={playing ? "Pause" : "Play"} onClick={play} disabled={!doc}><svg width="18" height="18" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d={playing ? "M4 3h4v14H4zM12 3h4v14h-4z" : "M4 2L18 10 4 18Z"}/></svg></button>
-        <button className="ed-icon" aria-label="Forward one frame" onClick={() => step(1)}>|›</button>
-        <span className="ed-time" aria-live="off">{clock(head)} / {clock(total)}</span>
-        <button className={guides ? "chip on" : "chip"} aria-pressed={guides} onClick={() => setGuides(g => !g)} aria-label="Safe area" title="Safe area"><svg width="20" height="20" viewBox="0 0 20 20" stroke="currentColor" fill="none" aria-hidden="true"><rect x="3" y="1" width="14" height="18" rx="3"/><rect x="6" y="4" width="8" height="11" strokeDasharray="2 1"/></svg></button>
-        <button className={compare ? "chip on" : "chip"} aria-pressed={compare} onPointerDown={() => setCompare(true)} onPointerUp={() => setCompare(false)}
-          onPointerCancel={() => setCompare(false)} onPointerLeave={() => setCompare(false)} onKeyDown={e => { if (e.key === " " || e.key === "Enter") setCompare(c => !c); }} aria-label="Hold to compare with original" title="Hold to compare with original"><svg width="20" height="20" viewBox="0 0 20 20" stroke="currentColor" fill="none" aria-hidden="true"><path d="M10 0v20M7 4H2v12h5M13 4h5v12h-5"/><path fill="currentColor" d="M12 6h4v8h-4z"/></svg></button>
+    </div>
+
+    <div className="ws-transport">
+      <span className="ws-time"><b>{clock(head)}</b> {clock(total)}</span>
+      <div className="ws-play">
+        {pro ? <button className="ed-icon" aria-label="Back one frame" onClick={() => step(-1)}><Icon n="left" /></button> : null}
+        <button className="ed-play" aria-label={playing ? "Pause" : "Play"} onClick={toggle} disabled={!doc}><svg width="20" height="20" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d={playing ? "M4 3h4v14H4zM12 3h4v14h-4z" : "M5 2.5 17.5 10 5 17.5Z"} /></svg></button>
+        {pro ? <button className="ed-icon" aria-label="Forward one frame" onClick={() => step(1)}><Icon n="right" /></button> : null}
       </div>
+      <div className="ws-more">
+        {pro ? <button className="ed-icon" aria-label="Add or remove a marker" disabled={!real} onClick={() => real && apply(toggleMarker(real, head))}><Icon n="marker" size={20} /></button> : null}
+        <button className="ed-icon" aria-label="Hold to see it before your edits" aria-pressed={compare} onPointerDown={() => setCompare(true)} onPointerUp={() => setCompare(false)} onPointerCancel={() => setCompare(false)} onPointerLeave={() => setCompare(false)} onKeyDown={e => { if (e.key === " " || e.key === "Enter") setCompare(c => !c); }} onContextMenu={e => e.preventDefault()}><Icon n="compare" size={20} /></button>
+        <button className="ed-icon" aria-label={full ? "Back to the timeline" : "Full screen"} onClick={() => setFull(!full)}><Icon n={full ? "shrink" : "full"} size={20} /></button>
+      </div>
+    </div>
 
-      {doc ? <>
-        <DirectorRail marks={marks} cues={cues} head={head} jump={at => {
-          vid.current?.pause();
-          const point = locate(doc, at);
-          if (point) setSel(point.clip.id);
-          seek(at);
-        }} />
-        <div className="timeline-scale">
-          <button className="ed-icon" aria-label="Zoom out timeline" disabled={scale <= 32} onClick={() => setScale(scale / 2)}>−</button>
-          <input type="range" aria-label="Seek in edit" min={0} max={total} step={1} value={Math.min(head,total)}
-            aria-valuetext={clock(head)} onPointerDown={() => vid.current?.pause()} onChange={e => seek(e.currentTarget.valueAsNumber)} />
-          <button className="ed-icon" aria-label="Zoom in timeline" disabled={scale >= 256} onClick={() => setScale(scale * 2)}>+</button>
-        </div>
-        <div className="ed-wrap"><div className="ed-strip" ref={strip} onClick={stripTap}>
-          <div className="ed-track" style={{ width: sec(total) * scale, paddingInline: "50%" }}>
-            <div className="ed-ruler">{Array.from({ length: Math.ceil(sec(total)) + 1 }, (_, s) =>
-              <span key={s} style={{ left: s * scale }}>{s % 5 === 0 ? `${s}s` : "·"}</span>)}</div>
-            {!!marks.length && <div className="ed-lane dr-pins" aria-hidden="true">{marks.map((m,i) =>
-              <i key={i} data-lane={m.lane} style={{left:sec(m.at)*scale}} />)}</div>}
-            <div className="ed-lane ed-clips">
-              {doc.clips.map(c => {
-                const start = clipStart(doc, c.id)!;
-                return <div key={c.id} className={c.id === sel ? "ed-clip on" : "ed-clip"} role="button" tabIndex={0}
-                  aria-label={`Clip from ${clock(c.in)} to ${clock(c.out)} of the render`} aria-pressed={c.id === sel}
-                  style={{ left: sec(start) * scale, width: sec(clipLen(c)) * scale }}
-                  onClick={e => { e.stopPropagation(); setSel(c.id); }} onKeyDown={e => { if (e.key === "Enter") setSel(c.id); }}>
-                  <span className="ed-edge in" aria-hidden onPointerDown={e => edgeDown(e, c.id, "in")} onPointerMove={edgeMove} onPointerUp={edgeUp} onPointerCancel={edgeUp} />
-                  <small>{clock(c.in)}–{clock(c.out)}</small>
-                  <span className="ed-edge out" aria-hidden onPointerDown={e => edgeDown(e, c.id, "out")} onPointerMove={edgeMove} onPointerUp={edgeUp} onPointerCancel={edgeUp} />
-                </div>;
-              })}
-            </div>
-            {peaks && peaks.length ? <Wave scale={scale} doc={doc} peaks={peaks} /> : null}
-            {cues.length ? <div className="ed-lane ed-caps" aria-label="Captions">{cues.map((q, i) =>
-              <span key={q.id + i} style={{ left: sec(q.start) * scale, width: sec(q.end - q.start) * scale }} title={q.text}>{q.text}</span>)}</div> : null}
-          </div>
-        </div><div className="ed-head" aria-hidden /></div>
-        {peaks && !peaks.length ? <p className="meta">The sound wave couldn't be read for this file.</p> : null}
-        {cues.length ? <p className="meta">Captions are already in the picture. This lane shows where the plan placed them.</p> : null}
+    <div className="ws-lower">
+      {doc ? <div className="ws-tl">
+        <TimelineView doc={doc} head={head} playing={playing} scale={scale} setScale={setScale} sel={sel} onSel={onSel} edit={steady} locked={!!trial} film={film} peaks={peaks?.peaks || null} marks={burned ? marks : EMPTY} soundOf={soundOf} soundTick={sounds} onScrub={scrub} onCue={onCue} />
+        <div className="ws-zoom"><button aria-label="Zoom out timeline" disabled={scale <= ZOOM[0]} onClick={() => setScale(Math.max(ZOOM[0], scale / 1.6))}>−</button><button aria-label="Zoom in timeline" disabled={scale >= ZOOM[1]} onClick={() => setScale(Math.min(ZOOM[1], scale * 1.6))}>+</button></div>
+      </div> : <div className="ws-tl skeleton" />}
+      {clip && real && !trial ? <nav className="ws-tools" aria-label="Clip tools">
+        <button className="tool back" aria-label="Done with this clip" onClick={() => { setSel(""); setPanel(""); }}><Icon n="back" /></button>
+        <T icon="split" label="Split" act={() => apply(split(real, head), "Split at the playhead.")} />
+        <T icon="in" label="Start here" off={at?.clip.id !== clip.id} act={() => { const s = clipStart(real, clip.id)!; apply(trim(real, clip.id, "in", nowSrc), "Trimmed the start."); seek(s); }} />
+        <T icon="out" label="End here" off={at?.clip.id !== clip.id} act={() => apply(trim(real, clip.id, "out", nowSrc), "Trimmed the end.")} />
+        <T icon="speed" label="Speed" on={panel === "ctl" && tab === "Speed"} act={() => pickClip("Speed")} />
+        <T icon="audio" label="Volume" act={() => pickClip("Audio")} />
+        <T icon="motion" label="Motion" act={() => pickClip("Motion")} />
+        <T icon="color" label="Color" act={() => pickClip("Color")} />
+        <T icon="canvas" label="Frame" act={() => pickClip("Frame")} />
+        <T icon="left" label="Earlier" off={real.clips[0].id === clip.id} act={() => apply(move(real, clip.id, real.clips.indexOf(clip) - 1), "Moved earlier.")} />
+        <T icon="right" label="Later" off={real.clips[real.clips.length - 1].id === clip.id} act={() => apply(move(real, clip.id, real.clips.indexOf(clip) + 1), "Moved later.")} />
+        <T icon="copy" label="Copy" act={() => apply(duplicate(real, clip.id), "Copied right after this clip.")} />
+        <T icon={clip.locked ? "unlock" : "lock"} label={clip.locked ? "Unlock" : "Lock"} act={() => apply(setFx(real, [clip.id], clip.fx ? {} : null, { locked: !clip.locked }), clip.locked ? "Unlocked." : "Locked. Edits and one-tap changes leave it alone.")} />
+        <T icon="trash" label="Delete" act={() => { const r = remove(real, clip.id); apply(r, "Clip removed. Undo brings it back."); if ("doc" in r) setSel(""); }} />
+      </nav> : layer && real && !trial ? <nav className="ws-tools" aria-label="Layer tools">
+        <button className="tool back" aria-label="Done with this layer" onClick={() => { setSel(""); setPanel(""); }}><Icon n="back" /></button>
+        <T icon={isAudio(layer) ? "audio" : "edit"} label={isAudio(layer) ? "Volume" : "Edit"} on={panel === "layer"} act={() => setPanel(panel === "layer" ? "" : "layer")} />
+        {isVisual(layer) ? <T icon="motion" label="Motion" on={panel === "motion"} act={() => setPanel(panel === "motion" ? "" : "motion")} /> : null}
+        <T icon="split" label="Split" act={() => apply(splitLayer(real, layer.id, head), "Split at the playhead.")} />
+        <T icon="copy" label="Copy" act={() => { const r = copyLayer(real, layer.id); apply(r, "Copied."); if ("doc" in r && r.id) setSel(r.id); }} />
+        {layer.kind === "music" ? <T icon="marker" label="Find beats" act={findBeats} /> : null}
+        <T icon={layer.hidden ? "eye" : "hide"} label={layer.hidden ? "Show" : "Hide"} act={() => apply(patchLayer(real, layer.id, { hidden: !layer.hidden }), layer.hidden ? "Back on." : "Hidden here and in the saved video.")} />
+        <T icon={layer.locked ? "unlock" : "lock"} label={layer.locked ? "Unlock" : "Lock"} act={() => apply(patchLayer(real, layer.id, { locked: !layer.locked }), layer.locked ? "Unlocked." : "Locked.")} />
+        <T icon="trash" label="Delete" act={() => { const r = dropLayer(real, layer.id); apply(r, "Layer removed. Undo brings it back."); if ("doc" in r) { setSel(""); setPanel(""); } }} />
+      </nav> : <nav className="ws-tools" aria-label="Tools">{TOOLS.filter(t => pro || !t.pro).map(t => <T key={t.id} icon={t.icon} label={t.label} on={panel === t.id} off={!real || !!trial} act={() => tool(t.id)} />)}
+        <T icon={pro ? "shrink" : "full"} label={pro ? "Simple" : "All tools"} act={() => { store(MODE, pro ? "simple" : "pro"); setPro(!pro); }} /></nav>}
+    </div>
 
-        {panel === "ctl" ? <ControlSheet doc={real!} sel={real!.clips.find(c => c.id === sel)} peaks={peaks} e={edit} onClose={() => openPanel("")} /> : null}
-        {panel === "rev" ? <RevisionPanel doc={real!} peaks={peaks} onTrial={setTrial} onSeek={seek} onClose={() => openPanel("")}
-          onAccept={(d, label) => { setTrial(null); apply({ doc: d }, `${label}: accepted. Undo takes it back.`); }} /> : null}
-        <div className="ed-tools two">
-          <button className="btn" disabled={!!trial} onClick={() => openPanel(panel === "ctl" ? "" : "ctl")}>Edit look and sound</button>
-          <button className="btn ghost" onClick={() => { setTrial(null); openPanel(panel === "rev" ? "" : "rev"); }}>One-tap revisions</button>
+    {real ? <div className="ws-sheets">
+      {panel === "export" ? <Sheet title="Export" onClose={() => setPanel("")}>
+        {saved ? <>
+          <video className="ws-saved" src={saved.url} controls playsInline />
+          <p className="meta">{saved.width} x {saved.height}, {saved.seconds.toFixed(1)} s, {(saved.blob.size / 1e6).toFixed(1)} MB. The file opened and its length matches your edit.</p>{saved.notes.map(n => <p className="warn" key={n}>{n}</p>)}
+          <button className="btn wide" onClick={() => void keepSaved()}>Save to this phone</button>
+          <button className="btn ghost wide" onClick={() => void save()}>Make it again</button>
+        </> : saving ? <><div className="ws-progress" role="progressbar" aria-valuenow={Math.round(saving.p * 100)} aria-valuemin={0} aria-valuemax={100} aria-label="Saving the video"><i style={{ transform: `scaleX(${saving.p})` }} /><b>{Math.round(saving.p * 100)}%</b></div>
+          <p className="meta">Keep this screen open. It plays through once, about {Math.ceil(sec(totalLen(real)))} s.</p><button className="btn ghost wide" onClick={() => { saving.stop.stop = true; }}>Stop</button></>
+          : <>{canRecord ? <button className="btn wide" onClick={() => void save()}>Make the video</button> : <p className="warn">This browser can’t record video. You can still download the edit list and captions.</p>}
+            <p className="meta">Nothing is uploaded, queued or posted.</p></>}
+        {!saving ? <button className="btn ghost wide" onClick={exportDraft}>{cues.length ? "Download the edit list and captions" : "Download the edit list"}</button> : null}
+      </Sheet> : null}
+      {panel === "ctl" ? <ControlSheet key={tab} start={tab} doc={real} sel={clip} peaks={peaks?.peaks || null} e={edit} onClose={() => setPanel("")} at={clip && at?.clip.id === clip.id ? nowSrc : undefined} burned={burned} colorOk={colorOk} /> : null}
+      {panel === "captions" ? <ControlSheet key="cap" start="Captions" doc={real} sel={clip} peaks={peaks?.peaks || null} e={edit} onClose={() => setPanel("")} burned={burned} colorOk={colorOk} /> : null}
+      {panel === "rev" ? <RevisionPanel doc={real} peaks={peaks?.peaks || null} onTrial={setTrial} onSeek={seek} onClose={() => setPanel("")} onAccept={(d, label) => { setTrial(null); apply({ doc: d }, `${label}: accepted. Undo takes it back.`); }} /> : null}
+      {panel === "text" ? <TextSheet add={add} onClose={() => setPanel("")} /> : null}
+      {panel === "effects" ? <EffectSheet add={add} colorOk={colorOk} onClose={() => setPanel("")} /> : null}
+      {panel === "graphics" ? <GraphicSheet add={add} onClose={() => setPanel("")} /> : null}
+      {panel === "audio" ? <AudioSheet add={add} onMix={() => pickClip("Audio")} mute={on => { if (on) player.current?.pause(); }} onClose={() => setPanel("")} /> : null}
+      {(panel === "layer" || panel === "motion") && layer ? <LayerSheet key={panel + layer.id} start={panel === "motion" ? "motion" : undefined} doc={real} l={layer} head={head} e={edit} onClose={() => setPanel("")} /> : null}
+      {panel === "cue" ? <CueSheet doc={real} id={cue} e={edit} burned={burned} onClose={() => setPanel("")} /> : null}
+      {panel === "canvas" ? <CanvasSheet doc={real} e={edit} onFrame={() => pickClip("Frame")} guides={guides} setGuides={setGuides} quality={quality} setQuality={setQuality} onClose={() => setPanel("")} /> : null}
+      {panel === "ai" ? <Sheet title="AI Tools" onClose={() => setPanel("")}>
+        <div className="rows">
+          <button className="rowbtn" onClick={() => { setTrial(null); setPanel("rev"); }}><Icon n="ai" /><span><b>One-tap changes</b><small>More energy, stronger hook, cut dead space</small></span></button>
+          {!burned && (p.edits?.length || p.animations?.length) ? <button className="rowbtn" onClick={usePlan}><Icon n="effects" /><span><b>Add the Director's effects</b><small>Each one lands as a layer you can change</small></span></button> : null}
+          <button className="rowbtn" onClick={findBeats}><Icon n="music" /><span><b>Find the beats</b><small>Marks the song so edits snap to it</small></span></button>
+          {p.toSource ? <button className="rowbtn" disabled={opening} onClick={() => void openSource()}><Icon n="video" /><span><b>{opening ? "Opening the original…" : "Edit the original footage"}</b><small>A separate draft with no captions or effects in the picture yet</small></span></button> : null}
         </div>
-        <div className="ed-tools">
-          <button className="btn ghost" disabled={!!trial} onClick={() => apply(split(doc, head), "Split at the playhead.")}>Split</button>
-          <button className="btn ghost" disabled={!selected || !!trial} onClick={() => selected && apply(move(doc, selected.id, doc.clips.indexOf(selected) - 1))}>‹ Earlier</button>
-          <button className="btn ghost" disabled={!selected || !!trial} onClick={() => selected && apply(move(doc, selected.id, doc.clips.indexOf(selected) + 1))}>Later ›</button>
-          <button className="btn ghost" disabled={!selected || !!trial} onClick={() => { if (selected) { apply(remove(doc, selected.id), "Clip removed. Undo brings it back."); setSel(""); } }}>Delete</button>
-        </div>
-        <p className="meta">Tap to select a clip. Drag its ends to trim.</p>
-      </> : !problem ? <p className="meta">Loading the video…</p> : null}
-      {say && panel !== "export" ? <p className="say" role="status">{say}</p> : null}
-    </section>
-  );
+        <DirectorRail marks={burned ? marks : EMPTY} cues={cues} head={head} jump={t => { const l = locate(real, t); if (l) setSel(l.clip.id); scrub(t); }} />
+        {peaks?.why ? <p className="meta">{peaks.why}</p> : null}
+      </Sheet> : null}
+    </div> : null}
+    {say ? <p className="ws-toast" role="status">{say}</p> : null}
+  </section>;
 }
-
-function Wave({ doc, peaks, scale }: { scale: number; doc: EditDoc; peaks: number[] }) {
-  // 20 peaks per second of the render, drawn in sequence order so cuts and moves show.
-  const bars: { x: number; h: number }[] = [];
-  let seq = 0;
-  for (const c of doc.clips) {
-    for (let t = c.in; t < c.out; t += TB / 20) bars.push({ x: sec(seq + (t - c.in)) * scale, h: peaks[Math.floor(sec(t) * 20)] || 0 });
-    seq += clipLen(c);
-  }
-  return <svg className="ed-lane ed-wave" width={sec(totalLen(doc)) * scale} height="32" aria-label="Sound wave">
-    {bars.map((b, i) => <rect key={i} x={b.x} y={16 - b.h * 15} width="2" height={Math.max(1, b.h * 30)} />)}
-  </svg>;
-}
+const EMPTY: never[] = [];
 
 function srtTime(s: number) {
   const ms = Math.round(s * 1000), h = Math.floor(ms / 3600000), m = Math.floor(ms / 60000) % 60, ss = Math.floor(ms / 1000) % 60;
@@ -354,7 +357,6 @@ function srtTime(s: number) {
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "edit";
 function download(name: string, text: string | Blob, type: string) {
   const a = document.createElement("a");
-  a.href = URL.createObjectURL(typeof text === "string" ? new Blob([text], { type }) : text);
-  a.download = name; a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  a.href = URL.createObjectURL(typeof text === "string" ? new Blob([text], { type }) : text); a.download = name; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000);
 }

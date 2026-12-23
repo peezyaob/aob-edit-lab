@@ -1,0 +1,330 @@
+// Plays an edit: main clips, B-roll, sound layers and every effect, on one clock. The viewer and
+// the export use this same class, so the saved file matches what he saw.
+// - Two video elements take turns: the next clip is already rolling when a cut arrives, so cuts
+//   don't stall and music never skips.
+// - The sound clock is the master. Video that drifts is nudged back, never the music.
+import { TB, clipLen, locate, offAt, sec, speedOf, srcAt, totalLen, type EditDoc, type Layer, type Ticks } from "./editModel.ts";
+import { FONTS_USED, Grader, compose, frameSize, mixAt, needsGrade, type Box, type Pic } from "./compose.ts";
+import { gainAt, pickMime } from "./renderDraft.ts";
+import { isAudio, layerGain, speech } from "./layers.ts";
+import { getAsset } from "./media.ts";
+
+const PRE = 0.12, AHEAD = 1.2;
+const wait = (ms: number) => new Promise<void>(r => setTimeout(r, ms));
+const heard = (el: HTMLElement, ev: string, ms: number) => new Promise<boolean>(r => {
+  const end = (v: boolean) => { clearTimeout(t); el.removeEventListener(ev, yes); r(v); }, yes = () => end(true), t = setTimeout(() => end(false), ms);
+  el.addEventListener(ev, yes);
+});
+const adjoins = (a: { out: number; speed?: number }, b: { in: number; speed?: number }) => a.out === b.in && (a.speed || 1) === (b.speed || 1);
+
+export class Player {
+  t: Ticks = 0; playing = false; original = false; colorOk = true;
+  missing: string[] = [];
+  size: [number, number] = [0, 0];
+  onTick: (t: Ticks, boxes: Box[]) => void = () => {};
+  onState: (s: "playing" | "paused" | "waiting") => void = () => {};
+  onReady: (seconds: number) => void = () => {};
+  onFail: () => void = () => {};
+  onRoll: () => Promise<void> = async () => {}; // the footage is about to move
+  private doc: EditDoc | null = null;
+  private ctx: CanvasRenderingContext2D;
+  private host = document.createElement("div");
+  private els: HTMLVideoElement[] = [];
+  private gains: GainNode[] = [];
+  private on = 0; private index = 0; private next = -1; private rolling = false;
+  private ac: AudioContext | null = null; private bus: AudioNode | null = null;
+  private t0 = 0; private raf = 0; private run = 0; private want: Ticks | null = null;
+  private cors = true; private blessed = false; private dead = false;
+  private grader: Grader | null = null;
+  private pics = new Map<string, HTMLImageElement>(); private clips = new Map<string, HTMLVideoElement>();
+  private sounds = new Map<string, AudioBuffer>(); private urls: string[] = [];
+  private live: { src: AudioBufferSourceNode; g: GainNode }[] = [];
+  restarts = 0;
+
+  constructor(private canvas: HTMLCanvasElement, private quality: number, private rec?: { stream: MediaStreamAudioDestinationNode | null }) {
+    this.ctx = canvas.getContext("2d")!;
+    // iOS only decodes video that is on the page, so the players sit behind the canvas, 2px wide.
+    this.host.style.cssText = "position:fixed;left:0;top:0;width:2px;height:2px;overflow:hidden;opacity:.01;pointer-events:none;z-index:-1";
+    this.host.setAttribute("aria-hidden", "true"); document.body.append(this.host);
+    try { this.grader = new Grader(); } catch { this.colorOk = false; }
+  }
+  private make(muted = false) {
+    const v = document.createElement("video");
+    v.playsInline = true; v.preload = "auto"; v.muted = muted; v.disableRemotePlayback = true; this.host.append(v);
+    return v;
+  }
+  load(url: string) {
+    this.els.forEach(e => e.remove()); this.els = [this.make(), this.make()];
+    const [a] = this.els;
+    const set = () => this.els.forEach(e => { if (this.cors) e.crossOrigin = "anonymous"; else e.removeAttribute("crossorigin"); e.src = url; });
+    a.onerror = () => {
+      if (this.dead) return;
+      if (this.cors && !url.startsWith("blob:")) { this.cors = false; this.colorOk = false; set(); return; } // plays, but its pixels can't be read
+      this.onFail();
+    };
+    a.onloadedmetadata = () => { this.fit(); this.onReady(a.duration); };
+    a.onloadeddata = () => this.draw();
+    this.els.forEach(e => e.addEventListener("seeked", () => { if (this.playing) return; if (this.want !== null) { const t = this.want; this.want = null; this.seek(t); } else if (e === this.els[this.on]) this.draw(); }));
+    set();
+  }
+  /** Swap in a file already on the phone, keeping the elements the tap unlocked. */
+  async swap(url: string) { this.els.forEach(e => { e.onerror = null; e.src = url; }); await heard(this.els[0], "loadeddata", 20000); this.fit(); }
+  get readable() { return this.cors; }
+  get sourceSize(): [number, number] { return [this.els[0]?.videoWidth || 0, this.els[0]?.videoHeight || 0]; }
+  private fit() {
+    const [vw, vh] = this.sourceSize; if (!this.doc || !vw) return;
+    const [W, H] = frameSize(this.doc, vw, vh), k = Math.min(1, this.quality / Math.min(W, H)), w = Math.round((W * k) / 2) * 2, h = Math.round((H * k) / 2) * 2;
+    if (this.canvas.width !== w || this.canvas.height !== h) { this.canvas.width = w; this.canvas.height = h; }
+    this.size = [W, H];
+  }
+  setQuality(q: number) { this.quality = q; this.fit(); this.draw(); }
+  setDoc(d: EditDoc) {
+    const old = this.doc; this.doc = d; this.fit();
+    const timing = (x: EditDoc | null) => x && JSON.stringify([x.clips.map(c => [c.id, c.in, c.out, c.speed]), (x.layers || []).filter(isAudio)]);
+    void this.gather();
+    if (this.playing) { if (timing(old) !== timing(d)) void this.start(Math.min(this.t, totalLen(d) - 1)); }
+    else if (old && timing(old) !== timing(d)) this.seek(Math.min(this.t, totalLen(d)));
+    else this.draw();
+  }
+
+  // --- added files ---------------------------------------------------------------------------
+  private getting = new Map<string, Promise<void>>();
+  private link(b: Blob) { const u = URL.createObjectURL(b); this.urls.push(u); return u; }
+  /** Load every file the edit uses. Resolves once all are ready; `missing` names the ones that aren't. */
+  async gather(): Promise<void> {
+    const d = this.doc; if (!d) return;
+    const missing: string[] = [];
+    await Promise.all((d.layers || []).filter(l => l.media).map(async l => {
+      const id = l.media!, key = l.kind === "broll" && !l.still ? "v:" + l.id : id;
+      if (!this.getting.has(key)) this.getting.set(key, (async () => {
+        const a = await getAsset(id); if (!a) throw new Error("gone");
+        if (isAudio(l)) {
+          const ac = this.audio(); if (!ac) throw new Error("no sound");
+          this.sounds.set(id, await ac.decodeAudioData(await a.blob.arrayBuffer()));
+        } else if (a.type.startsWith("image/")) {
+          const im = new Image(); im.src = this.link(a.blob); await im.decode(); this.pics.set(id, im);
+        } else {
+          const v = this.make(true); v.src = this.link(a.blob); this.clips.set(l.id, v);
+          v.addEventListener("seeked", () => { if (!this.playing) this.draw(); });
+          await heard(v, "loadeddata", 15000);
+        }
+      })());
+      try { await this.getting.get(key); } catch { this.getting.delete(key); missing.push(l.name || "a file"); }
+    }));
+    if (this.dead || d !== this.doc) return;
+    this.missing = missing;
+    if (!this.playing) { this.roll(false); this.draw(); }
+  }
+  sound(id: string) { return this.sounds.get(id); }
+  private media = (l: Layer): Pic | null => {
+    const im = this.pics.get(l.media!); if (im) return im;
+    const v = this.clips.get(l.id); return v && v.readyState >= 2 ? v : null;
+  };
+  private roll(running: boolean) {
+    for (const [id, v] of this.clips) {
+      const l = this.doc?.layers?.find(x => x.id === id), on = !!l && !l.hidden && this.t >= l.start - (running ? TB * AHEAD : 0) && this.t < l.end;
+      if (!l || !on) { if (!v.paused) v.pause(); continue; }
+      const at = sec((l.mediaIn || 0) + Math.max(0, this.t - l.start)), off = Math.abs(v.currentTime - at);
+      if (running && this.t >= l.start) { if (v.paused) void v.play().catch(() => {}); if (off > 0.25 && !v.seeking) v.currentTime = at; }
+      else { if (!v.paused) v.pause(); if (off > 0.02 && !v.seeking) v.currentTime = at; }
+    }
+  }
+
+  // --- drawing and seeking --------------------------------------------------------------------
+  draw() {
+    const d = this.doc; if (!d || this.dead) return;
+    const r = compose(this.ctx, d, Math.min(this.t, totalLen(d)), { main: this.els[this.on], media: this.media, grader: this.cors ? this.grader : null, original: this.original, quality: Math.max(this.canvas.width, this.canvas.height) });
+    if (!r.graded) this.colorOk = false;
+    this.onTick(this.t, r.boxes);
+  }
+  seek(t: Ticks) {
+    const d = this.doc; if (!d) return;
+    this.t = Math.max(0, Math.min(Math.round(t), totalLen(d)));
+    if (this.playing) { void this.start(this.t); return; }
+    const l = locate(d, this.t), v = this.els[this.on]; if (!l || !v) return;
+    if (v.seeking) { this.want = this.t; this.onTick(this.t, []); return; }
+    const at = sec(srcAt(l.clip, l.offset));
+    this.roll(false);
+    if (Math.abs(v.currentTime - at) < 0.004) this.draw(); else { v.currentTime = at; this.onTick(this.t, []); }
+  }
+
+  // --- playing ---------------------------------------------------------------------------------
+  audio(): AudioContext | null {
+    if (this.ac || typeof AudioContext === "undefined") return this.ac;
+    this.ac = new AudioContext();
+    this.bus = this.rec ? (this.rec.stream = this.ac.createMediaStreamDestination()) : this.ac.destination;
+    return this.ac;
+  }
+  /** Call inside a tap. Phones only let sound start from one. */
+  unlock() {
+    const nav = navigator as Navigator & { audioSession?: { type: string } };
+    if (nav.audioSession) try { nav.audioSession.type = "playback"; } catch { /* older Safari */ }
+    const ac = this.audio(); if (ac && ac.state !== "running") void ac.resume();
+    if (this.blessed) return; this.blessed = true;
+    if (ac && this.cors) this.gains = this.els.map(e => { const g = ac.createGain(); g.gain.value = 0; ac.createMediaElementSource(e).connect(g).connect(this.bus!); return g; });
+    const other = this.els[1 - this.on]; void other.play().then(() => { if (!this.rolling) other.pause(); }).catch(() => {});
+  }
+  async play() {
+    const d = this.doc; if (!d) return;
+    this.unlock();
+    await this.gather();
+    if (this.dead) return;
+    await this.start(this.t >= totalLen(d) - TB / 30 ? 0 : this.t);
+  }
+  pause() { this.halt(); this.onState("paused"); this.seek(this.t); }
+  private halt() {
+    this.run++; this.playing = false; cancelAnimationFrame(this.raf);
+    this.els.forEach(e => e.pause()); this.clips.forEach(e => e.pause());
+    this.gains.forEach(g => g.gain.cancelScheduledValues(0)); this.hush();
+    this.next = -1; this.rolling = false;
+  }
+  private hush() { const now = this.ac?.currentTime || 0; for (const { src, g } of this.live) { g.gain.cancelScheduledValues(now); g.gain.setTargetAtTime(0, now, 0.005); try { src.stop(now + 0.03); } catch { /* not started */ } } this.live = []; }
+  private clock(): Ticks { return Math.round(((this.ac && this.ac.state === "running" ? this.ac.currentTime : performance.now() / 1000) - this.t0) * TB); }
+  private level(i: number, g: number) {
+    if (this.gains[i]) this.gains[i].gain.setTargetAtTime(g, this.ac!.currentTime, 0.006);
+    else { this.els[i].muted = g === 0; try { this.els[i].volume = Math.min(1, g); } catch { /* iOS */ } }
+  }
+  private rate(v: HTMLVideoElement, r: number) { const x = v as HTMLVideoElement & { webkitPreservesPitch?: boolean }; x.preservesPitch = true; x.webkitPreservesPitch = true; if (Math.abs(v.playbackRate - r) > 0.001) v.playbackRate = r; }
+
+  /** Get the footage moving from t, then line the sound up with the frame actually showing. */
+  private async start(t: Ticks): Promise<void> {
+    const d = this.doc!; this.halt(); const run = this.run;
+    this.playing = true; this.t = t; this.onState("waiting");
+    const l = locate(d, t); if (!l) { this.pause(); return; }
+    this.index = l.index; const v = this.els[this.on]; const at = sec(srcAt(l.clip, l.offset));
+    this.rate(v, speedOf(l.clip));
+    if (Math.abs(v.currentTime - at) > 0.004 || v.seeking) { v.currentTime = at; await heard(v, "seeked", 10000); }
+    if (run !== this.run) return;
+    this.level(1 - this.on, 0); this.level(this.on, 0);
+    if (this.rec) { await this.onRoll(); if (run !== this.run) return; }
+    try { await v.play(); } catch { if (run === this.run) { this.halt(); this.onState("paused"); throw new Error("Tap play again to start the video."); } return; }
+    for (let i = 0; i < 100 && v.currentTime <= at && !v.ended; i++) await wait(10);
+    if (run !== this.run) return;
+    const seq = Math.max(t, l.seqStart + offAt(l.clip, Math.round(v.currentTime * TB)));
+    this.t0 = (this.ac && this.ac.state === "running" ? this.ac.currentTime : performance.now() / 1000) - sec(seq);
+    this.onState("playing"); this.lay(d, seq); this.t = seq; this.frame();
+  }
+  private lay(d: EditDoc, from: Ticks) {
+    const ac = this.ac; if (!ac || !this.bus) return;
+    const talk = speech(d), total = totalLen(d);
+    for (const l of d.layers || []) {
+      const buf = isAudio(l) && !l.hidden ? this.sounds.get(l.media!) : null; if (!buf) continue;
+      const a = Math.max(from, l.start), b = Math.min(l.end, total, l.start + Math.round(buf.duration * TB) - (l.mediaIn || 0)); if (b <= a) continue;
+      const src = ac.createBufferSource(), g = ac.createGain(); src.buffer = buf; src.connect(g).connect(this.bus);
+      const when = (x: Ticks) => Math.max(ac.currentTime, this.t0 + sec(x));
+      g.gain.setValueAtTime(layerGain(l, a, talk), when(a));
+      if (l.fadeIn || l.fadeOut || l.duck) for (let x = a + 6000; x < b; x += 6000) g.gain.linearRampToValueAtTime(layerGain(l, x, talk), when(x));
+      src.start(when(a), sec((l.mediaIn || 0) + a - l.start), sec(b - a)); this.live.push({ src, g });
+    }
+  }
+  private frame = () => {
+    const d = this.doc; if (!this.playing || !d || this.dead) return;
+    const now = this.clock(), total = totalLen(d);
+    if (now >= total) { this.t = total; this.draw(); this.halt(); this.onState("paused"); this.onEnd(); return; }
+    const l = locate(d, Math.max(0, now))!; this.t = Math.max(0, now);
+    if (l.index !== this.index) {
+      const prev = d.clips[this.index];
+      if (l.index === this.index + 1 && adjoins(prev, l.clip)) this.index = l.index; // a split with nothing removed: keep rolling
+      else if (l.index === this.next && this.rolling) {
+        const old = this.on; this.on = 1 - this.on; this.level(old, 0); this.els[old].pause(); this.index = l.index; this.next = -1; this.rolling = false;
+      } else { void this.again(l.seqStart); return; }
+    }
+    const v = this.els[this.on], drift = v.currentTime - sec(srcAt(l.clip, l.offset)), speed = speedOf(l.clip);
+    if (!v.ended && (Math.abs(drift) > 0.35 || (v.readyState < 3 && drift < -0.15))) { void this.again(this.t); return; }
+    this.rate(v, Math.abs(drift) > 0.03 ? speed * (1 - Math.max(-0.08, Math.min(0.08, drift))) : speed);
+    this.level(this.on, this.original ? 1 : gainAt(l.clip, l.offset));
+    // Line up the next clip on the spare player, then start it just before the cut.
+    const n = d.clips[l.index + 1], left = sec(clipLen(l.clip) - l.offset);
+    if (n && left < AHEAD && !adjoins(l.clip, n)) {
+      const w = this.els[1 - this.on], pre = Math.min(PRE, sec(n.in) / speedOf(n));
+      if (this.next !== l.index + 1) { this.next = l.index + 1; this.rolling = false; w.pause(); this.level(1 - this.on, 0); this.rate(w, speedOf(n)); w.currentTime = Math.max(0, sec(n.in) - pre * speedOf(n)); }
+      if (!this.rolling && left <= pre + 0.02 && !w.seeking) { this.rolling = true; void w.play().catch(() => { this.rolling = false; }); }
+    }
+    this.roll(true); this.draw();
+    this.raf = requestAnimationFrame(this.frame);
+  };
+  onEnd: () => void = () => {};
+  private async again(t: Ticks) { this.restarts++; try { await this.start(t); } catch { /* reported by state */ } }
+  close() {
+    this.halt(); this.dead = true;
+    this.els.forEach(e => { e.onerror = null; e.removeAttribute("src"); e.load(); }); this.clips.forEach(e => { e.removeAttribute("src"); e.load(); });
+    this.host.remove(); this.urls.forEach(u => URL.revokeObjectURL(u));
+    if (this.ac) void this.ac.close();
+  }
+}
+
+// --- export ------------------------------------------------------------------------------------
+export type Saved = { blob: Blob; mime: string; seconds: number; width: number; height: number; notes: string[] };
+/** Does this edit use anything that needs the pixels of the footage? */
+export const usesColor = (d: EditDoc) => d.clips.some(c => needsGrade(c.fx, { ...mixAt({ ...d, layers: [] }, 0), mono: 0, glitch: 0 })) || (d.layers || []).some(l => !l.hidden && l.kind === "effect" && (l.effect === "mono" || l.effect === "glitch"));
+
+/** Plays the edit once and records it. Start this inside a tap. Nothing is uploaded. */
+export async function saveVideo(d: EditDoc, onProgress: (p: number) => void, signal: { stop: boolean }): Promise<Saved> {
+  const mime = pickMime(); if (!mime) throw new Error("This browser can't record video. Try Safari or Chrome on a newer phone.");
+  const canvas = document.createElement("canvas"), rec: { stream: MediaStreamAudioDestinationNode | null } = { stream: null };
+  const pl = new Player(canvas, 1080, rec), total = totalLen(d);
+  let blobUrl = "", recorder: MediaRecorder | null = null;
+  try {
+    const ready = new Promise<void>((ok, no) => { pl.onReady = () => ok(); pl.onFail = () => no(new Error("The video didn't load, so nothing was saved.")); setTimeout(() => no(new Error("The video took too long to load. Check your connection.")), 30000); });
+    pl.load(d.base.url); pl.unlock(); await ready;
+    if (!pl.readable) throw new Error("This file's server doesn't allow saving an edited copy from the browser.");
+    // Work from a full copy when it's a sensible size, so a slow connection can't stall the recording.
+    try {
+      const r = await fetch(d.base.url), size = Number(r.headers.get("content-length"));
+      if (r.ok && size > 0 && size < 300e6) { blobUrl = URL.createObjectURL(await r.blob()); await pl.swap(blobUrl); } else void r.body?.cancel();
+    } catch { /* keep streaming it */ }
+    pl.setDoc(d); await pl.gather();
+    if (pl.missing.length) throw new Error(`Missing from this phone: ${pl.missing.join(", ")}. Add the file again or remove that layer.`);
+    if (usesColor(d) && !pl.colorOk) throw new Error("This browser can't apply color or glitch to a saved video. Remove them, or save from another device.");
+    await Promise.all(FONTS_USED.map(f => document.fonts.load(f).catch(() => null)));
+    pl.seek(0); await wait(150);
+    const stream = new MediaStream([...canvas.captureStream(d.base.fps).getVideoTracks(), ...(rec.stream?.stream.getAudioTracks() || [])]);
+    recorder = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 12_000_000, audioBitsPerSecond: 192_000 });
+    const parts: Blob[] = []; recorder.ondataavailable = e => { if (e.data.size) parts.push(e.data); };
+    const R = recorder;
+    await new Promise<void>((ok, no) => {
+      let moved = performance.now(), at = -1;
+      const watch = setInterval(() => { if (performance.now() - moved > 20000) end(new Error("Saving got stuck, so it was stopped. Nothing was lost. Try again.")); }, 1000);
+      const away = () => { if (document.hidden) end(new Error("Saving stopped because the screen closed or you switched apps. Keep this screen open and try again.")); };
+      const end = (e?: Error) => { clearInterval(watch); document.removeEventListener("visibilitychange", away); pl.onTick = () => {}; pl.onState = () => {}; pl.onRoll = async () => {}; if (e) no(e); else ok(); };
+      document.addEventListener("visibilitychange", away);
+      R.onerror = () => end(new Error("The recording failed on this phone. Free up some storage and try again."));
+      // Warm the recorder up on the first frame, then hold it until the footage moves, so the first
+      // word is never clipped. The repaint gives it a picture; without one it never begins.
+      pl.onRoll = async () => {
+        if (R.state === "inactive") { R.start(1000); for (let i = 0; i < 3; i++) { pl.draw(); await wait(30); } R.pause(); }
+      };
+      pl.onState = s => { if (R.state === "recording" && s === "waiting") R.pause(); else if (R.state === "paused" && s === "playing") R.resume(); };
+      pl.onTick = t => {
+        if (signal.stop) end(new Error("Saving stopped."));
+        else if (pl.restarts > 40) end(new Error("This phone couldn't keep up with the video. Close other apps and try again."));
+        else { if (t > at) { at = t; moved = performance.now(); } onProgress(Math.min(1, t / total)); }
+      };
+      pl.onEnd = () => end();
+      pl.play().catch(e => end(e));
+    });
+    await wait(60);
+    if (R.state === "paused") R.resume();
+    const stopped = heard(R as unknown as HTMLElement, "stop", 15000); R.stop();
+    if (!await stopped) throw new Error("The recording never finished writing. Try again.");
+    const blob = new Blob(parts, { type: mime.split(";")[0] });
+    return { blob, mime, ...await check(blob, sec(total), canvas.width, canvas.height), notes: pl.restarts ? [`Playback paused ${pl.restarts} time${pl.restarts > 1 ? "s" : ""} while saving. Listen through before posting.`] : [] };
+  } finally {
+    if (recorder && recorder.state !== "inactive") recorder.stop();
+    pl.close(); if (blobUrl) URL.revokeObjectURL(blobUrl);
+  }
+}
+/** Open the saved file and make sure it is whole before calling it done. */
+async function check(blob: Blob, want: number, w: number, h: number) {
+  if (blob.size < 1000) throw new Error("The recording was empty. Try again with the screen open.");
+  const v = document.createElement("video"), url = URL.createObjectURL(blob);
+  try {
+    v.muted = true; v.preload = "metadata"; v.src = url;
+    if (!await heard(v, "loadedmetadata", 15000)) throw new Error("The saved file can't be opened, so it wasn't kept. Try again.");
+    if (!Number.isFinite(v.duration)) { v.currentTime = 1e7; await heard(v, "durationchange", 8000); }
+    const got = Number.isFinite(v.duration) ? v.duration : want;
+    if (Math.abs(got - want) > Math.max(0.7, want * 0.03)) throw new Error(`The saved file came out ${got.toFixed(1)} s instead of ${want.toFixed(1)} s, so it wasn't kept. Try again.`);
+    if (v.videoWidth !== w || v.videoHeight !== h) throw new Error("The saved file has the wrong shape, so it wasn't kept. Try again.");
+    return { seconds: got, width: w, height: h };
+  } finally { v.removeAttribute("src"); URL.revokeObjectURL(url); }
+}

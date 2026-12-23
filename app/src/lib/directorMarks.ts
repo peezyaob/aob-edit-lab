@@ -1,4 +1,4 @@
-import { ticks, clipLen, type Clip } from "./editModel.ts";
+import { ticks, clipLen, offAt, type Clip } from "./editModel.ts";
 import { timeline, type Timed } from "./recipeView.ts";
 
 export type Mark = { at: number; title: string; reason: string; lane: "Motion" | "FX" | "Captions" };
@@ -21,7 +21,7 @@ export function directorMarks(clips: Clip[], edits?: Timed[], animations?: Timed
   for (const clip of clips) {
     for (const mark of source) {
       if (mark.at >= clip.out) break;
-      if (mark.at >= clip.in) out.push({ ...mark, at: cursor + mark.at - clip.in });
+      if (mark.at >= clip.in) out.push({ ...mark, at: cursor + offAt(clip, mark.at) });
     }
     cursor += clipLen(clip);
   }
