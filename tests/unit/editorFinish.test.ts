@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  CAP_DEFAULT, RAMPS, TB, adjoins, clipLen, clipStart, createDoc, crossing, cutOut, dissolveAt, dissolveFor, duplicate, exportList, locate, mapCues, momentIn, move, offAt, parseDoc, rampPoints,
+  CAP_DEFAULT, RAMPS, TB, adjoins, clipLen, clipStart, createDoc, crossing, cutOut, keepOnly, dissolveAt, dissolveFor, duplicate, exportList, locate, mapCues, momentIn, move, offAt, parseDoc, rampPoints,
   serialize, setDissolve, setFx, setRamp, setSpeed, speedAt, split, srcAt, stretchIn, ticks, totalLen, trim, validate, type Clip, type EditDoc, type Result,
 } from "../../app/src/lib/editModel.ts";
 import { crossGain, gainAt, rampGain } from "../../app/src/lib/renderDraft.ts";
@@ -182,4 +182,10 @@ test("saved looks can be renamed and deleted from any screen", () => {
   keepLooks([{ id: "a", name: "Warm", fx: { look: "grade", amount: 1 } }, { id: "b", name: "Cold", fx: { color: { exposure: 0.2 } } }]);
   assert.equal(renameLook("a", " Night "), ""); assert.deepEqual(savedLooks().map(l => l.name), ["Night", "Cold"]); assert.notEqual(renameLook("a", "  "), ""); assert.notEqual(renameLook("zz", "x"), "");
   assert.equal(dropLook("b"), ""); assert.deepEqual(savedLooks().map(l => l.id), ["a"]); assert.deepEqual(lookParts({ look: "grade", color: { exposure: 0.1 } }), ["House grade", "Sliders"]);
+});
+test("keep only this leaves the stretch, its captions and nothing else", () => {
+  const d = doc([{ in: 0, out: T(3) }, { in: T(5), out: T(12), speed: 2 }], [{ start: 0.5, end: 1, text: "early" }, { start: 6, end: 7, text: "mid" }, { start: 10, end: 11, text: "late" }]);
+  const e = ok(keepOnly(d, T(2), T(4.5))); close(totalLen(e), T(2.5)); assert.deepEqual(e.clips.map(c => [c.in, c.out]), [[T(2), T(3)], [T(5), T(8)]]); assert.deepEqual(mapCues(e).map(c => c.text), ["mid"]);
+  assert.ok("error" in keepOnly(d, 0, totalLen(d))); assert.ok("error" in keepOnly({ ...d, clips: d.clips.map(c => ({ ...c, locked: true })) }, T(1), T(2)));
+  const song = ok(addLayer(d, { kind: "music", media: "s", start: 0, end: T(6) } as never)); assert.match((keepOnly({ ...song, layers: song.layers!.map(l => ({ ...l, master: true })) }, T(1), T(2)) as { error: string }).error, /song/);
 });

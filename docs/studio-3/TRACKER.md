@@ -14,7 +14,7 @@ Last updated 2026-12-23. Peezy approved the first release on 2026-12-23 with Hig
 | 4 Production workflow | Built and checked in desktop Chromium against pretend data: start from an idea, script, footage, song or reference; shoot plan and filmed checklist; full-screen review; campaign from one video |
 | 5 AI Director | Built and checked in desktop Chromium against pretend data: every decision can be changed on its own. The server part went live 2026-12-23; not yet tried on a real video |
 | 6 Higgsfield | Blocked: the edit endpoint is not verified (see Blockers) |
-| 7 Advanced tools | Partial: color lab, music video tools, Design Studio and brand profiles are built. No dissolves, speed curves or automatic effect placement yet |
+| 7 Advanced tools | Built on PR #92: color lab, music video tools, dissolves, speed curves, suggested effects, Design Studio, brand profiles, approved AI clips in the edit |
 | 8 Finalization | Not started |
 
 ## The 20 upgrades
@@ -36,7 +36,7 @@ Last updated 2026-12-23. Peezy approved the first release on 2026-12-23 with Hig
 | Live Effects & Animation Library | Partial: 9 effects and layer animations in the editor |
 | Professional Color Laboratory | Verified in Chromium: sliders, curves, shadow/midtone/highlight balance, .cube LUTs, looks, copy and paste, waveform and histogram. Measured in the saved file |
 | Smart Multilayer Timeline | Verified in Chromium |
-| AOB Brand DNA Engine | Partial: brand profiles for AOB, Born Peezy and custom clients drive colors, fonts, handle, logo and checks in designs. The AI team does not read them yet |
+| AOB Brand DNA Engine | Partial: brand profiles for AOB, Born Peezy and custom clients drive colors, fonts, handle, logo and checks in designs. Code is ready for the AI Director's first plan, the Coach and Learn; not deployed. Client brands are never sent, because a video doesn't record its client |
 | One Video to Complete Campaign | Partial: eight pieces per video with what exists, lines and time ranges picked by plain rules (not AI), and requests to the team. Nothing is made automatically |
 | Immersive Review Theater | Built: full-screen review, versions at the same second, side by side on wide screens, notes on the scrubber |
 | Creative Intelligence & Growth Center | Built: follower progress, saves, shares and follows per video, and patterns only when there are enough videos. No projections. Not checked against real records |
@@ -68,7 +68,7 @@ On PR #92: Designs, project types, drafts, completed and archive in Projects; po
 | Fits 320, 375, 390, 430, 768, 1024 and 1440 wide, 44px controls | Verified at simulated sizes | touch test |
 
 ## Test results (2026-12-23)
-- PR #92 with everything merged: `npm test` 257 pass, build passes, and every suite in `tests/browser` passes, including `color-music.mjs` and all 40 checks in `export.mjs`.
+- PR #92 with everything merged: `npm test` 295 pass, build passes, and every suite in `tests/browser` passes, including all 57 checks in `export.mjs`.
 - First release: `npm test` 222 pass, 0 fail. `npm run build`: pass.
 - `scripts.mjs`, `director.mjs`, `health.mjs`, `design.mjs`, `growth.mjs`, `production.mjs` in `tests/browser`: all pass, desktop Chromium with pretend data.
 - `node tests/browser/export.mjs`: all pass. Files were saved by Chromium as WebM and measured with ffmpeg.
@@ -88,6 +88,9 @@ On PR #92: Designs, project types, drafts, completed and archive in Projects; po
 - PR #91 broke the AI clip idea test. The test now matches the stricter prompt rule and checks that other prompts are refused.
 
 ## Known limits
+- PR #92 server part: `aob-ai-director`, `lab-coach` and `lab-learn` must be deployed for brand profiles and project notes to reach the AI team. Never run on real data. The Director's second look and "Change something" still don't read them.
+- Dissolves play two videos at once. Try one on a real iPhone before relying on it. They need footage that was cut away; the sheet says when there isn't enough.
+- A Higgsfield request marked done without a direct https video link can't go in the edit. The page says so.
 - Music video: added sound landed 100 to 120 ms before the picture in saved files; now within 60 ms in Chromium. **Save one short music video on a real iPhone and watch the lips before relying on it.**
 - Music video: a 3 minute song takes about 3 minutes to save with the screen on. Beats are loudness jumps, not musical bars. Lining up by sound was only tried on made-up audio.
 - Added clips, songs and LUTs live on one phone. If one is missing the editor names it and blocks saving.
@@ -114,7 +117,7 @@ On PR #92: Designs, project types, drafts, completed and archive in Projects; po
 - A saved file can start with up to 0.2 s of still first frame.
 - Saving is timing-sensitive. With another test running at the same time, a 4 s save came out 0.16 s long and failed its check; run alone it passed twice. Run `export.mjs` by itself, and expect the same drift on a busy phone.
 - Added music, pictures and voice live only in this browser. Clearing site data removes them.
-- No dissolves or speed curves. Frame stepping assumes 30 fps.
+- Frame stepping assumes 30 fps.
 - Word highlighting is estimated from word length, not from word timings.
 - The plan's `gold-sweep` is named as not available, not converted.
 - Where the worker removed pauses, caption and mark times can drift from the finished render.

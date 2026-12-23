@@ -27,7 +27,7 @@ import { PhaseTrack } from "./PhaseTrack";
 import { ProjectPlan, type Planned } from "./ProjectPlan";
 import { ReviewTheater } from "./ReviewTheater";
 import { addNote, dropNote, finished, uploadLands } from "../lib/project.ts";
-import { OPENS_ORIGINAL, type EditorStart } from "../lib/editorStart";
+import type { EditorStart } from "../lib/editorStart";
 import { ProjectClips } from "./ProjectClips";
 import { Publish } from "./Publish";
 import { VideoSettings } from "./VideoSettings";
@@ -45,7 +45,7 @@ function problems(t: Treatment): string[] {
 }
 
 // The editor is the largest screen, so a project opens without waiting for it.
-const Editor = lazy(() => import("./EditorAt").then(m => ({ default: m.Editor })).catch(() => ({ default: () => <p className="warn" role="alert">The editor didn't load. Check your connection and reload.</p> })));
+const Editor = lazy(() => import("./Editor").then(m => ({ default: m.Editor })).catch(() => ({ default: () => <p className="warn" role="alert">The editor didn't load. Check your connection and reload.</p> })));
 const SHORT: Record<string, string> = { "Signature Cut": "Signature", "Alternative Cut": "Alternative", "Experimental Cut": "Experimental" };
 const busy = (r?: RenderRow) => !!r && (r.status === "queued" || r.status === "rendering");
 
@@ -251,9 +251,9 @@ function ProjectDetail({ video: initial, onBack, onScript, onUpload, onDesign, o
   const editFinished = () => { if (!watchable.includes(tab)) selectTab(watchable[0]); edit({}, "campaign"); };
   const editPart = async (x: { start: number; end: number }) => { const original = await loadSourceUrl(uploadId!); if (!watchable.includes(tab)) selectTab(watchable[0]); edit({ original, at: x.start, range: { start: x.start, end: x.end } }, "campaign"); };
   const campaign = video.source === "personal" ? [] : [{ label: "Make a campaign", go: () => { player.current?.pause(); window.scrollTo(0, 0); setEditing("campaign"); } }];
-  if (editing === "campaign") return <Campaign video={video} onBack={() => setEditing("")} onEdit={watchable.length && (!working || watchable.includes(tab)) ? editFinished : undefined} onEditPart={OPENS_ORIGINAL && uploadId && watchable.length && (!working || watchable.includes(tab)) ? editPart : undefined} onDesign={onDesign ? ask => onDesign(ask, video) : undefined} onCarousel={onCarousel} onScript={onScript ? id => onScript(id, video.stage === "posted" || !!video.upload?.done) : undefined} />;
+  if (editing === "campaign") return <Campaign video={video} onBack={() => setEditing("")} onEdit={watchable.length && (!working || watchable.includes(tab)) ? editFinished : undefined} onEditPart={uploadId && watchable.length && (!working || watchable.includes(tab)) ? editPart : undefined} onDesign={onDesign ? ask => onDesign(ask, video) : undefined} onCarousel={onCarousel} onScript={onScript ? id => onScript(id, video.stage === "posted" || !!video.upload?.done) : undefined} />;
   if (editing === "timeline" && ready && t && r) return <Suspense fallback={<p className="screen-loading" role="status">Opening the editor…</p>}><Editor videoId={video.id} versionIndex={tab} versionName={vName}
-    renderId={r.id} url={r.output_url!} uploadId={uploadId || undefined} captions={t.captionCues} edits={t.edits} animations={t.animations} start={cut.start} onBack={() => setEditing(cut.from)} /></Suspense>;
+    renderId={r.id} url={r.output_url!} uploadId={uploadId || undefined} captions={t.captionCues} edits={t.edits} animations={t.animations} {...cut.start} onBack={() => setEditing(cut.from)} /></Suspense>;
   if (editing === "post" && ready && t && r) return <Publish videoId={video.id} title={video.title || "Untitled video"} versionName={vName}
     renderId={r.id} url={r.output_url!} posted={video.stage === "posted"} cues={t.captionCues || []}
     suggestedCaption={(video.variants || []).find(x => x && typeof x.caption === "string" && x.caption.trim())?.caption}

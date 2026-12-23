@@ -273,10 +273,10 @@ Status, limits and test results live in `docs/studio-3/TRACKER.md`; keep it curr
 
 ## Projects and Assets pages, motion and accessibility (2026-12-23)
 - New optional `videos` fields: `projectType` ("video" | "music" | "podcast" | "commercial"; `kind` still means the script kind) and `archivedAt` (ISO time, "" once put back or started again). Only the Studio reads them. Archiving hides a card from Projects only: it never stops an edit, decision or post, and the screen must keep saying so (`stillOn` in `lib/library.ts` builds the wording).
-- Podcast and commercial answers are saved as `references` and `notes`. The AI Director reads neither; on upload it gets the title and the script picked there.
+- Podcast and commercial answers are saved as `references` and `notes`. Until the new `aob-ai-director` is deployed the AI Director reads neither. After that its first plan gets the reference notes (never links) and the podcast or commercial notes.
 - `studio.favorites.v1` and `studio.looks.v1` (named design looks; color looks are `studio.color.looks.v1`) are localStorage, one browser only.
 - Fonts page: keep `APP_FONTS` and `VIDEO_FONTS` true. `tests/unit/library.test.ts` compares them with the real files.
-- `OpenAt.tsx` and `ScriptsAt.tsx` open Design Studio and Scenes by pressing the existing buttons, found by class name. Don't rename those classes without them. Don't wrap `Scripts` in an element: CSS hides Ideas by its place next to it.
+- `Design` takes `start` ({open: id} or {kind}) and `Scripts` takes `focus.part`. Don't wrap `Scripts` in an element: CSS hides Ideas by its place next to it. Project's `onDesign` passes the current video as its second argument, so coming back never uses an old copy.
 - Motion lives in `motion.css`: transform and opacity only, 160 to 340 ms, nothing endless except loading. Any dialog with class `make-sheet` can be pulled down to close, never with typed words in it. `access.css` holds large-text and target rules.
 - No text under 12px. `--badge`, not `--crim`, behind small white text. One hidden h1 per screen, set in `App.tsx`.
 - Run `tests/browser/a11y.mjs [screens|dialogs|motion]` after changing a screen, and add new screens to its `SCREENS`. Don't edit app files while browser tests run: the dev server reloads the page and they fail.
@@ -288,3 +288,13 @@ Status, limits and test results live in `docs/studio-3/TRACKER.md`; keep it curr
 - A save with added sound first records about a second of flashes and beeps, measures this browser's gap and holds the added sound back by it. Never hard-code that gap.
 - Every video element is unlocked inside the Save tap (iPhone rule). Sheets inside `.ws` must not change size on focus.
 - After editor changes run `touch.mjs`, `editor-fixes.mjs`, `color-music.mjs`, then `export.mjs` by itself.
+
+## Dissolves, speed curves, suggestions and links between screens (2026-12-23)
+- New optional clip fields: `dissolve` (wanted length in ticks, on the clip after the cut) and `ramp` ([{t: SOURCE ticks, v: speed}], used instead of `speed`). A dissolve never moves a cut and only plays footage that was cut away. Use `dissolveFor`, `dissolveAt` and `crossing`, never `clip.dissolve` directly.
+- Convert time only with `clipLen`, `srcAt`, `srcFree`, `offAt` and `speedAt`; never multiply by `speed`. `steady(c)`: plays at normal speed. `joined`: nothing cut between two clips. `rampGain` mutes a clip's own sound while its speed changes.
+- `lib/autoPlace.ts` suggests effects by fixed rules from captions, cuts, beats and the Director's plan. The screen must keep saying it isn't AI, and must claim nothing about faces.
+- Editor props, read once on opening: `at` and `range` (seconds of the file that opens), `clip` (an approved AI clip, added as B-roll) and `original` (a link: open on the original footage). Campaign and `captionCues` times are seconds of the original footage. Never use them on a finished version.
+- `ProjectClips.tsx` lists only finished, approved AI clips of that video. It is read only and checks one file at a time.
+- `supabase/functions/_shared/brands.ts` turns the matching brand's words into short data, never instructions, for `aob-ai-director` (first plan only), `lab-coach` and `lab-learn`. Missing or malformed means nothing is added. Song videos get `born-peezy`, personal footage none, everything else `aob`. Deploy all three with that file; `lab-coach` keeps JWT checks off.
+- Home hides archived videos unless they need Peezy.
+- Also run `editor-finish.mjs` after editor changes.

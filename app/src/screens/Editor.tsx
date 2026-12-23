@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from "react";
 import {
   CAP_DEFAULT, createDoc, split, trim, move, remove, duplicate, setFx, history, commit, undo, redo, settle, locate, phrases, exportList, parseDoc, serialize,
-  totalLen, masterOf, clipLen, clipStart, cutOut, momentIn, stretchIn, frameTicks, sec, srcAt, ticks, type EditDoc, type History, type Layer, type Ticks,
+  totalLen, masterOf, clipLen, clipStart, cutOut, keepOnly, momentIn, stretchIn, frameTicks, sec, srcAt, ticks, type EditDoc, type History, type Layer, type Ticks,
 } from "../lib/editModel";
 import { addLayer, copyLayer, detectBeats, dropLayer, isAudio, isVisual, patchLayer, placeAt, placeLayer, planLayers, setBeats, splitLayer, toggleMarker, type Result } from "../lib/layers";
 import { directorMarks } from "../lib/directorMarks";
@@ -33,6 +33,7 @@ type Props = {
   local?: boolean; // a file from this phone, edited without uploading
   at?: number; // open at this second of the version, before any edits
   range?: { start: number; end: number }; // mark this stretch, in the same seconds
+  original?: string; // a link to the original footage: open on that instead, read `at` and `range` as its seconds, and Back leaves
   clip?: { name: string; blob?: Blob; url?: string }; // an approved AI clip to offer as B-roll
 };
 type Space = Props & { kind: "render" | "source"; onUsed?: () => void; toSource?: () => Promise<void>; toRender?: () => void;
@@ -50,10 +51,11 @@ export function Editor(p: Props) {
   if (p.local) return <Workspace {...p} kind="source" />;
   return <LabEditor {...p} />;
 }
+const NO_TIME = { at: undefined, range: undefined }; // the finished version and the original have different times: never use one on the other
 function LabEditor(p: Props) {
-  const [source, setSource] = useState(""), [used, setUsed] = useState(false), id = p.uploadId, once = { clip: used ? undefined : p.clip, onUsed: () => setUsed(true) }; // the AI clip is offered until it is used or turned down, in either draft
+  const [source, setSource] = useState(p.original || ""), [used, setUsed] = useState(false), id = p.uploadId, once = { clip: used ? undefined : p.clip, onUsed: () => setUsed(true) }; // the AI clip is offered until it is used or turned down, in either draft
   const again = async () => { const r = (await loadRenderReview(id!)).renders.find(x => x.id === p.renderId); if (!r?.output_url) throw new Error("No link for this version."); return r.output_url; };
-  if (source) return <Workspace key="source" {...p} {...once} at={undefined} range={undefined} kind="source" url={source} renderId={"source-" + p.uploadId} toRender={() => setSource("")} fresh={() => loadSourceUrl(id!)} />;
+  if (source) return <Workspace key="source" {...p} {...once} {...(p.original ? {} : NO_TIME)} kind="source" url={source} renderId={"source-" + p.uploadId} toRender={p.original ? undefined : () => setSource("")} fresh={() => loadSourceUrl(id!)} />;
   return <Workspace key="render" {...p} {...once} kind="render" toSource={id ? async () => setSource(await loadSourceUrl(id)) : undefined} fresh={id ? again : undefined} />;
 }
 
@@ -338,7 +340,8 @@ function Workspace(p: Space) {
     <div className="ws-lower">
       {given && !trial ? <div className="ws-stretch"><span>AI clip ready: {given.name}</span><button className="chip" onClick={() => setPanel("clip")}>Add it</button><button className="ed-icon" aria-label="Don't add the AI clip" onClick={() => { drop(); if (panel === "clip") setPanel(""); }}><Icon n="close" size={18} /></button></div> : null}
       {mark && real && !trial ? <div className="ws-stretch" role="group" aria-label="Marked stretch">{stretch ? <><span>Marked <b>{clock(stretch[0])}</b> to <b>{clock(stretch[1])}</b></span>
-        <button className="chip" onClick={() => { const r = cutOut(real, ...stretch); apply(r, "That stretch is cut out. Undo brings it back."); if ("doc" in r) seek(Math.min(stretch[0], totalLen(r.doc))); }}>Cut it out</button></> : <span>The marked stretch isn't in the edit now.</span>}
+        <button className="chip" onClick={() => { const r = cutOut(real, ...stretch); apply(r, "That stretch is cut out. Undo brings it back."); if ("doc" in r) seek(Math.min(stretch[0], totalLen(r.doc))); }}>Cut it out</button>
+        <button className="chip" onClick={() => { const r = keepOnly(real, ...stretch); apply(r, "Only that stretch is left. Undo brings the rest back."); if ("doc" in r) seek(0); }}>Keep only this</button></> : <span>The marked stretch isn't in the edit now.</span>}
         <button className="ed-icon" aria-label="Clear the mark" onClick={() => setMark(null)}><Icon n="close" size={18} /></button></div> : null}
       {doc ? <div className="ws-tl">
         <TimelineView doc={doc} head={head} playing={playing} scale={scale} setScale={setScale} sel={sel} onSel={onSel} edit={steady} locked={!!trial} film={film} peaks={peaks?.peaks || null} marks={burned ? marks : EMPTY} stretch={trial ? null : stretch} soundOf={soundOf} soundTick={sounds} onScrub={scrub} onCue={onCue} />

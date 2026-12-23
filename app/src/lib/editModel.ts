@@ -486,6 +486,13 @@ export function cutOut(d: EditDoc, from: Ticks, to: Ticks): Result {
   if (!clips.length) return { error: "That is the whole edit. Pick a shorter stretch." };
   return check(touch(d, clips));
 }
+/** Cuts out everything but the stretch. One result, so one undo. */
+export function keepOnly(d: EditDoc, from: Ticks, to: Ticks): Result {
+  if (masterOf(d)) return { error: "The song sets this edit's length, so the rest can't be cut away. Tap Stop using as master first." };
+  let e = d; const end = footLen(d);
+  for (const [a, b] of [[to, end], [0, from]]) if (b - a >= frameTicks(d.base.fps)) { const r = cutOut(e, a, b); if ("error" in r) return r; e = r.doc; }
+  return e === d ? { error: "That is already the whole edit." } : { doc: e };
+}
 /** Where a stretch of the main file shows in the edit. When cuts split it up, the longest unbroken part. */
 export function stretchIn(d: EditDoc, from: Ticks, to: Ticks): [Ticks, Ticks] | null {
   let s = 0; const runs: [Ticks, Ticks][] = [];
