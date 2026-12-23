@@ -1,10 +1,11 @@
 import { memo, useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from "react";
 import {
-  clipLen, clipStart, footLen, move, phrases, sec, speedOf, srcAt, ticks, totalLen, trim,
+  clipLen, clipStart, dissolveAt, footLen, move, phrases, sec, speedOf, srcAt, srcFree, ticks, totalLen, trim,
   type Clip, type EditDoc, type Layer, type LayerKind, type Ticks,
 } from "../lib/editModel";
 import { hideKind, packRows, slideLayer, snap, snapPoints, trimLayer, type Result } from "../lib/layers";
 import { getAsset } from "../lib/media";
+import { rampGain } from "../lib/renderDraft";
 import type { Mark } from "../lib/directorMarks";
 import { Icon } from "./icons";
 
@@ -111,7 +112,7 @@ function sound(doc: EditDoc, main: number[] | null, shots: Map<string, Shot>, sc
     c.fillStyle = "#5FD39A"; let seq = 0;
     for (const clip of doc.clips) {
       const a = sec(seq) * scale, b = a + sec(clipLen(clip)) * scale, g = clip.fx?.mute ? 0 : clip.fx?.gain ?? 1, peaks = (clip.media ? shots.get(clip.media)?.peaks : main) || []; seq += clipLen(clip);
-      for (let x = Math.max(a, x0); x < Math.min(b, x0 + w); x += 3) bars(c, x - x0, (peaks[Math.floor(sec(srcAt(clip, ticks((x - a) / scale))) * 20)] || 0) * g, h);
+      for (let x = Math.max(a, x0); x < Math.min(b, x0 + w); x += 3) bars(c, x - x0, (peaks[Math.floor(sec(srcAt(clip, ticks((x - a) / scale))) * 20)] || 0) * g * rampGain(clip, ticks((x - a) / scale)), h);
     }
   };
 }
@@ -148,7 +149,7 @@ export const SHAPE_NAME: Record<string, string> = { image: "Photo or logo", box:
 
 type Props = {
   doc: EditDoc; head: Ticks; playing: boolean; scale: number; setScale: (n: number) => void; sel: string; onSel: (id: string) => void; edit: Edit; locked: boolean;
-  film: Film | null; peaks: number[] | null; marks: Mark[]; soundOf: (id: string) => AudioBuffer | undefined; soundTick: number;
+  film: Film | null; peaks: number[] | null; marks: Mark[]; stretch?: [Ticks, Ticks] | null; soundOf: (id: string) => AudioBuffer | undefined; soundTick: number;
   onScrub: (t: Ticks) => void; onCue: (id: string) => void;
 };
 type Drag = { what: "clip-in" | "clip-out" | "layer-in" | "layer-out" | "layer"; id: string; x: number; base: EditDoc; points: Ticks[]; hit: boolean };
@@ -158,7 +159,7 @@ export function Timeline(p: Props) {
   const [wide, setWide] = useState(390), [view, setView] = useState<[number, number]>([0, 900]), [line, setLine] = useState<Ticks | null>(null);
   const [lift, setLift] = useState<{ id: string; dx: number; to: number } | null>(null);
   const pad = Math.round(wide / 2), total = totalLen(doc), width = sec(total) * scale, foot = sec(footLen(doc)) * scale, shots = useShots(doc.clips);
-  const user = useRef(0), set = useRef(-1), headNow = useRef(p.head); headNow.current = p.head;
+  const user = useRef(-Infinity), set = useRef(-1), headNow = useRef(p.head); headNow.current = p.head;
   const lifted = useRef(false), scaleNow = useRef(scale); scaleNow.current = scale;
 
   useEffect(() => {
@@ -207,7 +208,7 @@ export function Timeline(p: Props) {
     else if (c) {
       const start = clipStart(g.base, c.id)!, edge = g.what === "clip-in" ? start : start + clipLen(c);
       at = snap(edge + by, g.points.filter(x => x !== edge), near);
-      edit.live(trim(g.base, c.id, g.what === "clip-in" ? "in" : "out", (g.what === "clip-in" ? c.in : c.out) + Math.round((at.t - edge) * speedOf(c))));
+      edit.live(trim(g.base, c.id, g.what === "clip-in" ? "in" : "out", c.ramp ? srcFree(c, at.t - start) : (g.what === "clip-in" ? c.in : c.out) + Math.round((at.t - edge) * speedOf(c))));
     }
     if (at?.hit && !g.hit) navigator.vibrate?.(8);
     g.hit = !!at?.hit; setLine(at?.hit ? at.t : null);
@@ -273,9 +274,10 @@ export function Timeline(p: Props) {
               role="button" tabIndex={0} aria-pressed={on} aria-label={`Clip ${i + 1}${c.media ? `, ${c.name || "added file"}` : ""}, ${clock(a)} to ${clock(a + clipLen(c))}`} onClick={() => p.onSel(c.id)} onKeyDown={e => { if (e.key === "Enter") p.onSel(c.id); }}
               onPointerDown={e => hold(e, c)} onPointerMove={carry} onPointerUp={() => release(true)} onPointerCancel={() => release(false)} onContextMenu={e => e.preventDefault()}>
               {c.into && c.into !== "cut" ? <em aria-hidden="true"><Icon n="transitions" size={14} /></em> : null}
-              <small>{c.locked ? <Icon n="lock" size={12} /> : null}{sec(clipLen(c)).toFixed(1)}s{c.speed ? ` · ${c.speed}x` : ""}</small>
+              <small>{c.locked ? <Icon n="lock" size={12} /> : null}{sec(clipLen(c)).toFixed(1)}s{c.ramp ? " · curve" : c.speed ? ` · ${c.speed}x` : ""}</small>
               {on && !c.locked ? <><b className="tl-edge in" onPointerDown={e => grab(e, "clip-in", c.id)} onPointerMove={pull} onPointerUp={drop} onPointerCancel={drop} /><b className="tl-edge out" onPointerDown={e => grab(e, "clip-out", c.id)} onPointerMove={pull} onPointerUp={drop} onPointerCancel={drop} /></> : null}
             </div>; })}
+          {lift ? null : doc.clips.map((c, i) => { const x = dissolveAt(doc, i); if (!x || x.why) return null; const at = clipStart(doc, c.id)!; return shown(at - x.before, at + x.after) ? <i key={"x" + c.id} className="tl-cross" style={{ left: pad + sec(at - x.before) * scale, width: sec(x.before + x.after) * scale }} /> : null; })}
           {foot < width - 1 ? <div className="tl-gap" style={{ left: pad + foot, width: width - foot }}><span>Black until the song ends</span></div> : foot > width + 1 ? <div className="tl-gap past" style={{ left: pad + width, width: foot - width }}><span>After the song</span></div> : null}
           {lift ? <i className="tl-drop" style={{ left: pad + sec(doc.clips.filter(c => c.id !== lift.id).slice(0, lift.to).reduce((n, c) => n + clipLen(c), 0) + (lift.to > doc.clips.findIndex(c => c.id === lift.id) ? clipLen(doc.clips.find(c => c.id === lift.id)!) : 0)) * scale }} /> : null}
         </div>
@@ -283,6 +285,7 @@ export function Timeline(p: Props) {
         {cues.length ? <div className="tl-lane cues" style={{ height: 34 }} role="group" aria-label="Captions">{cues.map((q, i) => shown(q.start, q.end) ?
           <button key={q.id + i} style={{ left: pad + sec(q.start) * scale, width: Math.max(8, sec(q.end - q.start) * scale - 2) }} onClick={() => { p.onScrub(q.start); p.onCue(q.id); }}>{q.text}</button> : null)}</div> : null}
         {BELOW.map(lane)}
+        {p.stretch ? <i className="tl-stretch" style={{ left: pad + sec(p.stretch[0]) * scale, width: sec(p.stretch[1] - p.stretch[0]) * scale }} /> : null}
         {line !== null ? <i className="tl-snap" style={{ left: pad + sec(line) * scale }} /> : null}
       </div>
     </div>

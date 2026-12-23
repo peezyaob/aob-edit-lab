@@ -1,7 +1,7 @@
 // Music video edits: one song sets the clock and the footage is cut to it. Pure: every function returns
 // a new draft or a message. The song starts at 0 and only `trimSong` ever changes what is heard of it.
 import {
-  TB, clipLen, clipStart, fileLen, fileOf, footLen, frameTicks, masterOf, newId, speedOf, srcAt, ticks, totalLen, validate, withClips,
+  TB, clipLen, clipStart, fileLen, fileOf, footLen, frameTicks, masterOf, newId, srcAt, steady, ticks, totalLen, validate, withClips,
   type Clip, type ClipFx, type EditDoc, type Layer, type Ticks,
 } from "./editModel.ts";
 import type { Result } from "./layers.ts";
@@ -60,7 +60,7 @@ export function addClips(d: EditDoc, files: { id: string; name: string; seconds:
 
 // --- lining takes up with the song ---------------------------------------------------------------
 /** How far a clip is from its lined-up place: above 0 means the picture is ahead. Null when its file isn't lined up. */
-export function offBy(d: EditDoc, c: Clip): Ticks | null { const s = d.sync?.[fileOf(c)]; return s === undefined || speedOf(c) !== 1 ? null : c.in - clipStart(d, c.id)! - s; }
+export function offBy(d: EditDoc, c: Clip): Ticks | null { const s = d.sync?.[fileOf(c)]; return s === undefined || !steady(c) ? null : c.in - clipStart(d, c.id)! - s; }
 /** Slip every piece of the lined-up files so its picture matches the song where it sits. Cuts stay where they are,
  *  unless a file runs out. `missed` counts pieces with no footage there, or locked, or at another speed. */
 export function reline(d: EditDoc, only?: string): Told {
@@ -70,7 +70,7 @@ export function reline(d: EditDoc, only?: string): Told {
     if (sync === undefined || (only !== undefined && key !== only)) return c;
     const a = at + sync, b = Math.min(a + len, fileLen(d, c));
     if (c.in === a && c.out === b) return c;
-    if (c.locked || speedOf(c) !== 1 || a < 0 || b - a < min) { missed++; return c; }
+    if (c.locked || !steady(c) || a < 0 || b - a < min) { missed++; return c; }
     s = at + (b - a); return { ...c, in: a, out: b, ...(c.fx?.keys ? { fx: { ...c.fx, keys: c.fx.keys.map(k => ({ ...k, t: k.t + a - c.in })) } } : {}) };
   });
   return { ...done(d, { clips }), missed };
@@ -85,7 +85,7 @@ export function nudge(d: EditDoc, id: string, later: Ticks): Told {
   if (!masterOf(d)) return { error: NONE };
   const c = d.clips.find(x => x.id === id); if (!c) return { error: "That clip is no longer on the timeline." };
   if (c.locked) return { error: "That clip is locked. Unlock it to move it." };
-  if (speedOf(c) !== 1) return { error: "Set that clip back to normal speed first. At another speed it can't stay in time." };
+  if (!steady(c)) return { error: "Set that clip back to normal speed first. At another speed it can't stay in time." };
   const key = fileOf(c), r = setSync(d, key, (d.sync?.[key] ?? c.in - clipStart(d, id)!) - later);
   // A lined-up file whose piece sits where it has no footage still takes the nudge: cutting on the beat uses it.
   if ("error" in r || r.doc.clips.find(x => x.id === id)!.in !== c.in || offBy(d, c)) return r;

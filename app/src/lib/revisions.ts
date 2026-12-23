@@ -61,7 +61,8 @@ function cutSilence(d: EditDoc, peaks: number[], onlyEdges: boolean): { clips: C
     }
     if (!pieces.length) { clips.push(c); return; } // never remove a whole clip
     // The clip's own fades stay at its two ends, never at the cuts inside it.
-    pieces.forEach(([x, y], k) => clips.push({ ...c, id: k === 0 ? c.id : newId(), in: x, out: y, into: k === 0 ? c.into : "cut",
+    const { dissolve, ...rest } = c;
+    pieces.forEach(([x, y], k) => clips.push({ ...rest, ...(k === 0 && dissolve ? { dissolve } : {}), id: k === 0 ? c.id : newId(), in: x, out: y, into: k === 0 ? c.into : "cut",
       ...(c.fx ? { fx: { ...c.fx, ...(k > 0 ? { fadeIn: 0 } : {}), ...(k < pieces.length - 1 ? { fadeOut: 0 } : {}) } } : {}) }));
   });
   return { clips, changes };
@@ -134,9 +135,9 @@ export function propose(d: EditDoc, id: RevisionId, peaks: number[] | null): Pro
     case "fewer": {
       const changes: Change[] = [];
       const clips = d.clips.map((c, i) => {
-        if (c.locked || (!c.fx && (!c.into || c.into === "cut"))) return c;
+        if (c.locked || (!c.fx && !c.dissolve && (!c.into || c.into === "cut"))) return c;
         changes.push({ at: starts[i], text: "Back to the plain picture and sound, hard cut" });
-        const { fx: _fx, ...rest } = c;
+        const { fx: _fx, dissolve: _d, ...rest } = c;
         return { ...rest, into: "cut" as const };
       });
       return done(clips, changes);

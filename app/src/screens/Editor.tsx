@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from "react";
 import {
   CAP_DEFAULT, createDoc, split, trim, move, remove, duplicate, setFx, history, commit, undo, redo, settle, locate, phrases, exportList, parseDoc, serialize,
-  totalLen, masterOf, clipStart, frameTicks, sec, srcAt, ticks, type EditDoc, type History, type Layer, type Ticks,
+  totalLen, masterOf, clipLen, clipStart, cutOut, momentIn, stretchIn, frameTicks, sec, srcAt, ticks, type EditDoc, type History, type Layer, type Ticks,
 } from "../lib/editModel";
 import { addLayer, copyLayer, detectBeats, dropLayer, isAudio, isVisual, patchLayer, placeAt, placeLayer, planLayers, setBeats, splitLayer, toggleMarker, type Result } from "../lib/layers";
 import { directorMarks } from "../lib/directorMarks";
@@ -14,6 +14,8 @@ import { DirectorRail } from "./DirectorRail";
 import { ControlSheet, RevisionPanel, type Tab } from "./Controls";
 import { AudioSheet, CanvasSheet, CueSheet, EffectSheet, GraphicSheet, LayerSheet, Sheet, TextSheet } from "./LayerSheets";
 import { MusicSheet, useAddClips } from "./MusicSheet";
+import { AutoSheet } from "./AutoSheet";
+import { ClipSheet, givenClip } from "./ClipSheet";
 import { songGap } from "../lib/song";
 import type { Eye } from "./ColorLab";
 import { TimelineView, ZOOM, loadPeaks, useFilm } from "./Timeline";
@@ -29,6 +31,9 @@ type Props = {
   edits?: Timed[]; animations?: Timed[]; captions?: { start: number; end: number; text: string }[];
   onBack: () => void;
   local?: boolean; // a file from this phone, edited without uploading
+  at?: number; // open at this second of the version, before any edits
+  range?: { start: number; end: number }; // mark this stretch, in the same seconds
+  clip?: { name: string; blob?: Blob; url?: string }; // an approved AI clip to offer as B-roll
 };
 type Space = Props & { kind: "render" | "source"; toSource?: () => Promise<void>; toRender?: () => void;
   fresh?: () => Promise<string> }; // a new link to the same file: the Lab's links stop working after 10 to 60 minutes
@@ -48,11 +53,11 @@ export function Editor(p: Props) {
 function LabEditor(p: Props) {
   const [source, setSource] = useState(""), id = p.uploadId;
   const again = async () => { const r = (await loadRenderReview(id!)).renders.find(x => x.id === p.renderId); if (!r?.output_url) throw new Error("No link for this version."); return r.output_url; };
-  if (source) return <Workspace key="source" {...p} kind="source" url={source} renderId={"source-" + p.uploadId} toRender={() => setSource("")} fresh={() => loadSourceUrl(id!)} />;
+  if (source) return <Workspace key="source" {...p} at={undefined} range={undefined} kind="source" url={source} renderId={"source-" + p.uploadId} toRender={() => setSource("")} fresh={() => loadSourceUrl(id!)} />;
   return <Workspace key="render" {...p} kind="render" toSource={id ? async () => setSource(await loadSourceUrl(id)) : undefined} fresh={id ? again : undefined} />;
 }
 
-type Panel = "" | "export" | "ctl" | "rev" | "text" | "audio" | "graphics" | "effects" | "captions" | "cue" | "layer" | "motion" | "canvas" | "ai" | "music";
+type Panel = "" | "export" | "ctl" | "rev" | "text" | "audio" | "graphics" | "effects" | "captions" | "cue" | "layer" | "motion" | "canvas" | "ai" | "music" | "auto" | "clip";
 const TOOLS: { id: string; label: string; icon: string; pro?: boolean }[] = [
   { id: "edit", label: "Edit", icon: "edit" }, { id: "clips", label: "Add clips", icon: "plus" }, { id: "music", label: "Music video", icon: "music", pro: true }, { id: "audio", label: "Audio", icon: "audio" }, { id: "text", label: "Text", icon: "text" }, { id: "captions", label: "Captions", icon: "captions" },
   { id: "graphics", label: "Graphics", icon: "graphics" }, { id: "animation", label: "Animation", icon: "motion", pro: true }, { id: "effects", label: "Effects", icon: "effects" }, { id: "transitions", label: "Transitions", icon: "transitions", pro: true },
@@ -75,6 +80,7 @@ function Workspace(p: Space) {
   const [colorOk, setColorOk] = useState(true), [missing, setMissing] = useState<string[]>([]), [sounds, setSounds] = useState(0);
   const canvas = useRef<HTMLCanvasElement>(null), player = useRef<Player | null>(null), boxes = useRef<Box[]>([]), frame = useRef<HTMLDivElement>(null);
   const [box, setBox] = useState<Box | null>(null), [lines, setLines] = useState<"" | "x" | "y" | "xy">("");
+  const [mark, setMark] = useState<[Ticks, Ticks] | null>(null), [given, setGiven] = useState(() => givenClip(p.clip)); // the marked stretch, in the main file's own time
   const opener = useRef<HTMLElement | null>(null), selNow = useRef(sel); selNow.current = sel;
   const setPanel = (n: Panel) => { if (n && !panel) opener.current = document.activeElement as HTMLElement | null; setPanelRaw(n); if (!n) requestAnimationFrame(() => opener.current?.focus()); };
   const real = h?.present, doc = trial ?? real, playing = state !== "paused", burned = p.kind === "render";
@@ -115,7 +121,13 @@ function Workspace(p: Space) {
       try {
         const d = first.current || { ...createDoc({ videoId: p.videoId, versionIndex: p.versionIndex, renderId: p.renderId,
           base: { kind: p.kind, url: p.url, duration: ticks(seconds), fps: 30, label: p.versionName }, captions: p.captions }), ...(p.kind === "source" && p.captions?.length ? { capStyle: CAP_DEFAULT } : {}) };
-        first.current = d; pl.t = Math.min(Number(d.extra.playhead) || 0, totalLen(d)); put(history(d)); pl.setDoc(d); pl.seek(pl.t);
+        first.current = d; pl.t = Math.min(Number(d.extra.playhead) || 0, totalLen(d));
+        // Where another screen asked to open. Anything that isn't a real moment of this version is ignored.
+        const long = d.base.duration, m = p.range && Number.isFinite(p.range.start) && Number.isFinite(p.range.end) ? [ticks(Math.max(0, p.range.start)), Math.min(long, ticks(p.range.end))] as [Ticks, Ticks] : null, ok = !!m && m[1] - m[0] >= ticks(0.1);
+        if (ok) setMark(m);
+        if (typeof p.at === "number" && p.at >= 0 && ticks(p.at) < long) pl.t = momentIn(d, ticks(p.at)); else if (ok) pl.t = momentIn(d, m![0]);
+        if (given) setPanelRaw("clip");
+        put(history(d)); pl.setDoc(d); pl.seek(pl.t);
       } catch (e) { setProblem(e instanceof Error ? e.message : "This video can't be edited here."); }
     };
     pl.load(p.url);
@@ -127,7 +139,7 @@ function Workspace(p: Space) {
   useEffect(() => { setBox(boxes.current.find(x => x.id === sel) || null); }, [sel, doc]);
   useEffect(() => { let live = true; void loadPeaks(link).then(r => { if (live) setPeaks(r); }); return () => { live = false; }; }, [link]);
   // A preview belongs to its sheet: however that sheet goes away, the preview goes with it.
-  useEffect(() => { if (panel !== "rev") setTrial(null); }, [panel]);
+  useEffect(() => { if (panel !== "rev" && panel !== "auto") setTrial(null); }, [panel]);
   useEffect(() => { if (!say) return; const t = setTimeout(() => setSay(""), 6000); return () => clearTimeout(t); }, [say]);
 
   // Keep the draft and the playhead on this phone. While playing, only the draft matters.
@@ -165,11 +177,11 @@ function Workspace(p: Space) {
   const goBack = () => { if (now.current) put(undo(closed())); }, goOn = () => { if (now.current) put(redo(closed())); };
   const clip = real?.clips.find(c => c.id === sel), layer = real?.layers?.find(l => l.id === sel);
   const at = real ? locate(real, Math.min(head, totalLen(real))) : null;
-  function add(l: Omit<Layer, "id" | "start" | "end">, seconds: number, from?: Ticks) {
+  function add(l: Omit<Layer, "id" | "start" | "end">, seconds: number, from?: Ticks, done = "") {
     const real = now.current?.present; if (!real) return; // may be called long after the render it came from
     const all = totalLen(real), start = Math.max(0, Math.min(from ?? player.current?.t ?? 0, all - ticks(0.2))), end = Math.min(l.kind === "music" || l.kind === "voice" || l.kind === "sfx" || l.kind === "broll" ? Math.max(all, start + 1) : all, start + ticks(seconds));
     const r = addLayer(real, { ...l, start, end });
-    apply(r, ""); if ("doc" in r && r.id) { setSel(r.id); setPanel(l.kind === "text" ? "layer" : ""); if (!isAudio({ kind: l.kind })) scrub(Math.min(Math.round((start + end) / 2), start + ticks(0.4))); }
+    apply(r, done); if ("doc" in r && r.id) { setSel(r.id); setPanel(l.kind === "text" ? "layer" : ""); if (!isAudio({ kind: l.kind })) scrub(Math.min(Math.round((start + end) / 2), start + ticks(0.4))); }
   }
   const clips = useAddClips(() => now.current?.present, edit);
   useEffect(() => { if (clips.err) setSay(clips.err); }, [clips.err]);
@@ -275,6 +287,7 @@ function Workspace(p: Space) {
   const live = useRef(edit); live.current = edit;
   const steady = useMemo(() => ({ latest: () => now.current?.present, begin: () => live.current.begin(), live: (r: Result) => live.current.live(r), end: () => live.current.end(), apply: (r: Result, s?: string) => live.current.apply(r, s) }), []);
   const size = player.current?.size[0] ? player.current.size : [1080, 1920], ratio = size[0] / size[1];
+  const stretch = real && mark ? stretchIn(real, ...mark) : null, span: [Ticks, Ticks] | null = stretch || (clip && real ? [clipStart(real, clip.id)!, clipStart(real, clip.id)! + clipLen(clip)] : null);
   const nowSrc = at ? srcAt(at.clip, at.offset) : 0;
 
   const T = ({ icon, label, on, act, off }: { icon: string; label: string; on?: boolean; act: () => void; off?: boolean }) =>
@@ -321,8 +334,12 @@ function Workspace(p: Space) {
     </div>
 
     <div className="ws-lower">
+      {given && !trial ? <div className="ws-stretch"><span>AI clip ready: {given.name}</span><button className="chip" onClick={() => setPanel("clip")}>Add it</button><button className="ed-icon" aria-label="Don't add the AI clip" onClick={() => { setGiven(null); if (panel === "clip") setPanel(""); }}><Icon n="close" size={18} /></button></div> : null}
+      {mark && real && !trial ? <div className="ws-stretch" role="group" aria-label="Marked stretch">{stretch ? <><span>Marked <b>{clock(stretch[0])}</b> to <b>{clock(stretch[1])}</b></span>
+        <button className="chip" onClick={() => { const r = cutOut(real, ...stretch); apply(r, "That stretch is cut out. Undo brings it back."); if ("doc" in r) seek(Math.min(stretch[0], totalLen(r.doc))); }}>Cut it out</button></> : <span>The marked stretch isn't in the edit now.</span>}
+        <button className="ed-icon" aria-label="Clear the mark" onClick={() => setMark(null)}><Icon n="close" size={18} /></button></div> : null}
       {doc ? <div className="ws-tl">
-        <TimelineView doc={doc} head={head} playing={playing} scale={scale} setScale={setScale} sel={sel} onSel={onSel} edit={steady} locked={!!trial} film={film} peaks={peaks?.peaks || null} marks={burned ? marks : EMPTY} soundOf={soundOf} soundTick={sounds} onScrub={scrub} onCue={onCue} />
+        <TimelineView doc={doc} head={head} playing={playing} scale={scale} setScale={setScale} sel={sel} onSel={onSel} edit={steady} locked={!!trial} film={film} peaks={peaks?.peaks || null} marks={burned ? marks : EMPTY} stretch={trial ? null : stretch} soundOf={soundOf} soundTick={sounds} onScrub={scrub} onCue={onCue} />
         <div className="ws-zoom"><button aria-label="Zoom out timeline" disabled={scale <= ZOOM[0]} onClick={() => setScale(Math.max(ZOOM[0], scale / 1.6))}>−</button><button aria-label="Zoom in timeline" disabled={scale >= ZOOM[1]} onClick={() => setScale(Math.min(ZOOM[1], scale * 1.6))}>+</button></div>
       </div> : <div className="ws-tl skeleton" />}
       {clip && real && !trial ? <nav className="ws-tools" aria-label="Clip tools">
@@ -379,9 +396,12 @@ function Workspace(p: Space) {
       {(panel === "layer" || panel === "motion") && layer ? <LayerSheet key={panel + layer.id} start={panel === "motion" ? "motion" : undefined} doc={real} l={layer} head={head} e={edit} onClose={() => setPanel("")} /> : null}
       {panel === "cue" ? <CueSheet doc={real} id={cue} e={edit} burned={burned} onClose={() => setPanel("")} /> : null}
       {panel === "canvas" ? <CanvasSheet doc={real} e={edit} onFrame={() => pickClip("Frame")} guides={guides} setGuides={setGuides} quality={quality} setQuality={setQuality} onClose={() => setPanel("")} /> : null}
+      {panel === "auto" ? <AutoSheet doc={real} known={{ edits: p.edits, animations: p.animations, burned, ratio }} head={() => player.current?.t || 0} onTrial={setTrial} onSeek={seek} onClose={() => setPanel("")} onAccept={(d, n) => { setTrial(null); apply({ doc: d }, `${n} effect${n === 1 ? "" : "s"} added as layers. Undo takes ${n === 1 ? "it" : "them all"} back.`); setPanel(""); }} /> : null}
+      {panel === "clip" && given ? <ClipSheet clip={given} stretch={span} add={(...a) => { add(...a); setGiven(null); }} onClose={() => setPanel("")} /> : null}
       {panel === "ai" ? <Sheet title="AI Tools" onClose={() => setPanel("")}>
         <div className="rows">
           <button className="rowbtn" onClick={() => { setTrial(null); setPanel("rev"); }}><Icon n="ai" /><span><b>One-tap changes</b><small>More energy, stronger hook, cut dead space</small></span></button>
+          <button className="rowbtn" onClick={() => { player.current?.pause(); setTrial(null); setPanel("auto"); }}><Icon n="effects" /><span><b>Suggest effects</b><small>Zooms and big words from fixed rules, each with its reason</small></span></button>
           {!burned && (p.edits?.length || p.animations?.length) ? <button className="rowbtn" onClick={usePlan}><Icon n="effects" /><span><b>Add the Director's effects</b><small>Each one lands as a layer you can change</small></span></button> : null}
           <button className="rowbtn" onClick={findBeats}><Icon n="music" /><span><b>Find the beats</b><small>Marks the song so edits snap to it</small></span></button>
           {p.toSource ? <button className="rowbtn" disabled={opening} onClick={() => leave(() => void openSource())}><Icon n="video" /><span><b>{opening ? "Opening the original…" : "Edit the original footage"}</b><small>A separate draft with no captions or effects in the picture yet</small></span></button> : null}

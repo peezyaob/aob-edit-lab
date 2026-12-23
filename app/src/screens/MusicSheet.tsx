@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { fileOf, masterOf, sec, setFx, speedOf, ticks, type EditDoc, type Layer, type Ticks } from "../lib/editModel";
+import { fileOf, masterOf, sec, setFx, steady, ticks, type EditDoc, type Layer, type Ticks } from "../lib/editModel";
 import { SPACING, addClips, allMuted, beatCuts, clearMaster, cutOnBeats, fitToSong, nudge, offBy, reline, setMaster, setSync, songGap, sources, trimSong } from "../lib/song";
 import { addLayer, type Result } from "../lib/layers";
 import { accepts, getAsset, keepFile } from "../lib/media";
@@ -81,7 +81,7 @@ export function MusicSheet({ doc, e, latest, findBeats, sel, fresh, onClose }: {
         {song && open === f.key ? <>
           <button className="btn ghost" disabled={!!busy} onClick={() => void listen(f.key, f.clip)}>{busy === "hear:" + f.key ? "Listening to both…" : "Line it up by its sound"}</button>
           <div className="mv-nudge" role="group" aria-label="Move the picture against the song, in milliseconds">{MS.map(m => <button key={m} className="chip" aria-label={`Show the picture ${Math.abs(m)} milliseconds ${m < 0 ? "earlier" : "later"}`} onClick={() => { const r = nudge(doc, here.id, ticks(m / 1000)); e.apply(r, `Picture ${Math.abs(m)} ms ${m < 0 ? "earlier" : "later"}.${missed(r.missed)}`); }}>{m > 0 ? "+" : "−"}{Math.abs(m)}</button>)}</div>
-          <p className="meta">Milliseconds. Minus shows the picture earlier, plus later. The song never moves. {speedOf(here) !== 1 ? "This clip isn't at normal speed, so it can't stay in time." : ""}</p>
+          <p className="meta">Milliseconds. Minus shows the picture earlier, plus later. The song never moves. {!steady(here) ? "This clip isn't at normal speed, so it can't stay in time." : ""}</p>
           {synced ? <button className="chip" onClick={() => e.apply(setSync(doc, f.key, null), "Treated as B-roll now. Its pieces stay where they are.")}>Treat as B-roll</button> : null}</> : null}
       </li>; })}</ul>
     <button className="btn ghost" disabled={!!add.busy} onClick={add.pick}><Icon n="plus" size={18} /> {add.busy || "Add clips from this phone"}</button>

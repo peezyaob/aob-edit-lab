@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import {
-  TB, CAP_DEFAULT, setFx, setSpeed, sampleKeys, keyAt, setCapStyle, motionPreset, sec, clipLen, clipStart,
-  type Clip, type ClipFx, type Into, type EditDoc, type Key, type Ticks,
+  TB, CAP_DEFAULT, setFx, setSpeed, sampleKeys, keyAt, setCapStyle, motionPreset, sec, clipLen, clipStart, ticks,
+  DISSOLVE, NO_DISSOLVE, RAMP_MOST, dissolveFor, rampPoints, rampPreset, setDissolve, setRamp, speedAt, type Pace, type RampKind, type Clip, type ClipFx, type Into, type EditDoc, type Key, type Ticks,
 } from "../lib/editModel";
 import { REVISIONS, propose, type Proposal, type RevisionId } from "../lib/revisions";
 import { colorOf } from "../lib/color";
@@ -68,6 +68,8 @@ export function ControlSheet(p: { doc: EditDoc; sel?: Clip; peaks: number[] | nu
     return m;
   };
   const clipping = sel && !fx.mute && peakIn(sel) * (fx.gain ?? 1) > 0.99;
+
+  const nth = sel ? doc.clips.indexOf(sel) : -1, room = nth > 0 ? dissolveFor(doc, nth, sel!.dissolve || DISSOLVE.usual) : null, noDissolve = room?.why ? NO_DISSOLVE[room.why] : undefined;
 
   // Bring the open tab into the bar once. Doing it on every render moved the sheet under a finger.
   const tabs = useRef<HTMLDivElement>(null); useLayoutEffect(() => { const bar = tabs.current, on = bar?.querySelector<HTMLElement>("[aria-selected=true]"); if (bar && on) bar.scrollLeft += on.getBoundingClientRect().left + on.offsetWidth / 2 - bar.getBoundingClientRect().left - bar.clientWidth / 2; }, []);
@@ -141,23 +143,50 @@ export function ControlSheet(p: { doc: EditDoc; sel?: Clip; peaks: number[] | nu
     {tab === "Transitions" ? <div className="ctl">
       {!sel || clipStart(doc, sel.id) === 0 ? <p className="meta">Split the timeline and select a clip after the first to add a transition.</p> : <>
       <h4>Into the selected clip</h4>
-      <Seg<Into> label="Transition" value={sel.into || "cut"} onPick={v => e.apply(setFx(doc, [sel.id], sel.fx ? {} : null, { into: v }))}
-        options={[{ v: "cut", label: "Cut" }, { v: "dip", label: "Dip to black" }, { v: "flash", label: "Flash" }, { v: "zoom", label: "Zoom" }]} />
-      <Off why="Transitions never change how long the video is, so the sound stays lined up. A dissolve isn't available yet." />
+      <Seg<Into | "dissolve"> label="Transition" value={sel.dissolve ? "dissolve" : sel.into || "cut"} onPick={v => e.apply(v === "dissolve" ? setDissolve(doc, sel.id, sel.dissolve || DISSOLVE.usual) : setFx(doc, [sel.id], sel.fx ? {} : null, { into: v, dissolve: undefined }))}
+        options={[{ v: "cut", label: "Cut" }, { v: "dissolve", label: "Dissolve", off: sel.dissolve ? undefined : noDissolve }, { v: "dip", label: "Dip to black" }, { v: "flash", label: "Flash" }, { v: "zoom", label: "Zoom" }]} />
+      {sel.dissolve ? <><Slider label="Length" min={0.2} max={sec(DISSOLVE.most)} step={0.1} value={sec(sel.dissolve)} fmt={v => v.toFixed(1) + " s"} e={e} onLive={v => e.live(setDissolve(doc, sel.id, ticks(v)))} />
+        {!room ? null : room.why ? <p className="warn" role="status">It plays as a plain cut right now. {NO_DISSOLVE[room.why]}</p> : room.before + room.after < room.want - ticks(0.04) ? <p className="warn" role="status">There is only {sec(room.before + room.after).toFixed(1)} s of spare footage at this cut, so the dissolve lasts {sec(room.before + room.after).toFixed(1)} s. Trim either clip to give it more.</p> : null}
+        <Off why="Both clips play at once around the cut, using footage you trimmed off, and their sound crosses over. The cut, captions, music and length don't move." /></>
+        : noDissolve ? <Off why={"No dissolve here: " + noDissolve} /> : null}
+      <Off why="Transitions never change how long the video is, so the sound stays lined up." />
       </>}
     </div> : null}
 
     {tab === "Speed" ? <div className="ctl">
-      <Seg label="Speed" value={String(sel?.speed || 1)} onPick={v => e.apply(setSpeed(doc, target, Number(v)), `Speed ${v}x.`)}
+      <Seg label="Speed" value={sel?.ramp ? "" : String(sel?.speed || 1)} onPick={v => e.apply(setSpeed(doc, target, Number(v)), `Speed ${v}x.`)}
         options={["0.5", "0.75", "1", "1.25", "1.5", "2"].map(v => ({ v, label: v + "x", off: none ? "Tap a clip first" : undefined }))} />
-      <Slider label="Fine tune" min={0.25} max={4} step={0.05} value={sel?.speed || 1} fmt={v => v.toFixed(2) + "x"} e={e} disabled={none} onLive={v => e.live(setSpeed(doc, target, v))} />
-      {sel && !all ? <p className="meta">This clip now lasts {sec(clipLen(sel)).toFixed(1)} s. The voice keeps its pitch.</p> : null}
+      <Slider label="Fine tune" min={0.25} max={4} step={0.05} value={sel?.speed || 1} fmt={v => sel?.ramp ? "curve" : v.toFixed(2) + "x"} e={e} disabled={none} onLive={v => e.live(setSpeed(doc, target, v))} />
+      <h4>Change speed along the clip</h4>
+      <div className="chips" role="group" aria-label="Speed curves">{(Object.keys(RAMP_NAME) as RampKind[]).map(k => { const on = !!sel?.ramp && !all && JSON.stringify(rampPreset(sel, k)) === JSON.stringify(sel.ramp);
+        return <button key={k} className={on ? "chip on" : "chip"} aria-pressed={on} disabled={none} onClick={() => e.apply(setRamp(doc, target, k), RAMP_NAME[k] + ".")}>{RAMP_NAME[k]}</button>; })}</div>
+      {sel?.ramp && !all && p.pro !== false ? <Curve key={sel.id} doc={doc} c={sel} e={e} at={here} /> : null}
+      {sel && !all ? <p className="meta">This clip now lasts {sec(clipLen(sel)).toFixed(1)} s. {sel.ramp ? "" : "The voice keeps its pitch."}</p> : null}
+      {sel?.ramp || (all && doc.clips.some(c => c.ramp)) ? <Off why="While the speed is changing, the clip's own sound is muted, because it wouldn't stretch cleanly. It plays where the speed holds. Music and added sound play on." /> : null}
     </div> : null}
 
     {tab === "Color" ? <ColorLab doc={doc} fx={fx} target={target} none={none} e={e} pro={p.pro !== false} colorOk={p.colorOk !== false} eye={p.eye} /> : null}
   </div>;
 }
 
+const RAMP_NAME: Record<RampKind, string> = { up: "Ramp up", down: "Ramp down", middle: "Slow in the middle" };
+/** The points of a speed curve: pick one, set its speed and where it sits. Points at the clip's two ends only change speed. */
+function Curve({ doc, c, e, at }: { doc: EditDoc; c: Clip; e: Edit; at?: Ticks }) {
+  const pts = rampPoints(c), [pick, setPick] = useState(1), i = Math.min(pick, pts.length - 1), pt = pts[i], end = i === 0 || i === pts.length - 1, len = c.out - c.in, gap = Math.max(1, Math.round(len * 0.02));
+  const put = (list: Pace[]) => setRamp(doc, [c.id], list), swap = (n: Partial<Pace>) => put(pts.map((x, k) => k === i ? { ...x, ...n } : x));
+  const x = (t: Ticks) => ((t - c.in) / len) * 100, y = (v: number) => 38 - ((Math.log2(v) + 2) / 4) * 36, spot = at !== undefined && pts.every(q => Math.abs(q.t - at) >= gap) ? at : undefined;
+  function more() { // at the playhead when it's in this clip, or else in the widest gap
+    let k = 1; for (let n = 2; n < pts.length; n++) if (pts[n].t - pts[n - 1].t > pts[k].t - pts[k - 1].t) k = n;
+    const t = spot ?? Math.round((pts[k].t + pts[k - 1].t) / 2), list = [...pts, { t, v: Math.round(speedAt(c, t) * 20) / 20 }].sort((a, b) => a.t - b.t); e.apply(put(list), "Point added."); setPick(list.findIndex(q => q.t === t));
+  }
+  return <div className="pace">
+    <svg viewBox="0 0 100 40" preserveAspectRatio="none" role="img" aria-label={"Speed curve: " + pts.map(q => q.v.toFixed(2) + "x").join(", ")}><path className="mid" d={`M0 ${y(1)}H100`} /><path d={"M" + pts.map(q => `${x(q.t)} ${y(q.v)}`).join("L")} /></svg>
+    <Seg label="Point" value={String(i)} onPick={v => setPick(Number(v))} options={pts.map((q, k) => ({ v: String(k), label: k === 0 ? "Start" : k === pts.length - 1 ? "End" : String(k) }))} />
+    <Slider label="Speed here" min={0.25} max={4} step={0.05} value={pt.v} fmt={v => v.toFixed(2) + "x"} e={e} onLive={v => e.live(swap({ v }))} />
+    {end ? null : <Slider label="Where" min={0.02} max={0.98} step={0.01} value={(pt.t - c.in) / len} fmt={pct} e={e} onLive={v => e.live(swap({ t: Math.max(pts[i - 1].t + gap, Math.min(pts[i + 1].t - gap, c.in + Math.round(len * v))) }))} />}
+    <div className="chips"><button className="chip" disabled={pts.length >= RAMP_MOST} onClick={more}>{spot !== undefined ? "Add a point at the playhead" : "Add a point"}</button><button className="chip" disabled={end} onClick={() => { e.apply(put(pts.filter((_, k) => k !== i)), "Point removed."); setPick(Math.max(0, i - 1)); }}>Remove this point</button></div>
+  </div>;
+}
 function applyEach(doc: EditDoc, k: Parameters<typeof motionPreset>[1]) {
   let d = doc;
   for (const c of doc.clips) { if (c.locked) continue; const r = setFx(d, [c.id], { keys: motionPreset(c, k) }); if ("doc" in r) d = r.doc; }

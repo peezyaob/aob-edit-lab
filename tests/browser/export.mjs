@@ -77,7 +77,47 @@ const CASES = {
   },
   async captions(f) { ok("captions: unstyled captions are not drawn twice", near(px(f, 1, 0.5, 0.72), RED), px(f, 1, 0.5, 0.72)); },
   async styled(f) { const c = px(f, 1, 0.12, 0.72); ok("captions: styled captions are in the file", !near(c, RED), c); },
+  async dissolve(f) { // red 1-3 made gray, one second into green, then 0.4 s into a second file at 2x
+    ok("dissolve: the length doesn't change (5 s)", Math.abs(span(f) - 5) < 0.25, span(f));
+    const v = frames(f), at = t => v.reduce((n, x) => Math.abs(x.t - t) < Math.abs(n.t - t) ? x : n).c, A = at(1), B = at(3.2), C = at(4.75);
+    ok("dissolve: each clip is clean outside it, with its own color", Math.max(...A) - Math.min(...A) < 12 && near(B, GREEN) && near(C, PURPLE), [A, B, C]);
+    const one = mix(v, A, B, 1.2, 2.9), two = mix(v, B, C, 3.5, 4.7);
+    ok(`dissolve: it takes the second it was given (${one.len.toFixed(2)} s) and sits on the cut (${one.mid.toFixed(2)} s)`, Math.abs(one.len - 1) < 0.15 && one.mid > 1.93 && one.mid < 2.25 && one.fit < 0.06, one);
+    ok(`dissolve: into another file at 2x too (${two.len.toFixed(2)} s at ${two.mid.toFixed(2)} s)`, Math.abs(two.len - 0.4) < 0.12 && Math.abs(two.mid - one.mid - 2) < 0.08, two);
+    ok("dissolve: halfway, the picture is an even mix of both", one.half < 14, one.half);
+    const l = (t, hz) => level(pcm(f, one.mid + t - 0.05, 0.1), hz), full = [l(-0.9, 300), l(0.9, 600)];
+    ok("dissolve: the sound crosses over", full[0] > 0.05 && full[1] > 0.05 && [l(0, 300) / full[0], l(0, 600) / full[1]].every(x => x > 0.5 && x < 0.9) && l(-0.35, 300) > l(-0.35, 600) * 2 && l(0.35, 600) > l(0.35, 300) * 2, [full, l(0, 300), l(0, 600), l(-0.35, 600), l(0.35, 300)]);
+    ok("dissolve: neither sound is left behind", l(0.8, 300) < 0.004 && l(-0.8, 600) < 0.004, [l(0.8, 300), l(-0.8, 600)]);
+  },
+  async ramp(f) { // 0-10 s: 1x to 2 s, rising to 2x at 6 s, then 2x. Worked out by hand, not with the app's own code.
+    const up = s => 2 + Math.log(1 + (s - 2) / 4) * 4, green = up(4), blue = up(6) + 1, total = up(6) + 2, v = shades(f), first = c => v.findIndex(x => near(x, c, 24)) / 50;
+    ok(`ramp: the length is ${total.toFixed(2)} s`, Math.abs(span(f) - total) < 0.25, span(f));
+    const g = first(GREEN), l = first(BLUE); ok(`ramp: green starts at ${green.toFixed(2)} s, after the still lead-in`, g - green > -0.05 && g - green <= 0.22, g);
+    ok(`ramp: blue follows ${(blue - green).toFixed(2)} s later`, Math.abs(l - g - (blue - green)) < 0.06, l - g);
+    const lead = g - green, s = (a, b, hz) => { let n = 0, sum = 0; for (let t = a; t < b - 0.1; t += 0.1, n++) sum += level(pcm(f, t + lead, 0.1), hz); return sum / n; };
+    ok("ramp: its sound plays where the speed holds, at its own pitch", s(0.4, 1.8, 300) > 0.05 && s(5, 5.6, 600) > 0.03, [s(0.4, 1.8, 300), s(5, 5.6, 600)]);
+    const quiet = pcm(f, 2.1 + lead, up(6) - 2.2).reduce((m, x) => Math.max(m, Math.abs(x)), 0); ok("ramp: and is silent while the speed changes", quiet < 0.01, quiet);
+  },
+  async auto(f, want) { // suggestions added as layers: big word on, one zoom on, one turned off
+    ok("auto: it found the number, the opening and the cut", want.what.join() === "Zoom,Big word: 500,Zoom", want.what);
+    const gold = (a, y0, y1) => { const b = execFileSync("ffmpeg", ["-v", "error", "-ss", String(a), "-i", f, "-frames:v", "1", "-vf", `scale=270:480,crop=270:${Math.round((y1 - y0) * 480)}:0:${Math.round(y0 * 480)}`, "-f", "rawvideo", "-pix_fmt", "rgb24", "-"]); let n = 0; for (let i = 0; i < b.length; i += 3) if (Math.abs(b[i] - 232) < 30 && Math.abs(b[i + 1] - 197) < 30 && Math.abs(b[i + 2] - 129) < 40) n++; return n; };
+    const mid = want.at + 0.6; ok("auto: the big word is in the file, only while it's on", gold(mid, 0.05, want.band[0]) > 150 && gold(want.at + 1.5, 0.05, want.band[0]) < 20, [gold(mid, 0.05, want.band[0]), gold(want.at + 1.5, 0.05, want.band[0])]);
+    const on = gold(mid, ...want.band), before = gold(want.at - 0.4, ...want.band); ok("auto: and never on the captions (the same gold there as without it: their own edge line)", Math.abs(on - before) <= 6, [on, before]);
+    const tall = t => { const b = execFileSync("ffmpeg", ["-v", "error", "-ss", String(t), "-i", f, "-frames:v", "1", "-vf", "scale=540:960,crop=540:200:0:360", "-f", "rawvideo", "-pix_fmt", "gray", "-"]); let n = 0; for (let y = 0; y < 200; y++) { let k = 0; for (let x = 0; x < 540; x++) if (b[y * 540 + x] > 215) k++; if (k > 20) n++; } return n; };
+    ok("auto: the zoom at the cut makes the picture bigger by what it said", Math.abs(tall(want.zoom) / tall(want.plain) - want.grow) < 0.05, [tall(want.zoom), tall(want.plain), want.grow]);
+    ok("auto: the zoom that was turned off isn't there", Math.abs(tall(0.4) / tall(want.plain) - 1) < 0.04, [tall(0.4), tall(want.plain)]);
+  },
 };
+/** The color of one spot in every frame, at the frame's own time. */
+const frames = f => { const b = execFileSync("ffmpeg", ["-v", "quiet", "-i", f, "-vf", "crop=8:8:iw/2:ih/5,scale=1:1", "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"]), t = execFileSync("ffprobe", ["-v", "error", "-select_streams", "v", "-show_entries", "frame=pts_time", "-of", "csv=p=0", f]).toString().trim().split("\n").map(parseFloat); return t.map((t, i) => ({ t, c: [...b.subarray(i * 3, i * 3 + 3)] })); };
+/** The straight line from A to B through the frames in between: how long it takes, its middle, how far frames stray from it, and how far the most even frame is from a true mix. */
+const mix = (v, A, B, from, to) => {
+  const d = B.map((x, i) => x - A[i]), n = d.reduce((s, x) => s + x * x, 0), s = v.filter(x => x.t > from && x.t < to).map(x => ({ t: x.t, c: x.c, p: x.c.reduce((s, y, i) => s + (y - A[i]) * d[i], 0) / n })).filter(x => x.p > 0.06 && x.p < 0.94);
+  const mt = s.reduce((n, x) => n + x.t, 0) / s.length, mp = s.reduce((n, x) => n + x.p, 0) / s.length, k = s.reduce((n, x) => n + (x.t - mt) * (x.p - mp), 0) / s.reduce((n, x) => n + (x.t - mt) ** 2, 0), h = s.reduce((n, x) => Math.abs(x.p - 0.5) < Math.abs(n.p - 0.5) ? x : n);
+  return { len: 1 / k, mid: mt + (0.5 - mp) / k, frames: s.length, fit: Math.max(...s.map(x => Math.abs(x.p - mp - k * (x.t - mt)))), half: Math.max(...h.c.map((x, i) => Math.abs(x - A[i] - d[i] * h.p))) };
+};
+/** The color of one spot, 50 times a second. */
+const shades = f => { const b = execFileSync("ffmpeg", ["-v", "error", "-i", f, "-vf", "fps=50,crop=8:8:iw/2:ih/5,scale=1:1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"]); return Array.from({ length: Math.floor(b.length / 3) }, (_, i) => [...b.subarray(i * 3, i * 3 + 3)]); };
 const b = await chromium.launch({ args: ["--autoplay-policy=no-user-gesture-required"] });
 try {
   // Recording runs in real time, so only two at once: more would starve each other.
@@ -135,6 +175,16 @@ try {
           d = must(L.setBeats(d, Array.from({ length: 12 }, (_, i) => T(i / 2)))); d = must(m.setFx(d, "all", { mute: true })); d = must(G.setSync(d, a.id, T(3))); d = must(G.cutOnBeats(d, ["", a.id], 2)); let at = 0;
           want = d.clips.map(c => { const from = c.in / S, w = { at, color: c.media ? (from >= 3 ? [130, 40, 160] : [200, 180, 40]) : from >= 8 ? [48, 64, 192] : from >= 4 ? [48, 160, 64] : [192, 48, 48], in: from }; at += m.clipLen(c) / S; return w; });
         }
+      }
+      if (name === "dissolve") {
+        const a = await keepFile(new File([Uint8Array.from(atob(take), c => c.charCodeAt(0))], "take.webm", { type: "video/webm" }), "picture"), mine = { media: a.id, mediaLen: T(a.seconds), name: a.name, speed: 2 };
+        d = { ...d, captions: [], clips: [clip(1, 3, { fx: { look: "mono", amount: 1 } }), clip(5, 7), clip(3.7, 5.7, mine)] }; d = must(m.setDissolve(d, d.clips[1].id, T(1))); d = must(m.setDissolve(d, d.clips[2].id, T(0.4)));
+      }
+      if (name === "ramp") { d = { ...d, captions: [], clips: [clip(0, 10)] }; d = must(m.setRamp(d, [d.clips[0].id], [{ t: T(2), v: 1 }, { t: T(6), v: 2 }])); }
+      if (name === "auto") {
+        const A = window.lab.auto; d = { ...d, base: { ...d.base, kind: "source" }, capStyle: m.CAP_DEFAULT, captions: [{ id: "q", start: T(0), end: T(3), text: "They charged me 500 dollars" }], clips: [clip(0, 4), clip(5, 7)] };
+        const list = A.suggest(d, { ratio: 540 / 960 }); list[0].on = false; const z = list[2], w = list[1], S2 = t => t / S; d = must(A.addIdeas(d, list, 1));
+        want = { what: list.map(i => i.what), at: S2(w.start), band: A.captionBand(d, 540 / 960), zoom: S2(z.start + z.len / 2), plain: 5.6, grow: 1 + 0.5 * z.layer.amount };
       }
       try { const out = await saveVideo(d, () => {}, { stop: false }), buf = new Uint8Array(await out.blob.arrayBuffer()); let s = ""; for (let i = 0; i < buf.length; i += 30000) s += String.fromCharCode(...buf.subarray(i, i + 30000)); return { b64: btoa(s), notes: out.notes, want }; }
       catch (e) { return { error: e.message }; }

@@ -1,8 +1,8 @@
 // One picture for one moment of the edit. The viewer and the export both call `compose`, so what
 // he sees while editing is what lands in the file.
 import {
-  CANVASES, CAP_DEFAULT, COLOR_KEYS, DIP, clipLen, locate, mapCues, srcAt,
-  type Clip, type ClipFx, type ColorSet, type EditDoc, type Layer, type Ticks,
+  CANVASES, CAP_DEFAULT, COLOR_KEYS, DIP, clipLen, crossing, locate, mapCues, srcAt, srcFree,
+  type Clip, type ClipFx, type ColorSet, type EditDoc, type Layer, type SeqCue, type Ticks,
 } from "./editModel.ts";
 import { dipLevel, frameAt, wrapLines } from "./renderDraft.ts";
 import { fitLayers, placeAt } from "./layers.ts";
@@ -10,7 +10,7 @@ import { curveTable, hasColor, hasCurve, hasLut, hasTone, toneShift, type Cube }
 
 export type Pic = HTMLVideoElement | HTMLImageElement | ImageBitmap | HTMLCanvasElement;
 export type Box = { id: string; x: number; y: number; w: number; h: number };
-export type Scene = { main: HTMLVideoElement | null; media: (l: Layer) => Pic | null; grader: Grader | null; original?: boolean; quality?: number; flat?: boolean; lut?: (id: string) => Cube | undefined }; // flat: every edit but the color
+export type Scene = { main: HTMLVideoElement | null; side?: HTMLVideoElement | null; media: (l: Layer) => Pic | null; grader: Grader | null; original?: boolean; quality?: number; flat?: boolean; lut?: (id: string) => Cube | undefined }; // flat: every edit but the color. side: the second clip of a dissolve
 
 export function frameSize(d: EditDoc, vw: number, vh: number): [number, number] {
   const c = CANVASES[d.canvas || (vw > vh ? "16:9" : "9:16")];
@@ -159,7 +159,13 @@ export function compose(ctx: CanvasRenderingContext2D, doc: EditDoc, t: Ticks, s
       const k = Math.min(W / v.videoWidth, H / v.videoHeight), w = v.videoWidth * k, h = v.videoHeight * k;
       ctx.drawImage(v, (W - w) / 2, (H - h) / 2, w, h); return { boxes, graded };
     }
-    graded = drawMain(ctx, v, at.clip, srcAt(at.clip, at.offset), dipLevel(d, at.index, at.offset), m, sc, t);
+    const x = sc.side?.videoWidth ? crossing(d, at) : null, one = (c: CanvasRenderingContext2D) => drawMain(c, v, at.clip, srcAt(at.clip, at.offset), dipLevel(d, at.index, at.offset), m, sc, t);
+    if (!x) graded = one(ctx);
+    else { // each clip is drawn whole, with its own frame and color, then the arriving one is laid over the leaving one
+      const two = (c: CanvasRenderingContext2D) => drawMain(c, sc.side!, x.clip, srcFree(x.clip, x.off), dipLevel(d, x.index, x.off), m, sc, t), over = sheet(W, H);
+      graded = (x.leaving ? two : one)(ctx); graded = (x.leaving ? one : two)(over) && graded;
+      ctx.save(); ctx.globalAlpha = Math.max(0, Math.min(1, x.p)); ctx.drawImage(over.canvas, 0, 0); ctx.restore();
+    }
   }
   if (sc.original) return { boxes, graded };
   const live = (d.layers || []).filter(l => !l.hidden && t >= l.start && t < l.end);
@@ -169,6 +175,11 @@ export function compose(ctx: CanvasRenderingContext2D, doc: EditDoc, t: Ticks, s
   drawCaption(ctx, d, t);
   for (const l of live) if (l.kind === "text") { const b = drawText(ctx, l, t); if (b) boxes.push(b); }
   return { boxes, graded };
+}
+let spare: HTMLCanvasElement | null = null;
+function sheet(w: number, h: number) {
+  spare ??= document.createElement("canvas"); if (spare.width !== w || spare.height !== h) { spare.width = w; spare.height = h; }
+  const c = spare.getContext("2d")!; c.setTransform(1, 0, 0, 1, 0, 0); c.globalAlpha = 1; c.globalCompositeOperation = "source-over"; c.fillStyle = "#000"; c.fillRect(0, 0, w, h); return c;
 }
 function drawMain(ctx: CanvasRenderingContext2D, v: HTMLVideoElement, c: Clip, src: Ticks, dim: number, m: Mix, sc: Scene, t: Ticks): boolean {
   const W = ctx.canvas.width, H = ctx.canvas.height, f = frameAt(c, src), vw = v.videoWidth, vh = v.videoHeight;
@@ -276,6 +287,11 @@ export function wordAt(text: string, p: number): number {
   for (let i = 0; i < words.length; i++) { k += (words[i].length + 2) / sum; if (p < k) return i; }
   return words.length - 1;
 }
+/** How much of a phrase has been said at t. On a speed curve it follows the footage, so words light up with the voice. */
+export function saidAt(d: EditDoc, q: SeqCue, t: Ticks): number {
+  const l = locate(d, t), cue = l?.clip.ramp && !l.clip.media ? d.captions.find(c => c.id === q.id) : undefined;
+  return cue ? Math.max(q.p0, Math.min(q.p1, (srcAt(l!.clip, l!.offset) - cue.start) / (cue.end - cue.start))) : q.p0 + ((q.p1 - q.p0) * (t - q.start)) / (q.end - q.start);
+}
 /** Styled captions are drawn only once he styles them: a finished render already has its own. */
 function drawCaption(ctx: CanvasRenderingContext2D, d: EditDoc, t: Ticks) {
   if (!d.capStyle) return;
@@ -290,7 +306,7 @@ function drawCaption(ctx: CanvasRenderingContext2D, d: EditDoc, t: Ticks) {
     ctx.fillStyle = "rgba(14,14,14,.78)"; ctx.fillRect(W / 2 - w / 2, top - size * 0.3, w, lines.length * lh + size * 0.6);
     if (!st.words) { ctx.fillStyle = st.emphasis; ctx.fillRect(W / 2 - w / 2, top - size * 0.3, size * 0.18, lines.length * lh + size * 0.6); }
   }
-  const hot = st.words ? wordAt(q.text, q.p0 + ((q.p1 - q.p0) * (t - q.start)) / (q.end - q.start)) : -1;
+  const hot = st.words ? wordAt(q.text, saidAt(d, q, t)) : -1;
   let n = 0;
   lines.forEach((l, i) => {
     const y = top + lh * (i + 0.5); let x = (W - ctx.measureText(l).width) / 2;

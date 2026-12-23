@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type PointerEvent as RPointerEvent } from "react";
 import { COLOR_KEYS, fxProblems, setFx, type ClipFx, type ColorSet, type Curves, type EditDoc, type Tone } from "../lib/editModel";
-import { FLAT, PRESETS, colorOf, copiedColor, copyColor, curveAt, hasColor, histogram, keepLooks, savedLooks, waveform, type ColorFx, type Look } from "../lib/color";
+import { FLAT, PRESETS, colorOf, copiedColor, copyColor, curveAt, hasColor, histogram, LOOKS_MOST, dropLook, keepLooks, renameLook, savedLooks, waveform, type ColorFx, type Look } from "../lib/color";
 import { CUBE, keepCube, listAssets, type Asset } from "../lib/media";
 import { tool } from "../lib/registry";
 import { Seg, Slider, type Edit } from "./Controls";
@@ -152,14 +152,16 @@ function Lut({ doc, fx, none, e, set, have }: { doc: EditDoc; fx: ClipFx; none: 
 
 // --- saved looks ---------------------------------------------------------------------------------------
 function Mine({ fx, none, wear }: { fx: ClipFx; none: boolean; wear: (c: ColorFx, name: string) => void }) {
-  const [list, setList] = useState<Look[]>(savedLooks), [name, setName] = useState(""), [arm, setArm] = useState(""), [err, setErr] = useState("");
+  const [list, setList] = useState<Look[]>(savedLooks), [name, setName] = useState(""), [arm, setArm] = useState(""), [edit, setEdit] = useState<{ id: string; name: string } | null>(null), [err, setErr] = useState("");
+  const after = (why: string) => { setErr(why); setList(savedLooks()); return !why; };
   const keep = (l: Look[]) => { if (keepLooks(l)) { setList(savedLooks()); setErr(""); return true; } setErr("This phone's storage is full, so the look wasn't saved."); return false; };
   return <>
     <h4>Your looks</h4>
-    {list.length ? <ul className="looks">{list.map(l => <li key={l.id}><button className="chip" disabled={none} onClick={() => wear(l.fx, l.name)}>{l.name}</button>
-      <button className="ed-icon" aria-label={arm === l.id ? `Tap again to delete ${l.name}` : `Delete ${l.name}`} aria-pressed={arm === l.id} onClick={() => { if (arm !== l.id) { setArm(l.id); return; } setArm(""); keep(list.filter(x => x.id !== l.id)); }}><Icon n={arm === l.id ? "check" : "trash"} size={18} /></button></li>)}</ul> : <p className="meta">Save this clip's color to use it again on any video.</p>}
+    {list.length ? <ul className="looks">{list.map(l => <li key={l.id}>{edit?.id === l.id ? <input autoFocus aria-label={`New name for ${l.name}`} maxLength={40} value={edit.name} onChange={ev => setEdit({ id: l.id, name: ev.target.value })} onKeyDown={ev => { if (ev.key === "Enter" && after(renameLook(l.id, edit.name))) setEdit(null); if (ev.key === "Escape") setEdit(null); }} /> : <button className="chip" disabled={none} onClick={() => wear(l.fx, l.name)}>{l.name}</button>}
+      <button className="ed-icon" aria-label={edit?.id === l.id ? `Save the new name for ${l.name}` : `Rename ${l.name}`} onClick={() => { if (edit?.id !== l.id) { setArm(""); setEdit({ id: l.id, name: l.name }); } else if (after(renameLook(l.id, edit.name))) setEdit(null); }}><Icon n={edit?.id === l.id ? "check" : "edit"} size={18} /></button>
+      <button className="ed-icon" aria-label={arm === l.id ? `Tap again to delete ${l.name}` : `Delete ${l.name}`} aria-pressed={arm === l.id} onClick={() => { if (arm !== l.id) { setArm(l.id); return; } setArm(""); after(dropLook(l.id)); }}><Icon n={arm === l.id ? "check" : "trash"} size={18} /></button></li>)}</ul> : <p className="meta">Save this clip's color to use it again on any video.</p>}
     <form className="look-new" onSubmit={ev => { ev.preventDefault(); if (name.trim() && keep([{ id: crypto.randomUUID(), name: name.trim(), fx: colorOf(fx) }, ...list])) setName(""); }}>
-      <input aria-label="Name for this look" placeholder="Name this look" maxLength={40} value={name} onChange={ev => setName(ev.target.value)} /><button className="chip" disabled={!name.trim() || !hasColor(fx) || list.length >= 40}>Save look</button></form>
+      <input aria-label="Name for this look" placeholder="Name this look" maxLength={40} value={name} onChange={ev => setName(ev.target.value)} /><button className="chip" disabled={!name.trim() || !hasColor(fx) || list.length >= LOOKS_MOST}>Save look</button></form>
     {err ? <p className="warn" role="alert">{err}</p> : null}
   </>;
 }

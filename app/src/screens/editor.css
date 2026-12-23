@@ -67,6 +67,14 @@
 .tl-name[aria-pressed=true]{color:var(--champ)}
 .cues button{position:absolute;top:2px;height:30px;border:0;border-radius:7px;background:#4c3a19;color:#ffe9bd;font:600 .74rem var(--body);padding:0 7px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;text-align:left}
 .cues button:before{content:"";position:absolute;inset:-6px 0}
+/* A dissolve sits across its cut, as long as it really is. */
+.tl-cross{position:absolute;top:0;bottom:0;z-index:3;pointer-events:none;border-radius:6px;box-shadow:inset 0 0 0 1.5px #ffffffb0;background:linear-gradient(to top right,#0000 48%,#ffffffd0 49% 51%,#0000 52%),#09090d59}
+.tl-stretch{position:absolute;top:14px;bottom:0;z-index:4;pointer-events:none;background:#e8c58126;box-shadow:inset 2px 0 var(--champ),inset -2px 0 var(--champ)}
+.ws-stretch{display:flex;align-items:center;gap:8px;padding:6px 12px;border-top:1px solid #ffffff12;font-size:.84rem;color:var(--ivory)}.ws-stretch span{flex:1;min-width:0}.ws-stretch b{font:600 .8rem var(--mono);color:var(--champ)}
+.pace{display:grid;gap:10px}.pace svg{width:100%;height:84px;border-radius:12px;background:#0b0b10}.pace path{fill:none;stroke:var(--champ);stroke-width:2.5;vector-effect:non-scaling-stroke}.pace .mid{stroke:#ffffff2b;stroke-width:1}.ws .seg button{min-width:44px}.ws .pace .seg button{padding:0 6px}
+.auto{list-style:none;margin:0;padding:0;display:grid;gap:6px}.auto li{display:grid;grid-template-columns:minmax(0,1fr) 44px;align-items:center;gap:4px;border-radius:16px;background:#ffffff0c;padding:6px 6px 6px 12px}.auto li[data-off] span{opacity:.5}
+.auto label{display:grid;grid-template-columns:28px minmax(0,1fr);align-items:center;gap:8px;min-height:44px}.ws .auto input{width:24px;height:24px;min-height:0;margin:0;accent-color:var(--crim)}.auto b{display:block;font-size:.92rem;overflow-wrap:anywhere}.auto small{color:var(--silver);font-size:.8rem}
+.auto-more{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:0 0 6px}
 .tl-snap{position:absolute;top:0;bottom:0;width:1.5px;background:var(--champ);z-index:7;pointer-events:none}
 .tl-head{position:absolute;left:50%;top:14px;bottom:0;width:2px;margin-left:-1px;background:var(--ivory);box-shadow:0 0 10px #ffffff80;pointer-events:none;z-index:8}.tl-head:before{content:"";position:absolute;top:0;left:-5px;width:12px;height:12px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);background:var(--ivory)}
 .ws-zoom{position:absolute;right:8px;bottom:6px;z-index:9;display:flex;border-radius:13px;overflow:hidden;background:#212129e6;box-shadow:inset 0 1px #ffffff1f}

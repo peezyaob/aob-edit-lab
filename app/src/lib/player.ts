@@ -2,11 +2,12 @@
 // the export use this same class, so the saved file matches what he saw.
 // - Two video elements take turns on the main file and three on files added from the phone: the next
 //   clips are already rolling when a cut arrives, so cuts don't stall and music never skips.
+// - In a dissolve both clips roll at once, each on its own element, and their sound crosses over with the picture.
 // - A master song can run on past the footage. The clock keeps going and the picture is black.
 // - The sound clock is the master. Video that drifts is nudged back, never the music.
-import { TB, clipLen, fileOf, locate, offAt, sec, speedOf, srcAt, totalLen, type Clip, type EditDoc, type Layer, type Ticks } from "./editModel.ts";
+import { TB, adjoins, clipLen, crossing, dissolveAt, fileOf, locate, offAt, sec, speedAt, srcAt, srcFree, totalLen, type Clip, type Crossing, type EditDoc, type Layer, type Ticks } from "./editModel.ts";
 import { FONTS_USED, Grader, compose, frameSize, mixAt, needsGrade, type Box, type Pic } from "./compose.ts";
-import { gainAt, pickMime } from "./renderDraft.ts";
+import { crossGain, gainAt, pickMime, rampGain } from "./renderDraft.ts";
 import { fitLayers, isAudio, layerGain, speech } from "./layers.ts";
 import { CUBE, getAsset } from "./media.ts";
 import { hasLut, parseCube, type Cube } from "./color.ts";
@@ -22,7 +23,6 @@ const heard = (el: HTMLElement, ev: string, ms: number) => new Promise<boolean>(
   const end = (v: boolean) => { clearTimeout(t); el.removeEventListener(ev, yes); r(v); }, yes = () => end(true), t = setTimeout(() => end(false), ms);
   el.addEventListener(ev, yes);
 });
-const adjoins = (a: Clip, b: Clip) => fileOf(a) === fileOf(b) && a.out === b.in && (a.speed || 1) === (b.speed || 1);
 
 export class Player {
   t: Ticks = 0; playing = false; original = false; flat = false; painted = 0; colorOk = true;
@@ -40,7 +40,8 @@ export class Player {
   private gains: GainNode[] = [];
   private on = 0; private index = 0;
   private files = new Map<string, string>(); private holds: string[] = ["", "", "", "", ""]; private used = [0, 0, 0, 0, 0]; private uses = 0; private shape: [number, number] = [0, 0]; // added files, and which one each element holds
-  private ahead: { index: number; slot: number; set: boolean; rolling: boolean }[] = []; private cubes = new Map<string, Cube>(); private small: HTMLCanvasElement | null = null;
+  private ahead: { index: number; slot: number; set: boolean; rolling: boolean }[] = []; private tail: { index: number; slot: number } | null = null; private side = -1; // the clip leaving in a dissolve, and the element showing the second clip
+  private cubes = new Map<string, Cube>(); private small: HTMLCanvasElement | null = null;
   private ac: AudioContext | null = null; private bus: AudioNode | null = null; private late: DelayNode | null = null;
   private t0 = 0; private raf = 0; private run = 0; private want: Ticks | null = null;
   private cors = true; private blessed = false; private dead = false;
@@ -66,8 +67,8 @@ export class Player {
   load(url: string) {
     if (!this.els.length) {
       this.els = [...MAIN, ...ADDED].map(() => this.make());
-      const settled = (e: HTMLVideoElement) => { if (this.playing || this.dead) return; if (this.want !== null) { const t = this.want; this.want = null; this.seek(t); } else if (e === this.els[this.on]) this.draw(); };
-      this.els.forEach((e, i) => { e.addEventListener("seeked", () => settled(e)); if (i >= ADDED[0]) e.addEventListener("loadeddata", () => settled(e)); });
+      const settled = (e: HTMLVideoElement) => { if (this.playing || this.dead) return; if (this.want !== null) { const t = this.want; this.want = null; this.seek(t); } else if ((e === this.els[this.on] || e === this.els[this.side]) && !this.els[this.on].seeking && !this.els[this.side]?.seeking) this.draw(); };
+      this.els.forEach(e => { e.addEventListener("seeked", () => settled(e)); e.addEventListener("loadeddata", () => settled(e)); });
     }
     this.halt(); this.cors = true; this.colorOk = !!this.grader;
     const main = this.els.slice(0, ADDED[0]), [a] = main, n = ++this.opens; let opened = false, failed = false;
@@ -99,7 +100,7 @@ export class Player {
   setQuality(q: number) { this.quality = q; this.fit(); this.draw(); }
   setDoc(d: EditDoc) {
     const old = this.doc; this.doc = d; this.fit();
-    const timing = (x: EditDoc | null) => x && JSON.stringify([x.clips.map(c => [c.id, c.in, c.out, c.speed, c.media]), (x.layers || []).filter(isAudio)]);
+    const timing = (x: EditDoc | null) => x && JSON.stringify([x.clips.map(c => [c.id, c.in, c.out, c.speed, c.media, c.ramp, c.dissolve]), (x.layers || []).filter(isAudio)]);
     void this.gather();
     if (this.playing) { if (timing(old) !== timing(d)) void this.start(Math.min(this.t, totalLen(d) - 1)); }
     else if (old && timing(old) !== timing(d)) this.seek(Math.min(this.t, totalLen(d)));
@@ -174,8 +175,8 @@ export class Player {
 
   // --- drawing and seeking --------------------------------------------------------------------
   private scene(d: EditDoc, quality: number) {
-    const l = locate(d, Math.min(this.t, totalLen(d))), right = !!l && this.holds[this.on] === fileOf(l.clip);
-    return { main: right ? this.els[this.on] : null, media: this.media, grader: this.cors ? this.grader : null, original: this.original, flat: this.flat, lut: (id: string) => this.cubes.get(id), quality };
+    const l = locate(d, Math.min(this.t, totalLen(d))), right = !!l && this.holds[this.on] === fileOf(l.clip), x = crossing(d, l), w = x && this.side >= 0 && this.side !== this.on && this.holds[this.side] === fileOf(x.clip) ? this.els[this.side] : null;
+    return { main: right ? this.els[this.on] : null, side: w && w.readyState >= 2 ? w : null, media: this.media, grader: this.cors ? this.grader : null, original: this.original, flat: this.flat, lut: (id: string) => this.cubes.get(id), quality };
   }
   /** The footage at the playhead with its color, small, for the scopes: no captions, no layers. Null when its pixels can't be read. */
   sample(): ImageData | null {
@@ -199,10 +200,18 @@ export class Player {
     if (!l) { this.want = null; this.roll(false); this.draw(); return; } // the song has run past the footage
     const i = this.slotFor(l.clip, []); if (!this.hold(i, l.clip)) { this.on = i; this.draw(); return; }
     this.on = i; const v = this.els[i];
-    if (v.seeking || (l.clip.media && v.readyState < 2)) { this.want = this.t; this.onTick(this.t, []); return; }
-    const at = sec(srcAt(l.clip, l.offset));
+    const x = crossing(d, l), w = this.second(x);
+    if (v.seeking || (l.clip.media && v.readyState < 2) || (w && (w.seeking || w.readyState < 2))) { this.want = this.t; this.onTick(this.t, []); return; }
+    const move = [[v, sec(srcAt(l.clip, l.offset))] as const, ...(w ? [[w, sec(srcFree(x!.clip, x!.off))] as const] : [])].filter(([e, at]) => Math.abs(e.currentTime - at) >= 0.004);
     this.roll(false);
-    if (Math.abs(v.currentTime - at) < 0.004) this.draw(); else { v.currentTime = at; this.onTick(this.t, []); }
+    if (!move.length) this.draw(); else { for (const [e, at] of move) e.currentTime = at; this.onTick(this.t, []); }
+  }
+
+  /** The element for a dissolve's second clip, holding its file. */
+  private second(x: Crossing | null): HTMLVideoElement | null {
+    this.side = -1; if (!x) return null;
+    const i = this.slotFor(x.clip, [this.on]); if (i < 0 || !this.hold(i, x.clip)) return null;
+    this.side = i; return this.els[i];
   }
 
   // --- playing ---------------------------------------------------------------------------------
@@ -224,7 +233,7 @@ export class Player {
     this.els.forEach((e, i) => {
       if (i === this.on && !this.rec) return; // the viewer plays this one right away; a save loads first, long after the tap
       if (!e.src) { void e.play().catch(() => {}); e.pause(); return; } // nothing in it yet; the tap still counts
-      void e.play().then(() => { if (!(this.playing && i === this.on) && !this.ahead.some(a => a.slot === i && a.rolling)) e.pause(); }).catch(() => {});
+      void e.play().then(() => { if (!(this.playing && (i === this.on || i === this.side)) && !this.ahead.some(a => a.slot === i && a.rolling)) e.pause(); }).catch(() => {});
     });
   }
   async play() {
@@ -240,7 +249,7 @@ export class Player {
     this.run++; this.playing = false; cancelAnimationFrame(this.raf);
     this.els.forEach(e => e.pause()); this.clips.forEach(e => e.pause());
     this.gains.forEach(g => g.gain.cancelScheduledValues(0)); this.hush();
-    this.ahead = []; this.want = null; // a scrub still settling must not pull the playhead back later
+    this.ahead = []; this.tail = null; this.side = -1; this.want = null; // a scrub still settling must not pull the playhead back later
   }
   private hush() { const now = this.ac?.currentTime || 0; for (const { src, g } of this.live) { g.gain.cancelScheduledValues(now); g.gain.setTargetAtTime(0, now, 0.005); try { src.stop(now + 0.03); } catch { /* not started */ } } this.live = []; }
   private time() { return this.ac && this.ac.state === "running" ? this.ac.currentTime : performance.now() / 1000; }
@@ -251,6 +260,12 @@ export class Player {
   }
   private rate(v: HTMLVideoElement, r: number) { const x = v as HTMLVideoElement & { webkitPreservesPitch?: boolean }; x.preservesPitch = true; x.webkitPreservesPitch = true; if (Math.abs(v.playbackRate - r) > 0.001) v.playbackRate = r; }
 
+  /** Keep an element on its clip's speed, nudging back any drift. While a speed curve is changing, and so silent, it is steered closely; where it can be heard it is left alone. */
+  private pace(v: HTMLVideoElement, c: Clip, off: Ticks, drift: number, speed: number) {
+    const nudge = (k: number) => 1 - Math.max(-k, Math.min(k, drift * (k / 0.08)));
+    if (rampGain(c, off) >= 1) this.rate(v, Math.abs(drift) > 0.03 ? speed * nudge(0.08) : speed);
+    else { const r = Math.max(0.2, Math.min(4.4, speed * nudge(0.2))); if (Math.abs(v.playbackRate - r) > 0.015 * r) this.rate(v, r); } // small steps: every change costs the phone something
+  }
   /** Get the footage moving from t, then line the sound up with the frame actually showing. */
   private async start(t: Ticks): Promise<void> {
     const d = this.doc!; this.halt(); const run = this.run;
@@ -264,15 +279,17 @@ export class Player {
     }
     const slot = this.slotFor(l.clip, []); this.on = slot; this.index = l.index; const v = this.els[slot];
     if (!this.hold(slot, l.clip)) { this.pause(); return; }
-    if (v.readyState < 1) { await heard(v, "loadeddata", 10000); if (run !== this.run) return; }
-    const at = sec(srcAt(l.clip, l.offset));
-    this.rate(v, speedOf(l.clip));
-    if (Math.abs(v.currentTime - at) > 0.004 || v.seeking) { v.currentTime = at; await heard(v, "seeked", 10000); }
+    const x = crossing(d, l), w = this.second(x), at = sec(srcAt(l.clip, l.offset)), from = [[v, at, speedAt(l.clip, srcAt(l.clip, l.offset))] as const, ...(w ? [[w, sec(srcFree(x!.clip, x!.off)), speedAt(x!.clip, srcFree(x!.clip, x!.off))] as const] : [])];
+    if (w && x!.leaving) this.tail = { index: x!.index, slot: this.side }; else if (w) this.ahead = [{ index: x!.index, slot: this.side, set: true, rolling: true }];
+    await Promise.all(from.map(async ([e, to, r]) => {
+      if (e.readyState < 1) { await heard(e, "loadeddata", 10000); if (run !== this.run) return; }
+      this.rate(e, r); if (Math.abs(e.currentTime - to) > 0.004 || e.seeking) { e.currentTime = to; await heard(e, "seeked", 10000); }
+    }));
     if (run !== this.run) return;
     this.els.forEach((_, i) => this.level(i, 0));
     if (this.rec) { await this.onRoll(); if (run !== this.run) return; }
-    try { await v.play(); } catch { if (run === this.run) { this.halt(); this.onState("paused"); throw new Error("Tap play again to start the video."); } return; }
-    for (let i = 0; i < 100 && v.currentTime <= at && !v.ended; i++) await wait(10);
+    try { await Promise.all(from.map(([e]) => e.play())); } catch { if (run === this.run) { this.halt(); this.onState("paused"); throw new Error("Tap play again to start the video."); } return; }
+    for (let i = 0; i < 100 && from.some(([e, to]) => e.currentTime <= to && !e.ended); i++) await wait(10);
     if (run !== this.run) return;
     const seq = Math.max(t, l.seqStart + offAt(l.clip, Math.round(v.currentTime * TB)));
     this.t0 = this.time() - sec(seq);
@@ -298,32 +315,42 @@ export class Player {
     if (now >= total) { this.t = total; if (this.rec) this.onTick(total, []); else this.draw(); this.halt(); this.onState("paused"); this.onEnd(); return; }
     const l = locate(d, Math.max(0, now)); this.t = Math.max(0, now);
     if (!l) {
-      if (this.index < d.clips.length) { this.index = d.clips.length; this.ahead = []; this.els.forEach((e, i) => { this.level(i, 0); e.pause(); }); }
+      if (this.index < d.clips.length) { this.index = d.clips.length; this.ahead = []; this.tail = null; this.side = -1; this.els.forEach((e, i) => { this.level(i, 0); e.pause(); }); }
       this.roll(true); this.draw(); this.raf = requestAnimationFrame(this.frame); return;
     }
     if (l.index !== this.index) {
       const prev = d.clips[this.index], up = this.ahead.find(a => a.index === l.index);
       if (l.index === this.index + 1 && adjoins(prev, l.clip)) this.index = l.index; // a split with nothing removed: keep rolling
       else if (up?.rolling) {
-        const old = this.on; this.on = up.slot; this.level(old, 0); this.els[old].pause(); this.index = l.index; this.ahead = this.ahead.filter(a => a.index > l.index);
+        const old = this.on, more = dissolveAt(d, l.index); this.on = up.slot;
+        if (more && l.offset < more.after) this.tail = { index: this.index, slot: old }; else { this.level(old, 0); this.els[old].pause(); }
+        this.index = l.index; this.ahead = this.ahead.filter(a => a.index > l.index);
       } else { void this.again(l.seqStart); return; }
     }
-    const v = this.els[this.on], drift = v.currentTime - sec(srcAt(l.clip, l.offset)), speed = speedOf(l.clip);
+    const v = this.els[this.on], drift = v.currentTime - sec(srcAt(l.clip, l.offset)), speed = speedAt(l.clip, srcAt(l.clip, l.offset));
     if (!v.ended && (Math.abs(drift) > 0.35 || (v.readyState < 3 && drift < -0.15))) { void this.again(this.t); return; }
-    this.rate(v, Math.abs(drift) > 0.03 ? speed * (1 - Math.max(-0.08, Math.min(0.08, drift))) : speed);
-    this.level(this.on, this.original ? 1 : gainAt(l.clip, l.offset));
+    this.pace(v, l.clip, l.offset, drift, speed);
+    // The second clip of a dissolve. If it isn't really rolling there, stop and line both up rather than show the wrong frame.
+    const x = crossing(d, l), slot = !x ? -1 : x.leaving ? this.tail?.index === x.index ? this.tail.slot : -1 : this.ahead.find(a => a.index === x.index && a.rolling)?.slot ?? -1;
+    if (x) {
+      const w = this.els[slot], src = srcFree(x.clip, x.off), off = w ? w.currentTime - sec(src) : 9;
+      if (!w || w.readyState < 2 || Math.abs(off) > 0.35) { void this.again(this.t); return; }
+      this.pace(w, x.clip, x.off, off, speedAt(x.clip, src)); this.level(slot, this.original ? 0 : gainAt(x.clip, x.off) * crossGain(x.p, x.leaving));
+    } else if (this.tail) { this.level(this.tail.slot, 0); this.els[this.tail.slot].pause(); this.tail = null; }
+    this.side = slot;
+    this.level(this.on, this.original ? 1 : gainAt(l.clip, l.offset) * (x ? crossGain(x.p, !x.leaving) : 1));
     // Line up the next clips on spare elements, then start each just before its cut. Added files are opened earlier.
     let left = sec(clipLen(l.clip) - l.offset);
     for (let k = l.index + 1; k < d.clips.length && left < FAR; left += sec(clipLen(d.clips[k++]))) {
-      const n = d.clips[k]; if (adjoins(d.clips[k - 1], n) || (!n.media && left >= AHEAD)) continue;
+      const n = d.clips[k], lead = dissolveAt(d, k)?.before || 0, due = left - sec(lead); if (adjoins(d.clips[k - 1], n) || (!n.media && due >= AHEAD)) continue;
       let a = this.ahead.find(x => x.index === k);
       if (!a) {
-        const slot = this.slotFor(n, [this.on, ...this.ahead.map(x => x.slot)]); if (slot < 0 || !this.hold(slot, n)) continue;
+        const slot = this.slotFor(n, [this.on, ...(this.tail ? [this.tail.slot] : []), ...this.ahead.map(x => x.slot)]); if (slot < 0 || !this.hold(slot, n)) continue;
         this.els[slot].pause(); this.level(slot, 0); a = { index: k, slot, set: false, rolling: false }; this.ahead.push(a);
       }
-      const w = this.els[a.slot], pre = Math.min(PRE, sec(n.in) / speedOf(n));
-      if (!a.set) { if (w.readyState < 1) continue; this.rate(w, speedOf(n)); w.currentTime = Math.max(0, sec(n.in) - pre * speedOf(n)); a.set = true; }
-      const it = a; if (!it.rolling && left <= pre + 0.02 && !w.seeking) { it.rolling = true; void w.play().catch(() => { it.rolling = false; }); }
+      const w = this.els[a.slot], start = srcFree(n, -lead), fast = speedAt(n, start), pre = Math.min(PRE, sec(start) / fast);
+      if (!a.set) { if (w.readyState < 1) continue; this.rate(w, fast); w.currentTime = Math.max(0, sec(start) - pre * fast); a.set = true; }
+      const it = a; if (!it.rolling && due <= pre + 0.02 && !w.seeking) { it.rolling = true; void w.play().catch(() => { it.rolling = false; }); }
     }
     this.roll(true); this.draw();
     this.raf = requestAnimationFrame(this.frame);
