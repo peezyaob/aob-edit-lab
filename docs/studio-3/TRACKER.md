@@ -3,7 +3,7 @@
 Status words: **Verified** = built and checked by a test that measures the result. **Built** = works in code and unit tests, not checked end to end. **Partial** = some of it works. **Existing** = was already in the Lab and kept. **Not started**.
 A screen existing is never enough to call something done.
 
-Last updated 2026-12-23. Nothing here is merged, published or deployed. Work is on `feat/source-only-clips` (PR #91, draft).
+Last updated 2026-12-23. Peezy approved the first release on 2026-12-23 with Higgsfield footage editing left off. Color lab, music video tools, the assistant and the rest of Projects and Assets are still being built and are not in it.
 
 ## Phases
 | Phase | Status |
@@ -64,21 +64,22 @@ Not in the Create menu because nothing real is behind them yet: podcast, commerc
 | Keyframes, speed 0.25x to 4x, square canvas, exposure, mono | Verified | export test |
 | Music dips under captions, stays on beat across cuts | Verified | export test |
 | Layers stay on their moment when earlier footage changes | Verified | `tests/unit/layers.test.ts` |
-| Voiceover recording | Built | Not run: the test browser has no microphone |
+| Voiceover recording | Built | Checked in Chromium with a pretend microphone, including an imitation of the iPhone audio rule. Needs a real iPhone |
 | Fits 320, 375, 390, 430, 768, 1024 and 1440 wide, 44px controls | Verified at simulated sizes | touch test |
 
 ## Test results (2026-12-23)
-- `npm test`: 216 pass, 0 fail. `npm run build`: pass.
+- `npm test`: 222 pass, 0 fail. `npm run build`: pass.
 - `scripts.mjs`, `director.mjs`, `health.mjs`, `design.mjs`, `growth.mjs`, `production.mjs` in `tests/browser`: all pass, desktop Chromium with pretend data.
 - `node tests/browser/export.mjs`: all pass. Files were saved by Chromium as WebM and measured with ffmpeg.
 - `node tests/browser/shell.mjs`: all pass. The real app with every Lab call answered by the test, so no live data was read or changed.
 - `node tests/browser/touch.mjs`: all pass, simulated phone sizes in Chromium.
 - Python worker tests: pass, except `test_director_transcription_model.py`, which needs `espeak-ng` and was not run.
 - Deno: both Director functions type-check, 23 function tests pass (run from a scratch copy).
-- `export.mjs` and `touch.mjs` were last run before Script Studio, decisions and Health were added; none of those change the editor.
+- `touch.mjs` and `editor-fixes.mjs` pass on the release code. `export.mjs` has 8 cases; on a busy machine run them one at a time (`export.mjs cuts`).
 - **Not done: any test on a real iPhone or in Safari.** iPhone saves MP4 through a different recorder.
 
 ## Bugs fixed on the way
+- 18 faults from the editor review, one check each in `tests/browser/editor-fixes.mjs`: expired links during a save, late recordings, undo steps, fades at the end, Director effects after trims, unreadable drafts and more.
 - Home was 343 px wide on a 320 px phone. The width checks missed it because they compared against the browser's own widened page; they now use the real screen width.
 - Captions already in the picture were drawn a second time on export.
 - The saved file started about 90 ms late, which clipped the first word.
@@ -86,6 +87,8 @@ Not in the Create menu because nothing real is behind them yet: podcast, commerc
 - PR #91 broke the AI clip idea test. The test now matches the stricter prompt rule and checks that other prompts are refused.
 
 ## Known limits
+- Closing the Audio sheet while recording throws that recording away. If the phone is offline when a video link runs out, reopen the editor.
+- An unreadable draft is copied to `.unread` on the phone; there is no button to reopen it.
 - AOB designs carry no Instagram handle, at Peezy's request. One can still be typed in under Assets, Brand.
 - Designs, logos and design pictures are kept in one browser only. Clearing its data removes them, and the team can't see them.
 - Peezy still needs to give: an AOB logo, the usual call to action, any required disclaimers, the Born Peezy brand details.

@@ -246,6 +246,8 @@ Status, limits and test results live in `docs/studio-3/TRACKER.md`; keep it curr
 - The Create sheet lists only things that work. Add a tile when the feature is real, not before.
 - Library stills (`lib/stills.ts`) are drawn from the real video and kept in the browser cache `studio-stills`. Never show stock or generated art as a video's thumbnail.
 - "Edit it myself" opens a phone file in the editor with `local`; its draft key starts with `phone-` and nothing is uploaded.
+- Lab links stop working after 10 minutes (original footage) or 60 minutes (finished versions). `saveVideo` takes a `fresh()` link; never rely on the one the editor opened with.
+- Every draft change in `Editor.tsx` goes through `put`, `apply` or `edit.live`. Use `fitLayers` wherever layers are drawn or played, and `phrases` to list captions. An unreadable draft is kept under its key plus `.unread`.
 - `app/dev/` is a test page for `tests/browser`; Vite builds only `app/index.html`, so it never ships.
 
 ## Script Studio, Director decisions and Health (2026-12-23)
