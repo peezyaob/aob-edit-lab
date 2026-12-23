@@ -1,3 +1,4 @@
+import { validPrompt } from "../../../supabase/functions/_shared/performer.ts";
 // How a version's exact recipe reads in the app (2026-12-22). Plain words only; the values come from
 // aob-ai-director (supabase/functions/aob-ai-director/recipe.ts) and the renderer follows them.
 
@@ -41,8 +42,9 @@ export function timeline(edits: Timed[] | undefined, animations: Timed[] | undef
 
 /** The AI clips request for one idea: the same document the AI clips form saves, marked as the Director's. */
 export function clipRequest(h: ClipIdea, videoId: string, version: string, now: string) {
+  if (!videoId || !validPrompt(h.prompt)) throw new Error("Choose a source-based effect first.");
   const want = Number(h.seconds) || 5;
   const duration = [5, 8, 10].reduce((best, x) => Math.abs(x - want) < Math.abs(best - want) ? x : best, 5);
-  return { title: String(h.idea || "AI clip").slice(0, 80), ask: String(h.prompt || ""), kind: "cutaway", duration, aspect: "9:16",
+  return { title: String(h.idea || "AI clip").slice(0, 80), ask: String(h.prompt || ""), kind: "restyle", duration, aspect: "9:16",
     by: "AI Director", why: `${version}, at ${clock(Number(h.at) || 0)}: ${h.why || ""}`.slice(0, 240), videoId, status: "suggested", at: now };
 }
