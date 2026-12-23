@@ -1,0 +1,49 @@
+/* Script Studio: one opened script. The list keeps its own look from styles.css and theme.css. */
+.scripts.in-studio~*{display:none}
+.scripts .back{width:auto}
+.ss-list-h{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.ss-list-h .chip,.ss-asks .chip{padding:0 14px;border-radius:13px;color:var(--ivory);font:600 .9rem var(--body);cursor:pointer}
+.ss-list-h .chip[aria-pressed=true],.ss-asks .chip[aria-pressed=true]{background:var(--champ);color:#22131a}
+.ss-note{position:sticky;top:8px;z-index:4}.ss-note:empty{display:none}.ss-note .say{margin:0 0 8px;box-shadow:0 8px 24px #000a}
+.scripts.in-studio .script{overflow:visible}
+.scripts.in-studio .script-head>b{font:800 clamp(1.7rem,7.4vw,2.3rem)/1.02 var(--display);text-transform:uppercase}
+.shell .ss{grid-template-columns:minmax(0,1fr);gap:18px;padding:0 16px 16px}
+.ss-acts{display:flex;flex-wrap:wrap;gap:8px}.ss-acts .btn{padding:0 14px;min-height:46px;font-size:.95rem}
+.ss .btn[aria-pressed=true]{color:#22131a;background:var(--champ)}
+.ss .ss-left{justify-self:start;padding:0 18px;min-height:46px}
+.ss-tabs{position:sticky;top:0;z-index:3;display:grid;grid-template-columns:repeat(4,1fr);padding:4px;border-radius:17px;background:#101015;box-shadow:inset 0 1px 4px #000a,0 8px 18px #0008}
+.ss-tabs button{min-height:46px;padding:0 4px;border:0;border-radius:13px;background:none;color:var(--silver);font:700 .98rem var(--body);cursor:pointer}
+.ss-tabs button[aria-pressed=true]{background:linear-gradient(180deg,#3b3b48,#2a2a34);color:var(--ivory);box-shadow:var(--rim),0 3px 10px #0007}
+.shell .ss .label{color:var(--champ);font-size:.88rem;text-transform:none;letter-spacing:0}.ss .label small{color:var(--silver);font-weight:500}
+.ss .field{min-width:0;align-content:start}
+.ss textarea,.shell .ss input:not([type=date]){box-sizing:border-box;width:100%;min-width:0;min-height:48px;padding:11px 13px;border:1px solid var(--line2);background:var(--field);color:var(--ink);font:16px/1.45 var(--body)}
+.ss textarea{resize:vertical}.ss textarea.ss-big{min-height:260px}
+.ss-cols,.ss-main,.ss-side,.ss-grid,.ss-edit,.ss-board{display:grid;grid-template-columns:minmax(0,1fr);gap:18px;align-content:start}
+.ss-read{display:grid;gap:.8em;font-size:1.12rem;line-height:1.5;max-width:62ch}
+.ss strong{color:var(--champ);font-weight:700;text-decoration:underline;text-underline-offset:3px}
+.ss-asks{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.ss-scenes{display:grid;gap:10px;list-style:none;padding:0!important}
+.ss-scenes>li{display:grid;grid-template-columns:minmax(0,1fr);gap:9px;align-content:start;padding:14px 14px 4px;border-radius:17px;background:#ffffff0a;box-shadow:var(--rim)}
+.ss-sh{display:flex;align-items:baseline;justify-content:space-between;gap:10px}.ss-sh b{color:var(--champ)}.ss-sh span{color:var(--silver);font:500 .8rem var(--mono)}
+.ss-says{font-size:1.05rem;line-height:1.45}
+.ss-shots{list-style:none;padding:0!important;color:var(--silver)}.ss-shots li{display:flex;gap:8px;font-size:.93rem}.ss-shots .ico{margin-top:2px}
+.ss-notes{display:grid;gap:5px;margin:0;font-size:.93rem}.ss-notes div{display:flex;flex-wrap:wrap;gap:0 7px}.ss-notes dt{color:var(--silver)}.ss-notes dd{margin:0}
+.ss-form{display:grid;gap:11px}
+.ss-row{display:flex;flex-wrap:wrap;gap:0 18px;border-top:1px solid #ffffff12}
+.ss-row button{display:inline-flex;align-items:center;gap:7px;min-height:46px;padding:0;border:0;background:none;color:var(--ivory);font:600 .92rem var(--body);cursor:pointer}
+.ss-loose{display:grid;gap:4px;padding:12px 0;border-top:1px solid var(--line)}.ss-loose select{width:auto;flex:1 1 160px;min-width:0}
+.ss-shotlist{list-style:none;padding:0!important}.ss-shotlist li{display:grid;grid-template-columns:minmax(0,1fr) 44px;gap:7px;padding:8px 0;border-top:1px solid var(--line)}.ss-shotlist textarea{grid-column:1/-1}
+.ss-end{border-top:1px solid var(--line);padding-top:14px}
+.ss-save{position:sticky;bottom:calc(88px + env(safe-area-inset-bottom));z-index:4;display:grid;gap:4px;padding:12px 14px;border-radius:18px;background:#2b1220;box-shadow:var(--rim),0 14px 34px #000c;max-height:52dvh;overflow:auto}
+.ss-save p{font-size:.92rem;white-space:pre-line}.ss-save summary{min-height:44px;display:flex;align-items:center;color:var(--champ);cursor:pointer}.ss-save small{display:block;color:var(--silver)}
+.tp .tp-stress{background:#E8C581;color:#09090D;border-radius:.18em;padding:0 .14em;-webkit-box-decoration-break:clone;box-decoration-break:clone}
+.tp-bar .tp-from{grid-column:1/-1;min-height:44px;padding:0 10px;border:1px solid #35312C;border-radius:10px;background:#1F1D1B;color:#F3EBDD;font:600 16px var(--body)}
+@media(min-width:900px){
+  .ss-cols{grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:30px}.ss-grid{grid-template-columns:1fr 1fr;gap:22px 28px}.ss-grid .ss-wide{grid-column:1/-1}
+  .ss-scenes{grid-template-columns:repeat(auto-fill,minmax(300px,1fr))}.shell .ss{padding:0 24px 22px}.ss-shotlist li{grid-template-columns:minmax(0,2fr) minmax(0,1fr) 44px}.ss-shotlist textarea{grid-column:auto}
+}
+/* Keep a focused control clear of the part tabs and the save bar. */
+.ss :is(button,input,textarea,select,summary){scroll-margin:70px 0 270px}.ss-save :is(button,summary),.ss-tabs button{scroll-margin:0}
+@media(max-height:500px){.ss-tabs{position:static}.ss :is(button,input,textarea,select,summary){scroll-margin:10px 0 200px}}
+@media(max-width:380px){.ss-tabs button{font-size:.88rem;padding:0}.shell .ss{padding-inline:13px}.ss-save .btn{padding:0 12px;font-size:.92rem}.ss-row{gap:0 12px}.ss-row button{font-size:.86rem;gap:5px}}
+@media(max-height:500px) and (min-width:560px){.tp-bar .tp-from{grid-column:span 4;min-height:44px;padding:0 10px}.tp-bar .rd{grid-column:span 2;align-self:center}}

@@ -1,19 +1,21 @@
 import { useEffect, useRef, useState } from "react";
-import { scriptText, type Script } from "../lib/scripts";
+import type { Script } from "../lib/scripts";
+import { scenesOf, stressParts } from "../lib/scenes.ts";
 
 // The classic teleprompter (index.html openTp / tpTick / tpStart): full screen, a 3-second count-in,
 // speed 10-160 (start 40), text 22-62 px (start 34). With several scripts (Film day) it stops at
 // each new script so he can reset, then "Start next script". Reads only; it saves nothing.
+// It can start from any scene (`at`, or the Start from list), and stressed words are boxed in gold.
 
-
-export function Teleprompter({ list, onClose }: { list: Script[]; onClose: () => void }) {
+export function Teleprompter({ list, at = 0, onClose }: { list: Script[]; at?: number; onClose: () => void }) {
   const box = useRef<HTMLDivElement>(null);
   const go = useRef<HTMLButtonElement>(null);
   const [on, setOn] = useState(false);
   const [count, setCount] = useState(0);
   const [index, setIndex] = useState(0);
   const [finished, setFinished] = useState(false);
-  const sc = list[index];
+  const sc = list[index], scenes = scenesOf(sc);
+  const [scene, setScene] = useState(at);
   const [speed, setSpeed] = useState(40);
   const [size, setSize] = useState(34);
   const st = useRef({ pos: 0, last: 0, raf: 0, cd: 0, speed: 40 });
@@ -39,8 +41,14 @@ export function Teleprompter({ list, onClose }: { list: Script[]; onClose: () =>
     s.raf = requestAnimationFrame(tick);
   }
   function jump(to: number) {
-    stop(); setIndex(to); setFinished(false);
+    stop(); setIndex(to); setFinished(false); setScene(0);
     if (box.current) box.current.scrollTop = 0;
+  }
+  /** Puts a scene's first line on the reading line. */
+  function seek(i: number) {
+    stop(); setFinished(false); setScene(i);
+    const el = box.current, p = el?.querySelectorAll<HTMLElement>(".tp-copy>p")[i]; if (!el || !p) return;
+    el.scrollTop += p.getBoundingClientRect().top - el.getBoundingClientRect().top - el.clientHeight * 0.3;
   }
   function start() {
     if (finished) jump(index);
@@ -51,7 +59,7 @@ export function Teleprompter({ list, onClose }: { list: Script[]; onClose: () =>
   const close = () => { stop(); onClose(); };
 
   useEffect(() => {
-    go.current?.focus();
+    go.current?.focus(); if (at) seek(at);
     const key = (e: KeyboardEvent) => { if (e.key === "Escape") close(); };
     document.addEventListener("keydown", key);
     const s = st.current;
@@ -74,7 +82,7 @@ export function Teleprompter({ list, onClose }: { list: Script[]; onClose: () =>
         {count ? <div className="tp-count" aria-live="assertive">{count}</div> : null}
         <div className="tp-scroll" ref={box} tabIndex={0} style={{ fontSize: size + "px" }} onClick={toggle}>
           <div className="tp-copy">
-            {scriptText(sc).map((p, i) => <p key={i} className={i === 0 && sc.hook ? "tp-hook" : ""}>{p}</p>)}
+            {scenes.map((x, i) => <p key={i} className={i === 0 && sc.hook ? "tp-hook" : ""}>{stressParts(x.line, sc.stressWords).map((p, j) => p.on ? <mark key={j} className="tp-stress">{p.t}</mark> : p.t)}</p>)}
           </div>
         </div>
       </div>
@@ -85,6 +93,7 @@ export function Teleprompter({ list, onClose }: { list: Script[]; onClose: () =>
         <button type="button" onClick={() => setSize(v => Math.max(22, v - 4))}>Smaller text</button>
         <button type="button" onClick={close}>Close</button>
         <button type="button" onClick={() => setSize(v => Math.min(62, v + 4))}>Bigger text</button>
+        {scenes.length > 1 ? <select className="tp-from" aria-label="Start from" value={scene} onChange={e => seek(Number(e.target.value))}>{scenes.map((x, i) => <option key={i} value={i}>From: {x.label}</option>)}</select> : null}
         <span className="rd">Speed {speed} · Text {size}</span>
       </div>
     </div>
