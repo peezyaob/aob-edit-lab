@@ -187,8 +187,10 @@ def timed_filters(plan, recipe, music, analysis):
         out.append(f"drawbox=x=0:y=0:w=iw:h=ih:color=white@0.75:t=fill:enable='{en}'")
     for i, (a, b, *_rest) in enumerate(_spans(plan.get("animations"), {"gold-sweep"}, max_len=3)):
         d = max(0.3, b - a)
-        out.append(f"drawbox=x='-iw+(t-{a:.2f})/{d:.2f}*iw*2':y=ih*0.70:w=iw:h=8:color=0xB89A55@0.95:t=fill:"
-                   f"enable='between(t,{a:.2f},{b:.2f})'")
+        # A gold strip laid over the picture: drawbox cannot move (its `t` is the box's thickness, not time),
+        # so the sweep never showed, and FFmpeg 7.1.6 stops the whole render on it (2026-12-23).
+        out.append(f"split[gs{i}a][gs{i}b];[gs{i}b]crop=iw:8:0:0,drawbox=x=0:y=0:w=iw:h=ih:color=0xB89A55@0.95:t=fill[gs{i}s];"
+                   f"[gs{i}a][gs{i}s]overlay=x='-W+(t-{a:.2f})/{d:.2f}*W*2':y=H*0.70:enable='between(t,{a:.2f},{b:.2f})'")
     return out
 
 

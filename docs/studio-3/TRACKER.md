@@ -164,10 +164,12 @@ Found while following a single clip that failed with "ffmpeg exited with status 
 - [x] Sound shorter than the picture: with crossfades the encode hung (FFmpeg 6) or aborted (FFmpeg 7.1, the renderer's version); without them the video was cut off where the sound stopped. Silence now fills the gap.
 - [x] A failed encode is tried once more with the clip's sound rebuilt as a clean track, and the full error is printed. No paid step is repeated.
 - [x] FFmpeg 7.1 marks the last frame after crossfades as not for playback, and the final check rejected the finished video for it. The check now allows only frames marked that way.
-- [ ] The clip's exact error was **not reproduced** here, so its cause is not confirmed. Needs a real run after the next worker deploy.
+- [x] **Cause of "status 234" found and reproduced:** the gold sweep. It used `t` in FFmpeg's drawbox as time, but there `t` is the box's thickness, so the line never showed in any video. FFmpeg 7.1.6 (December 2026) stops the render on it. The worker installs the newest FFmpeg at each build. All three versions that failed this way had a gold sweep; none of the other three did. The sweep is now a gold strip that really crosses the picture.
+- [x] The saved failure note now starts with the first complaint, which names what broke, not only the last four lines.
+- [x] Crossfades read the sound from their own copy of the file. Same picture and sound to the frame, peak memory 1,735 MB down to 697 MB on a 30 second clip. The worker restarted at 21:45 UTC while rendering a crossfaded clip; running out of memory is likely but not confirmed.
 - [ ] The second look (audio-refine) can be cut off at 6,000 tokens. The render carries on with the first plan. Not changed.
 
-Tested with generated clips on FFmpeg 6.1 and 7.1.1, not on the real renderer.
+Tested with generated clips on FFmpeg 6.1, 7.1.1 and 7.1.6 (built here from the release/7.1 branch), not on the real renderer.
 
 ## Slow music videos, 2026-12-23
 
