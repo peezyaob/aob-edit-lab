@@ -89,6 +89,7 @@ Not in the Create menu because nothing real is behind them yet: podcast, commerc
 - A video edited straight from the phone is not a Lab project: it stays in this browser and has no review or posting steps.
 - Saving plays the edit through once in real time with the screen open. A server or WebCodecs export is future work.
 - A saved file can start with up to 0.2 s of still first frame.
+- Saving is timing-sensitive. With another test running at the same time, a 4 s save came out 0.16 s long and failed its check; run alone it passed twice. Run `export.mjs` by itself, and expect the same drift on a busy phone.
 - Added music, pictures and voice live only in this browser. Clearing site data removes them.
 - No dissolves or speed curves. Frame stepping assumes 30 fps.
 - Word highlighting is estimated from word length, not from word timings.
