@@ -783,3 +783,7 @@ body{background:radial-gradient(ellipse 630px 390px at 60% 0,#52132e,transparent
 @media(hover:hover){
   .shell :is(.decision,.script,.row,.board-card,.todo):hover{border-color:#a77c65}
 }
+/* a video file played inside the Lab (WatchLink) */
+.film{position:fixed;inset:0;width:100%;max-width:none;height:100dvh;max-height:none;margin:0;border:0;background:#09090D;color:#FFF8ED;padding:max(8px,env(safe-area-inset-top)) 8px max(8px,env(safe-area-inset-bottom))}
+.film[open]{display:grid;grid-template-rows:auto minmax(0,1fr);gap:8px;justify-items:center}
+.film .icon-btn{justify-self:end}.film video{width:100%;height:100%;min-height:0;object-fit:contain;background:#000}

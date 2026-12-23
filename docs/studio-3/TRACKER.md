@@ -195,6 +195,15 @@ Built and checked in desktop Chromium with pretend data, not yet on a real compu
 - Saved-video test, three runs each in turn: `main` failed 2, 3 and 3 timing checks, this build 0, 2 and 1. Different checks each time, so not caused here, and still open.
 - Test: `tests/browser/desktop.mjs` at 1024, 1440 and 1920, plus a 390 phone check.
 
+## iPhone playback, 2026-12-23
+From Peezy's screen recording and screenshot. Tested in desktop Chromium at phone size with pretend data. **Not yet checked on a real iPhone.**
+- Editor: when the footage loads slowly, playback waits for it instead of restarting over and over. This covers a clip playing with its own sound. With added music or sound layers the earlier restart rule still applies.
+- Project page: the player rests on a picture instead of the black first moment, still plays from the start, and is no longer rebuilt every 15 seconds while another version renders.
+- Full screen: the published site (`61ae3d18`) hides the whole page, which looks like a freeze. Already fixed on `main` by PR #94; now has its own test.
+- "Watch it" links to a video file play inside the Lab (`WatchLink.tsx`). They used to open the file itself. The server log for 2:43-2:44 pm shows a file opened that way, then the old Lab page loading its data on the phone. The old page is off the site, so the phone most likely showed a copy it had kept. The Studio now asks for its addresses again once per device to replace such copies; whether that clears it on that phone is not proven.
+- Saved-video test: timing checks still miss on both versions (`main` 3; this build 1 and 3, see the PR for the last run). The preview changes do not apply while a video is being saved.
+- Test: `tests/browser/phone-playback.mjs`. On the old code its picture, stutter and same-player checks fail; on the published code its full-screen check fails.
+
 ## Final review, 2026-12-23 (PR #92)
 Five reviews (data, editor, server, everyday steps, design) gave 52 findings. Almost all were fixed, then rechecked by someone else. After client branding: 316 unit tests, 25 server tests, the build and every browser suite pass in desktop Chromium with pretend data. The saved-video suite had timing failures in full runs on the final code (length up to 0.26 s over, cuts or color marks off by up to 0.07 s). The version before client branding, which passed earlier, failed the same way when rerun, so it is not from that change; the affected sections pass twice each when run alone. Likely the test machine's speed, not proven.
 

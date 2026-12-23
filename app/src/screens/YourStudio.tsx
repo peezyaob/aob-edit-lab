@@ -1,3 +1,4 @@
+import { WatchLink } from "./WatchLink";
 import { PromptEditor } from "./PromptEditor";
 import { customPrompt, direction, validPrompt, revision } from "../../../supabase/functions/_shared/performer.ts";
 import { SourceCheck } from "./SourceCheck";
@@ -350,7 +351,7 @@ function AiClips({ say }: { say: (m: string) => void }) {
         {!editing && r.ask && r.ask !== r.title ? <span style={{overflowWrap:"anywhere"}}>{s(r.ask)}</span> : null}
         <span className="meta">{[r.by ? "Asked by " + s(r.by) : "", r.duration ? s(r.duration) + " s" + (from !== null ? " from " + from + " s" : "") : "", r.model ? s(r.model) : "", cr !== null ? cr + " credits" : "", r.at ? ago(s(r.at)) : ""].filter(Boolean).join(" · ")}</span>
         {r.why ? <span className="meta">Why: {s(r.why)}</span> : null}{r.note ? <span className="meta">{s(r.note)}</span> : null}
-        {typeof url === "string" && /^https:\/\//.test(url) ? <a className="link" href={url} target="_blank" rel="noopener">{stt === "done" ? "Open the clip" : "Open the previous clip"}</a> : null}
+        {typeof url === "string" && /^https:\/\//.test(url) ? <WatchLink className="link" url={url}>{stt === "done" ? "Open the clip" : "Open the previous clip"}</WatchLink> : null}
         <div className="st-row" hidden={editing}>
           {!editing && eligible && stt === "quoted" && cr !== null && Number.isFinite(cr) && cr >= 0 ? <button className="btn" disabled={short || busy || review !== token} onClick={() => void save(r, { status: "approved", approvedCredits: cr, approvedAt: new Date().toISOString() }, "Approved. Your team makes it on its next check.")}>
             {short ? `Not enough credits (${cr})` : `Approve (${cr} credits)`}</button> : null}

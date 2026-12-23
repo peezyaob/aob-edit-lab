@@ -1,3 +1,4 @@
+import { WatchLink } from "./WatchLink";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { loadRenderReview, saveVideo, type RenderRow, type SourceTranscript, type Video } from "../lib/labDocs";
 import { loadCollection, loadDoc, type Doc } from "../lib/studioDocs";
@@ -160,7 +161,7 @@ function Inside({ id, data, onBack, onEdit, onEditPart, onDesign, onScript, onCa
       return list.length || from.length ? <Fold title="Read and copy">{list.map((c, i) => <div key={i} className="cp-item"><b>{c.from}</b><p className="cp-text">{c.text}</p><Copy text={c.text} label="Copy caption" /></div>)}
         {from.map(([name, text], i) => <div key={"s" + i} className="cp-item"><b>{name.replace("Post caption", "Your script, word for word")}</b><p className="cp-text">{text}</p><Copy text={text} label="Copy script" /></div>)}</Fold> : null;
     }
-    case "cutdown": return <>{v.retest && typeof v.retest === "object" ? <Row>{isHttps(v.retest.url) ? <a className="btn ghost" href={v.retest.url} target="_blank" rel="noopener">Watch the tighter cut</a> : null}<button className="btn ghost" onClick={onBack}>Video page</button></Row> : null}
+    case "cutdown": return <>{v.retest && typeof v.retest === "object" ? <Row>{isHttps(v.retest.url) ? <WatchLink url={v.retest.url}>Watch the tighter cut</WatchLink> : null}<button className="btn ghost" onClick={onBack}>Video page</button></Row> : null}
       {data.cuts.length ? <Fold title={`Parts that could stand alone · ${data.cuts.length}`}>
         <p className="meta">Picked by simple rules, not by AI. {RULES.cut} Times are from your original footage, not the finished cut.</p>
         {data.cuts.map((c, i) => <div key={i} className="cp-item"><b className="cp-time">{span(c.start, c.end)}</b><p className="cp-text">{c.text}</p><p className="meta">{c.why}</p>

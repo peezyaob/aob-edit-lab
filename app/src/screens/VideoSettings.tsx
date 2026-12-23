@@ -1,3 +1,4 @@
+import { WatchLink } from "./WatchLink";
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { forget } from "../lib/cache";
 import { dropStills } from "../lib/stills";
@@ -111,7 +112,7 @@ export function VideoSettings({ video, onSaved, onDeleted }: Props) {
       {you && drafted ? <button className="btn ghost" onClick={() => void save({ turn: "editor", redraft: new Date().toISOString() }, "Sent. The Editor makes a new draft with your changes on its next run.")}>Redo the draft with my changes</button> : null}
       {you && ASK[v.stage] ? <button className="btn primary" onClick={() => void save({ turn: "editor", approved: { [v.stage]: new Date().toISOString() } }, "Approved. It's back with the Editor.")}>{ASK[v.stage]}</button> : null}
       {you && !drafted && notes.some(n => !n.done) ? <button className="btn ghost" onClick={() => void save({ turn: "editor", fixRequested: new Date().toISOString() }, "Sent your notes to the Editor.")}>Send notes to the editor</button> : null}
-      {isHttps(v.link) ? <a className="btn ghost" href={v.link} target="_blank" rel="noopener">{v.stage === "variants" ? "Open your versions" : "Watch it"}</a> : null}
+      {isHttps(v.link) ? <WatchLink url={v.link}>{v.stage === "variants" ? "Open your versions" : "Watch it"}</WatchLink> : null}
     </div>
     <RemoveCard v={v} offerUndo={offerUndo} setSay={setSay} />
     {v.engineId || v.upload?.id ? <DeleteFiles v={v} setSay={setSay} onDeleted={onDeleted} /> : null}
@@ -361,7 +362,7 @@ function Retest({ v, save }: { v: Card; save: Save }) {
     {r.why ? <p className="para">{String(r.why)}</p> : null}
     {okId(r.id) ? <video className="player" src={url(r.id)} controls playsInline preload="metadata" /> : null}
     <div className="actions">
-      {isHttps(r.url) && !okId(r.id) ? <a className="btn ghost" href={r.url} target="_blank" rel="noopener">Watch it</a> : null}
+      {isHttps(r.url) && !okId(r.id) ? <WatchLink url={r.url}>Watch it</WatchLink> : null}
       {r.approved ? <span className="pill done">Approved. Goes out as a Trial Reel</span> :
         isHttps(r.approveUrl) ? <a className="btn" href={r.approveUrl} target="_blank" rel="noopener" onClick={() => { void save({ retest: { approved: true } }, "", true); }}>Approve it as a Trial Reel</a> : null}
     </div>
