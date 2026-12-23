@@ -156,6 +156,6 @@ Five reviews (data, editor, server, everyday steps, design) gave 52 findings. Al
 - A failed cover save after versions changed shows a general connection message.
 - Not tested: an editor draft saved by this build opened in the first release.
 
-**Decided by Peezy, 2026-12-23:** a commercial made for a client uses the client's brand. Built, server part not deployed. Still AOB in the finished video: the renderer's fixed gold, cream and burgundy in hook cards, sticky notes, statement, board and equation cards, scribbles, paper strips, the comment bar and the gold sweep. That needs a change in `scripts/render_director_jobs.py` and `scripts/director_recipe.py`.
+**Decided by Peezy, 2026-12-23:** a commercial made for a client uses the client's brand. Built, server part not deployed: deploy `aob-ai-director` before the app. The graphics that write "AOB / KEY POINT" or "JOIN THE CONVERSATION" are never used for a client, and first plans have no gold sweep, burgundy caption box or cream border. Still AOB's colors in the finished video: the renderer's fixed gold, cream and burgundy in hook cards, sticky notes, statement, board and equation cards, scribbles, chat frame, phone outlines and paper strips. That needs a change in `scripts/render_director_jobs.py`. If a client is picked after the first plan and the render can't reach `aob-ai-director` at all, that render still uses the old plan.
 
 **Peezy decides:** whether gold should be for selection only.

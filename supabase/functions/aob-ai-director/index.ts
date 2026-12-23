@@ -2,7 +2,7 @@ import { brandFor, brandNotes, clientOf, projectNotes, promptNotes, type Client 
 import { validPrompt } from "../_shared/performer.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import { applyAsks } from "./revise.ts";
-import { CHOICES, RECIPE_PROMPT, ROLE_NAMES, anyRecipe, assignRoles, cleanAnimations, cleanEdits, clientRecipe, structured } from "./recipe.ts";
+import { CHOICES, RECIPE_PROMPT, ROLE_NAMES, anyRecipe, assignRoles, cleanAnimations, cleanEdits, clientAnimations, clientRecipe, structured } from "./recipe.ts";
 import { DecideError, applyDecisions, endOf, forClient, putBack, saysAob, slim, stampOf, withRevision } from "./decide.ts";
 
 type ScoreKey = "hook" | "retention" | "visual" | "audio" | "cta";
@@ -279,17 +279,19 @@ async function aboutProject(admin: any, contentVideoId: unknown): Promise<{ writ
     const card = cards?.[0]?.data; if (!card) return { written: "", client: null };
     const client = clientOf(card, brands?.data), brand = brandNotes(brands?.data, brandFor(card));
     if (client && !brand && !noBrands) console.warn("[aob-ai-director] the client's brand is gone or has no words, so no brand profile is sent", client.id.slice(0, 60));
-    return { written: promptNotes(brand, projectNotes(card)), client };
+    // The brief keeps the name it was written with. When the brand can be read its own name is used, so a renamed client isn't called two things.
+    const project = projectNotes(card), notes = (project?.notes || []).filter((t) => !client?.name || !t.startsWith("Client: "));
+    return { written: promptNotes(brand, project && notes.length ? { ...project, notes } : null), client };
   } catch (e) {
     console.warn("[aob-ai-director] brand and project notes skipped", String((e as Error)?.message || e).slice(0, 160));
     return { written: "", client: { id: "", name: "" } }; // it could be a client's, so the wording stays neutral
   }
 }
-/** What a graphic may be picked from: never one that writes AOB's name when the video is, or may be, a client's. */
+/** What a graphic may be picked from: never one that writes AOB's own words when the video is, or may be, a client's. */
 const visualsFor = (client: Client | null, list: any): any[] => (Array.isArray(list) ? list : []).filter((x: any) => !client || !saysAob(x?.id));
 /** Said in every prompt about a client's commercial, so nothing in the style library or the history brings AOB back in. */
 const clientRule = (c: Client) => (c.name ? `This video is a commercial for a client, ${JSON.stringify(c.name)}. It is not for AOB Capital Group.` : "The brand this video is for could not be read. It may be a client's, so keep every brand reference neutral.") +
-  " Never write or suggest AOB's name, call to action, disclaimers, handle, logo or its burgundy, cream and gold look, even where the style library, the current treatment or the feedback history does. Use only brand words given here for this project, and invent none.";
+  " Never write or suggest AOB's name, call to action, disclaimers, handle, logo or its burgundy, cream and gold look (no gold-sweep animations, no top-box captions), even where the style library, the current treatment or the feedback history does. Use only brand words given here for this project, and invent none.";
 
 function registryFilter(items: any[], prefix: string, reg: Map<string, { status: string; notes: string }> | null) {
   if (!reg) return items;
@@ -350,6 +352,9 @@ Deno.serve(async (req: Request) => {
     new Response(JSON.stringify(body), { status, headers: { ...cors(origin), "Content-Type": "application/json" } });
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors(origin) });
   if (req.method !== "POST") return reply({ error: "Method not allowed" }, 405);
+  // Set while the second look asks the AI about a client's commercial. If that fails the worker would render the plan it already
+  // holds, which can still have AOB's graphics from before the client was picked, so it gets the cleaned plan instead of an error.
+  let cleaned: (() => Response) | null = null;
   try {
 
     const body = await req.json();
@@ -386,9 +391,9 @@ Deno.serve(async (req: Request) => {
       if (videoError) throw videoError;
       let current = video?.director_plan;
       if (!current || !Array.isArray(current.versions) || current.versions.length !== 3) return reply({ error: "A complete three-treatment plan is required" }, 409);
-      // Every render passes here, so a client picked after the plan was made is respected too.
+      // Every render passes here, so a client picked after the plan was made is respected too. If nobody can say whose it is, it stays neutral.
       const { client } = await aboutProject(admin, job.content_video_id);
-      if (client?.id) current = { ...current, versions: current.versions.map(forClient) };
+      if (client) current = { ...current, versions: current.versions.map(forClient) };
       // The second look runs once per video (owner, 2026-12-19). A later render of the same video, such as
       // one he asked for with "Change something", keeps the saved plan so his revision is not overwritten.
       if (current.audio?.analyzedAt && body.refresh !== true) {
@@ -402,6 +407,7 @@ Deno.serve(async (req: Request) => {
         if (error) throw error;
         return reply({ ok: true, transcript: "", signals, versions: current.versions.map((v: any) => ({ ...v, captionCues: cues })) });
       }
+      if (client) cleaned = () => reply({ ok: true, unrefined: true, transcript, signals, versions: current.versions.map((v: any) => ({ ...v, captionCues: cues })) });
       const { data: secret, error: secretError } = await admin.from("app_secrets").select("value").eq("name", "anthropic").single();
       if (secretError || !secret?.value) throw new Error("The server-side AI provider key is not configured.");
       const offered = current.catalog && typeof current.catalog === "object" ? current.catalog : null;
@@ -485,6 +491,7 @@ Deno.serve(async (req: Request) => {
           .map((m: any) => ({ ...m, at: Math.round(m.at * 100) / 100, until: Math.round(m.until * 100) / 100 }));
         return { hookFx, fxName, visuals: visualsOut, moments };
       };
+      const own = (list: any[]) => client?.id ? clientAnimations(list) : list;
       const versions = current.versions.map((original: any) => {
         const candidate = refined.versions.find((x: any) => String(x.styleId || "") === String(original.styleId || ""));
         if (!candidate) throw new Error("Audio refinement changed or omitted a treatment identity.");
@@ -501,7 +508,7 @@ Deno.serve(async (req: Request) => {
           // Re-timed to the real words; a treatment without a role (an older plan) keeps what it had.
           ...(original.archetype ? {
             edits: Array.isArray(candidate.edits) ? cleanEdits(candidate.edits, clipEnd) : (original.edits || []),
-            animations: Array.isArray(candidate.animations) ? cleanAnimations(candidate.animations, clipEnd, transcript) : (original.animations || []),
+            animations: Array.isArray(candidate.animations) ? own(cleanAnimations(candidate.animations, clipEnd, transcript)) : (original.animations || []),
           } : {}),
           audioRationale: String(candidate.audioRationale || "").slice(0, 240) };
       });
@@ -885,7 +892,7 @@ Deno.serve(async (req: Request) => {
         revised.edits = Array.isArray(r.edits) ? cleanEdits(r.edits, end) : (original.edits || []);
         revised.animations = Array.isArray(r.animations) ? cleanAnimations(r.animations, end, said) : (original.animations || []);
       }
-      applyAsks(original, revised, asks, offered ? effectIds : null);
+      applyAsks(own(original), revised, asks, offered ? effectIds : null);
       if (offered && revised.hookFx !== original.hookFx) revised.fxName = String((offered.effects || []).find((x: any) => String(x.id) === revised.hookFx)?.name || "");
       const summary = str(r.summary, "Revised from your note.", 200);
       const next: any = withRevision(original, revised, { at: now, note, asks, summary });
@@ -1121,7 +1128,7 @@ JSON SHAPE
       for (const id of fill) {
         if (clean.length >= 3 || !famLeft.length) break;
         const st = styleById.get(id) as any;
-        const rules = Array.isArray(st?.rules) ? st.rules.map((x: any) => String(x)) : [];
+        const rules = Array.isArray(st?.rules) ? st.rules.map((x: any) => String(x)).filter((x: string) => !client || !/\baob\b/i.test(x)) : [];
         const family = famLeft.shift()!;
         const styleName = String(st?.name || id);
         const ruleDirection = rules.join(" ").slice(0, 220);
@@ -1153,7 +1160,7 @@ JSON SHAPE
     const roles = assignRoles(clean.map((v: any) => v._raw?.archetype));
     clean = clean.map(({ _raw, ...v }: any, i: number) => {
       const extra = structured(roles[i], _raw || {}, duration, audioTranscript);
-      if (client) extra.recipe = clientRecipe(extra.recipe);
+      if (client) { extra.recipe = clientRecipe(extra.recipe); extra.animations = clientAnimations(extra.animations); }
       return { ...v, name: ROLE_NAMES[roles[i]], color: extra.recipe.look === "natural" ? v.color : "grade", ...extra };
     });
     const plan = {
@@ -1227,6 +1234,7 @@ JSON SHAPE
       name: error.name,
       message: String(error.message || "Unknown error").slice(0, 420),
     });
+    if (cleaned) return cleaned();
     return reply({ error: String(error.message || "Unknown error").slice(0, 420) }, 500);
   }
 });

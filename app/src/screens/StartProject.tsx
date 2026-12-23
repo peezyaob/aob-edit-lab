@@ -4,7 +4,7 @@ import { loadVideos, saveVideo, type Video } from "../lib/labDocs";
 import { addDoc, loadCollection, type Doc } from "../lib/studioDocs";
 import { activeBrand, loadBrands } from "../lib/brandStore.ts";
 import type { Brand } from "../lib/brands.ts";
-import { briefLines, clientName, fillFrom, isArchived, retype, typeName, typeOf, withBrief, withoutBrief, type Answers } from "../lib/library.ts";
+import { briefLines, clientName, fillFrom, isArchived, madeFor, retype, typeName, typeOf, withBrief, withoutBrief, withoutFilled, type Answers } from "../lib/library.ts";
 import { addReference, makeReference, newCard, videoFor, waitingCard, type Reference } from "../lib/project.ts";
 import { typed } from "../lib/swipe";
 import { Icon } from "./icons";
@@ -16,8 +16,7 @@ import "./library.css";
 // Something that already has a video opens that video. Nothing here uploads, calls the AI or spends anything.
 type Way = "" | "idea" | "script" | "song" | "reference" | "podcast" | "commercial" | "scenes";
 type Lists = { videos: Doc[]; scripts: Doc[]; ideas: Doc[] };
-/** The brand a commercial's card was made for. None picked means AOB, as before. Null for any other card. */
-const madeFor = (v: Doc) => typeof v.brandId === "string" && v.brandId ? v.brandId : v.projectType === "commercial" ? "aob" : null;
+const listed = (x: string[]) => x.length > 1 ? x.slice(0, -1).join(", ") + " and " + x[x.length - 1] : x[0];
 const newest = (a: Doc, b: Doc) => String(b.createdAt || "").localeCompare(String(a.createdAt || ""));
 const TITLE: Record<Way, string> = { "": "Start a project", idea: "From an idea", script: "From a script", song: "From a song", reference: "From a reference", podcast: "Podcast", commercial: "Commercial", scenes: "Storyboard" };
 
@@ -49,7 +48,7 @@ export function StartProject({ onOpen, onScript, onUpload, onClose, onScenes }: 
     loadBrands().then(l => { if (live) setBrands(l); }, () => { if (live) setBrands("bad"); });
     return () => { live = false; };
   }, [way, tries]); // eslint-disable-line react-hooks/exhaustive-deps
-  const pickClient = (id: string) => { const to = list.find(x => x.id === id); if (!to || !brand) return; const next = retype(ans, brand, to); setAns(next); setForId(id); setStayed([...(next.audience ? ["who it's for"] : []), ...(next.cta ? ["the call to action"] : []), ...(next.disclaimers ? ["the disclaimers you added"] : [])]); };
+  const pickClient = (id: string) => { const to = list.find(x => x.id === id); if (!to || !brand) return; const next = retype(ans, brand, to); setAns(next); setForId(id); setStayed([...(next.offer?.trim() ? ["the offer"] : []), ...(next.audience ? ["who it's for"] : []), ...(next.cta ? ["the call to action"] : []), ...(next.disclaimers ? ["the disclaimers you added"] : [])]); };
   const type = (k: keyof Answers) => (e: { target: { value: string } }) => setAns(a => ({ ...a, [k]: e.target.value }));
   const go = (w: Way) => { setWay(w); setSay(""); setWarn(""); setQ(""); requestAnimationFrame(() => head.current?.focus()); };
   const close = () => box.current?.close(), leave = (f: () => void) => () => { close(); f(); };
@@ -61,14 +60,14 @@ export function StartProject({ onOpen, onScript, onUpload, onClose, onScenes }: 
   /** Open what is there, or make the one card. The list is read again first, so a second tap or another phone can't make two. */
   async function begin(name: string, s: Doc | null, more: { songTitle?: string; reference?: Reference; type?: "podcast" | "commercial" } = {}) {
     if (lock.current) return; lock.current = true; setBusy(true); setWarn("");
-    let id = ""; const lines = more.type ? briefLines(more.type, shown) : [], from = more.type === "commercial" ? brand || undefined : undefined;
+    let id = ""; const lines = more.type ? briefLines(more.type, shown) : [], from = more.type === "commercial" ? brand || undefined : undefined, forClient = !!from && from.id !== "aob";
     try {
       forget(); const videos = await loadVideos() as unknown as Doc[], made = s ? videoFor(videos, s.id) : null, card = made || waitingCard(videos, name, s?.id);
       if (card) {
-        const change = (now: Record<string, unknown>) => { const c = { ...now, id: card.id } as Doc, was = madeFor(c), lists = from && was && was !== from.id ? withoutBrief(c) : {};
+        const change = (now: Record<string, unknown>) => { const c = { ...now, id: card.id } as Doc, was = madeFor(c), lists = !from || !was ? {} : was !== from.id ? withoutBrief(c) : withoutFilled(c);
           return { ...(s && !c.scriptId ? { scriptId: s.id } : {}), ...(more.songTitle && !c.songTitle ? { songTitle: more.songTitle } : {}), ...(more.reference ? { references: addReference(c.references, more.reference) } : {}),
             ...(isArchived(c) && (more.type || more.reference || more.songTitle) ? { archivedAt: "" } : {}),
-            ...(more.type ? { ...(!c.projectType && typeOf(c) === "video" ? { projectType: more.type } : {}), ...(from ? { brandId: from.id } : {}), ...lists, ...withBrief({ ...c, ...lists }, more.type, lines, undefined, from) } : {}) }; };
+            ...(more.type ? { ...((!c.projectType && typeOf(c) === "video") || (forClient && c.projectType !== "commercial") ? { projectType: more.type } : {}), ...(from ? { brandId: from.id } : {}), ...lists, ...withBrief({ ...c, ...lists }, more.type, lines, undefined, from) } : {}) }; };
         if (Object.keys(change(card)).length) await saveVideo(card.id, change);
         id = card.id;
       } else id = await addDoc("videos", newCard({ title: name, script: s, more: { ...(more.songTitle ? { songTitle: more.songTitle } : {}), ...(more.reference ? { references: [more.reference] } : {}), ...(more.type ? { projectType: more.type, ...(from ? { brandId: from.id } : {}), ...withBrief({}, more.type, lines, undefined, from) } : {}) } }));
@@ -94,7 +93,7 @@ export function StartProject({ onOpen, onScript, onUpload, onClose, onScenes }: 
     <span><b>{String(name || "Untitled")}</b><small>{way === "scenes" ? s.status === "filmed" ? "Filmed" : "Not filmed yet" : v ? "Already has a video. Opens it." : s.status === "filmed" ? "Filmed, no video card yet" : s.approved ? "Approved to film" : "Script to approve"}</small></span><Icon n="right" size={20} /></button></li>; };
   const find = q.trim().toLowerCase(), hit = (...t: unknown[]) => !find || t.some(x => String(x || "").toLowerCase().includes(find));
   const wait = err ? <p className="warn" role="alert">Your scripts and videos did not load. <button className="link" onClick={() => setTries(n => n + 1)}>Try again</button></p> : !data ? <p className="meta" role="status">Loading…</p> : null;
-  const same = twin ? <p className="meta" role="status">{script && has(script) ? "That script already has a video, so it opens that one." : "A card with this title is already waiting for footage, so it opens that one."}{isArchived(twin) ? " It is archived, and this puts it back in Projects." : ""}{(way === "podcast" || way === "commercial") && (twin.projectType || typeOf(twin) !== "video") && typeOf(twin) !== way ? ` It stays a ${typeName(typeOf(twin)).toLowerCase()}. You can change its type under Organize in Projects.` : ""}</p> : null;
+  const same = twin ? <p className="meta" role="status">{script && has(script) ? "That script already has a video, so it opens that one." : "A card with this title is already waiting for footage, so it opens that one."}{isArchived(twin) ? " It is archived, and this puts it back in Projects." : ""}{(way === "podcast" || way === "commercial") && (twin.projectType || typeOf(twin) !== "video") && typeOf(twin) !== way ? way === "commercial" && brand && brand.id !== "aob" ? ` It is a ${typeName(typeOf(twin)).toLowerCase()} now, and this makes it a commercial for ${brand.name}.` : ` It stays a ${typeName(typeOf(twin)).toLowerCase()}. You can change its type under Organize in Projects.` : ""}</p> : null;
   const was = twin && madeFor(twin), swap = way === "commercial" && brand && was && was !== brand.id ? <p className="meta" role="status">That one was made for {list.find(x => x.id === was)?.name || "another client"}. This makes it {brand.name}'s, and these answers replace the ones it has.</p> : null;
   const rows = way === "script" || way === "scenes" ? scripts.filter(s => hit(s.title, s.topic, s.hook)).map(s => row(s.id, s.title, s))
     : way === "idea" ? (data?.ideas || []).filter(i => i.scriptId && hit(i.text, i.link)).sort(newest).flatMap(i => { const s = scripts.find(x => x.id === String(i.scriptId)); return s ? [row(i.id, i.text || i.link, s)] : []; }) : [];
@@ -145,7 +144,7 @@ export function StartProject({ onOpen, onScript, onUpload, onClose, onScenes }: 
           <p className="meta">The clip count is a request to the Editor. The AI Director still makes three versions of one video.</p></>
         : <>
           {brand ? <label className="field">Made for<select value={brand.id} onChange={e => pickClient(e.target.value)}>{list.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}</select></label> : null}
-          <p className="meta" role="status">{brands === "bad" ? <span className="warn">Your brands didn't load, so a commercial can't start yet. <button type="button" className="link" onClick={() => setTries(n => n + 1)}>Try again</button></span> : !brand ? "Loading your brand…" : <>Filled in from {brand.name}, where it has them.{brand.disclaimers.trim() ? "" : " It has no disclaimers saved."} Add a client under Assets, Brand.{stayed.length ? ` You typed ${stayed.join(" and ")}, so that stayed. Check it fits ${brand.name}.` : ""}</>}</p>
+          <p className="meta" role="status">{brands === "bad" ? <span className="warn">Your brands didn't load, so a commercial can't start yet. <button type="button" className="link" onClick={() => setTries(n => n + 1)}>Try again</button></span> : !brand ? "Loading your brand…" : <>Filled in from {brand.name}, where it has them.{brand.disclaimers.trim() ? "" : " It has no disclaimers saved."} Add a client under Assets, Brand.{stayed.length ? ` You typed ${listed(stayed)}, so that stayed. Check it fits ${brand.name}.` : ""}</>}</p>
           <label className="field">Offer<textarea rows={2} maxLength={300} value={shown.offer || ""} onChange={type("offer")} /></label>
           <label className="field">Who it's for<input maxLength={300} value={shown.audience || ""} autoComplete="off" onChange={type("audience")} /></label>
           <label className="field">Call to action<input maxLength={200} value={shown.cta || ""} autoComplete="off" onChange={type("cta")} /></label>

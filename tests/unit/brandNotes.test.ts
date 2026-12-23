@@ -27,10 +27,16 @@ test("the brand follows the project: a song is Born Peezy, personal footage has 
 });
 test("a commercial follows the brand picked for it, and nothing stands in for one that is gone", () => {
   const card = { projectType: "commercial", brandId: "b1" }; assert.equal(brandFor(card), "b1"); assert.equal(brandFor({ projectType: "commercial" }), "aob"); assert.equal(brandFor({ projectType: "commercial", brandId: "" }), "aob"); assert.equal(brandFor({ projectType: "commercial", brandId: 7 }), "aob");
-  assert.equal(brandFor({ ...card, source: "personal" }), "", "personal footage still has no brand"); assert.equal(brandFor({ projectType: "music", brandId: "b1" }), "born-peezy"); assert.equal(brandFor({ projectType: "podcast", brandId: "b1" }), "aob");
+  assert.equal(brandFor({ ...card, source: "personal" }), "b1", "a client commercial kept off the posting list is still the client's"); assert.equal(brandFor({ projectType: "commercial", brandId: "aob", source: "personal" }), ""); assert.equal(brandFor({ projectType: "commercial", source: "personal" }), ""); assert.equal(brandFor({ projectType: "music", brandId: "b1" }), "born-peezy"); assert.equal(brandFor({ projectType: "podcast", brandId: "b1" }), "aob");
   assert.equal(brandNotes(doc, brandFor(card)), null, "a removed brand gives no words, not AOB's"); assert.equal(brandNotes(null, brandFor(card)), null);
   assert.deepEqual(clientOf(card, { list: [{ id: "b1", name: " Corner  Bakery " }] }), { id: "b1", name: "Corner Bakery" }); assert.deepEqual(clientOf(card, doc), { id: "b1", name: "" }); assert.deepEqual(clientOf({ projectType: "commercial", brandId: "born-peezy" }), { id: "born-peezy", name: "Born Peezy" });
-  for (const x of [null, {}, { projectType: "commercial" }, { projectType: "commercial", brandId: "aob" }, { projectType: "music" }, { ...card, source: "personal" }]) assert.equal(clientOf(x, doc), null);
+  for (const x of [null, {}, { projectType: "commercial" }, { projectType: "commercial", brandId: "aob" }, { projectType: "music" }, { source: "personal", projectType: "commercial" }]) assert.equal(clientOf(x, doc), null);
+});
+test("a line one brand filled in never goes out with another brand", () => {
+  const card = { projectType: "commercial", brandId: "b1", references: [{ note: "Offer: Free loaf" }, { note: "Call to action: Order by noon", brand: "b1" }], notes: [{ t: 0, text: "Commercial brief. Client: Corner Bakery", brand: "b1" }, { t: 0, text: "Commercial brief. Disclaimer: Results vary.", brand: "aob" }] };
+  assert.deepEqual(projectNotes(card)?.notes, ["Call to action: Order by noon", "Offer: Free loaf", "Client: Corner Bakery"]);
+  for (const projectType of ["video", "music", "podcast"]) assert.doesNotMatch(JSON.stringify(projectNotes({ ...card, projectType })), /noon|Bakery/, projectType);
+  assert.deepEqual(projectNotes({ ...card, projectType: "video" })?.notes, ["Disclaimer: Results vary.", "Offer: Free loaf"]);
 });
 test("references and brief answers come once, without links or other notes", () => {
   const card = { projectType: "commercial", references: [{ note: "Offer: Free review", link: "https://example.test/secret" }, { link: "https://example.test" }, "odd"], notes: [{ t: 0, text: "Commercial brief. Offer: Free review" }, { t: 0, text: "Commercial brief. Call to action: Text PEEZ" }, { t: 3, text: "Cut this pause" }] };

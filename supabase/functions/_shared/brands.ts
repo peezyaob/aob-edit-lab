@@ -24,10 +24,11 @@ export function brandNotes(doc: unknown, id: string): BrandNotes | null {
   const must = lines(row.disclaimers), words = { ...Object.fromEntries(FIELDS.flatMap(([from, to]) => { const t = plain(row[from], MAX); return t ? [[to, t]] : []; })), ...(must.length ? { disclaimers: must } : {}) };
   return Object.keys(words).length ? { name: plain(row.name, 60) || (id === "aob" ? "AOB Capital Group" : "This brand"), ...words } : null;
 }
-/** The kind Peezy picked decides: a song video is Born Peezy's. With no kind picked, a song title or lyrics make it one. A commercial gets the brand picked for it (`brandId`). Personal footage has no brand, everything else the Lab makes is AOB's. */
+/** The kind Peezy picked decides: a song video is Born Peezy's. With no kind picked, a song title or lyrics make it one. A commercial gets the brand picked for it (`brandId`), also when it is marked personal so it never posts. Other personal footage has no brand, everything else the Lab makes is AOB's. */
 export function brandFor(card: unknown): string {
-  const v = obj(card); if (v.source === "personal") return "";
-  if (v.projectType === "commercial" && typeof v.brandId === "string" && v.brandId) return v.brandId;
+  const v = obj(card), picked = v.projectType === "commercial" && typeof v.brandId === "string" ? v.brandId : "";
+  if (picked && picked !== "aob") return picked;
+  if (v.source === "personal") return "";
   return (["music", "video", "podcast", "commercial"].includes(String(v.projectType)) ? v.projectType === "music" : v.songTitle || v.lyrics) ? "born-peezy" : "aob";
 }
 /** Who a commercial is for when it isn't AOB's own, or null. A card with no pick is AOB's. The name is "" when that brand can't be read, and AOB's words must never stand in for it. */
@@ -41,10 +42,11 @@ const LINK = /\b(?:https?:\/\/|www\.)\S+|\b(?:[a-z0-9-]+\.)+[a-z]{2,}\/\S*/gi;
 /** What must be said goes first, then the offer, then everything else with the newest first. */
 const FIRST = ["Disclaimer: ", "Call to action: ", "Offer: "], rank = (t: string) => { const i = FIRST.findIndex((f) => t.startsWith(f)); return i < 0 ? FIRST.length : i; };
 /** The references under Plan and the podcast or commercial answers on the card. Links are left out, typed ones too: nothing here opens them.
+ *  A line one brand filled in (its `brand` tag) never goes out with another brand, such as after the project type changed.
  *  A note goes in whole or not at all, and the log says how many were left out. */
 export function projectNotes(card: unknown): ProjectNotes | null {
-  const v = obj(card), out: string[] = []; let room = 1800, left = 0;
-  const said = [...list(v.references).map((r) => r.note).reverse(), ...list(v.notes).map((n) => n.text).filter((t) => typeof t === "string" && /^(Podcast|Commercial) brief\. /.test(t)).map((t) => (t as string).replace(/^\w+ brief\. /, ""))];
+  const v = obj(card), out: string[] = [], id = brandFor(v), ours = (x: Any) => typeof x.brand !== "string" || x.brand === id; let room = 1800, left = 0;
+  const said = [...list(v.references).filter(ours).map((r) => r.note).reverse(), ...list(v.notes).filter(ours).map((n) => n.text).filter((t) => typeof t === "string" && /^(Podcast|Commercial) brief\. /.test(t)).map((t) => (t as string).replace(/^\w+ brief\. /, ""))];
   const clean = said.map((s) => typeof s === "string" ? plain(s.slice(0, 5000).replace(LINK, " "), 601) : "").filter(Boolean), all = clean.filter((t, i) => !clean.some((o, k) => k !== i && o.startsWith(t) && (o !== t || k < i)));
   for (const t of all.sort((a, b) => rank(a) - rank(b))) { if (t.length > 600 || t.length > room || out.length >= 14) { left++; continue; } out.push(t); room -= t.length; }
   if (left) console.warn(`[brands] ${left} project ${left === 1 ? "note was" : "notes were"} too long to pass on`);

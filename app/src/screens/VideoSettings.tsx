@@ -68,7 +68,7 @@ export function VideoSettings({ video, onSaved, onDeleted }: Props) {
       try { await u.run(); setSay("Put back."); } catch { setSay("Undo did not save. Check your connection and try again."); }
     }}>Undo</button></p> : null}
 
-    {v.projectType === "commercial" && !personal ? <MadeFor v={v} save={save} /> : null}
+    {v.projectType === "commercial" && (!personal || !!v.brandId) ? <MadeFor v={v} save={save} /> : null}
     <CutList v={v} setSay={setSay} />
     <SugNotes v={v} sec="cut" />
     <Storyboard v={v} setSay={setSay} />

@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { APP_FONTS, briefLines, flipFavorite, isArchived, isCompleted, isFavorite, readFavorites, readLooks, stillOn, typeOf, VIDEO_FONTS, withBrief, clientCard, fillFrom, forBrand, putListBack, retype, withoutBrief } from "../../app/src/lib/library.ts";
+import { APP_FONTS, briefLines, flipFavorite, isArchived, isCompleted, isFavorite, readFavorites, readLooks, stillOn, typeOf, VIDEO_FONTS, withBrief, clientCard, fillFrom, forBrand, putListBack, madeFor, retype, withoutBrief, withoutFilled } from "../../app/src/lib/library.ts";
 import { blank } from "../../app/src/lib/brands.ts";
 import { NOTE_MAX, referencesOf } from "../../app/src/lib/project.ts";
 
@@ -62,10 +62,12 @@ test("picking another client refills only what Peezy hasn't typed", () => {
 test("changing a commercial's client swaps the brand's lines and keeps the typed ones", () => {
   const lines = briefLines("commercial", { offer: "Free review", ...fillFrom(AOB) }), other = { references: [{ link: "https://example.test", at: "0" }], notes: [{ t: 3, text: "Cut this pause" }] }, card = { ...other, brandId: "aob" }, old = { ...card, ...withBrief(card, "commercial", lines, "1", AOB) };
   const r = forBrand(old, BAKERY, [AOB, BAKERY], "2"), got = r.patch as { references: unknown[]; notes: unknown[]; brandId: string };
-  assert.equal(got.brandId, "b1"); assert.deepEqual(says(got.references), [undefined, "Offer: Free review", "Client: Corner Bakery", "Call to action: Order by noon", "Disclaimer: While stocks last."]); assert.ok(says(got.notes).includes("Cut this pause")); assert.doesNotMatch(JSON.stringify(got), /PEEZ|Results vary|Everyday/); assert.deepEqual(r.kept, []);
+  assert.equal(got.brandId, "b1"); assert.deepEqual(says(got.references), [undefined, "Offer: Free review", "Client: Corner Bakery", "Call to action: Order by noon", "Disclaimer: While stocks last."]); assert.ok(says(got.notes).includes("Cut this pause")); assert.doesNotMatch(JSON.stringify(got), /PEEZ|Results vary|Everyday/); assert.deepEqual(r.kept, ["Offer"], "an offer is always typed, so it is named");
   assert.deepEqual(clientCard({ projectType: "commercial", ...got }), { id: "b1", name: "Corner Bakery" }); assert.equal(clientCard({ projectType: "commercial" }), null); assert.equal(clientCard({ projectType: "commercial", brandId: "b1" })!.name, "");
   const back = forBrand({ ...old, ...got }, AOB, [AOB, BAKERY], "3").patch; assert.deepEqual(says(back.references).sort(), says(old.references).sort(), "and back again"); assert.doesNotMatch(JSON.stringify(back), /Bakery|noon/);
   const typed = withBrief({}, "commercial", ["Call to action: Come by today"], "1", AOB), k = forBrand({ ...typed, brandId: "aob" }, BAKERY, [AOB, BAKERY], "2"); assert.deepEqual(k.kept, ["Call to action"]); assert.ok(!says(k.patch.references).includes("Call to action: Order by noon"));
   const before = { ...withBrief({}, "commercial", lines, "1") }; assert.doesNotMatch(JSON.stringify(forBrand(before, BAKERY, [AOB, BAKERY], "2").patch), /PEEZ|Results vary/, "a card from before lines carried their brand"); assert.deepEqual(says(withoutBrief(old).references), [undefined]); assert.deepEqual(says(withoutBrief(old).notes), ["Cut this pause"]);
+  const tagged = forBrand(before, AOB, [AOB, BAKERY], "2"); assert.deepEqual(tagged.kept, ["Offer"], "the same brand's own words are not called typed"); assert.doesNotMatch(JSON.stringify(forBrand({ ...before, ...tagged.patch }, BAKERY, [AOB, BAKERY], "3").patch), /PEEZ|Results vary/, "and they go with the next change");
+  assert.deepEqual(says(withoutFilled(old).references), [undefined, "Offer: Free review"]); assert.equal(madeFor(before), "aob", "a commercial's brief stays AOB's after its type changed"); assert.equal(madeFor({ projectType: "commercial" }), "aob"); assert.equal(madeFor({ brandId: "b1" }), "b1"); assert.equal(madeFor({ notes: [null, { text: "Cut this pause" }] }), null);
   const added = { note: "Added on another phone", at: "9" }, undone = putListBack([...got.references, added], old.references, got.references); assert.deepEqual(says(undone).sort(), [...says(old.references), added.note].sort());
 });

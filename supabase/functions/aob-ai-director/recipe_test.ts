@@ -1,4 +1,4 @@
-import { ALLOWED, ROLES, assignRoles, cleanAnimations, cleanEdits, cleanHiggsfield, clientRecipe, roleRecipe, structured } from "./recipe.ts";
+import { ALLOWED, ROLES, assignRoles, cleanAnimations, cleanEdits, cleanHiggsfield, clientAnimations, clientRecipe, roleRecipe, structured } from "./recipe.ts";
 
 function eq(a: unknown, b: unknown, msg: string) {
   if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(msg + ": " + JSON.stringify(a) + " !== " + JSON.stringify(b));
@@ -51,6 +51,8 @@ Deno.test("a client's first recipe has white captions and no cream border, and k
   for (const r of ROLES) {
     const was = roleRecipe(r, {}), now = clientRecipe(was);
     eq([now.captionColor, now.frame === "border"], ["white", false], r);
+    eq(clientRecipe({ ...was, captions: "top-box" }).captions, "lower-clean", r + " has no burgundy box");
+    eq(clientAnimations([{ type: "gold-sweep" }, { type: "flash" }]).length, 1, "no gold sweep");
     eq({ ...now, captionColor: was.captionColor, frame: was.frame }, was, r + " keeps the rest");
   }
 });

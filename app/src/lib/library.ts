@@ -75,12 +75,16 @@ const BRIEF = /^(Client|Offer|Who it's for|Call to action|Disclaimer): /;
 const sift = (card: Lists, keep: (x: unknown) => boolean) => ({ references: (Array.isArray(card.references) ? card.references : []).filter(keep), notes: (Array.isArray(card.notes) ? card.notes : []).filter(keep) });
 /** A commercial's lists without its brief: for a new brief written for another client. Long lines are cut into several notes, so those go by their brief too. */
 export const withoutBrief = (card: Lists) => sift(card, x => { const o = x as { note?: unknown; text?: unknown } | null; return typeof o?.note === "string" ? !!(o as { link?: unknown }).link || !BRIEF.test(o.note) : !(typeof o?.text === "string" && o.text.startsWith(HEAD)); });
+/** The same lists without the lines a brand filled in: for a new brief for the same client, whose saved words may have changed since. */
+export const withoutFilled = (card: Lists) => sift(card, x => typeof (x as { brand?: unknown } | null)?.brand !== "string");
+/** The brand a card's brief was written for. A brief with no brand picked is AOB's, as before. Null when the card has no brief for a client. */
+export const madeFor = (v: Lists): string | null => typeof v.brandId === "string" && v.brandId ? v.brandId : v.projectType === "commercial" || (Array.isArray(v.notes) && v.notes.some(n => String((n as { text?: unknown } | null)?.text ?? "").startsWith(HEAD))) ? "aob" : null;
 /** The commercial for another client: what a brand filled in is swapped for the new brand's, and what Peezy typed stays. `kept` names the typed lines to look at. */
 export function forBrand(card: Lists, to: Brand, brands: Brand[], now = new Date().toISOString()): { patch: Record<string, unknown>; kept: string[] } {
-  // Lines saved before they carried a brand are known by their words.
-  const loose = new Set(card.brandId ? [] : brands.filter(b => b.id !== to.id).flatMap(brandLines).flatMap(x => [x, ...noteLines("commercial", x).map(y => y.slice(HEAD.length))]));
+  // Lines saved before they carried a brand are known by their words. The new brand's own come back with its tag.
+  const loose = new Set(card.brandId ? [] : brands.flatMap(brandLines).flatMap(x => [x, ...noteLines("commercial", x).map(y => y.slice(HEAD.length))]));
   const left = sift(card, x => { const b = (x as { brand?: unknown } | null)?.brand; return typeof b === "string" ? b === to.id : !loose.has(wordsOf(x)); });
-  const typed = [...new Set([...left.references, ...left.notes].filter(x => typeof (x as { brand?: unknown } | null)?.brand !== "string").map(x => /^(Who it's for|Call to action|Disclaimer): /.exec(wordsOf(x))?.[1] || "").filter(Boolean))];
+  const typed = [...new Set([...left.references, ...left.notes].filter(x => typeof (x as { brand?: unknown } | null)?.brand !== "string").map(x => /^(Offer|Who it's for|Call to action|Disclaimer): /.exec(wordsOf(x))?.[1] || "").filter(Boolean))];
   const add = brandLines(to).filter(x => { const k = x.slice(0, x.indexOf(": ")); return k === "Client" || k === "Disclaimer" || !typed.includes(k); });
   return { patch: { brandId: to.id, ...left, ...withBrief(left, "commercial", add, now, to) }, kept: typed };
 }
