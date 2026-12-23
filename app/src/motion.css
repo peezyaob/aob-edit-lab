@@ -1,0 +1,35 @@
+/* Motion for every screen outside the editor. Loaded last. Rules: transform and opacity only, 160 to 340 ms, nothing that
+   waits for an animation to finish, and nothing that keeps moving once its reason is gone. Reduced motion is off for all
+   of it (theme.css). tests/browser/a11y.mjs checks this. */
+:root{--quick:.16s;--move:.28s}
+
+/* a press answers at once, the same way everywhere */
+.shell :is(.btn,.chip,.row,.todo,.board-card,.script-head,.sp-row,.ds-kinds button,.making button,.board-card,.hf-tile,.ck):not(.ws *),.make-sheet button{transition:transform var(--quick) var(--ease)}
+.shell :is(.btn,.chip,.row,.todo,.board-card,.script-head,.ds-kinds button,.making button,.hf-tile,.ck):active:not(:disabled,.ws *){transform:scale(.97)}
+
+/* a list arrives top first; from the seventh row on it is simply there */
+.gallery>li,.making>li,.rail>li,.today>.list>li,.lab-results>button{animation:arrive var(--move) var(--ease) backwards}
+:is(.gallery,.making,.rail,.list)>li:nth-child(2),.lab-results>button:nth-child(2){animation-delay:30ms}
+:is(.gallery,.making,.rail,.list)>li:nth-child(3),.lab-results>button:nth-child(3){animation-delay:60ms}
+:is(.gallery,.making,.rail,.list)>li:nth-child(4),.lab-results>button:nth-child(4){animation-delay:90ms}
+:is(.gallery,.making,.rail,.list)>li:nth-child(5){animation-delay:120ms}
+:is(.gallery,.making,.rail,.list)>li:nth-child(6){animation-delay:150ms}
+:is(.gallery,.making,.rail,.today>.list)>li:nth-child(n+7),.lab-results>button:nth-child(n+7){animation:none}
+
+/* sheets: rise from the thumb, and pull down to close (lib/swipe.ts) */
+.make-sheet{overscroll-behavior:contain}
+.make-sheet[open]::backdrop{animation:appear .2s}
+@media(pointer:coarse) and (max-width:899px){.make-in:before{content:"";justify-self:center;width:38px;height:4px;margin:0 0 -6px;border-radius:4px;background:#ffffff40}}
+
+/* the waveform: plays a few beats and rests, so it never runs on out of sight */
+.pulse b{animation-iteration-count:5}
+p.done{display:flex;align-items:center;gap:10px}
+p.done i{display:flex;align-items:center;gap:2.5px;flex:none;height:26px}
+p.done i b{width:3px;border-radius:3px;background:var(--crim);animation:sound .5s var(--ease) backwards}
+p.done i b:nth-child(5){background:var(--champ)}
+
+/* loading: a band of light that slides, on its own layer */
+.skel i{position:relative;overflow:hidden;background:#1b1b22;animation:none}
+.skel i:after{content:"";position:absolute;inset:0;background:linear-gradient(100deg,transparent 30%,#ffffff12 50%,transparent 70%);transform:translateX(-100%);animation:slide 1.4s ease-in-out infinite}
+@keyframes slide{to{transform:translateX(100%)}}
+@media(prefers-reduced-motion:reduce){::backdrop{animation:none!important}}

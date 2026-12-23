@@ -3,7 +3,7 @@
 Status words: **Verified** = built and checked by a test that measures the result. **Built** = works in code and unit tests, not checked end to end. **Partial** = some of it works. **Existing** = was already in the Lab and kept. **Not started**.
 A screen existing is never enough to call something done.
 
-Last updated 2026-12-23. Peezy approved the first release on 2026-12-23 with Higgsfield footage editing left off. Color lab, music video tools, the assistant and the rest of Projects and Assets are still being built and are not in it.
+Last updated 2026-12-23. Peezy approved the first release on 2026-12-23 with Higgsfield footage editing left off. The assistant and the rest of Projects and Assets are finished on PR #92, not released. Color lab and music video tools are in final review.
 
 ## Phases
 | Phase | Status |
@@ -25,14 +25,14 @@ Last updated 2026-12-23. Peezy approved the first release on 2026-12-23 with Hig
 | Visual Video Library | Built: gallery with stills from the real footage, plus list and board |
 | AI Director Command Center | Built: every decision listed, changed, turned off, moved or put back; Automatic, Assisted and Professional. Not tried with a real render |
 | Professional Editing Workspace | Verified in Chromium |
-| Motion & Microinteractions | Partial: opening sequence, screen changes, sheets, loading states, button feedback. No drag gestures outside the editor |
+| Motion & Microinteractions | Built: opening sequence, one set of press, screen, list and sheet motion, pull down to close, a short waveform when a render finishes. The editor keeps its own |
 | Redesigned Script Studio | Built: Words, Scenes, Shoot, Post, favorites, duplicate, safe saves, teleprompter from any scene. No AI rewriting: asking Don sends a note |
 | Visual Production Pipeline | Built: six phases worked out from existing fields, five ways to start, a filming plan with a checklist on every project |
 | Intelligent Decision Center | Existing decisions, now under Intelligence with a count on the dock |
 | Signature AOB Branding | Built: mark, opening sequence, palette and type everywhere |
 | Adaptive Creative Workspaces | Partial: Simple and Professional editor modes |
 | Infinity Creative Canvas | Built: Design Studio with covers, thumbnails, carousels up to 20 pages, quotes, ads and a free canvas; saves real PNGs. Fixed page sizes, not an endless board. Designs stay in one browser |
-| AI Creative Copilot | Existing "tell the team"; no live copilot |
+| AI Creative Copilot | Partial: the search box answers plain questions, opens any page, and prepares ideas, notes and change requests. Word rules, not AI, and it says so |
 | Live Effects & Animation Library | Partial: 9 effects and layer animations in the editor |
 | Professional Color Laboratory | Partial: 7 sliders per clip; no scopes, curves or LUTs |
 | Smart Multilayer Timeline | Verified in Chromium |
@@ -52,7 +52,7 @@ Last updated 2026-12-23. Peezy approved the first release on 2026-12-23 with Hig
 
 Old links (`#upload #videos #scripts #plan #inbox #studio`) still open the right place. `tests/browser/shell.mjs` checks that every old screen is still reachable, that browsing writes nothing, and that 16 screens fit at 7 widths.
 
-Not in the Create menu because nothing real is behind them yet: podcast, commercial. Not built: fonts, transitions, LUTs and favorites in Assets; commercials, designs and archived in Projects.
+On PR #92: Designs, project types, drafts, completed and archive in Projects; podcast, commercial, thumbnail and storyboard in Create; Favorites, Templates, Presets (design looks) and Fonts in Assets. Not built because nothing real is behind them: a music library, LUTs and a transitions shelf.
 
 ## Editor: what works
 | Feature | Status | How it was checked |
@@ -68,7 +68,8 @@ Not in the Create menu because nothing real is behind them yet: podcast, commerc
 | Fits 320, 375, 390, 430, 768, 1024 and 1440 wide, 44px controls | Verified at simulated sizes | touch test |
 
 ## Test results (2026-12-23)
-- `npm test`: 222 pass, 0 fail. `npm run build`: pass.
+- PR #92 with library and assistant merged: `npm test` 241 pass, build passes, and `shell`, `a11y`, `assistant`, `library`, `production`, `scripts`, `design`, `growth`, `health`, `director` all pass.
+- First release: `npm test` 222 pass, 0 fail. `npm run build`: pass.
 - `scripts.mjs`, `director.mjs`, `health.mjs`, `design.mjs`, `growth.mjs`, `production.mjs` in `tests/browser`: all pass, desktop Chromium with pretend data.
 - `node tests/browser/export.mjs`: all pass. Files were saved by Chromium as WebM and measured with ffmpeg.
 - `node tests/browser/shell.mjs`: all pass. The real app with every Lab call answered by the test, so no live data was read or changed.
@@ -87,6 +88,9 @@ Not in the Create menu because nothing real is behind them yet: podcast, commerc
 - PR #91 broke the AI clip idea test. The test now matches the stricter prompt rule and checks that other prompts are refused.
 
 ## Known limits
+- PR #92: podcast and commercial answers don't reach the AI Director. Calendar posts are matched to videos by title only. Archived projects still show on Home, in Decisions, search and the calendar.
+- PR #92: if the connection drops just after a note reaches the server, the ask box says it did not save, and sending again makes a second note.
+- PR #92: first JavaScript is about 143 KB compressed, 3 KB more than before.
 - Closing the Audio sheet while recording throws that recording away. If the phone is offline when a video link runs out, reopen the editor.
 - An unreadable draft is copied to `.unread` on the phone; there is no button to reopen it.
 - AOB designs carry no Instagram handle, at Peezy's request. One can still be typed in under Assets, Brand.

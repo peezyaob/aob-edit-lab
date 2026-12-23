@@ -6,5 +6,7 @@ export default defineConfig({
   root: "app",
   base: "/",
   plugins: [react()],
-  build: { outDir: "../dist", emptyOutDir: true },
+  // React and the Supabase client change far less often than the app, so they get a file of their own that a phone
+  // keeps after a publish instead of downloading it again.
+  build: { outDir: "../dist", emptyOutDir: true, rollupOptions: { output: { manualChunks: { vendor: ["react", "react-dom", "@supabase/supabase-js"] } } } },
 });

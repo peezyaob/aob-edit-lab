@@ -24,7 +24,7 @@ const fine = r => !r.over && !r.wide.length && !r.cut.length && !r.small.length;
 
 async function start() {
   const x = await lab(390, 844, { hash: "dev/start.html" }), { p } = x, sheet = p.locator(".sp"), way = async n => { await p.getByRole("button", { name: "Start", exact: true }).click(); if (n) await sheet.getByRole("button", { name: new RegExp("^" + n) }).click(); };
-  await way(); await shot(p, "start"); ok("Start offers seven ways", await sheet.locator(".make-grid button").count() === 7); await sheet.getByRole("button", { name: /^Footage/ }).click(); ok("Footage goes to the upload", await p.title() === "upload clip" && !await sheet.count());
+  await way(); await shot(p, "start"); ok("Start offers seven ways", await sheet.locator(".make-grid button").count() === 7); await sheet.getByRole("button", { name: /^Footage/ }).click(); await sheet.waitFor({ state: "detached", timeout: 2000 }).catch(() => 0); ok("Footage goes to the upload", await p.title() === "upload clip" && !await sheet.count());
   await way("Song"); await sheet.getByRole("button", { name: "Upload the clips and the song" }).click(); ok("Song goes to the music upload", await p.title() === "upload music");
   await way("Script"); await sheet.getByRole("button", { name: "Write a new script" }).click(); ok("a new script opens the writer", await p.title() === "writer"); ok("none of that saved anything", !x.writes.length, x.writes);
   await way("Script"); await sheet.getByRole("button", { name: /The myth about closing cards/ }).getByText("Already has a video").waitFor(); await shot(p, "script"); await sheet.getByRole("button", { name: /The myth about closing cards/ }).click();
