@@ -19,10 +19,10 @@ export function Preview({ d }: { d: Design }) {
   return <span style={{ aspectRatio: `${d.w} / ${d.h}` }}><Sheet d={first} i={0} pics={pics} ver={ver} scale={Math.min(1, 420 / Math.max(d.w, d.h))} /></span>;
 }
 
-/** Peezy's brands and the one in use on this phone. The built-in ones stand in until the saved ones load. */
+/** Peezy's brands and the one in use on this phone. The built-in ones stand in until the saved ones load. Never waits more than 8 seconds; brands that turn up later are still used. */
 export function useBrands() {
   const [brands, setBrands] = useState<Brand[]>(SEEDS), [state, setState] = useState<"loading" | "ready" | "bad">("loading"), [tries, setTries] = useState(0);
-  useEffect(() => { let live = true; setState("loading"); loadBrands().then(l => { if (live) { setBrands(l); setState("ready"); } }, () => { if (live) setState("bad"); }); return () => { live = false; }; }, [tries]);
+  useEffect(() => { let live = true; setState("loading"); const late = setTimeout(() => setState("bad"), 8000); loadBrands().then(l => { if (live) { setBrands(l); setState("ready"); } }, () => { if (live) setState("bad"); }).finally(() => clearTimeout(late)); return () => { live = false; clearTimeout(late); }; }, [tries]);
   return { brands, state, brand: brands.find(b => b.id === activeBrand()) || brands[0], retry: () => setTries(n => n + 1) };
 }
 export const lookFor = (b: Brand) => lookOf(b, logos()[b.id]);

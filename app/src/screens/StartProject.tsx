@@ -4,7 +4,7 @@ import { loadVideos, saveVideo, type Video } from "../lib/labDocs";
 import { addDoc, loadCollection, type Doc } from "../lib/studioDocs";
 import { activeBrand, loadBrands } from "../lib/brandStore.ts";
 import { lineList, SEEDS, type Brand } from "../lib/brands.ts";
-import { briefLines, typeOf, withBrief, type Answers } from "../lib/library.ts";
+import { briefLines, isArchived, typeName, typeOf, withBrief, type Answers } from "../lib/library.ts";
 import { addReference, makeReference, newCard, videoFor, waitingCard, type Reference } from "../lib/project.ts";
 import { Icon } from "./icons";
 import "./production.css";
@@ -32,20 +32,20 @@ export function StartProject({ onOpen, onScript, onUpload, onClose, onScenes }: 
   const [way, setWay] = useState<Way>(onScenes ? "scenes" : ""), [busy, setBusy] = useState(false), [say, setSay] = useState(""), [warn, setWarn] = useState("");
   const [data, setData] = useState<Lists | null>(null), [err, setErr] = useState(false), [tries, setTries] = useState(0);
   const [q, setQ] = useState(""), [title, setTitle] = useState(""), [text, setText] = useState(""), [link, setLink] = useState(""), [song, setSong] = useState(""), [sid, setSid] = useState("");
-  const [ans, setAns] = useState<Answers>({}), [brand, setBrand] = useState<Brand | "bad" | null>(null), typedIn = useRef(false);
+  const [ans, setAns] = useState<Answers>({}), [brand, setBrand] = useState<Brand | "bad" | null>(null);
   useEffect(() => { const d = box.current; if (d && !d.open) d.showModal(); }, []);
   useEffect(() => {
     let live = true; setErr(false);
     Promise.all([loadVideos(), loadCollection("scripts"), loadCollection("ideas")]).then(([videos, scripts, ideas]) => { if (live) setData({ videos: videos as unknown as Doc[], scripts, ideas }); }, () => { if (live) setErr(true); });
     return () => { live = false; };
   }, [tries]);
-  // A commercial starts from what the brand in use already says. Anything typed first is left alone.
+  // A commercial starts from what the brand in use already says. A box typed in first is left alone.
   useEffect(() => {
-    if (way !== "commercial" || brand) return; let live = true;
-    loadBrands().then(l => { if (!live) return; const b = l.find(x => x.id === activeBrand()) || l[0] || SEEDS[0]; setBrand(b); if (!typedIn.current) setAns(a => ({ ...a, audience: b.audience, cta: b.cta, disclaimers: lineList(b.disclaimers).join("\n") })); }, () => { if (live) setBrand("bad"); });
+    if (way !== "commercial" || (brand && brand !== "bad")) return; let live = true; setBrand(null);
+    loadBrands().then(l => { if (!live) return; const b = l.find(x => x.id === activeBrand()) || l[0] || SEEDS[0]; setBrand(b); setAns(a => ({ audience: b.audience, cta: b.cta, disclaimers: lineList(b.disclaimers).join("\n"), ...a })); }, () => { if (live) setBrand("bad"); });
     return () => { live = false; };
   }, [way]); // eslint-disable-line react-hooks/exhaustive-deps
-  const type = (k: keyof Answers) => (e: { target: { value: string } }) => { typedIn.current = true; setAns(a => ({ ...a, [k]: e.target.value })); };
+  const type = (k: keyof Answers) => (e: { target: { value: string } }) => setAns(a => ({ ...a, [k]: e.target.value }));
   const go = (w: Way) => { setWay(w); setSay(""); setWarn(""); setQ(""); requestAnimationFrame(() => head.current?.focus()); };
   const close = () => box.current?.close(), leave = (f: () => void) => () => { close(); f(); };
 
@@ -61,6 +61,7 @@ export function StartProject({ onOpen, onScript, onUpload, onClose, onScenes }: 
       forget(); const videos = await loadVideos() as unknown as Doc[], made = s ? videoFor(videos, s.id) : null, card = made || waitingCard(videos, name, s?.id);
       if (card) {
         const patch = { ...(s && !card.scriptId ? { scriptId: s.id } : {}), ...(more.songTitle && !card.songTitle ? { songTitle: more.songTitle } : {}), ...(more.reference ? { references: addReference(card.references, more.reference) } : {}),
+          ...(isArchived(card) && (more.type || more.reference || more.songTitle) ? { archivedAt: "" } : {}),
           ...(more.type ? { ...(!card.projectType && typeOf(card) === "video" ? { projectType: more.type } : {}), ...withBrief(card as { references?: unknown; notes?: unknown }, more.type, lines) } : {}) };
         if (Object.keys(patch).length) await saveVideo(card.id, patch);
         id = card.id;
@@ -87,7 +88,7 @@ export function StartProject({ onOpen, onScript, onUpload, onClose, onScenes }: 
     <span><b>{String(name || "Untitled")}</b><small>{way === "scenes" ? s.status === "filmed" ? "Filmed" : "Not filmed yet" : v ? "Already has a video. Opens it." : s.status === "filmed" ? "Filmed, no video card yet" : s.approved ? "Approved to film" : "Script to approve"}</small></span><Icon n="right" size={20} /></button></li>; };
   const find = q.trim().toLowerCase(), hit = (...t: unknown[]) => !find || t.some(x => String(x || "").toLowerCase().includes(find));
   const wait = err ? <p className="warn" role="alert">Your scripts and videos did not load. <button className="link" onClick={() => setTries(n => n + 1)}>Try again</button></p> : !data ? <p className="meta" role="status">Loading…</p> : null;
-  const same = twin ? <p className="meta" role="status">{script && has(script) ? "That script already has a video, so it opens that one." : "A card with this title is already waiting for footage, so it opens that one."}</p> : null;
+  const same = twin ? <p className="meta" role="status">{script && has(script) ? "That script already has a video, so it opens that one." : "A card with this title is already waiting for footage, so it opens that one."}{isArchived(twin) ? " It is archived, and this puts it back in Projects." : ""}{(way === "podcast" || way === "commercial") && (twin.projectType || typeOf(twin) !== "video") && typeOf(twin) !== way ? ` It stays a ${typeName(typeOf(twin)).toLowerCase()}. You can change its type under Organize in Projects.` : ""}</p> : null;
   const rows = way === "script" || way === "scenes" ? scripts.filter(s => hit(s.title, s.topic, s.hook)).map(s => row(s.id, s.title, s))
     : way === "idea" ? (data?.ideas || []).filter(i => i.scriptId && hit(i.text, i.link)).sort(newest).flatMap(i => { const s = scripts.find(x => x.id === String(i.scriptId)); return s ? [row(i.id, i.text || i.link, s)] : []; }) : [];
   const waiting = (data?.ideas || []).filter(i => i.status !== "done" && !i.scriptId).length;

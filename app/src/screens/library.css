@@ -21,3 +21,5 @@
 .sp .make-grid button:nth-child(-n+4){grid-column:span 3;min-height:104px}
 @media(max-width:359px){.make-sheet .make-grid button{grid-column:span 3;min-height:92px}.make-sheet .make-grid button:last-child:nth-child(odd){grid-column:span 6}}
 .video-library .library-heading{gap:20px}
+.list.files{grid-template-columns:minmax(0,1fr)}.files .file{min-width:0;gap:8px}.files .file .icon-btn,.files .file .btn{flex:none}
+@media(max-width:480px){.files .can-edit{flex-wrap:wrap}.files .can-edit>span{flex:1 1 calc(100% - 40px)}.files .can-edit .btn{margin:0 auto 0 32px}}

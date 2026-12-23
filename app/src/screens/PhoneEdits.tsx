@@ -40,7 +40,7 @@ export function PhoneFiles({ onEdit }: { onEdit: (c: PhoneClip) => void }) {
       <button className="btn ghost" onClick={() => add.current?.click()}>Add music</button></div>
     <input ref={add} type="file" hidden accept={accepts("sound")} onChange={async e => { const f = e.target.files?.[0]; e.target.value = ""; if (!f) return; try { await keepFile(f, "sound"); setSay("Added. Pick it under Audio in the editor."); void load(); } catch (x) { setSay(x instanceof Error ? x.message : "That file couldn't be added."); } }} />
     <FavFull favs={favs} />{clip.err || say ? <p className="say" role="status">{clip.err || say}</p> : null}
-    {!list ? <p className="meta">Loading…</p> : !list.length ? <p className="empty">Nothing added yet.</p> : <ul className="list">{list.map(a => <li key={a.id} className="file">
+    {!list ? <p className="meta">Loading…</p> : !list.length ? <p className="empty">Nothing added yet.</p> : <ul className="list files">{list.map(a => <li key={a.id} className={"file" + (a.type.startsWith("video/") ? " can-edit" : "")}>
       <Icon n={a.type.startsWith("audio/") ? "music" : a.type.startsWith("image/") ? "image" : "video"} />
       <span><b>{plainName(a.name)}</b><small>{a.seconds ? mmss(a.seconds) + ", " : ""}{(a.blob.size / 1e6).toFixed(1)} MB</small></span>
       {a.type.startsWith("video/") ? <button className="btn ghost" onClick={() => void openClip(a.id).then(onEdit, x => setSay(x.message))}>Edit</button> : null}

@@ -23,6 +23,8 @@ export function stillOn(v: Any, status: Seen, decisions: { what: string }[], upc
   if (v.stage !== "posted" && v.pickedVariant) out.push("You picked a version, so it still posts at the next slot.");
   const at = (Array.isArray(upcoming) ? upcoming as Record<string, unknown>[] : []).filter(x => x && t && plain(x.title) === t).map(x => Date.parse(String(x.at))).filter(x => x > now).sort((a, b) => a - b)[0];
   if (at) out.push(`The calendar has a post with this title on ${new Date(at).toLocaleDateString("en-US", { month: "short", day: "numeric" })}. It still goes out.`);
+  const [y, m, d] = /^\d{4}-\d{2}-\d{2}$/.test(String(v.postDate)) ? String(v.postDate).split("-").map(Number) : [0, 0, 0], plan = y ? new Date(y, m - 1, d) : null;
+  if (v.stage !== "posted" && plan && plan.getTime() + 864e5 > now) out.push(`It has a planned post date, ${plan.toLocaleDateString("en-US", { month: "short", day: "numeric" })}. That is only a plan, and nothing posts from it.`);
   for (const d of decisions) out.push(`It still waits for you: ${d.what.charAt(0).toLowerCase() + d.what.slice(1)}.`);
   if (!decisions.length && status.group === "needs") out.push(`It still waits for you: ${status.label.charAt(0).toLowerCase() + status.label.slice(1)}.`);
   if (status.group === "working") out.push("It is being edited, and that work goes on.");
@@ -57,7 +59,7 @@ const get = (k: string) => { try { return localStorage.getItem(k); } catch { ret
 const put = (k: string, v: unknown) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; } };
 const list = (raw: string | null): Record<string, unknown>[] => { try { const l = JSON.parse(raw || "[]"); return Array.isArray(l) ? l.filter(x => x && typeof x === "object") : []; } catch { return []; } };
 export const readFavorites = (raw: string | null): Favorite[] => list(raw).filter(x => FAV_KINDS.includes(x.kind as FavKind) && typeof x.id === "string" && x.id)
-  .map(x => ({ kind: x.kind as FavKind, id: x.id as string, name: String(x.name || "Untitled"), at: Number(x.at) || 0 }));
+  .map(x => ({ kind: x.kind as FavKind, id: x.id as string, name: typeof x.name === "string" && x.name ? x.name : "Untitled", at: Number(x.at) || 0 }));
 export const favorites = () => readFavorites(get(FAV));
 export const isFavorite = (l: Favorite[], kind: FavKind, id: string) => l.some(f => f.kind === kind && f.id === id);
 export const flipFavorite = (l: Favorite[], f: Omit<Favorite, "at">, now = Date.now()): Favorite[] => isFavorite(l, f.kind, f.id) ? l.filter(x => x.kind !== f.kind || x.id !== f.id) : [{ ...f, name: f.name.slice(0, 120), at: now }, ...l];

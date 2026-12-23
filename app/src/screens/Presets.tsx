@@ -18,7 +18,7 @@ export function Presets({ onDesign }: { onDesign: (start?: DesignStart) => void 
   const reload = () => { setLooks(savedLooks()); setDesigns(savedDesigns().list); };
   const from = (v: string) => { const b = brands.find(x => "b" + x.id === v), d = designs.find(x => "d" + x.id === v), look = b ? lookFor(b) : d?.look; if (look) { setWarn(""); setEdit({ id: newKey(), name: b ? b.name + " look" : d!.name + " look", look }); } };
   const save = (e: React.FormEvent) => { e.preventDefault(); if (!edit?.name.trim()) return; const { plain: _, ...look } = edit.look; if (!keepLook({ id: edit.id, name: edit.name.trim().slice(0, 60), look, at: Date.now() })) { setWarn(NOROOM); return; } setWarn(""); setEdit(null); reload(); };
-  const drop = (l: SavedLook) => { dropLook(l.id); setUndo({ label: `${l.name} was deleted. Designs that use it keep their look.`, run: () => keepLook(l) }); reload(); };
+  const drop = (l: SavedLook) => { if (!dropLook(l.id)) { setWarn("This browser would not delete that look."); return; } setUndo({ label: `${l.name} was deleted. Designs that use it keep their look.`, run: () => keepLook(l) }); reload(); };
   function start(l: SavedLook, kind: Kind) {
     const d = make(kind, l.look, Date.now(), { template: TEMPLATES.find(t => t.kind === kind)?.id, brand: brands.find(b => b.id === l.look.brand) });
     if (keepDesign(d)) onDesign({ open: d.id }); else setWarn(NOROOM);

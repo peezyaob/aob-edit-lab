@@ -24,7 +24,7 @@ export function Favorites({ onDesign, onPhone, onPart }: { onDesign: (start?: De
     return () => { live = false; };
   }, []);
   const all: Record<FavKind, Row[] | null> = {
-    broll: broll && broll.map(x => ({ kind: "broll", id: x.id, name: String(x.desc || "Clip"), note: x.lengthSec ? `${Math.round(Number(x.lengthSec))} s` : "", go: () => onPart("library") })),
+    broll: broll && broll.map(x => ({ kind: "broll", id: x.id, name: String(x.desc || "Clip"), note: Number(x.lengthSec) > 0 ? `${Math.round(Number(x.lengthSec))} s` : "", go: () => onPart("library") })),
     effect: tools.filter(t => ["hook-effect", "visual", "render-family", "color", "captions", "audio"].includes(t.category) && isReady(t)).map(t => ({ kind: "effect", id: t.id, name: t.name, note: t.description || "", go: () => onPart("effects") })),
     brand: state === "loading" ? null : brands.map((b: Brand) => ({ kind: "brand", id: b.id, name: b.name, note: b.handle, go: () => onPart("brand") })),
     file: files && files.map(a => ({ kind: "file", id: a.id, name: plainName(a.name), note: a.type.startsWith("audio/") ? "Sound" : a.type.startsWith("image/") ? "Picture" : "Video",

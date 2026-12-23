@@ -17,6 +17,7 @@ test("archiving names everything that goes on", () => {
   const now = Date.parse("2026-05-01T12:00:00Z"), idle = { label: "Waiting for footage", group: "footage" }, soon = [{ title: "late PAYMENTS!", at: "2026-05-03T18:00:00Z" }, { title: "Late payments", at: "2026-04-01T18:00:00Z" }, null];
   assert.deepEqual(stillOn({ id: "a", title: "Other" }, idle, [], soon, now), []); assert.deepEqual(stillOn({ id: "a", title: "" }, idle, [], [{ title: "", at: "2026-05-03T18:00:00Z" }], now), []);
   assert.match(stillOn({ id: "a", title: "Late payments" }, idle, [], soon, now).join(), /May 3/);
+  assert.match(stillOn({ id: "a", postDate: "2026-05-04" }, idle, [], [], now).join(), /planned post date, May 4.*nothing posts from it/); for (const postDate of ["2026-04-20", "soon", 5, ""]) assert.deepEqual(stillOn({ id: "a", postDate }, idle, [], [], now), []); assert.deepEqual(stillOn({ id: "a", stage: "posted", postDate: "2026-05-04" }, idle, [], [], now), []);
   assert.match(stillOn({ id: "a", stage: "variants", pickedVariant: "V" }, { label: "Picked", group: "done" }, [], "odd", now).join(), /still posts/);
   assert.deepEqual(stillOn({ id: "a" }, { label: "Ready to post", group: "needs" }, [{ what: "Pick the version to post" }], null, now), ["It still waits for you: pick the version to post."]);
   assert.deepEqual(stillOn({ id: "a" }, { label: "Review the cuts", group: "needs" }, [], null, now), ["It still waits for you: review the cuts."]); assert.equal(stillOn({ id: "a" }, { label: "Cut", group: "working" }, [], null, now).length, 1);
