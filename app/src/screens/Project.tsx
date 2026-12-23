@@ -1,4 +1,5 @@
-import { looks, performerPrompt, validPrompt } from "../../../supabase/functions/_shared/performer.ts";
+import { PromptEditor } from "./PromptEditor";
+import { looks, performerPrompt, validPrompt, direction, customPrompt } from "../../../supabase/functions/_shared/performer.ts";
 import { useEffect, useRef, useState, type RefObject } from "react";
 import {
   CHANGE_TAPS, LIKE_TAPS, chooseCut, loadRenderReview, renderLine, reviseCut, saveVideo, sendFeedback,
@@ -339,6 +340,7 @@ function Details({ t, videoId, uploadId }: { uploadId?: string; t: Treatment; vi
        ["Transitions", t.transitions], ["Hook", [t.fxName || t.hookFx, t.hookWord].filter(Boolean).join(" · ")], ["Color", t.color]];
   const moments = timeline(t.edits, t.animations);
   const [asked, setAsked] = useState<Record<number, string>>({});
+  const [drafts, setDrafts] = useState<Record<number, string>>({});
   function sourceIdea(i: number) {
     const old = (t.higgsfield || [])[i];
     return old && !validPrompt(old.prompt) ? { ...old, idea: looks[i % looks.length], prompt: performerPrompt(looks[i % looks.length]), why: "Source-only alternative to an older idea" } : old;
@@ -346,9 +348,12 @@ function Details({ t, videoId, uploadId }: { uploadId?: string; t: Treatment; vi
   async function ask(i: number) {
     const h = sourceIdea(i);
     if (!uploadId || !h || asked[i] === "busy" || asked[i] === "done") return;
+    const text = drafts[i] ?? direction(h.prompt);
+    const prompt = customPrompt(text);
+    if (!prompt) return;
     setAsked(a => ({ ...a, [i]: "busy" }));
     try {
-      await addDoc("higgsfield", { uploadId, ...clipRequest(h, videoId, ROLE_LABEL[t.archetype || ""] || t.name || "Version", new Date().toISOString()) });
+      await addDoc("higgsfield", { uploadId, ...clipRequest({ ...h, prompt, idea: text }, videoId, ROLE_LABEL[t.archetype || ""] || t.name || "Version", new Date().toISOString()) });
       setAsked(a => ({ ...a, [i]: "done" }));
     } catch { setAsked(a => ({ ...a, [i]: "failed" })); }
   }
@@ -364,8 +369,8 @@ function Details({ t, videoId, uploadId }: { uploadId?: string; t: Treatment; vi
       <p className="meta">Ideas only. Asking adds it to AI clips; your team prices it, and nothing is made or spent until you approve.</p>
       {t.higgsfield.map((_, i) => { const h = sourceIdea(i); if (!h) return null; return <div key={i} className="clip-idea">
         <p><b>{h.idea}</b> · {h.seconds || 5} s at {clock(Number(h.at) || 0)}{h.why ? ` · ${h.why}` : ""}</p>
-        <p className="meta">{h.prompt}</p>
-        <button className="btn" disabled={asked[i] === "busy" || asked[i] === "done"} onClick={() => ask(i)}>
+        <PromptEditor value={drafts[i] ?? direction(h.prompt)} reset={direction(h.prompt)} disabled={asked[i] === "busy" || asked[i] === "done"} change={value => setDrafts(d => ({ ...d, [i]: value }))} />
+        <button className="btn" disabled={!customPrompt(drafts[i] ?? direction(h.prompt)) || asked[i] === "busy" || asked[i] === "done"} onClick={() => ask(i)}>
           {asked[i] === "done" ? "Added to AI clips" : asked[i] === "busy" ? "Adding…" : "Ask for this AI clip"}</button>
         {asked[i] === "failed" ? <p className="meta">That did not save. Check your connection and try again.</p> : null}
       </div>; })}
