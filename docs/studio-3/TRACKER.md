@@ -157,6 +157,14 @@ Peezy's go-ahead: "Do all for me".
 - Labels in What the Director decided no longer say gold, cream or burgundy. They show on the site after the next publish; `aob-ai-director` is redeployed then too. Nothing else waits on that.
 - Live: `aob-director-render` v16, and Peezy deployed the DigitalOcean worker on 2026-12-23 (a new machine took over at 18:03 UTC; its exact commit wasn't checked). Not tried yet on a real client video.
 
+## Slow music videos, 2026-12-23
+
+- IMG 2956 (4 clips and a song) was still being combined after 71 minutes. rain-ju, the same clips and song, took at most 37 on 2026-12-21, before the "original quality" change (#58) moved that step to a much slower encoder setting.
+- Measured here on generated footage: the newer setting takes about 3 to 4 times as long as the one rain-ju used. The renderer's own log was not readable, so the cause is inferred from this and the timing.
+- Changed: `director_music.py` and `director_join.py` encode the working copy with `superfast` at the same CRF 12. In the test that was about 4 times quicker than `fast`, scored slightly higher for detail, and made a larger file.
+- Changed: a combined file is kept when saving it fails, so the next version saves it instead of building it again.
+- Not live until the render worker is deployed from `main`.
+
 ## Computer layout, 2026-12-23
 Built and checked in desktop Chromium with pretend data, not yet on a real computer or in Safari. Not published.
 - From 1024 px wide the menu runs down the left side and covers nothing (icons only below 1280). It stays while a project is open. Phones keep the menu at the bottom.

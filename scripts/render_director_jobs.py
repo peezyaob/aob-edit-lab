@@ -904,8 +904,10 @@ def get_source(job, source, joined, join_dir):
             from director_join import join_from_urls
             path = join_from_urls(list(join["parts"]), work, download, join.get("grade"))
             print(f"Joined {len(join['parts'])} clips into one source for {video_id}.")
-        upload(join["uploadUrl"], path)
-        joined[video_id] = path
+        joined[video_id] = path  # kept even if saving it fails, so the next version doesn't build it again
+    if not joined.get(video_id + ":saved"):
+        upload(join["uploadUrl"], joined[video_id])
+        joined[video_id + ":saved"] = True
     shutil.copyfile(joined[video_id], source)
 
 

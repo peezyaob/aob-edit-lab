@@ -82,9 +82,26 @@ def main():
             assert downloads == [a, b], downloads
             assert len(uploads) == 1 and uploads[0][0] == "slot" and uploads[0][1] > 0, uploads
             assert os.path.getsize(first) == os.path.getsize(second) > 0
+            # Saving the joined file failed once: the next version saves it with its own link, without joining again.
+            again, calls = {"content_video_id": "v3", "source": {"url": None, "join": {"parts": [a, b], "uploadUrl": "old"}}}, len(downloads)
+            keep = worker.upload
+
+            def refuse(url, path):
+                raise RuntimeError("link expired")
+            worker.upload = refuse
+            try:
+                worker.get_source(again, first, joined, join_dir)
+                raise AssertionError("a file that was not saved must be reported")
+            except RuntimeError:
+                pass
+            worker.upload = keep
+            again["source"]["join"]["uploadUrl"] = "new"
+            worker.get_source(again, second, joined, join_dir)
+            assert len(downloads) == calls + 2, "the clips were joined a second time"
+            assert len(uploads) == 2 and uploads[-1][0] == "new", uploads
             plain = os.path.join(td, "s3.mp4")
             worker.get_source({"content_video_id": "v2", "source": {"url": a}}, plain, joined, join_dir)
-            assert downloads[-1] == a and len(uploads) == 1
+            assert downloads[-1] == a and len(uploads) == 2
         finally:
             worker.download, worker.upload = real_download, real_upload
         print("get_source: joins once, uploads the joined clip once, reuses it; single clips unchanged")

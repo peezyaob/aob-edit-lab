@@ -73,7 +73,7 @@ def normalize(path: str, out: str, width: int, height: int, lut: str | None = No
         cmd += ["-map", "0:v:0", "-map", "0:a:0"]
     else:
         cmd += ["-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo", "-map", "0:v:0", "-map", "1:a:0", "-shortest"]
-    cmd += ["-vf", picture, "-c:v", "libx264", "-preset", "fast", "-crf", "12",
+    cmd += ["-vf", picture, "-c:v", "libx264", "-preset", "superfast", "-crf", "12",
             "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2",
             "-video_track_timescale", "15360", "-movflags", "+faststart", out]
     subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=1800)
