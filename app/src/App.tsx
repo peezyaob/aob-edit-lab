@@ -187,7 +187,7 @@ function AccountWorkspace() {
         <h1 className="sr-only">{uploading ? "Upload" : designing ? "Design" : open ? open.title || "Project" : place === "home" ? "Home" : (PARTS[place] as readonly (readonly [string, string])[]).find(x => x[0] === part)?.[1]}</h1>
         {uploading ? <Upload music={uploading === "music"} onBack={() => setUploading("")} onDone={openById} />
           : designing ? <Design ask={designing.ask} start={designing.start} onBack={endDesign} />
-          : open ? <Project video={open} words={wish} campaign={campaign} onBack={() => setOpen(null)} onUpload={() => upload("clip")} onDesign={ask => { setCampaign(true); design(ask); }} onCarousel={id => { setOpenRaw(null); toCarousel(id); }} onScript={(id, filmed) => { setOpenRaw(null); toScript(id, filmed); }} />
+          : open ? <Project video={open} words={wish} campaign={campaign} onBack={() => setOpen(null)} onUpload={() => upload("clip")} onDesign={(ask, now) => { setOpenRaw(now); setCampaign(true); design(ask); }} onCarousel={id => { setOpenRaw(null); toCarousel(id); }} onScript={(id, filmed) => { setOpenRaw(null); toScript(id, filmed); }} />
           : place === "home" ? <Today waiting={unread} onUpload={() => upload("clip")} onFlag={id => toScript(id)} go={go} />
           : place === "projects" ? projects === "videos" ? <Projects onScript={id => id ? toScript(id) : toProjects("scripts")} onOpen={setOpen} onUpload={() => upload("clip")} filter={filter} onFilter={setFilter} onResults={() => { setPlace("mind"); setMind("results"); }} />
             : projects === "scripts" ? <><Scripts focus={focus} write={write} onWritten={() => setWrite(0)} /><Ideas /></>

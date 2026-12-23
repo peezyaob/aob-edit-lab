@@ -25,6 +25,7 @@ test("the brand follows the project: a song is Born Peezy, personal footage has 
 test("references and brief answers come once, without links or other notes", () => {
   const card = { projectType: "commercial", references: [{ note: "Offer: Free review", link: "https://example.test/secret" }, { link: "https://example.test" }, "odd"], notes: [{ t: 0, text: "Commercial brief. Offer: Free review" }, { t: 0, text: "Commercial brief. Call to action: Text PEEZ" }, { t: 3, text: "Cut this pause" }] };
   assert.deepEqual(projectNotes(card), { kind: "commercial", notes: ["Offer: Free review", "Call to action: Text PEEZ"] });
+  assert.deepEqual(projectNotes({ references: [{ note: "Slow push in https://example.test/a?key=1 at the start" }, { note: "www.example.test/b" }] }), { notes: ["Slow push in at the start"] });
   assert.equal(projectNotes({ projectType: "podcast", references: "x" }), null);
   assert.ok(JSON.stringify(projectNotes({ references: Array.from({ length: 99 }, (_, i) => ({ note: i + " " + "w ".repeat(400) })) })).length < 2000);
 });

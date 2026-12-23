@@ -23,11 +23,11 @@ export function brandFor(card: unknown): string {
   return v.songTitle || v.lyrics || v.projectType === "music" ? "born-peezy" : "aob";
 }
 export type ProjectNotes = { kind?: "podcast" | "commercial"; notes: string[] };
-/** The references under Plan and the podcast or commercial answers on the card. Links are left out: nothing here opens them. */
+/** The references under Plan and the podcast or commercial answers on the card. Links are left out, typed ones too: nothing here opens them. */
 export function projectNotes(card: unknown): ProjectNotes | null {
   const v = obj(card), out: string[] = []; let room = 1800;
   const said = [...list(v.references).map((r) => r.note), ...list(v.notes).map((n) => n.text).filter((t) => typeof t === "string" && /^(Podcast|Commercial) brief\. /.test(t)).map((t) => (t as string).replace(/^\w+ brief\. /, ""))];
-  for (const s of said) { const t = plain(s, 240); if (!t || out.some((o) => o === t || o.startsWith(t)) || t.length > room || out.length >= 14) continue; out.push(t); room -= t.length; }
+  for (const s of said) { const t = plain(typeof s === "string" ? s.slice(0, 2000).replace(/\b(?:https?:\/\/|www\.)\S+/gi, " ") : s, 240); if (!t || out.some((o) => o === t || o.startsWith(t)) || t.length > room || out.length >= 14) continue; out.push(t); room -= t.length; }
   const kind = v.projectType === "podcast" || v.projectType === "commercial" ? v.projectType : undefined;
   return out.length ? { ...(kind ? { kind } : {}), notes: out } : null;
 }
