@@ -6,6 +6,7 @@ import { SignIn } from "./screens/SignIn";
 import { Projects, type LibraryFilter } from "./screens/Projects";
 import { Today, type Go } from "./screens/Today";
 import type { DesignAsk } from "./screens/Campaign";
+import type { DesignStart } from "./screens/OpenAt";
 import { dropStills } from "./lib/stills";
 import { Icon } from "./screens/icons";
 import { CreateSheet } from "./screens/CreateSheet";
@@ -23,17 +24,22 @@ function ScreenUnavailable() {
 }
 
 const Editor = lazy(() => import("./screens/Editor").then(m => ({ default: m.Editor })).catch(() => ({ default: ScreenUnavailable })));
+const Designs = lazy(() => import("./screens/Designs").then(m => ({ default: m.Designs })).catch(() => ({ default: ScreenUnavailable })));
+const Favorites = lazy(() => import("./screens/Favorites").then(m => ({ default: m.Favorites })).catch(() => ({ default: ScreenUnavailable })));
+const Templates = lazy(() => import("./screens/Templates").then(m => ({ default: m.Templates })).catch(() => ({ default: ScreenUnavailable })));
+const Presets = lazy(() => import("./screens/Presets").then(m => ({ default: m.Presets })).catch(() => ({ default: ScreenUnavailable })));
+const Fonts = lazy(() => import("./screens/Fonts").then(m => ({ default: m.Fonts })).catch(() => ({ default: ScreenUnavailable })));
 const Effects = lazy(() => import("./screens/Effects").then(m => ({ default: m.Effects })).catch(() => ({ default: ScreenUnavailable })));
 const Profile = lazy(() => import("./screens/Profile").then(m => ({ default: m.Profile })).catch(() => ({ default: ScreenUnavailable })));
 const Project = lazy(() => import("./screens/Project").then(m => ({ default: m.Project })).catch(() => ({ default: ScreenUnavailable })));
 const Upload = lazy(() => import("./screens/Upload").then(m => ({ default: m.Upload })).catch(() => ({ default: ScreenUnavailable })));
-const Scripts = lazy(() => import("./screens/Scripts").then(m => ({ default: m.Scripts })).catch(() => ({ default: ScreenUnavailable })));
+const Scripts = lazy(() => import("./screens/ScriptsAt").then(m => ({ default: m.ScriptsAt })).catch(() => ({ default: ScreenUnavailable })));
 const YourStudio = lazy(() => import("./screens/YourStudio").then(m => ({ default: m.YourStudio })).catch(() => ({ default: ScreenUnavailable })));
 const Ideas = lazy(() => import("./screens/Ideas").then(m => ({ default: m.Ideas })).catch(() => ({ default: ScreenUnavailable })));
 const Plan = lazy(() => import("./screens/Plan").then(m => ({ default: m.Plan })).catch(() => ({ default: ScreenUnavailable })));
 const Results = lazy(() => import("./screens/Results").then(m => ({ default: m.Results })).catch(() => ({ default: ScreenUnavailable })));
 const Inbox = lazy(() => import("./screens/Inbox").then(m => ({ default: m.Inbox })).catch(() => ({ default: ScreenUnavailable })));
-const Design = lazy(() => import("./screens/Design").then(m => ({ default: m.Design })).catch(() => ({ default: ScreenUnavailable })));
+const Design = lazy(() => import("./screens/OpenAt").then(m => ({ default: m.DesignAt })).catch(() => ({ default: ScreenUnavailable })));
 const Brands = lazy(() => import("./screens/Brands").then(m => ({ default: m.Brands })).catch(() => ({ default: ScreenUnavailable })));
 const StartProject = lazy(() => import("./screens/StartProject").then(m => ({ default: m.StartProject })).catch(() => ({ default: ScreenUnavailable })));
 const Health = lazy(() => import("./screens/Health").then(m => ({ default: m.Health })).catch(() => ({ default: ScreenUnavailable })));
@@ -66,12 +72,12 @@ function Offline() {
 }
 
 type Place = "home" | "projects" | "assets" | "mind";
-type ProjectsPart = "videos" | "scripts" | "carousels" | "calendar";
-type AssetsPart = "brand" | "library" | "effects" | "phone";
+type ProjectsPart = "videos" | "designs" | "scripts" | "carousels" | "calendar";
+type AssetsPart = "brand" | "library" | "effects" | "favorites" | "templates" | "presets" | "fonts" | "phone";
 type MindPart = "decide" | "results" | "team" | "spend" | "health";
 const PARTS = {
-  projects: [["videos", "Videos"], ["scripts", "Scripts"], ["carousels", "Carousels"], ["calendar", "Calendar"]],
-  assets: [["brand", "Brand"], ["library", "Library"], ["effects", "Effects"], ["phone", "This phone"]],
+  projects: [["videos", "Videos"], ["scripts", "Scripts"], ["carousels", "Carousels"], ["designs", "Designs"], ["calendar", "Calendar"]],
+  assets: [["brand", "Brand"], ["library", "Library"], ["effects", "Effects"], ["favorites", "Favorites"], ["templates", "Templates"], ["presets", "Presets"], ["fonts", "Fonts"], ["phone", "This phone"]],
   mind: [["decide", "Decisions"], ["results", "Results"], ["team", "Team"], ["spend", "AI clips"], ["health", "Health"]],
 } as const;
 const DOCK: [Place, string, string][] = [["home", "Home", "home"], ["projects", "Projects", "projects"], ["assets", "Assets", "assets"], ["mind", "Intelligence", "mind"]];
@@ -94,9 +100,9 @@ function AccountWorkspace() {
   const [open, setOpenRaw] = useState<Video | null>(null);
   const [results, setResults] = useState<Video[] | null>(null);
   const [uploading, setUploading] = useState<"" | "clip" | "music">(() => location.hash === "#upload" ? "clip" : "");
-  const [designing, setDesigning] = useState<{ ask?: DesignAsk } | null>(null);
+  const [designing, setDesigning] = useState<{ ask?: DesignAsk; start?: DesignStart } | null>(null);
   const [phone, setPhone] = useState<PhoneClip | null>(null);
-  const [creating, setCreating] = useState(false), [starting, setStarting] = useState(false), [finding, setFinding] = useState(false);
+  const [creating, setCreating] = useState(false), [starting, setStarting] = useState<"" | "project" | "scenes">(""), [finding, setFinding] = useState(false);
   const scroll = useRef(0);
   // Remember the list position and the last project, and come back to the same place.
   const setOpen = (v: Video | null) => {
@@ -133,8 +139,10 @@ function AccountWorkspace() {
   const [carFocus, setCarFocus] = useState<{ id: string; n: number } | null>(null);
   const toCarousel = (id?: string) => { toProjects("carousels"); if (id) setCarFocus(f => ({ id, n: (f?.n || 0) + 1 })); };
   const toScript = (id: string, filmed = false) => { setWrite(0); toProjects("scripts"); setFocus(f => ({ id, filmed, n: (f?.n || 0) + 1 })); };
+  const toScenes = (id: string, filmed: boolean) => { setOpenRaw(null); setScenes((focus?.n || 0) + 1); toScript(id, filmed); };
   const upload = (kind: "clip" | "music") => { window.scrollTo(0, 0); setOpenRaw(null); setUploading(kind); };
-  const design = (ask?: DesignAsk) => { window.scrollTo(0, 0); setUploading(""); setDesigning({ ask }); };
+  const design = (ask?: DesignAsk, start?: DesignStart) => { window.scrollTo(0, 0); setUploading(""); setDesigning({ ask, start }); }, designAt = (start?: DesignStart) => design(undefined, start);
+  const [scenes, setScenes] = useState(0); // the script request that wants its Scenes
   const go: Go = (t, v, c) => { if (t === "plan") toCarousel(c); else if (t === "calendar") toProjects("calendar"); else if (t === "scripts") toProjects("scripts"); else if (t === "inbox") { setPlace("mind"); setMind("decide"); } else if (t === "studio" || t === "team") { setPlace("mind"); setMind("team"); } else toProjects("videos"); if (v) setOpen(v); };
   const part = place === "projects" ? projects : place === "assets" ? assets : mind;
   const setPart = (id: string) => { if (place === "projects") setProjects(id as ProjectsPart); else if (place === "assets") setAssets(id as AssetsPart); else setMind(id as MindPart); };
@@ -155,14 +163,17 @@ function AccountWorkspace() {
       <Suspense fallback={<Loading />}>
         <div className="screen" key={uploading || (designing ? "design" : open ? "open" + open.id : place + part)}>
         {uploading ? <Upload music={uploading === "music"} onBack={() => setUploading("")} onDone={openById} />
-          : designing ? <Design ask={designing.ask} onBack={() => setDesigning(null)} />
+          : designing ? <Design ask={designing.ask} start={designing.start} onBack={() => setDesigning(null)} />
           : open ? <Project video={open} onBack={() => setOpen(null)} onUpload={() => upload("clip")} onDesign={design} onCarousel={id => { setOpenRaw(null); toCarousel(id); }} onScript={(id, filmed) => { setOpenRaw(null); toScript(id, filmed); }} />
           : place === "home" ? <Today waiting={unread} onUpload={() => upload("clip")} onFlag={id => toScript(id)} go={go} />
           : place === "projects" ? projects === "videos" ? <Projects onScript={id => id ? toScript(id) : toProjects("scripts")} onOpen={setOpen} onUpload={() => upload("clip")} filter={filter} onFilter={setFilter} onResults={() => { setPlace("mind"); setMind("results"); }} />
-            : projects === "scripts" ? <><Scripts focus={focus} write={write} onWritten={() => setWrite(0)} /><Ideas /></>
+            : projects === "scripts" ? <><Scripts scenes={focus?.n === scenes ? scenes : 0} focus={focus} write={write} onWritten={() => setWrite(0)} /><Ideas /></>
+            : projects === "designs" ? <Designs onDesign={designAt} />
             : <Plan key={projects} part={projects} focus={carFocus} />
           : place === "assets" ? assets === "brand" ? <><YourStudio only={["house", "rot", "guides"]} title="Your brand" note="How your team edits and writes for you. Change a rule here and every teammate follows it from the next video." /><Brands /><Profile /></>
-            : assets === "library" ? <Plan key="library" part="library" /> : assets === "effects" ? <Effects /> : <PhoneFiles onEdit={setPhone} />
+            : assets === "library" ? <Plan key="library" part="library" /> : assets === "effects" ? <Effects />
+            : assets === "favorites" ? <Favorites onDesign={designAt} onPhone={setPhone} onPart={setAssets} /> : assets === "templates" ? <Templates onDesign={designAt} onBrand={() => setAssets("brand")} onVideos={() => toProjects("videos")} />
+            : assets === "presets" ? <Presets onDesign={designAt} /> : assets === "fonts" ? <Fonts /> : <PhoneFiles onEdit={setPhone} />
           : mind === "decide" ? <><Inbox onUnread={onUnread} onOpen={d => { if (d.videoId) void openById(d.videoId); else if (d.kind === "scripts") toProjects("scripts"); else toCarousel(d.carouselId); }} /><TellTeam /></>
           : mind === "results" ? resultsErr ? <section><p className="warn">Results didn't load. Check your connection.</p><button className="btn ghost" onClick={() => setTries(n => n + 1)}>Try again</button></section> : results ? <Results videos={results} onOpen={setOpen} /> : <Loading />
           : mind === "health" ? <Health onOpen={id => void openById(id)} />
@@ -176,8 +187,9 @@ function AccountWorkspace() {
         {DOCK.slice(2).map(d => <DockTab key={d[0]} d={d} on={place === d[0]} go={setPlace} badge={d[0] === "mind" ? unread : 0} />)}
       </nav> : null}
       {creating ? <CreateSheet onClose={() => setCreating(false)} onUpload={upload} onPhone={setPhone}
-        onScript={() => { toProjects("scripts"); setWrite(n => n + 1); }} onRead={() => { setWrite(0); toProjects("scripts"); }} onClip={() => { setPlace("mind"); setMind("spend"); }} onDesign={() => { setOpenRaw(null); design(); }} onStart={() => setStarting(true)} /> : null}
-      {starting ? <Suspense fallback={null}><StartProject onClose={() => setStarting(false)} onOpen={openById} onUpload={upload} onScript={() => { setOpenRaw(null); toProjects("scripts"); setWrite(n => n + 1); }} /></Suspense> : null}
+        onScript={() => { toProjects("scripts"); setWrite(n => n + 1); }} onRead={() => { setWrite(0); toProjects("scripts"); }} onClip={() => { setPlace("mind"); setMind("spend"); }} onDesign={() => { setOpenRaw(null); design(); }}
+        onThumbnail={() => { setOpenRaw(null); designAt({ kind: "thumbnail" }); }} onStoryboard={() => setStarting("scenes")} onStart={() => setStarting("project")} /> : null}
+      {starting ? <Suspense fallback={null}><StartProject key={starting} onScenes={starting === "scenes" ? toScenes : undefined} onClose={() => setStarting("")} onOpen={openById} onUpload={upload} onScript={() => { setOpenRaw(null); toProjects("scripts"); setWrite(n => n + 1); }} /></Suspense> : null}
     </main>
   );
 }

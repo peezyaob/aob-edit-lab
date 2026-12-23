@@ -1,12 +1,15 @@
 import { AddVideo } from "./AddVideo";
 import { Icon } from "./icons";
 import { useEffect, useRef, useState } from "react";
-import { loadVideos, type Video } from "../lib/labDocs";
+import { loadVideos, saveVideo, type Video } from "../lib/labDocs";
+import { decisionsOf } from "../lib/decide";
+import { isArchived, isCompleted, stillOn, typeName, typeOf, TYPES } from "../lib/library.ts";
 import { stillOf } from "../lib/stills";
 import { stageOf } from "../lib/stage";
 import { stuckDays } from "../lib/board";
 import { PHASES, pipeline } from "../lib/phases";
-import { loadCollection, type Doc } from "../lib/studioDocs";
+import { loadCollection, loadDoc, type Doc } from "../lib/studioDocs";
+import "./library.css";
 
 type Tone = "ok" | "busy" | "warn" | "idle";
 type Group = "needs" | "working" | "footage" | "done";
@@ -56,13 +59,13 @@ export function Thumb({ v, cover = false }: { v: Video; cover?: boolean }) {
 }
 
 type View = "gallery" | "list" | "board";
-export type LibraryFilter = { query: string; status: string };
+export type LibraryFilter = { query: string; status: string; type?: string };
 
-const GROUPS: { id: Group; title: string; empty?: string }[] = [
-  { id: "needs", title: "Needs you", empty: "Nothing waiting on you." },
+const GROUPS: { id: Group; title: string }[] = [
+  { id: "needs", title: "Needs you" },
   { id: "working", title: "Being edited" },
   { id: "footage", title: "Waiting for footage" },
-  { id: "done", title: "Done" },
+  { id: "done", title: "Completed" },
 ];
 
 export function Projects({ onScript, onOpen, onUpload, onResults, filter, onFilter }: {
@@ -71,7 +74,7 @@ export function Projects({ onScript, onOpen, onUpload, onResults, filter, onFilt
   const [videos, setVideos] = useState<Video[] | null>(null);
   const [err, setErr] = useState("");
   const [attempt, setAttempt] = useState(0);
-  const [showDone, setShowDone] = useState(false);
+  const [showDone, setShowDone] = useState(false), [organize, setOrganize] = useState(false);
   const [view, setView] = useState<View>(() => { try { const x = localStorage.getItem("studio.videosView"); return x === "board" || x === "list" ? x : "gallery"; } catch { return "gallery"; } });
   const pickView = (v: View) => { setView(v); try { localStorage.setItem("studio.videosView", v); } catch { /* private mode */ } };
   useEffect(() => {
@@ -87,16 +90,21 @@ export function Projects({ onScript, onOpen, onUpload, onResults, filter, onFilt
   if (!videos) return <section>{upload}<p className="meta">Loading your videos…</p></section>;
 
   const query = filter.query.trim().toLowerCase();
-  const matched = videos.filter(v => !query || [v.title || "Untitled video", v.id, v.upload?.name].some(t => t?.toLowerCase().includes(query)));
+  const found = videos.filter(v => !query || [v.title || "Untitled video", v.id, v.upload?.name].some(t => t?.toLowerCase().includes(query)));
+  const typed = found.filter(v => !filter.type || typeOf(v) === filter.type), matched = typed.filter(v => !isArchived(v)), put = typed.filter(isArchived);
+  // Something hidden here that still waits for Peezy, or still posts, is always named.
+  const hot = put.filter(v => stillOn(v, statusOf(v), decisionsOf([v] as never, [], []), null).length);
   const groups = GROUPS.map(g => ({ ...g, rows: matched.filter(v => statusOf(v).group === g.id) }));
-  const active = groups.find(g => g.id === filter.status);
+  const drafts = { id: "drafts", title: "Drafts", rows: matched.filter(v => !isCompleted(v)) }, stored = { id: "archived", title: "Archived", rows: put };
+  const active = [...groups, drafts, stored].find(g => g.id === filter.status), sorting = organize || active === stored;
+  const saved = (v: Video) => setVideos(l => (l || []).map(x => x.id === v.id ? v : x));
   let lastId = ""; try { lastId = localStorage.getItem("studio.lastOpen") || ""; } catch { /* private mode */ }
   const last = videos.find(v => v.id === lastId);
 
   return (
     <section className="video-library">
-      <div className="library-heading"><h2>Videos</h2><button className="link" onClick={onResults}>Post results</button></div>
-      {last && !query && !active ? <button className="resume" onClick={() => onOpen(last)}>
+      <div className="library-heading"><h2>Videos</h2><button className="link" aria-pressed={organize} onClick={() => setOrganize(!organize)}>{organize ? "Done organizing" : "Organize"}</button><button className="link" onClick={onResults}>Post results</button></div>
+      {last && !isArchived(last) && !query && !active && !filter.type && !organize ? <button className="resume" onClick={() => onOpen(last)}>
         <Thumb v={last} />
         <span><span className="meta">Continue editing</span><br /><b>{last.title || "Untitled video"}</b></span><Icon n="right" size={20} />
       </button> : null}
@@ -104,33 +112,37 @@ export function Projects({ onScript, onOpen, onUpload, onResults, filter, onFilt
       <input id="find" className="find" type="search" value={filter.query} placeholder="Find a video"
         onChange={e => onFilter({ ...filter, query: e.target.value })} />
       <div className="library-filters" role="group" aria-label="Video status">
-        {[{id:"", title:"All", rows:matched}, ...groups].map(g =>
+        {[{id:"", title:"All", rows:matched}, drafts, ...groups, stored].map(g =>
           <button key={g.id} aria-pressed={filter.status === g.id} onClick={() => onFilter({...filter, status:g.id})}>
             {g.title} <b>{g.rows.length}</b>
           </button>)}
       </div>
+      <div className="type-pick"><label htmlFor="vtype">Type</label><select id="vtype" value={filter.type || ""} onChange={e => onFilter({ ...filter, type: e.target.value })}>
+        <option value="">All types</option>{TYPES.map(([id, name]) => <option key={id} value={id}>{name} ({found.filter(v => typeOf(v) === id && !isArchived(v)).length})</option>)}</select></div>
+      {hot.length && active !== stored ? <p className="say">{hot.length} archived {hot.length === 1 ? "project still has" : "projects still have"} something going on. <button className="link" onClick={() => onFilter({ ...filter, status: "archived" })}>See {hot.length === 1 ? "it" : "them"}</button></p> : null}
+      {sorting ? <Organize rows={active?.rows ?? matched} onOpen={onOpen} onSaved={saved} archive={active === stored} /> : <>
       <div className="view-switch" role="group" aria-label="Show videos as">
         <button aria-pressed={view === "gallery"} onClick={() => pickView("gallery")}>Gallery</button>
         <button aria-pressed={view === "list"} onClick={() => pickView("list")}>List</button>
         <button aria-pressed={view === "board"} onClick={() => pickView("board")}>Pipeline</button>
       </div>
-      {view === "board" ? <Board videos={active ? active.rows : matched} query={active ? null : query} onOpen={onOpen} onScript={onScript} /> : null}
-      {view === "board" ? null : !(active?.rows ?? matched).length ? <p role="status">No videos here. {query || active ?
-        <button className="link" onClick={() => onFilter({query:"",status:""})}>Clear filters</button> : null}</p> : null}
-      {view === "board" ? null : (active ? [active] : groups).map(group => {
+      {view === "board" ? <Board videos={active ? active.rows : matched} query={active || filter.type ? null : query} onOpen={onOpen} onScript={onScript} /> : null}
+      {view === "board" ? null : !(active?.rows ?? matched).length ? <p role="status">No videos here. {query || active || filter.type ?
+        <button className="link" onClick={() => onFilter({query:"",status:"",type:""})}>Clear filters</button> : null}</p> : null}
+      {view === "board" ? null : (active === drafts ? groups.filter(g => g.id !== "done") : active ? [active] : groups).map(group => {
         const rows = group.rows;
         if (!rows.length) return null;
-        const collapsed = group.id === "done" && !showDone && !query && !active;
+        const collapsed = group.id === "done" && !showDone && !query && !active && !filter.type;
         return (
           <div key={group.id} className="group">
             <h2>{group.title} <span className="count">{rows.length}</span></h2>
-            {!rows.length ? <p className="meta">{group.empty}</p> : collapsed ?
-              <button className="link" onClick={() => setShowDone(true)}>Show {rows.length} finished videos</button> :
+            {collapsed ?
+              <button className="link" onClick={() => setShowDone(true)}>Show {rows.length} completed videos</button> :
               view === "gallery" ? <ul className="gallery">{rows.map(v => { const s = statusOf(v), look = stageOf(s), stuck = stuckDays(look, v.updatedAt); return <li key={v.id}><button className="poster" onClick={() => onOpen(v)}>
                 <Thumb v={v} cover />
                 <span className={`state ${s.tone} stamp st-${look}`}>{s.label}</span>
                 <b>{v.title || "Untitled video"}</b>
-                <small>{stuck ? `No change in ${stuck} days` : nextOf(v)}</small>
+                <small>{[typeOf(v) === "video" ? "" : typeName(typeOf(v)), stuck ? `No change in ${stuck} days` : nextOf(v)].filter(Boolean).join(". ")}</small>
               </button></li>; })}</ul> :
               <ul className="list">
                 {rows.map(v => {
@@ -146,11 +158,46 @@ export function Projects({ onScript, onOpen, onUpload, onResults, filter, onFilt
               </ul>}
           </div>
         );
-      })}
+      })}</>}
       {upload}
       <AddVideo onAdded={onOpen} />
     </section>
   );
+}
+
+/** Sorting the list: each video's type, and hiding it from Projects. Both save one optional field and nothing else reads them. */
+function Organize({ rows, onOpen, onSaved, archive }: { rows: Video[]; onOpen: (v: Video) => void; onSaved: (v: Video) => void; archive: boolean }) {
+  const [busy, setBusy] = useState(""), [warn, setWarn] = useState(""), [ask, setAsk] = useState<{ id: string; why: string[] } | null>(null), [undo, setUndo] = useState<{ v: Video; on: boolean } | null>(null);
+  useEffect(() => { if (!undo) return; const t = setTimeout(() => setUndo(null), 30000); return () => clearTimeout(t); }, [undo]);
+  async function save(v: Video, patch: Record<string, unknown>) {
+    setBusy(v.id); setWarn("");
+    try { onSaved(await saveVideo(v.id, patch)); return true; } catch { setWarn("That did not save. Check your connection and try again."); return false; } finally { setBusy(""); }
+  }
+  const hide = async (v: Video, on: boolean, tell = true) => { if (await save(v, { archivedAt: on ? new Date().toISOString() : "" })) { setAsk(null); setUndo(tell ? { v, on } : null); } };
+  /** Reads the card and the calendar again first, so what it says is true now. */
+  async function check(v: Video) {
+    setBusy(v.id); setWarn(""); setAsk(null);
+    let why: string[] = [];
+    try {
+      const doc = await loadDoc("videos", v.id); if (!doc) throw new Error("gone");
+      const now = { ...doc, id: v.id } as Video, cal = await loadDoc("calendar", "current").then(c => c || {}, () => null);
+      why = stillOn(now, statusOf(now), decisionsOf([now] as never, [], []), cal?.upcoming);
+      if (!cal) why.push("The calendar didn't load, so a planned post couldn't be checked.");
+    } catch { setWarn("That video couldn't be checked, so nothing was archived. Try again."); setBusy(""); return; }
+    setBusy(""); if (why.length) setAsk({ id: v.id, why }); else await hide(v, true);
+  }
+  return <><p className="meta">Archiving only hides a project from this list. Nothing is deleted, no edit or post stops, and Home, Decisions, search and the calendar can still show it. You can put it back any time.</p>
+    {warn ? <p className="warn" role="alert">{warn}</p> : null}
+    {undo ? <p className="say undo-row" role="status"><span>{undo.v.title || "Untitled video"} {undo.on ? "is archived" : "is back in the list"}.</span><button className="btn ghost" disabled={!!busy} onClick={() => void hide(undo.v, !undo.on, false)}>Undo</button></p> : null}
+    {!rows.length ? <p role="status">{archive ? "Nothing is archived." : "No videos here."}</p> : <ul className="org">{rows.map(v => { const s = statusOf(v), away = isArchived(v), name = v.title || "Untitled video"; return <li key={v.id}>
+      <button className="org-open" onClick={() => onOpen(v)}><Thumb v={v} /><span><b>{name}</b><span className={`state ${s.tone} stamp st-${stageOf(s)}`}>{s.label}</span></span></button>
+      <div className="org-acts"><label>Type<select aria-label={"Type of " + name} disabled={!!busy} value={typeOf(v)} onChange={e => void save(v, { projectType: e.target.value })}>{TYPES.map(([id, n]) => <option key={id} value={id}>{n}</option>)}</select></label>
+        <button className="btn ghost" aria-label={(away ? "Put back " : "Archive ") + name} disabled={!!busy} onClick={() => void (away ? hide(v, false) : check(v))}>{away ? "Put back" : "Archive"}</button></div>
+      {ask?.id === v.id && !away ? <div className="org-ask" role="alert"><b>Archiving hides it, but:</b><ul>{ask.why.map(x => <li key={x}>{x}</li>)}</ul>
+        <div className="chips"><button className="btn" disabled={!!busy} onClick={() => void hide(v, true)}>Archive anyway</button><button className="btn ghost" onClick={() => setAsk(null)}>Keep it here</button></div></div> : null}
+      {away ? stillOn(v, s, decisionsOf([v] as never, [], []), null).map(x => <p key={x}>{x}</p>) : null}
+    </li>; })}</ul>}
+  </>;
 }
 
 /** Pipeline: every idea, script and video in the six project phases. Gold edge = your turn; a stuck note = no change for 3+ days. */
