@@ -1,5 +1,6 @@
+import { PromptEditor } from "./PromptEditor";
 import { SourceCheck } from "./SourceCheck";
-import { looks as performerLooks, performerPrompt } from "../../../supabase/functions/_shared/performer.ts";
+import { customPrompt } from "../../../supabase/functions/_shared/performer.ts";
 import { useEffect, useState } from "react";
 import { sb } from "../lib/supabase";
 
@@ -61,7 +62,7 @@ export function CinematicEffects({ uploadId }: { uploadId: string }) {
     if (!opt) return;
     setBusy(true); setErr(""); setQuote(null);
     try {
-      const price = await director<Quote>({ action: "fx-quote", contentVideoId: uploadId, provider: opt.provider, model: opt.model, seconds: secs, startSeconds: start, prompt });
+      const price = await director<Quote>({ action: "fx-quote", contentVideoId: uploadId, provider: opt.provider, model: opt.model, seconds: secs, startSeconds: start, prompt: opt.provider === "higgsfield" ? customPrompt(prompt) : prompt });
       if (!price?.quoteId || !Number.isFinite(price.usd) || price.usd < 0 || typeof price.fitsBudget !== "boolean")
         throw new Error("Price unavailable. Request a new quote.");
       setQuote(price);
@@ -94,12 +95,7 @@ export function CinematicEffects({ uploadId }: { uploadId: string }) {
               {opts.map((o, i) => <option key={o.provider + o.model} value={i}>{o.label}</option>)}
             </select>
           </label>
-          {opt?.provider === "higgsfield" ? <label>Keep the original performer on screen
-            <select value={prompt} onChange={e => { setPrompt(e.target.value); setQuote(null); }}>
-              <option value="">Choose a camera or lighting effect</option>
-              {performerLooks.map(name => <option key={name} value={performerPrompt(name)}>{name}</option>)}
-            </select>
-          </label> : <><div className="chips" role="group" aria-label="Add to effect description">
+          {opt?.provider === "higgsfield" ? <PromptEditor value={prompt} change={value => { setPrompt(value); setQuote(null); setCheckedQuote(""); }} /> : <><div className="chips" role="group" aria-label="Add to effect description">
             {looks.map(([label, text]) => <button className="chip" key={label} type="button"
               disabled={prompt.includes(text) || prompt.length + text.length + 1 > 1000}
               onClick={() => { setPrompt([prompt.trim(),text].filter(Boolean).join(" ")); setQuote(null); }}>+ {label}</button>)}
@@ -113,7 +109,7 @@ export function CinematicEffects({ uploadId }: { uploadId: string }) {
           </div>
           </fieldset>
           {!quote ? (
-            <button className="btn ghost" disabled={busy || prompt.trim().length < 3} onClick={getPrice}>Get the price (about {money(estimate)})</button>
+            <button className="btn ghost" disabled={busy || (opt?.provider === "higgsfield" ? !customPrompt(prompt) : prompt.trim().length < 3)} onClick={getPrice}>Get the price (about {money(estimate)})</button>
           ) : (
             <div className="quote">
               {opt?.provider === "higgsfield" && <SourceCheck key={quote.quoteId} id={uploadId} checked={!needsReview} confirm={ok => setCheckedQuote(ok ? quote.quoteId : "")} />}
