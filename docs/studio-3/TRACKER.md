@@ -36,7 +36,7 @@ Last updated 2026-12-23. Peezy approved the first release on 2026-12-23 with Hig
 | Live Effects & Animation Library | Partial: 9 effects and layer animations in the editor |
 | Professional Color Laboratory | Verified in Chromium: sliders, curves, shadow/midtone/highlight balance, .cube LUTs, looks, copy and paste, waveform and histogram. Measured in the saved file |
 | Smart Multilayer Timeline | Verified in Chromium |
-| AOB Brand DNA Engine | Partial: brand profiles for AOB, Born Peezy and custom clients drive colors, fonts, handle, logo and checks in designs. Code is ready for the AI Director's first plan, the Coach and Learn; not deployed. A commercial records its client and uses that client's brand in the AI Director, notes, designs and the post preview. The renderer still draws AOB's colors in some graphics |
+| AOB Brand DNA Engine | Partial: brand profiles for AOB, Born Peezy and custom clients drive colors, fonts, handle, logo and checks in designs. The AI Director's first plan, the Coach and Learn read them (deployed 2026-12-23, not yet tried on real data). A commercial records its client and uses that client's brand in the AI Director, notes, designs and the post preview. The renderer still draws AOB's colors in some graphics |
 | One Video to Complete Campaign | Partial: eight pieces per video with what exists, lines and time ranges picked by plain rules (not AI), and requests to the team. Nothing is made automatically |
 | Immersive Review Theater | Built: full-screen review, versions at the same second, side by side on wide screens, notes on the scrubber |
 | Creative Intelligence & Growth Center | Built: follower progress, saves, shares and follows per video, and patterns only when there are enough videos. No projections. Not checked against real records |
@@ -88,7 +88,7 @@ On PR #92: Designs, project types, drafts, completed and archive in Projects; po
 - PR #91 broke the AI clip idea test. The test now matches the stricter prompt rule and checks that other prompts are refused.
 
 ## Known limits
-- PR #92 server part: `aob-ai-director`, `lab-coach` and `lab-learn` must be deployed for brand profiles and project notes to reach the AI team. Never run on real data. The Director's second look and "Change something" still don't read them.
+- PR #92 server part: `aob-ai-director` v44, `lab-coach` v13 and `lab-learn` v12 deployed 2026-12-23. Not yet run on real data with brand profiles or project notes. The Director's second look and "Change something" still don't read them.
 - Dissolves play two videos at once. Try one on a real iPhone before relying on it. They need footage that was cut away; the sheet says when there isn't enough.
 - A Higgsfield request marked done without a direct https video link can't go in the edit. The page says so.
 - Music video: added sound landed 100 to 120 ms before the picture in saved files; now within 60 ms in Chromium. **Save one short music video on a real iPhone and watch the lips before relying on it.**
@@ -143,10 +143,16 @@ Waiting on Peezy:
 
 Later releases need a new go-ahead from Peezy.
 
-## Final review, 2026-12-23 (PR #92)
-Five reviews (data, editor, server, everyday steps, design) gave 52 findings. Almost all were fixed, then rechecked by someone else. 302 unit tests, the build, every browser suite and the 57 saved-video checks pass in desktop Chromium with pretend data.
+## Second release, 2026-12-23 (PR #92)
+Peezy's go-ahead: "Clients and do everything for me then publish".
+- Functions deployed first; the files sent match the repo exactly: `aob-ai-director` v44 (sign-in check on), `lab-coach` v13 and `lab-learn` v12 (they check sign-in themselves). No database change. To go back, redeploy the files from `86aab6c`, but keep `lab-learn` v12: the older one has the security hole.
+- Then PR #92 goes to `main` and `live` for one Netlify build that replaces the unpublished first-release deploy. The site changes only when that deploy is published.
+- The render worker's code is the same as in the first release, so the DigitalOcean step above still stands.
 
-**Security, open on the live site:** `lab-learn` v11 lets any signed-in account in the shared project use it, not only the Lab owner. The fix is in this PR and not deployed. On 2026-12-23 the project had 3 accounts, 1 of them a Lab owner, and nothing waiting in the Learn tray.
+## Final review, 2026-12-23 (PR #92)
+Five reviews (data, editor, server, everyday steps, design) gave 52 findings. Almost all were fixed, then rechecked by someone else. After client branding: 316 unit tests, 25 server tests, the build and every browser suite pass in desktop Chromium with pretend data. The saved-video suite had timing failures in full runs on the final code (length up to 0.26 s over, cuts or color marks off by up to 0.07 s). The version before client branding, which passed earlier, failed the same way when rerun, so it is not from that change; the affected sections pass twice each when run alone. Likely the test machine's speed, not proven.
+
+**Security, fixed on the live site 2026-12-23:** `lab-learn` v11 let any signed-in account in the shared project use it, not only the Lab owner. v12 checks for the owner. Unsigned and invalid requests are refused; a signed-in non-owner was not tried live. Whether anyone else used v11 was not checked.
 
 **Left open**
 - Cut list and storyboard in a video's settings still save the whole list loaded on open.
@@ -156,6 +162,6 @@ Five reviews (data, editor, server, everyday steps, design) gave 52 findings. Al
 - A failed cover save after versions changed shows a general connection message.
 - Not tested: an editor draft saved by this build opened in the first release.
 
-**Decided by Peezy, 2026-12-23:** a commercial made for a client uses the client's brand. Built, server part not deployed: deploy `aob-ai-director` before the app. The graphics that write "AOB / KEY POINT" or "JOIN THE CONVERSATION" are never used for a client, and first plans have no gold sweep, burgundy caption box or cream border. Still AOB's colors in the finished video: the renderer's fixed gold, cream and burgundy in hook cards, sticky notes, statement, board and equation cards, scribbles, chat frame, phone outlines and paper strips. That needs a change in `scripts/render_director_jobs.py`. If a client is picked after the first plan and the render can't reach `aob-ai-director` at all, that render still uses the old plan.
+**Decided by Peezy, 2026-12-23:** a commercial made for a client uses the client's brand. Built; `aob-ai-director` v44 is deployed. The graphics that write "AOB / KEY POINT" or "JOIN THE CONVERSATION" are never used for a client, and first plans have no gold sweep, burgundy caption box or cream border. Still AOB's colors in the finished video: the renderer's fixed gold, cream and burgundy in hook cards, sticky notes, statement, board and equation cards, scribbles, chat frame, phone outlines and paper strips. That needs a change in `scripts/render_director_jobs.py`. If a client is picked after the first plan and the render can't reach `aob-ai-director` at all, that render still uses the old plan.
 
 **Peezy decides:** whether gold should be for selection only.
