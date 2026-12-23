@@ -94,7 +94,7 @@ export function waveform(px: ArrayLike<number>, w: number, h: number, cols: numb
   return out;
 }
 
-// --- looks and a copied color, kept on this phone ----------------------------------------------
+// --- looks and a copied color, kept on this device ----------------------------------------------
 export type Look = { id: string; name: string; fx: ColorFx };
 const LOOKS_AT = "studio.color.looks.v1", COPY_AT = "studio.color.copied";
 function read<T>(key: string, none: T): T { try { return JSON.parse(localStorage.getItem(key) || "") ?? none; } catch { return none; } }
@@ -106,12 +106,12 @@ export const keepLooks = (l: Look[]) => write(LOOKS_AT, l.slice(0, LOOKS_MOST));
 /** Give a look another name. Returns why it couldn't, or "". */
 export function renameLook(id: string, name: string): string {
   const to = name.trim().slice(0, 40), list = savedLooks(); if (!to) return "Type a name first.";
-  if (!list.some(l => l.id === id)) return "That look is no longer saved on this phone.";
+  if (!list.some(l => l.id === id)) return "That look is no longer saved on this device.";
   return keepLooks(list.map(l => l.id === id ? { ...l, name: to } : l)) ? "" : NO_ROOM;
 }
 /** Delete a look. Clips that use it keep their color. Returns why it couldn't, or "". */
 export const dropLook = (id: string): string => keepLooks(savedLooks().filter(l => l.id !== id)) ? "" : NO_ROOM;
-const NO_ROOM = "This phone's storage is full, so that change wasn't saved.";
+const NO_ROOM = "This device's storage is full, so that change wasn't saved.";
 /** What a look is made of, in plain words. */
 export function lookParts(fx: ColorFx): string[] {
   return [fx.look === "mono" ? "Black and white" : fx.look === "grade" ? "House grade" : "", COLOR_KEYS.some(k => fx.color?.[k]) ? "Sliders" : "", hasCurve(fx.curve) ? "Curve" : "", hasTone(fx.tone) ? "Balance" : "", hasLut(fx) ? `LUT: ${fx.lut!.name}` : ""].filter(Boolean);

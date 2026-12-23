@@ -4,7 +4,7 @@ import { loadBrands } from "../lib/brandStore";
 import type { Brand } from "../lib/brands";
 import { DESTS, fileChecks, fullCaption, readiness, tagList, textChecks, type Check, type Dest, type PostDraft } from "../lib/qc";
 
-// Batch 5: publishing PREPARATION only. Drafts stay on this phone, one per video + render + destination.
+// Batch 5: publishing PREPARATION only. Drafts stay on this device, one per video + render + destination.
 // Nothing here posts, schedules, approves or changes posting flags; the planned time is local notes.
 // "Posted" shows only when the Lab's own record (stage "posted") says so.
 
@@ -47,7 +47,7 @@ export function Publish(p: Props) {
   useEffect(() => { setD(load(p, dest)); setChecks(null); }, [dest, p.renderId]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     try { localStorage.setItem(key(p, dest), JSON.stringify(d)); setStoreErr(""); }
-    catch { setStoreErr("This phone's storage is full, so the draft isn't being saved. Copy your caption somewhere safe."); }
+    catch { setStoreErr("This device's storage is full, so the draft isn't being saved. Copy your caption somewhere safe."); }
   }, [d]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const rules = DESTS.find(x => x.id === dest)!;

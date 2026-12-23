@@ -24,7 +24,7 @@ export const listAssets = () => run<Asset[]>("readonly", s => s.getAll()).then(a
 export const dropAsset = (id: string) => run("readwrite", s => s.delete(id));
 
 export const CUBE = "application/x-cube";
-/** Checks a .cube color file, then keeps it on this phone like any other added file. */
+/** Checks a .cube color file, then keeps it on this device like any other added file. */
 export async function keepCube(file: File): Promise<Asset> {
   if (file.size > LUT_MAX) throw new Error("That file is too big to be a .cube LUT.");
   const c = parseCube(await file.text()); if ("error" in c) throw new Error(c.error);
@@ -33,13 +33,13 @@ export async function keepCube(file: File): Promise<Asset> {
 async function keep(a: Asset) { try { await run("readwrite", s => s.put(a)); } catch { throw new Error("There isn't enough free storage in this browser to keep that file."); } return a; }
 export type Want = "sound" | "picture";
 export const accepts = (want: Want) => want === "sound" ? "audio/*,video/mp4,.m4a,.mp3,.wav" : "image/*,video/*";
-/** Reads a picked file's length, then keeps a copy on this phone. */
+/** Reads a picked file's length, then keeps a copy on this device. */
 export async function keepFile(file: File, want: Want): Promise<Asset> {
   const image = file.type.startsWith("image/");
   if (want === "sound" ? image : !image && !file.type.startsWith("video/")) throw new Error(want === "sound" ? "Pick a sound file." : "Pick a photo or a video.");
-  if (file.size > 500e6) throw new Error("That file is over 500 MB. Trim it on your phone first.");
+  if (file.size > 500e6) throw new Error("That file is over 500 MB. Trim it first.");
   const seconds = image ? 0 : await length(file, want === "sound");
-  if (!image && !(seconds > 0)) throw new Error("This phone can't read that file. Try an MP3, M4A, MP4 or MOV.");
+  if (!image && !(seconds > 0)) throw new Error("This device can't read that file. Try an MP3, M4A, MP4 or MOV.");
   return keep({ id: crypto.randomUUID(), name: file.name, type: file.type, blob: file, seconds, at: Date.now() });
 }
 /** Finds a file that went missing: keeps the picked one if it is as long as the edit says (`seconds`, null when it doesn't). */

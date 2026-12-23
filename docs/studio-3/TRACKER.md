@@ -147,7 +147,7 @@ Later releases need a new go-ahead from Peezy.
 Peezy's go-ahead: "Clients and do everything for me then publish".
 - Functions deployed first; the files sent match the repo exactly: `aob-ai-director` v44 (sign-in check on), `lab-coach` v13 and `lab-learn` v12 (they check sign-in themselves). No database change. To go back, redeploy the files from `86aab6c`, but keep `lab-learn` v12: the older one has the security hole.
 - PR #92 merged (`61ae3d1`), one Netlify build. Peezy published deploy `6b2bdabf5664eae071de9987` on 2026-12-23. Checked after: every file on lab.aobcg.com matches a build of `61ae3d1`, the sign-in page loads without errors at phone and desktop width, old links redirect, and the deploy is still locked. Not checked: anything behind sign-in. To go back, publish `6b2af19084cb669d012e8936`.
-- The render worker's code is the same as in the first release, so the DigitalOcean step above still stands.
+- The DigitalOcean step above was done by Peezy on 2026-12-23, 18:03 UTC.
 
 ## Client colors in finished videos, 2026-12-23
 Peezy's go-ahead: "Do all for me".
@@ -155,7 +155,29 @@ Peezy's go-ahead: "Do all for me".
 - AOB's own videos: 23 plans covering every opening effect, graphic, style family and caption color give exactly the same drawing instructions as before.
 - `aob-director-render` sends the colors with each render, read fresh from the card and its brand. If the card can't be read twice in a row, AOB's colors are used and the log says so. An older worker ignores the colors.
 - Labels in What the Director decided no longer say gold, cream or burgundy. They show on the site after the next publish; `aob-ai-director` is redeployed then too. Nothing else waits on that.
-- Needs the DigitalOcean worker deployed from `main`. Not tried yet on a real client video.
+- Live: `aob-director-render` v16, and Peezy deployed the DigitalOcean worker on 2026-12-23 (a new machine took over at 18:03 UTC; its exact commit wasn't checked). Not tried yet on a real client video.
+
+## Slow music videos, 2026-12-23
+
+- IMG 2956 (4 clips and a song) was still being combined after 71 minutes. rain-ju, the same clips and song, took at most 37 on 2026-12-21, before the "original quality" change (#58) moved that step to a much slower encoder setting.
+- Measured here on generated footage: the newer setting takes about 3 to 4 times as long as the one rain-ju used. The renderer's own log was not readable, so the cause is inferred from this and the timing.
+- Changed: `director_music.py` and `director_join.py` encode the working copy with `superfast` at the same CRF 12. In the test that was about 4 times quicker than `fast`, scored slightly higher for detail, and made a larger file.
+- Changed: a combined file is kept when saving it fails, so the next version saves it instead of building it again.
+- The worker then stopped at about 19:34 UTC, 72 minutes in, without handing version 1 back, and started the combining again for version 2. A normal stop hands the job back, so this looks like a hard kill for memory or disk. Not confirmed: that needs the DigitalOcean log.
+- Changed: each large working file is deleted as soon as it is used. One 4K encode here peaked at 1.3 GB with `superfast` and 2.0 GB with `fast`; the worker has 4 GB.
+- Not live until the render worker is deployed from `main`.
+
+## Computer layout, 2026-12-23
+Built and checked in desktop Chromium with pretend data, not yet on a real computer or in Safari. Not published.
+- From 1024 px wide the menu runs down the left side and covers nothing (icons only below 1280). It stays while a project is open. Phones keep the menu at the bottom.
+- Lists, decisions, scripts and the pipeline use the width; all six pipeline columns fit from 1440.
+- From 1100 px a project keeps its video, versions and main buttons in view on the right while the rest scrolls.
+- Clips can be dropped anywhere on the Upload screen. Dropping sends nothing.
+- Editor keys: Space, arrows, Shift + arrows, Home, End, S, Delete, M, + and -, undo, redo, Escape, and ? for the list. `/` opens the search.
+- Words say "this device" where they said "this phone".
+- Fixed on phones too: Full screen on a project hid the video instead of enlarging it.
+- Saved-video test, three runs each in turn: `main` failed 2, 3 and 3 timing checks, this build 0, 2 and 1. Different checks each time, so not caused here, and still open.
+- Test: `tests/browser/desktop.mjs` at 1024, 1440 and 1920, plus a 390 phone check.
 
 ## Final review, 2026-12-23 (PR #92)
 Five reviews (data, editor, server, everyday steps, design) gave 52 findings. Almost all were fixed, then rechecked by someone else. After client branding: 316 unit tests, 25 server tests, the build and every browser suite pass in desktop Chromium with pretend data. The saved-video suite had timing failures in full runs on the final code (length up to 0.26 s over, cuts or color marks off by up to 0.07 s). The version before client branding, which passed earlier, failed the same way when rerun, so it is not from that change; the affected sections pass twice each when run alone. Likely the test machine's speed, not proven.

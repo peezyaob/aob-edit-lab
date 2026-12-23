@@ -4,8 +4,8 @@ import { loadSourceUrl, loadVideos, type Video } from "../lib/labDocs";
 import { listAssets } from "../lib/media";
 import { Icon } from "./icons";
 
-// Where a design's picture comes from: a photo on this phone, or a real frame from a video. Whatever is
-// picked is copied into this phone's own storage first, so the saved PNG never holds pixels from another site.
+// Where a design's picture comes from: a photo on this device, or a real frame from a video. Whatever is
+// picked is copied into this device's own storage first, so the saved PNG never holds pixels from another site.
 type Source = { name: string; url: string; own: boolean };
 const clip = (u?: string) => !!u && /^https:\/\/.+\.(mp4|mov|m4v|webm)(\?|$)/i.test(u);
 const usable = (v: Video) => clip(v.link) || !!(v.upload?.done && v.upload.id);
@@ -31,19 +31,19 @@ export function PicturePicker({ videos, onPick, onClose }: { videos?: Video[]; o
       <button className="link" onClick={() => setLab(false)}><Icon n="back" size={18} />Back</button>
       {!vids ? <p className="meta">Loading…</p> : !list.length ? <p className="empty">No finished or uploaded videos yet.</p> : <ul className="ds-videos">{list.map(v => <li key={v.id}><button disabled={busy} onClick={() => void fromLab(v)}><Icon n="video" /><span><b>{v.title || "Untitled"}</b><small>{clip(v.link) ? "Finished video" : "Your footage"}</small></span><Icon n="right" size={18} /></button></li>)}</ul>}
     </> : <>
-      <div className="ds-sources"><button onClick={() => file.current?.click()} disabled={busy}><Icon n="image" /><b>{busy ? "Adding…" : "From this phone"}</b><small>A photo, or a video to take a frame from</small></button>
+      <div className="ds-sources"><button onClick={() => file.current?.click()} disabled={busy}><Icon n="image" /><b>{busy ? "Adding…" : "From this device"}</b><small>A photo, or a video to take a frame from</small></button>
         <button onClick={() => setLab(true)}><Icon n="video" /><b>From a Lab video</b><small>A real frame from your footage</small></button></div>
       <input ref={file} type="file" hidden accept="image/*,video/*,.mov,.mp4" onChange={e => { const f = e.target.files?.[0]; e.target.value = ""; picked(f); }} />
-      {old.length ? <><p className="label">Already on this phone</p><ul className="ds-old">{old.map(o => <li key={o.id}><button aria-label={"Use " + o.name} onClick={() => void loadPic(o.id).then(p => p ? give(o.id, p) : setSay("This phone can't read that picture."), e => setSay(plainError(e)))}><img src={o.url} alt="" loading="lazy" /></button></li>)}</ul></> : null}
-      <p className="meta">Pictures stay on this phone. Nothing is uploaded.</p></>}
+      {old.length ? <><p className="label">Already on this device</p><ul className="ds-old">{old.map(o => <li key={o.id}><button aria-label={"Use " + o.name} onClick={() => void loadPic(o.id).then(p => p ? give(o.id, p) : setSay("This device can't read that picture."), e => setSay(plainError(e)))}><img src={o.url} alt="" loading="lazy" /></button></li>)}</ul></> : null}
+      <p className="meta">Pictures stay on this device. Nothing is uploaded.</p></>}
   </Modal>;
 }
 function Frames({ src, busy, onTake, onBack, fail }: { src: Source; busy: boolean; onTake: (f: File) => void; onBack: () => void; fail: (m: string) => void }) {
   const v = useRef<HTMLVideoElement>(null), want = useRef(-1), [len, setLen] = useState(0), [t, setT] = useState(0), [ready, setReady] = useState(false);
   const go = (s: number) => { const e = v.current; if (!e || !len) return; const to = Math.min(Math.max(0, s), Math.max(0, len - 0.05)); setT(to); setReady(false); want.current = to; e.currentTime = to; };
   // Some hosts only play from the start. Show the time the picture is really from, and say so.
-  const landed = () => { const e = v.current; if (!e || want.current < 0) return; if (Math.abs(e.currentTime - want.current) > 0.3) { setT(e.currentTime); fail("This video's host doesn't allow skipping, so only the start can be used. For another frame, save the video to your phone and pick it under From this phone."); } setReady(true); };
-  const bad = () => { fail(src.own ? "This phone can't open that video. Try an MP4 or MOV." : "No frame could be copied from that video. Its host may not allow it, or this browser can't play the file. Save the video to your phone, then pick it under From this phone."); onBack(); };
+  const landed = () => { const e = v.current; if (!e || want.current < 0) return; if (Math.abs(e.currentTime - want.current) > 0.3) { setT(e.currentTime); fail("This video's host doesn't allow skipping, so only the start can be used. For another frame, save the video to your phone and pick it under From this device."); } setReady(true); };
+  const bad = () => { fail(src.own ? "This device can't open that video. Try an MP4 or MOV." : "No frame could be copied from that video. Its host may not allow it, or this browser can't play the file. Save the video to your phone, then pick it under From this device."); onBack(); };
   async function use() { try { onTake(await frameOf(v.current!, `${src.name.slice(0, 40)} ${t.toFixed(1)}s.jpg`)); } catch (e) { fail(plainError(e)); } }
   return <div className="ds-frames"><button className="link" onClick={onBack}><Icon n="back" size={18} />Back</button>
     <video ref={v} src={src.url} muted playsInline preload="auto" crossOrigin="anonymous" aria-label={"Frame from " + src.name} onError={bad} onSeeked={landed}

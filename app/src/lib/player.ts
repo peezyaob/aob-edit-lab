@@ -264,7 +264,7 @@ export class Player {
     // The first sound of a visit takes a moment to wake up. Starting before it has would jump the clock, and leave a song silent.
     if (this.ac && this.ac.state !== "running") await Promise.race([this.ac.resume().catch(() => {}), wait(800)]);
     if (this.dead) return;
-    const gone = d.clips.find(c => c.media && !this.files.has(c.media)); if (gone) throw new Error(`Missing from this phone: ${gone.name || "a clip"}. Remove that clip or add the file again.`);
+    const gone = d.clips.find(c => c.media && !this.files.has(c.media)); if (gone) throw new Error(`Missing from this device: ${gone.name || "a clip"}. Remove that clip or add the file again.`);
     await this.start(this.t >= totalLen(d) - TB / 30 ? 0 : this.t);
   }
   pause() { this.halt(); this.onState("paused"); this.seek(this.t); }
@@ -462,7 +462,7 @@ export async function saveVideo(d: EditDoc, onProgress: (p: number) => void, sig
       const copy = await wholeFile(link, signal); if (copy) { blobUrl = URL.createObjectURL(copy); await pl.swap(blobUrl); }
     } catch { /* keep streaming it */ }
     quit(); pl.setDoc(d); await pl.gather(); quit();
-    if (pl.missing.length) throw new Error(`Missing from this phone: ${pl.missing.join(", ")}. Find the file again, or remove it from the edit.`);
+    if (pl.missing.length) throw new Error(`Missing from this device: ${pl.missing.join(", ")}. Find the file again, or remove it from the edit.`);
     if (usesColor(d) && !pl.colorOk) throw new Error("This browser can't apply color or glitch to a saved video. Remove them, or save from another device.");
     await Promise.all(FONTS_USED.map(f => document.fonts.load(f).catch(() => null)));
     const options = { mimeType: mime, videoBitsPerSecond: 12_000_000, audioBitsPerSecond: 192_000 }, ac = pl.audio(), added = (d.layers || []).some(l => isAudio(l) && !l.hidden);
@@ -480,7 +480,7 @@ export async function saveVideo(d: EditDoc, onProgress: (p: number) => void, sig
       const away = () => { if (document.hidden) end(new Error("Saving stopped because the screen closed or you switched apps. Keep this screen open and try again.")); };
       const end = (e?: Error) => { clearInterval(watch); document.removeEventListener("visibilitychange", away); pl.onTick = () => {}; pl.onState = () => {}; pl.onRoll = async () => {}; if (e) no(e); else ok(); };
       document.addEventListener("visibilitychange", away);
-      R.onerror = () => end(new Error("The recording failed on this phone. Free up some storage and try again."));
+      R.onerror = () => end(new Error("The recording failed on this device. Free up some storage and try again."));
       // Warm the recorder up on the first frame, then hold it until the footage moves, so the first
       // word is never clipped. The repaint gives it a picture; without one it never begins.
       pl.onRoll = async () => {
@@ -489,8 +489,8 @@ export async function saveVideo(d: EditDoc, onProgress: (p: number) => void, sig
       pl.onState = s => { if (R.state === "recording" && s === "waiting") R.pause(); else if (R.state === "paused" && s === "playing") R.resume(); };
       pl.onTick = t => {
         if (signal.stop) end(new Error("Saving stopped."));
-        else if (!pl.colorOk && usesColor(d)) end(new Error("This phone took the graphics away while saving, so the color would be wrong. Nothing was kept. Try again."));
-        else if (pl.restarts > 40) end(new Error("This phone couldn't keep up with the video. Close other apps and try again."));
+        else if (!pl.colorOk && usesColor(d)) end(new Error("This device took the graphics away while saving, so the color would be wrong. Nothing was kept. Try again."));
+        else if (pl.restarts > 40) end(new Error("This device couldn't keep up with the video. Close other apps and try again."));
         else { if (t > at) { at = t; moved = performance.now(); } onProgress(Math.min(1, t / total)); }
       };
       pl.onEnd = () => end();

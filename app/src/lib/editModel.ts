@@ -16,7 +16,7 @@ export type Into = typeof TRANSITIONS[number];
 export type Clip = { id: string; in: Ticks; out: Ticks; fx?: ClipFx; locked?: boolean; into?: Into; speed?: number;
   ramp?: Pace[]; // a speed that changes. Set: used instead of speed
   dissolve?: Ticks; // the wanted length of a dissolve from the clip before. `dissolveAt` says how much of it there is footage for
-  media?: string; mediaLen?: Ticks; name?: string }; // not set: cut from the main file. Set: its own file, kept on this phone (see media.ts)
+  media?: string; mediaLen?: Ticks; name?: string }; // not set: cut from the main file. Set: its own file, kept on this device (see media.ts)
 
 /** One point of a speed curve: at SOURCE time t the clip plays at v. Between points the speed changes evenly along the
  *  footage; before the first and after the last it holds. Source time means a trim or split never moves the curve. */
@@ -56,7 +56,7 @@ export type Layer = {
   x?: number; y?: number; s?: number; o?: number; rot?: number; keys?: Key[]; ease?: "linear" | "ease"; // keys count from the layer's start
   text?: string; font?: "display" | "body" | "mono"; size?: number; color?: string; bg?: "none" | "box" | "outline"; animIn?: Anim; animOut?: Anim;
   shape?: Shape;
-  media?: string; mediaIn?: Ticks; mediaLen?: Ticks; still?: boolean; // a file kept on this phone (see media.ts)
+  media?: string; mediaIn?: Ticks; mediaLen?: Ticks; still?: boolean; // a file kept on this device (see media.ts)
   effect?: Effect; amount?: number;
   gain?: number; fadeIn?: Ticks; fadeOut?: Ticks; duck?: number;
   master?: boolean; // music only: the song the edit runs on. It starts at 0, and the edit is as long as it is.

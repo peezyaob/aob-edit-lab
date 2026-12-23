@@ -19,7 +19,7 @@ export function Preview({ d }: { d: Design }) {
   return <span style={{ aspectRatio: `${d.w} / ${d.h}` }}><Sheet d={first} i={0} pics={pics} ver={ver} scale={Math.min(1, 420 / Math.max(d.w, d.h))} /></span>;
 }
 
-/** Peezy's brands and the one in use on this phone. The built-in ones stand in until the saved ones load. Never waits more than 8 seconds; brands that turn up later are still used. */
+/** Peezy's brands and the one in use on this device. The built-in ones stand in until the saved ones load. Never waits more than 8 seconds; brands that turn up later are still used. */
 export function useBrands() {
   const [brands, setBrands] = useState<Brand[]>(SEEDS), [state, setState] = useState<"loading" | "ready" | "bad">("loading"), [tries, setTries] = useState(0);
   useEffect(() => { let live = true; setState("loading"); const late = setTimeout(() => setState("bad"), 8000); loadBrands().then(l => { if (live) { setBrands(l); setState("ready"); } }, () => { if (live) setState("bad"); }).finally(() => clearTimeout(late)); return () => { live = false; clearTimeout(late); }; }, [tries]);

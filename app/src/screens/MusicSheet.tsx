@@ -52,7 +52,7 @@ export function MusicSheet({ doc, e, latest, findBeats, sel, fresh, onClose }: {
     setBusy("hear:" + key); setErr("");
     try {
       const l = masterOf(latest()!)!, [a, b] = await Promise.all([getAsset(l.media!).then(x => x?.blob), clip.media ? getAsset(clip.media).then(x => x?.blob) : mainFile(doc.base.url, fresh)]);
-      if (!a || !b) throw new Error("One of the files isn't on this phone any more. Add it again.");
+      if (!a || !b) throw new Error("One of the files isn't on this device any more. Add it again.");
       const sa = await soundOf(a), sb = await soundOf(b); await new Promise(r => setTimeout(r, 30)); const f = findInSong(sa, sb), d = latest(), now = d && masterOf(d); if (!d || !now || now.media !== l.media) return;
       if (!f.sure) { setErr("Not sure where this one goes: its sound doesn't match one place in the song clearly. Nothing was changed. Line it up by hand, or leave it as B-roll."); return; }
       const r = setSync(d, key, (now.mediaIn || 0) - ticks(f.at)); e.apply(r, `Lined up by sound: this take starts ${f.at < 0 ? `${(-f.at).toFixed(1)} s before the song` : `${f.at.toFixed(1)} s into the song`}. Play it to check.${missed(r.missed)}`);
@@ -84,7 +84,7 @@ export function MusicSheet({ doc, e, latest, findBeats, sel, fresh, onClose }: {
           <p className="meta">Milliseconds. Minus shows the picture earlier, plus later. The song never moves. {!steady(here) ? "This clip isn't at normal speed, so it can't stay in time." : ""}</p>
           {synced ? <button className="chip" onClick={() => e.apply(setSync(doc, f.key, null), "Treated as B-roll now. Its pieces stay where they are.")}>Treat as B-roll</button> : null}</> : null}
       </li>; })}</ul>
-    <button className="btn ghost" disabled={!!add.busy} onClick={add.pick}><Icon n="plus" size={18} /> {add.busy || "Add clips from this phone"}</button>
+    <button className="btn ghost" disabled={!!add.busy} onClick={add.pick}><Icon n="plus" size={18} /> {add.busy || "Add clips from this device"}</button>
     {[err, add.err].map((x, i) => x ? <p key={i} className="warn" role="alert">{x}</p> : null)}
     <Seg label="The clips' own sound" value={allMuted(doc) ? "off" : "on"} onPick={v => { const locked = doc.clips.filter(c => c.locked).length; e.apply(setFx(doc, "all", { mute: v === "off" }), (v === "off" ? "The clips are silent. The song plays on." : "The clips' own sound is back on.") + (locked ? ` ${locked} locked clip${locked === 1 ? " was" : "s were"} left alone.` : "")); }}
       options={[{ v: "on", label: "Clip sound on" }, { v: "off", label: "Clip sound off" }]} />

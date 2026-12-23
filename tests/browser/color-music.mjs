@@ -45,8 +45,8 @@ async function color() {
   await tap(p, "Delete Swap night"); await tap(p, "Tap again to delete Swap night"); ok("a saved look takes two taps to delete", await p.locator(".looks li").count() === 0);
   // Gone from the phone: say so, block the save, and take the same file back.
   await p.evaluate(() => new Promise((y, n) => { const r = indexedDB.open("studio-media"); r.onsuccess = () => { const t = r.result.transaction("files", "readwrite"); t.objectStore("files").clear(); t.oncomplete = () => { r.result.close(); y(); }; t.onerror = n; }; })); await p.reload(); await p.waitForSelector(".tl-clip"); await p.waitForTimeout(800);
-  ok("a missing LUT is named", /Swap\.cube/.test(await p.locator("[role=alert]").first().textContent())); await tap(p, "Color"); await radio(p, "LUT"); await p.getByText("isn't on this phone").waitFor(); await shot(p, "color-missing");
-  await p.locator(".lab input[type=file]").setInputFiles(file("Swap.cube", SWAP)); await p.getByText("isn't on this phone").waitFor({ state: "detached" }); await p.waitForTimeout(600); ok("importing it again brings the color back", (await pixel(p))[2] > (await pixel(p))[0] + 40, await pixel(p));
+  ok("a missing LUT is named", /Swap\.cube/.test(await p.locator("[role=alert]").first().textContent())); await tap(p, "Color"); await radio(p, "LUT"); await p.getByText("isn't on this device").waitFor(); await shot(p, "color-missing");
+  await p.locator(".lab input[type=file]").setInputFiles(file("Swap.cube", SWAP)); await p.getByText("isn't on this device").waitFor({ state: "detached" }); await p.waitForTimeout(600); ok("importing it again brings the color back", (await pixel(p))[2] > (await pixel(p))[0] + 40, await pixel(p));
   ok("color sheets fit at 390 with 44px targets", seen.every(s => !s.over && !s.small.length && !s.wide), seen); await p.context().close();
 }
 async function music() {

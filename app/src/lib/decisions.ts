@@ -167,7 +167,7 @@ const read = (key: string) => { try { return localStorage.getItem(key); } catch 
 const write = (key: string, value: string | null) => { try { if (value === null) localStorage.removeItem(key); else localStorage.setItem(key, value); } catch { /* private browsing: kept until the page closes */ } };
 export const savedMode = (): Mode => MODES.find(m => m.id === read("studio.decideMode"))?.id || "auto";
 export const keepMode = (m: Mode) => write("studio.decideMode", m);
-/** Waiting changes per version, kept on this phone so leaving the page doesn't lose them. */
+/** Waiting changes per version, kept on this device so leaving the page doesn't lose them. */
 export function savedPending(uploadId?: string): Record<number, Pending> {
   try { const x = JSON.parse(read("studio.decide.v1." + uploadId) || "{}"), out: Record<number, Pending> = {};
     const text = (l: unknown) => (Array.isArray(l) ? l : []).map(String);

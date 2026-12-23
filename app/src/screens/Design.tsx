@@ -117,14 +117,14 @@ function Studio({ first, full, sure, brands, videos, back, onBack }: { back: str
     parts.add(asset, pic); const swap = picking === "swap" ? item : cur.items.find(i => i.kind === "pic" && !i.asset && !i.locked && !i.hidden);
     if (swap) { edit(D.withItem(d, pid, swap.id, i => ({ ...i, asset }))); setSel(swap.id); } else added(D.newPic(d, asset, pic.naturalWidth / pic.naturalHeight)); setPicking("");
   }
-  const logo = () => { if (!d.look.logo) { const id = brand && logos()[brand.id]; if (!id) { setPanel("brand"); setSay(`${d.look.name} has no logo on this phone yet. Add one under Assets, Brand.`); return; } }
+  const logo = () => { if (!d.look.logo) { const id = brand && logos()[brand.id]; if (!id) { setPanel("brand"); setSay(`${d.look.name} has no logo on this device yet. Add one under Assets, Brand.`); return; } }
     const l = brand ? lookFor(brand) : d.look, w = Math.min(d.w, d.h) * 0.4, it: D.Item = { id: D.newKey(), kind: "logo", x: d.w / 2, y: d.h * 0.88, w, h: w * 0.5 }; edit(D.addItem({ ...d, look: { ...d.look, logo: d.look.logo || l.logo } }, pid, it)); setSel(it.id); setPanel(""); };
   const mine = notes.filter(q => q.item === sel), tool = (p: Panel, icon: string, label: string, extra?: ReactNode) => <button className="ds-tool" aria-label={extra ? `${label}, ${notes.length} to look at` : label} aria-pressed={panel === p} onClick={() => setPanel(panel === p ? "" : p)}><Icon n={icon} /><span>{label}</span>{extra}</button>;
   const act = (icon: string, label: string, f: () => void, off = false) => <button className="ds-tool" disabled={off} onClick={f}><Icon n={icon} /><span>{label}</span></button>;
 
   return <div className="ds">
     <header className="ds-bar"><button className="icon-btn" aria-label={back} onClick={leave}><Icon n="back" /></button>
-      <div className="ds-name"><input aria-label="Design name" maxLength={60} value={d.name} onChange={e => edit({ ...d, name: e.target.value }, "name")} /><small role="status">{kept === false ? "Not saved: this browser is out of room" : kept ? "Kept on this phone" : "Keeping…"}</small></div>
+      <div className="ds-name"><input aria-label="Design name" maxLength={60} value={d.name} onChange={e => edit({ ...d, name: e.target.value }, "name")} /><small role="status">{kept === false ? "Not saved: this browser is out of room" : kept ? "Kept on this device" : "Keeping…"}</small></div>
       <button className="icon-btn" aria-label="Undo" disabled={!H.current.past.length} onClick={() => step(true)}><Icon n="undo" /></button><button className="icon-btn" aria-label="Redo" disabled={!H.current.next.length} onClick={() => step(false)}><Icon n="redo" /></button>
       <button className="btn" onClick={() => setSaving(true)}>Save</button></header>
     <div className="ds-stage"><Board d={d} page={pid} sel={sel} pics={parts.pics} ver={parts.ver} guides={guides} look={look} onPick={pick} begin={mark} live={put} nudge={nudge} />
@@ -197,7 +197,7 @@ function Save({ d, at, notes, onClose }: { d: D.Design; at: number; notes: D.Not
   }, [all]);
   const files = made.map(m => m.file), can = state === "ready" && !!navigator.canShare?.({ files }), some = notes.filter(q => all || q.page === at);
   const once = (f: () => Promise<void>) => { if (busy.current) return; busy.current = true; void f().finally(() => { busy.current = false; }); };
-  async function share() { try { await navigator.share({ files }); setSay("Handed to your phone's share sheet."); } catch (e) { if ((e as Error).name !== "AbortError") setSay("Sharing didn't work here. Use Download instead."); } }
+  async function share() { try { await navigator.share({ files }); setSay("Handed to your device's share sheet."); } catch (e) { if ((e as Error).name !== "AbortError") setSay("Sharing didn't work here. Use Download instead."); } }
   async function down() { for (const m of made) { const a = document.createElement("a"); a.href = m.url; a.download = m.file.name; document.body.append(a); a.click(); a.remove(); if (made.length > 1) await new Promise(r => setTimeout(r, 350)); } setSay(made.length > 1 ? `${made.length} downloads started. If your browser asks, allow several files.` : "Download started."); }
   const kb = files.reduce((n, f) => n + f.size, 0) / 1024;
   return <Modal title="Save picture" onClose={onClose}>

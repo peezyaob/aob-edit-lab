@@ -309,3 +309,5 @@ Status, limits and test results live in `docs/studio-3/TRACKER.md`; keep it curr
 - Edge functions that use the service role or spend credits must check `is_lab_admin`. A `lab_docs` read that row security leaves empty is not a refusal.
 - In `_shared/brands.ts` a disclaimer or project note goes in whole or not at all.
 - Run `tests/browser/data.mjs` after changing how anything is saved.
+- The computer layout is `app/src/desktop.css` (loaded last; editor rules sit at the end of `editor.css`). `.watch-col` is `display:contents` on phones, so phone rules still see its children as the project page's own. Run `tests/browser/desktop.mjs` after changing the menu, the project page or editor keys.
+- `tests/browser/export.mjs` records in real time. On a cloud machine a few timing checks miss by a small margin, a different few each run, even when it runs alone. Compare with `main` over several runs before blaming a change.

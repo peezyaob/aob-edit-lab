@@ -235,6 +235,9 @@ def plan_cuts(length: float, takes: list[dict], broll: list[dict], bars: list[fl
 # Working copies are near-lossless (owner, 2026-12-21: "keep the original quality"). Only the final
 # render decides the delivered quality, so these steps must not soften the footage first.
 WORK_CRF = "12"
+# At the same CRF, superfast keeps at least the detail of "fast" in about a quarter of the time; the file is
+# larger. On the small cloud machine "fast" took over an hour for four clips, near the two-hour lease (2026-12-23).
+WORK_PRESET = "superfast"
 
 
 def _normalize_picture(path: str, out: str, width: int, height: int, lut: str | None = None) -> None:
@@ -242,7 +245,7 @@ def _normalize_picture(path: str, out: str, width: int, height: int, lut: str | 
     picture = (f"{lut_filter(lut)}scale={width}:{height}:force_original_aspect_ratio=decrease:flags=lanczos,"
                f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1,fps={FPS},format=yuv420p")
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", path, "-map", "0:v:0", "-an", "-vf", picture,
-                    "-c:v", "libx264", "-preset", "fast", "-crf", WORK_CRF, "-g", str(FPS),
+                    "-c:v", "libx264", "-preset", WORK_PRESET, "-crf", WORK_CRF, "-g", str(FPS),
                     "-video_track_timescale", "15360", out],
                    check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=1800)
 
@@ -262,9 +265,17 @@ def _cut(src: str, start: float, frames: int, out: str, loop: bool) -> None:
         cmd += ["-stream_loop", "-1"]
     cmd += ["-ss", f"{max(0.0, start):.3f}", "-i", src, "-vf", "tpad=stop_mode=clone:stop_duration=2",
             "-frames:v", str(frames), "-an",
-            "-c:v", "libx264", "-preset", "fast", "-crf", WORK_CRF, "-r", str(FPS),
+            "-c:v", "libx264", "-preset", WORK_PRESET, "-crf", WORK_CRF, "-r", str(FPS),
             "-video_track_timescale", "15360", out]
     subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=600)
+
+
+def _drop(paths: list[str]) -> None:
+    for path in paths:
+        try:
+            os.remove(path)
+        except OSError:
+            pass
 
 
 def build_music_video(parts: list[str], song_path: str, out: str, workdir: str,
@@ -286,6 +297,7 @@ def build_music_video(parts: list[str], song_path: str, out: str, workdir: str,
         fixed = os.path.join(workdir, f"music-clip-{i + 1:02d}.mp4")
         _normalize_picture(part, fixed, width, height, (luts or [None] * len(parts))[i] if luts else None)
         normalized.append(fixed)
+        print(f"Music video: clip {i + 1} of {len(parts)} prepared.", flush=True)
         dur = min(dur, max(0.0, video_seconds(fixed) - 1.0 / FPS))
         sharp = sharpness(fixed, dur)
         clip = _audio(part)
@@ -309,21 +321,19 @@ def build_music_video(parts: list[str], song_path: str, out: str, workdir: str,
         piece = os.path.join(workdir, f"music-cut-{k:03d}.mp4")
         _cut(normalized[c["clip"]], c["from"], frames, piece, bool(c.get("loop")))
         pieces.append(piece)
+    _drop(normalized)  # these files are large and the cloud machine's disk is small, so each goes once it is used
     with open(listing, "w", encoding="utf-8") as handle:
         for piece in pieces:
             handle.write("file '" + piece.replace("'", "'\\''") + "'\n")
     picture = os.path.join(workdir, "music-picture.mp4")
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", listing, "-c", "copy", picture],
                    check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=900)
+    _drop(pieces)
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", picture, "-i", song_path, "-map", "0:v:0", "-map", "1:a:0",
                     "-c:v", "copy", "-c:a", "aac", "-b:a", "256k", "-ar", "48000", "-ac", "2", "-t", f"{length:.3f}",
                     "-movflags", "+faststart", out],
                    check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=900)
-    for path in pieces + normalized + [picture, listing]:
-        try:
-            os.remove(path)
-        except OSError:
-            pass
+    _drop([picture, listing])
     synced = sum(1 for c in cuts if c["synced"])
     timeline = [{"start": round(c["start"], 2), "end": round(c["end"], 2), "clip": c["clip"] + 1, "synced": c["synced"]} for c in cuts]
     return {"clips": report, "cuts": len(cuts), "syncedCuts": synced, "seconds": round(length, 2), "timeline": timeline}

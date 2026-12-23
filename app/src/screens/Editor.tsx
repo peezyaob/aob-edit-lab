@@ -23,7 +23,7 @@ import { TimelineView, ZOOM, loadPeaks, useFilm } from "./Timeline";
 import { Icon } from "./icons";
 import "./editor.css";
 
-// The editing workspace. Everything here is local to this phone: the draft lives in this browser's
+// The editing workspace. Everything here is local to this device: the draft lives in this browser's
 // storage, added files stay in its file store, and nothing is uploaded, saved to lab_docs, queued,
 // approved or posted. The finished render and the original upload are never changed.
 
@@ -31,7 +31,7 @@ type Props = {
   videoId: string; versionIndex: number; versionName: string; renderId: string; url: string; uploadId?: string;
   edits?: Timed[]; animations?: Timed[]; captions?: { start: number; end: number; text: string }[];
   onBack: () => void;
-  local?: boolean; // a file from this phone, edited without uploading
+  local?: boolean; // a file from this device, edited without uploading
   at?: number; // open at this second of the version, before any edits
   range?: { start: number; end: number }; // mark this stretch, in the same seconds
   original?: string; // a link to the original footage: open on that instead, read `at` and `range` as its seconds, and Back leaves
@@ -99,7 +99,7 @@ function Workspace(p: Space) {
     first.current = null;
     const json = store(KEY(p)); let doc0: EditDoc | null = null;
     // A draft this Studio can't open is copied aside before a new one takes its place.
-    const aside = () => { store(KEY(p) + ".unread", json!); return store(KEY(p) + ".unread") === json ? " A copy of the old one was kept on this phone." : ""; };
+    const aside = () => { store(KEY(p) + ".unread", json!); return store(KEY(p) + ".unread") === json ? " A copy of the old one was kept on this device." : ""; };
     if (json) try {
       const r = parseDoc(JSON.parse(json));
       if (r.doc && (p.local || r.doc.base.url.split("?")[0] === p.url.split("?")[0])) doc0 = { ...r.doc, base: { ...r.doc.base, url: p.url } };
@@ -109,7 +109,7 @@ function Workspace(p: Space) {
     const pl = new Player(canvas.current!, 540); player.current = pl;
     pl.onTick = (t, b) => { boxes.current = b; setHead(t); setBox(b.find(x => x.id === selNow.current) || null); setColorOk(pl.colorOk); };
     pl.onState = setState;
-    const failed = () => { if (player.current === pl) setProblem(navigator.onLine ? "This video's file is missing or can't be played on this phone. Go back and check it." : "You're offline, so the video can't load. Your draft is safe on this phone."); };
+    const failed = () => { if (player.current === pl) setProblem(navigator.onLine ? "This video's file is missing or can't be played on this device. Go back and check it." : "You're offline, so the video can't load. Your draft is safe on this device."); };
     let asked = -Infinity;
     pl.onFail = () => {
       if (pl.playing) pl.pause();
@@ -145,7 +145,7 @@ function Workspace(p: Space) {
   useEffect(() => { if (panel !== "rev" && panel !== "auto") setTrial(null); }, [panel]);
   useEffect(() => { if (!say) return; const t = setTimeout(() => setSay(""), 6000); return () => clearTimeout(t); }, [say]);
 
-  // Keep the draft and the playhead on this phone. While playing, only the draft matters.
+  // Keep the draft and the playhead on this device. While playing, only the draft matters.
   const headKeep = playing ? -1 : head;
   useEffect(() => {
     if (!real) return;
@@ -301,21 +301,63 @@ function Workspace(p: Space) {
   const stretch = real && mark ? stretchIn(real, ...mark) : null, span: [Ticks, Ticks] | null = stretch || (clip && real ? [clipStart(real, clip.id)!, clipStart(real, clip.id)! + clipLen(clip)] : null);
   const nowSrc = at ? srcAt(at.clip, at.offset) : 0;
 
+  // Keyboard, for editing on a computer. Typing, sliders and dialogs keep their own keys.
+  const [keysOpen, setKeysOpen] = useState(false);
+  const splitHere = () => { if (!real) return; apply(layer && !layer.master ? splitLayer(real, layer.id, head) : split(real, head), "Split at the playhead."); };
+  const dropPicked = () => {
+    if (!real || (!clip && !layer)) return; const r = clip ? remove(real, clip.id) : dropLayer(real, layer!.id);
+    apply(r, `${clip ? "Clip" : "Layer"} removed. Undo brings it back.`); if ("doc" in r) { setSel(""); setPanel(""); }
+  };
+  // A drag works from the draft it started on, so no key changes the draft until the mouse or finger lets go.
+  const hand = useRef({ down: false, last: false }); // last: the mouse was used after the Tab key
+  const press = useRef<(e: KeyboardEvent) => void>(() => {});
+  press.current = e => {
+    const on = e.target as HTMLElement, k = e.key.toLowerCase(), mod = e.metaKey || e.ctrlKey;
+    if (e.defaultPrevented || e.altKey || !on.closest || document.querySelector("dialog[open]")) return;
+    if (on.closest("input:not([type=range],[type=checkbox],[type=radio],[type=file]),textarea,select,[contenteditable]")) return;
+    const did = (f: () => void) => { e.preventDefault(); f(); };
+    if (k === "tab") { hand.current.last = false; return; }
+    if (hand.current.down && !mod && k !== "?") { if ([" ", "delete", "backspace"].includes(k)) e.preventDefault(); return; }
+    if (mod) {
+      if (trial || hand.current.down) { if (k === "z" || k === "y") e.preventDefault(); return; }
+      if (k === "z") did(e.shiftKey ? goOn : goBack); else if (k === "y") did(goOn);
+      return;
+    }
+    if (k === "escape") { if (keysOpen) did(() => setKeysOpen(false)); else if (panel) did(() => setPanel("")); else if (full) did(() => setFull(false)); else if (sel) did(() => setSel("")); return; }
+    if (k === "?") { did(() => setKeysOpen(x => !x)); return; }
+    if (on.closest("input,video,audio,[role=slider],[role=application]")) return;
+    // After a click, Space plays; it doesn't press the clicked button again. Reached with Tab, a button keeps its Space.
+    if (k === " ") { const b = on.closest<HTMLElement>("button,a,summary,[role=button]"); if (!b || b.closest(".tl-clip,.tl-item") || hand.current.last) did(() => { if (b && !b.closest(".tl-clip,.tl-item")) b.blur(); if (!e.repeat) toggle(); }); return; }
+    if (k === "arrowleft" || k === "arrowright") { if (!on.closest(".sheet")) did(() => { const way = k === "arrowleft" ? -1 : 1; if (e.shiftKey) scrub(Math.max(0, Math.min(total, (player.current?.t || 0) + way * ticks(1)))); else step(way); }); return; }
+    if (k === "home") did(() => scrub(0)); else if (k === "end") did(() => scrub(total));
+    else if (k === "+" || k === "=") did(() => setScale(s => Math.min(ZOOM[1], s * 1.6))); else if (k === "-") did(() => setScale(s => Math.max(ZOOM[0], s / 1.6)));
+    else if (e.repeat || trial || !real) return;
+    else if (k === "s") did(splitHere); else if (k === "m") did(() => apply(toggleMarker(real, head)));
+    else if ((k === "delete" || k === "backspace") && !on.closest(".sheet")) did(dropPicked);
+  };
+  useEffect(() => { const key = (e: KeyboardEvent) => press.current(e); addEventListener("keydown", key); return () => removeEventListener("keydown", key); }, []);
+  useEffect(() => {
+    const h = hand.current, on = () => { h.down = true; h.last = true; }, off = () => { h.down = false; }, move = (e: PointerEvent) => { if (!e.buttons) h.down = false; };
+    addEventListener("pointerdown", on, true); addEventListener("pointerup", off, true); addEventListener("pointercancel", off, true); addEventListener("blur", off); addEventListener("pointermove", move, true);
+    return () => { removeEventListener("pointerdown", on, true); removeEventListener("pointerup", off, true); removeEventListener("pointercancel", off, true); removeEventListener("blur", off); removeEventListener("pointermove", move, true); };
+  }, []);
+
   const T = ({ icon, label, on, act, off }: { icon: string; label: string; on?: boolean; act: () => void; off?: boolean }) =>
     <button className={"tool" + (on ? " on" : "")} aria-pressed={on} disabled={off} onClick={act}><Icon n={icon} /><span>{label}</span></button>;
 
   return <section className="ws" aria-label="Editing workspace" data-full={full || undefined} data-panel={panel || undefined}>
     <header className="ws-bar">
       <button className="ed-icon" aria-label="Back" onClick={() => leave(p.kind === "source" && p.toRender ? p.toRender : p.onBack)}><Icon n="back" /></button>
-      <div className="ws-title"><strong>{p.versionName}</strong><small>{p.local ? "From this phone" : p.kind === "source" ? "Original footage" : "Finished version"} · {unsaved ? "not saved" : "draft on this phone"}</small></div>
-      <button className="ed-icon" aria-label="Undo" disabled={(!h?.past.length && !open) || !!trial} onClick={goBack}><Icon n="undo" /></button>
-      <button className="ed-icon" aria-label="Redo" disabled={!h?.future.length || open || !!trial} onClick={goOn}><Icon n="redo" /></button>
+      <div className="ws-title"><strong>{p.versionName}</strong><small>{p.local ? "From this device" : p.kind === "source" ? "Original footage" : "Finished version"} · {unsaved ? "not saved" : "draft on this device"}</small></div>
+      <button className="ed-icon" aria-label="Undo" title="Undo (Ctrl or Command + Z)" disabled={(!h?.past.length && !open) || !!trial} onClick={goBack}><Icon n="undo" /></button>
+      <button className="ed-icon" aria-label="Redo" title="Redo (Shift + Ctrl or Command + Z)" disabled={!h?.future.length || open || !!trial} onClick={goOn}><Icon n="redo" /></button>
+      <button className="ed-icon ws-keys" aria-label="Keyboard shortcuts" title="Keyboard shortcuts ( ? )" aria-expanded={keysOpen} onClick={() => setKeysOpen(x => !x)}><b aria-hidden="true">?</b></button>
       <button className="btn ws-export" disabled={!real || !!trial} onClick={() => setPanel(panel === "export" ? "" : "export")}>Export</button>
     </header>
     {problem || unsaved || missing.length ? <div className="ws-alerts">
       {problem ? <p className="warn" role="alert">{problem}</p> : null}
-      {unsaved ? <p className="warn" role="alert">This phone's storage is full, so this draft isn't being saved. Export before you leave.</p> : null}
-      {missing.length ? <><p className="warn" role="alert">Missing from this phone: {missing.map(l => l.name).join(", ")}. Find the file again, or remove it from the edit, before you export.</p>
+      {unsaved ? <p className="warn" role="alert">This device's storage is full, so this draft isn't being saved. Export before you leave.</p> : null}
+      {missing.length ? <><p className="warn" role="alert">Missing from this device: {missing.map(l => l.name).join(", ")}. Find the file again, or remove it from the edit, before you export.</p>
         <div className="mv-row">{missing.map(l => <label key={l.id} className="chip find">{finding === l.id ? "Checking…" : `Find ${l.name}`}<input type="file" disabled={!!finding} accept={l.kind === "lut" ? ".cube" : accepts(l.kind)} onChange={e => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void find(l, f); }} /></label>)}</div></> : null}
     </div> : null}
 
@@ -391,7 +433,7 @@ function Workspace(p: Space) {
           {saved.doc !== real ? <p className="warn" role="status">You've changed the edit since this video was made. Make it again to include the changes.</p> : null}
           <p className="meta">{saved.width} x {saved.height}, {saved.seconds.toFixed(1)} s, {(saved.blob.size / 1e6).toFixed(1)} MB. {saved.doc !== real ? "The file opened, but it's the older edit." : "The file opened and its length matches your edit."}</p>{saved.notes.map(n => <p className="warn" key={n}>{n}</p>)}
           {saved.doc !== real ? <><button className="btn wide" onClick={() => void save()}>Make it again</button><button className="btn ghost wide" onClick={() => void keepSaved()}>Save the older video</button></>
-            : <><button className="btn wide" onClick={() => void keepSaved()}>Save to this phone</button><button className="btn ghost wide" onClick={() => void save()}>Make it again</button></>}
+            : <><button className="btn wide" onClick={() => void keepSaved()}>Save to this device</button><button className="btn ghost wide" onClick={() => void save()}>Make it again</button></>}
         </> : saving ? <><div className="ws-progress" role="progressbar" aria-valuenow={Math.round(saving.p * 100)} aria-valuemin={0} aria-valuemax={100} aria-label="Saving the video"><i style={{ transform: `scaleX(${saving.p})` }} /><b>{Math.round(saving.p * 100)}%</b></div>
           <p className="meta">Keep this screen open. It plays through once, about {Math.ceil(sec(totalLen(real)))} s.</p><button className="btn ghost wide" onClick={() => { saving.stop.stop = true; }}>Stop</button></>
           : <>{canRecord ? <>{gap > ticks(0.05) ? <p className="warn" role="status">The clips stop {sec(gap).toFixed(1)} s before the song does. That part will be black.</p> : null}<button className="btn wide" onClick={() => void save()}>Make the video</button></> : <p className="warn">This browser can’t record video. You can still download the edit list and captions.</p>}
@@ -423,11 +465,15 @@ function Workspace(p: Space) {
         {peaks?.why ? <p className="meta">{peaks.why}</p> : null}
       </Sheet> : null}
     </div> : null}
+    {keysOpen ? <aside className="ws-keylist" aria-label="Keyboard shortcuts"><header><h2>Keyboard shortcuts</h2><button className="ed-icon" aria-label="Close shortcuts" onClick={() => setKeysOpen(false)}><Icon n="close" size={18} /></button></header>
+      <dl>{KEYS.map(([k, what]) => <div key={k}><dt>{k}</dt><dd>{what}</dd></div>)}</dl></aside> : null}
     {clips.input}{clips.busy ? <p className="ws-toast" role="status">{clips.busy}</p> : null}
     {say ? <p className="ws-toast" role="status">{say}</p> : null}
   </section>;
 }
 const EMPTY: never[] = [];
+const KEYS = [["Space", "Play or pause"], ["← →", "One frame back or forward"], ["Shift + ← →", "One second back or forward"], ["Home, End", "Start or end of the edit"], ["S", "Split at the playhead"], ["Delete", "Remove the picked clip or layer"],
+  ["M", "Add or remove a marker"], ["+ −", "Zoom the timeline"], ["Ctrl or ⌘ + Z", "Undo"], ["Shift + Ctrl or ⌘ + Z", "Redo"], ["Esc", "Close a panel, or let go of the clip"], ["?", "Show this list"]];
 
 function srtTime(s: number) {
   const ms = Math.round(s * 1000), h = Math.floor(ms / 3600000), m = Math.floor(ms / 60000) % 60, ss = Math.floor(ms / 1000) % 60;

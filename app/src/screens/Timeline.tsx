@@ -158,7 +158,7 @@ type Drag = { what: "clip-in" | "clip-out" | "layer-in" | "layer-out" | "layer";
 export function Timeline(p: Props) {
   const { doc, scale, setScale, edit } = p, strip = useRef<HTMLDivElement>(null);
   const [wide, setWide] = useState(390), [view, setView] = useState<[number, number]>([0, 900]), [line, setLine] = useState<Ticks | null>(null);
-  const [lift, setLift] = useState<{ id: string; dx: number; to: number } | null>(null);
+  const [held, setLift] = useState<{ id: string; dx: number; to: number } | null>(null), lift = held && doc.clips.some(c => c.id === held.id) ? held : null; // the clip can go away while it is held
   const pad = Math.round(wide / 2), total = totalLen(doc), width = sec(total) * scale, foot = sec(footLen(doc)) * scale, shots = useShots(doc.clips);
   const user = useRef(-Infinity), set = useRef(-1), headNow = useRef(p.head); headNow.current = p.head;
   const lifted = useRef(false), scaleNow = useRef(scale); scaleNow.current = scale;
@@ -290,7 +290,7 @@ export function Timeline(p: Props) {
         {line !== null ? <i className="tl-snap" style={{ left: pad + sec(line) * scale }} /> : null}
       </div>
     </div>
-    <div className="tl-head" aria-hidden="true" />
+    <div className="tl-head" style={{ left: pad }} aria-hidden="true" />
   </div>;
 }
 export const TimelineView = memo(Timeline);

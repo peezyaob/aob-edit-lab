@@ -16,7 +16,7 @@ export const saveBrand = (now: Brand, patch: Patch) => inTurn(async () => put(me
 export const removeBrand = (id: string) => inTurn(async () => { const { list, taken } = withoutBrand(await doc(), id); return { list: await put(list), taken }; });
 export const restoreBrand = (t: Taken) => inTurn(async () => put(withBrandBack(await doc(), t)));
 
-// The brand in use and the logos belong to this phone.
+// The brand in use and the logos belong to this device.
 const ACTIVE = "studio.brand.active", LOGOS = "studio.brand.logos";
 const get = (k: string) => { try { return localStorage.getItem(k); } catch { return null; } };
 export const activeBrand = () => get(ACTIVE) || "aob";

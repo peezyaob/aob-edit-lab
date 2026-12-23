@@ -52,9 +52,9 @@ export async function fileChecks(url: string | null | undefined, dest: Dest, cue
   try {
     await Promise.race([once(v, "loadedmetadata"), new Promise((_, no) => v.addEventListener("error", () => no(new Error("error")), { once: true }))]);
   } catch {
-    return [{ id: "media", label: "Video file", status: "fail", detail: "The file didn't open on this phone: it's missing or uses a format this browser can't play.", fix: "Redo the version, or try on another browser." }];
+    return [{ id: "media", label: "Video file", status: "fail", detail: "The file didn't open on this device: it's missing or uses a format this browser can't play.", fix: "Redo the version, or try on another browser." }];
   }
-  out.push({ id: "media", label: "Video file", status: "pass", detail: "Plays on this phone." });
+  out.push({ id: "media", label: "Video file", status: "pass", detail: "Plays on this device." });
   const w = v.videoWidth, h = v.videoHeight, dur = v.duration;
   const vertical = w > 0 && Math.abs(w / h - 9 / 16) < 0.02;
   out.push(!w ? { id: "size", label: "Size", status: "unchecked", detail: "The size couldn't be read." }
@@ -85,7 +85,7 @@ export async function fileChecks(url: string | null | undefined, dest: Dest, cue
       ? { id: "silence", label: "Silence", status: "warn", detail: `${silentSec.toFixed(1)} s of silence at the ${longestAt < 0.3 ? "start" : "end"}. Likely a fade; check it's on purpose.`, at: longestAt }
       : { id: "silence", label: "Silence", status: "fail", detail: `${silentSec.toFixed(1)} s of silence in the middle.`, at: longestAt, fix: "Use Remove dead space in Edit timeline." });
   } catch {
-    out.push({ id: "sound", label: "Sound", status: "unchecked", detail: "The sound couldn't be read on this phone." });
+    out.push({ id: "sound", label: "Sound", status: "unchecked", detail: "The sound couldn't be read on this device." });
   }
 
   // Picture: look at 8 frames for black or frozen-blank frames.
@@ -109,7 +109,7 @@ export async function fileChecks(url: string | null | undefined, dest: Dest, cue
       : bad.length ? { id: "frames", label: "Picture", status: "warn", detail: `Black at the ${bad[0].t < dur / 2 ? "start" : "end"}. Likely a fade; check it's on purpose.`, at: bad[0].t }
       : { id: "frames", label: "Picture", status: "pass", detail: "No black frames in 8 samples." });
   } catch {
-    out.push({ id: "frames", label: "Picture", status: "unchecked", detail: "Frames couldn't be read on this phone." });
+    out.push({ id: "frames", label: "Picture", status: "unchecked", detail: "Frames couldn't be read on this device." });
   } finally { v.removeAttribute("src"); v.load(); }
 
   const long = cueTexts.filter(t => t.length > 64);

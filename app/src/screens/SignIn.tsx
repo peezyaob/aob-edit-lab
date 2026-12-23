@@ -17,7 +17,7 @@ export function SignIn() {
   async function link() {
     if (!email.trim()) return setSay("Type your email first.");
     const { error } = await sb.auth.signInWithOtp({ email: email.trim(), options: { shouldCreateUser: false, emailRedirectTo: location.href } });
-    setSay(error ? "That did not send: " + error.message : "Check your email and open the link on this phone.");
+    setSay(error ? "That did not send: " + error.message : "Check your email and open the link on this device.");
   }
   return (
     <main className="shell gate">

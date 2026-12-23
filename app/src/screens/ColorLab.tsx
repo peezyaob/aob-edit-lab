@@ -41,7 +41,7 @@ export function ColorLab({ doc, fx, target, none, e, pro, colorOk, eye }: { doc:
     <div className="lab-acts">
       <button className="chip" aria-pressed={held} disabled={!hasColor(fx)} onPointerDown={() => hold(true)} onPointerUp={() => hold(false)} onPointerCancel={() => hold(false)} onPointerLeave={() => hold(false)}
         onKeyDown={ev => { if (!ev.repeat && (ev.key === " " || ev.key === "Enter")) hold(true); }} onKeyUp={() => hold(false)} onBlur={() => hold(false)} onContextMenu={ev => ev.preventDefault()}>Hold to see before</button>
-      {pro ? <><button className="chip" disabled={!hasColor(fx)} onClick={() => setSay(copyColor(fx) ? "Color copied. Pick another clip and paste." : "This phone's storage is full, so the color wasn't copied.")}>Copy color</button>
+      {pro ? <><button className="chip" disabled={!hasColor(fx)} onClick={() => setSay(copyColor(fx) ? "Color copied. Pick another clip and paste." : "This device's storage is full, so the color wasn't copied.")}>Copy color</button>
         <button className="chip" disabled={none || !copied} onClick={() => { const c = copiedColor(); if (c) wear(c, "Color pasted"); }}>Paste color</button></> : null}
     </div>
     {pro && eye ? <Scopes eye={eye} /> : null}
@@ -140,13 +140,13 @@ function Lut({ doc, fx, none, e, set, have }: { doc: EditDoc; fx: ClipFx; none: 
   }
   return <>
     <input ref={pick} type="file" hidden onChange={ev => { const f = ev.target.files?.[0]; ev.target.value = ""; if (f) void add(f); }} />
-    {gone ? <p className="warn" role="alert">{plain(fx.lut!.name)} isn't on this phone, so its color doesn't show and the video can't be saved with it. Import the file again or remove it.</p> : null}
+    {gone ? <p className="warn" role="alert">{plain(fx.lut!.name)} isn't on this device, so its color doesn't show and the video can't be saved with it. Import the file again or remove it.</p> : null}
     <button className="btn ghost" disabled={none || busy} onClick={() => pick.current?.click()}><Icon n="plus" size={18} /> {busy ? "Checking the file…" : "Import a .cube file"}</button>
     {err ? <p className="warn" role="alert">{err}</p> : null}
-    {list.length ? <div className="chips" role="group" aria-label="LUTs on this phone">{list.map(a => <button key={a.id} className={fx.lut?.id === a.id ? "chip on" : "chip"} aria-pressed={fx.lut?.id === a.id} disabled={none} onClick={() => e.apply(set({ lut: { id: a.id, name: a.name }, lutAmount: fx.lutAmount ?? 1 }))}>{plain(a.name).slice(0, 28)}</button>)}</div> : null}
+    {list.length ? <div className="chips" role="group" aria-label="LUTs on this device">{list.map(a => <button key={a.id} className={fx.lut?.id === a.id ? "chip on" : "chip"} aria-pressed={fx.lut?.id === a.id} disabled={none} onClick={() => e.apply(set({ lut: { id: a.id, name: a.name }, lutAmount: fx.lutAmount ?? 1 }))}>{plain(a.name).slice(0, 28)}</button>)}</div> : null}
     {fx.lut ? <><Slider label="LUT strength" min={0} max={1} step={0.02} value={fx.lutAmount ?? 1} fmt={pct} e={e} disabled={none} onLive={v => e.live(set({ lutAmount: v }))} />
       <button className="chip" onClick={() => e.apply(set({ lut: undefined, lutAmount: undefined }), "LUT removed from this color.")}>Remove the LUT</button></> : null}
-    <p className="meta">A .cube file is a color recipe from another editor. It goes on after the sliders, curve and balance, and stays on this phone.</p>
+    <p className="meta">A .cube file is a color recipe from another editor. It goes on after the sliders, curve and balance, and stays on this device.</p>
   </>;
 }
 
@@ -154,7 +154,7 @@ function Lut({ doc, fx, none, e, set, have }: { doc: EditDoc; fx: ClipFx; none: 
 function Mine({ fx, none, wear }: { fx: ClipFx; none: boolean; wear: (c: ColorFx, name: string) => void }) {
   const [list, setList] = useState<Look[]>(savedLooks), [name, setName] = useState(""), [arm, setArm] = useState(""), [edit, setEdit] = useState<{ id: string; name: string } | null>(null), [err, setErr] = useState("");
   const after = (why: string) => { setErr(why); setList(savedLooks()); return !why; };
-  const keep = (l: Look[]) => { if (keepLooks(l)) { setList(savedLooks()); setErr(""); return true; } setErr("This phone's storage is full, so the look wasn't saved."); return false; };
+  const keep = (l: Look[]) => { if (keepLooks(l)) { setList(savedLooks()); setErr(""); return true; } setErr("This device's storage is full, so the look wasn't saved."); return false; };
   return <>
     <h4>Your looks</h4>
     {list.length ? <ul className="looks">{list.map(l => <li key={l.id}>{edit?.id === l.id ? <input autoFocus aria-label={`New name for ${l.name}`} maxLength={40} value={edit.name} onChange={ev => setEdit({ id: l.id, name: ev.target.value })} onKeyDown={ev => { if (ev.key === "Enter" && after(renameLook(l.id, edit.name))) setEdit(null); if (ev.key === "Escape") setEdit(null); }} /> : <button className="chip" disabled={none} onClick={() => wear(l.fx, l.name)}>{l.name}</button>}

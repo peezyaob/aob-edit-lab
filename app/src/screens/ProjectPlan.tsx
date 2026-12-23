@@ -79,7 +79,7 @@ function Scenes({ s, video, onSaved }: { s: Script; video: Planned; onSaved: (v:
   const [taps, setTaps] = useState(() => held(video.id)), [state, setState] = useState<"" | "saving" | "kept" | "lost">("");
   const live = useRef(taps), running = useRef(false), saved = useRef(onSaved); saved.current = onSaved;
   const keep = (l: Toggle[]) => { live.current = l; setTaps(l); return hold(video.id, l); };
-  // One save at a time, each on a fresh copy of the card. A shoot can have no signal, so ticks wait on this phone until they are saved.
+  // One save at a time, each on a fresh copy of the card. A shoot can have no signal, so ticks wait on this device until they are saved.
   async function flush() {
     if (running.current || !live.current.length) return; running.current = true; setState("saving");
     try {
@@ -97,7 +97,7 @@ function Scenes({ s, video, onSaved }: { s: Script; video: Planned; onSaved: (v:
   return <section aria-labelledby="pp-scenes">
     <div className="pp-count"><h4 id="pp-scenes">Scenes</h4><b role="status">{done} of {scenes.length} filmed</b></div>
     <p className="meta">Your own checklist. It doesn't check the footage.{secs ? ` About ${secs} s out loud, estimated from the word count.` : ""}</p>
-    {state === "kept" ? <p className="warn" role="alert">Your last ticks are kept on this phone, not in the Lab yet. <button className="link" onClick={() => void flush()}>Save them now</button></p>
+    {state === "kept" ? <p className="warn" role="alert">Your last ticks are kept on this device, not in the Lab yet. <button className="link" onClick={() => void flush()}>Save them now</button></p>
       : state === "lost" ? <p className="warn" role="alert">Your last ticks did not save. Keep this page open. <button className="link" onClick={() => void flush()}>Try again</button></p> : null}
     <ol className="pp-scenes">{scenes.map((x, i) => { const m = marks.get(x.li)?.state, n = by.get(x.li), plan = [n?.place && "Place: " + n.place, n?.angle && "Angle: " + n.angle, n?.graphic && "On screen: " + n.graphic, n?.interrupt && "Change: " + n.interrupt].filter(Boolean) as string[];
       return <li key={x.li} className={m === "filmed" ? "on" : ""}>

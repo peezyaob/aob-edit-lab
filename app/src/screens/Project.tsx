@@ -123,7 +123,7 @@ function ProjectDetail({ video: initial, onBack, onScript, onUpload, onHealth, o
     loadSavedPlan(uploadId).then(x => { if (!live || pickedHere.current || x?.pick === undefined || !versions[x.pick]) return; setChosen(x.pick); setPicked(true); if (open.current === first) selectTab(x.pick); }, () => {});
     return () => { live = false; };
   }, [uploadId, !!plan]); // eslint-disable-line react-hooks/exhaustive-deps
-  // A change being written stays on this phone, for each version, until it is sent.
+  // A change being written stays on this device, for each version, until it is sent.
   useEffect(() => { if (uploadId) keepAsk(uploadId, tab, asks, note); }, [uploadId, tab, asks, note]);
 
   const now = picked && plan && !plan.chosenAt ? { ...video, directorPlan: { ...plan, chosenAt: "picked" } } : video, s = statusOf(now);
@@ -309,6 +309,7 @@ function ProjectDetail({ video: initial, onBack, onScript, onUpload, onHealth, o
       </div>}
 
       {!versions.length ? <p className="meta">{video.upload?.done ? "The AI Director hasn't planned this video yet." : "Upload the footage and the AI Director edits it for you."}</p> : <>
+        <div className="watch-col">
         <div id="watch" className={expanded ? "screening expanded" : "screening"}>
         <div className="stage-player" aria-live="polite"
           onTouchStart={e => {
@@ -326,7 +327,7 @@ function ProjectDetail({ video: initial, onBack, onScript, onUpload, onHealth, o
           {ready && playErr ? <div className="meta play-err"><p>{playErr}</p>
             <button className="btn ghost" onClick={() => { setPlayErr(""); setRefresh(n => n + 1); }}>Reload video</button></div> :
           ready && theater !== null ? <p className="meta">Open in the review.</p> : ready ? <video key={r!.output_url!} ref={player} src={r!.output_url!} controls playsInline preload="metadata"
-            onLoadedMetadata={e => { const v = e.currentTarget; setDuration(Number.isFinite(v.duration) ? v.duration : 0); if (back.current) { v.currentTime = Math.min(back.current, v.duration || 0); back.current = 0; } }} onError={() => setPlayErr("This version didn't load on this phone. Reload to get a fresh link.")} /> :
+            onLoadedMetadata={e => { const v = e.currentTarget; setDuration(Number.isFinite(v.duration) ? v.duration : 0); if (back.current) { v.currentTime = Math.min(back.current, v.duration || 0); back.current = 0; } }} onError={() => setPlayErr("This version didn't load on this device. Reload to get a fresh link.")} /> :
             <p className="meta">{rErr ? "Can't reach the renders right now." : renders === null ? "Checking the renders…" :
               r?.status === "failed" ? "This version didn't render: " + (r.error || "unknown error") :
               busy(r) ? renderLine(r) + "…" : "Not rendered yet."}</p>}
@@ -366,6 +367,7 @@ function ProjectDetail({ video: initial, onBack, onScript, onUpload, onHealth, o
           canUse ? <button className="btn primary wide" disabled={!!working} onClick={useThisCut}>{working === "choose" ? "Saving…" : "Use this cut"}</button> : null}
 
         {say ? say === good ? <Done key={say}>{say}</Done> : <p className="say" role="status">{say}</p> : null}
+        </div>
 
         {t && uploadId ? <DirectorDecisions uploadId={uploadId} index={tab} t={t} live={live} working={working} setWorking={setWorking} duration={duration} cues={transcript?.cues}
           said={[transcript?.text, ...(transcript?.cues || []).map(c => c.text), plan?.audio?.transcript].filter(Boolean).join(" ")}
@@ -418,7 +420,7 @@ function ProjectDetail({ video: initial, onBack, onScript, onUpload, onHealth, o
   );
 }
 
-/** A change request not sent yet, kept on this phone like the Decisions list keeps its own. */
+/** A change request not sent yet, kept on this device like the Decisions list keeps its own. */
 const askKey = (id: string, i: number) => `ask.${id}.${i}`;
 function savedAsk(id: string | undefined, i: number): { asks: string[]; note: string } {
   try { const x = JSON.parse(id ? keptWords(askKey(id, i)) : ""); return { asks: (Array.isArray(x.asks) ? x.asks : []).filter((a: unknown) => CHANGE_TAPS.some(t => t.id === a)), note: String(x.note || "").slice(0, 600) }; } catch { return { asks: [], note: "" }; }

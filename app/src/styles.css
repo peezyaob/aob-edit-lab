@@ -519,7 +519,7 @@ body{background:radial-gradient(ellipse 95vw 440px at 80% 0,#320f1f,transparent)
 .review:has(.screening video) :is(button,input,textarea,summary){scroll-margin-top:calc(46dvh + 116px)}
 }
 body:has(.screening.expanded){overflow:hidden}
-.shell:has(.expanded.screening)>:not(.review),.review:has(.expanded.screening)>:not(.screening){display:none}
+.shell:has(.expanded.screening)>:not(.screen),.review:has(.expanded.screening)>:not(.watch-col),.watch-col:has(>.expanded)>:not(.screening){display:none}
 .screening.expanded{position:fixed;inset:0;height:100dvh;z-index:100;background:#070607;display:grid;grid-template-rows:minmax(0,1fr) auto auto;border-radius:0;padding:max(4px,env(safe-area-inset-top)) max(8px,env(safe-area-inset-right)) max(8px,env(safe-area-inset-bottom)) max(8px,env(safe-area-inset-left))}
 .review .screening.expanded .stage-player{min-height:0;grid-template-rows:minmax(0,1fr)}
 .review .screening.expanded video{height:100%;max-height:none;min-height:0;object-fit:contain}
