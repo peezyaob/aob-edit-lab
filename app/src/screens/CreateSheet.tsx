@@ -4,8 +4,8 @@ import { Icon } from "./icons";
 import { usePickClip, type PhoneClip } from "./PhoneEdits";
 
 // The Create button. Only things that really work are here; what's still missing is listed in docs/studio-3/TRACKER.md.
-export function CreateSheet({ onClose, onUpload, onPhone, onScript, onRead, onClip, onDesign }: {
-  onClose: () => void; onUpload: (k: "clip" | "music") => void; onPhone: (c: PhoneClip) => void; onScript: () => void; onRead: () => void; onClip: () => void; onDesign: () => void;
+export function CreateSheet({ onClose, onUpload, onPhone, onScript, onRead, onClip, onDesign, onStart }: {
+  onClose: () => void; onUpload: (k: "clip" | "music") => void; onPhone: (c: PhoneClip) => void; onScript: () => void; onRead: () => void; onClip: () => void; onDesign: () => void; onStart: () => void;
 }) {
   const box = useRef<HTMLDialogElement>(null), [idea, setIdea] = useState(""), [say, setSay] = useState(""), [busy, setBusy] = useState(false);
   const clip = usePickClip(c => { onClose(); onPhone(c); });
@@ -23,6 +23,7 @@ export function CreateSheet({ onClose, onUpload, onPhone, onScript, onRead, onCl
     <div className="make-in">
       <header><h2 id="make-h">Create</h2><button className="icon-btn" aria-label="Close" onClick={() => box.current?.close()}><Icon n="close" /></button></header>
       <button className="make-main" onClick={pick(() => onUpload("clip"))}><Icon n="effects" size={30} /><span><b>Upload and auto edit</b><small>The AI Director cuts three versions</small></span></button>
+      <button className="make-main quiet" onClick={pick(onStart)}><Icon n="plus" size={26} /><span><b>Start a project</b><small>From an idea, script, footage, song or reference</small></span></button>
       <div className="make-grid">
         <button disabled={clip.busy} onClick={clip.pick}><Icon n="edit" /><b>{clip.busy ? "Opening…" : "Edit it myself"}</b><small>From this phone, no upload</small></button>
         <button onClick={pick(() => onUpload("music"))}><Icon n="music" /><b>Music video</b><small>Clips matched to the song</small></button>

@@ -22,6 +22,7 @@ import { ProjectDebrief } from "./ProjectDebrief";
 import { TranscriptReview } from "./TranscriptReview";
 import { CinematicEffects, OpenInResolve } from "./Extras";
 import { Editor } from "./Editor";
+import { Campaign, type DesignAsk } from "./Campaign";
 import { PhaseTrack } from "./PhaseTrack";
 import { ProjectPlan, type Planned } from "./ProjectPlan";
 import { ReviewTheater } from "./ReviewTheater";
@@ -45,11 +46,11 @@ const SHORT: Record<string, string> = { "Signature Cut": "Signature", "Alternati
 const busy = (r?: RenderRow) => !!r && (r.status === "queued" || r.status === "rendering");
 
 type OnScript = (id: string, filmed: boolean) => void;
-export function Project({ video, onBack, onScript, onUpload }: { video: Video; onBack: () => void; onScript?: OnScript; onUpload?: () => void }) {
-  return <ProjectDetail key={video.id + "/" + (video.upload?.id || "")} video={video} onBack={onBack} onScript={onScript} onUpload={onUpload} />;
+export function Project({ video, onBack, onScript, onUpload, onDesign, onCarousel }: { video: Video; onBack: () => void; onScript?: OnScript; onUpload?: () => void; onDesign?: (ask: DesignAsk) => void; onCarousel?: (id: string) => void }) {
+  return <ProjectDetail key={video.id + "/" + (video.upload?.id || "")} video={video} onBack={onBack} onScript={onScript} onUpload={onUpload} onDesign={onDesign} onCarousel={onCarousel} />;
 }
 
-function ProjectDetail({ video: initial, onBack, onScript, onUpload }: { video: Video; onBack: () => void; onScript?: OnScript; onUpload?: () => void }) {
+function ProjectDetail({ video: initial, onBack, onScript, onUpload, onDesign, onCarousel }: { video: Video; onBack: () => void; onScript?: OnScript; onUpload?: () => void; onDesign?: (ask: DesignAsk) => void; onCarousel?: (id: string) => void }) {
   const [video, setVideo] = useState(initial);
   const plan = video.directorPlan;
   // The card keeps the first plan; the server's copy has the second look and every change since. Show that one when it's here.
@@ -73,7 +74,7 @@ function ProjectDetail({ video: initial, onBack, onScript, onUpload }: { video: 
   const [say, setSay] = useState("");
   const [liked, setLiked] = useState<Record<string, boolean>>({});
   const player = useRef<HTMLVideoElement>(null);
-  const [editing, setEditing] = useState<"" | "timeline" | "post">("");
+  const [editing, setEditing] = useState<"" | "timeline" | "post" | "campaign">("");
   const [gone, setGone] = useState("");
 
   // The AI Director may have finished after the phone lost the answer: pick that plan up first.
@@ -231,6 +232,8 @@ function ProjectDetail({ video: initial, onBack, onScript, onUpload }: { video: 
 
   if (gone) return <section className="review"><button className="link back" onClick={onBack}><Icon n="left" size={20} />All videos</button><p className="say" role="status">{gone}</p></section>;
   const vName = t ? SHORT[t.name || ""] || t.name || `Version ${tab + 1}` : "";
+  const campaign = video.source === "personal" ? [] : [{ label: "Make a campaign", go: () => { player.current?.pause(); window.scrollTo(0, 0); setEditing("campaign"); } }];
+  if (editing === "campaign") return <Campaign video={video} onBack={() => setEditing("")} onDesign={onDesign} onCarousel={onCarousel} onScript={onScript ? id => onScript(id, video.stage === "posted" || !!video.upload?.done) : undefined} />;
   if (editing === "timeline" && ready && t && r) return <Editor videoId={video.id} versionIndex={tab} versionName={vName}
     renderId={r.id} url={r.output_url!} uploadId={uploadId || undefined} captions={t.captionCues} edits={t.edits} animations={t.animations} onBack={() => setEditing("")} />;
   if (editing === "post" && ready && t && r) return <Publish videoId={video.id} title={video.title || "Untitled video"} versionName={vName}
@@ -264,8 +267,9 @@ function ProjectDetail({ video: initial, onBack, onScript, onUpload }: { video: 
           ...(versions.length ? [{ label: "Watch", go: () => jumpTo("watch") }] : []), { label: "Compare and notes", go: () => jumpTo("more") }] },
         publish: { note: video.stage === "posted" ? "Posted." : video.pickedVariant ? `Picked: ${video.pickedVariant}. It posts at the next slot.` : canPost ? "The finished versions are ready to post." : video.source === "personal" ? "Personal videos aren't posted from here." : "Not ready to post yet.", acts: [
           ...(canPost ? [{ label: "Pick one to post", go: () => jumpTo("post") }] : []),
-          ...(ready && video.source !== "personal" ? [{ label: "Prepare to post", go: () => { player.current?.pause(); setEditing("post"); } }] : [])] },
-        grow: { note: video.debrief ? "Results are recorded." : video.stage === "posted" ? "No results recorded yet. They're read about 48 hours after posting." : "Results show here after it's posted.", acts: video.debrief ? [{ label: "See results", go: () => { jumpTo("more"); setTimeout(() => jumpTo("results"), 60); } }] : [] },
+          ...(ready && video.source !== "personal" ? [{ label: "Prepare to post", go: () => { player.current?.pause(); setEditing("post"); } }] : []),
+          ...campaign] },
+        grow: { note: video.debrief ? "Results are recorded." : video.stage === "posted" ? "No results recorded yet. They're read about 48 hours after posting." : "Results show here after it's posted.", acts: [...(video.debrief ? [{ label: "See results", go: () => { jumpTo("more"); setTimeout(() => jumpTo("results"), 60); } }] : []), ...campaign] },
       }} />
       <ProjectPlan video={video as Planned} onScript={onScript} onSaved={next => saved(next, ["scriptId", "filmedScenes", "references"])} />
       {video.directorError ? <p className="warn">{video.directorError}</p> : null}

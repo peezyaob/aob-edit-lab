@@ -64,3 +64,10 @@ test("a handle hidden for a brand without one comes back with the next brand; on
   const none = D.lookOf(SEEDS[1]), d = page1(free(), [txt({ text: look.handle }), { ...txt({ text: look.handle }), id: "h", hidden: true }]), back = D.rebrand(D.rebrand(d, none), look).pages[0].items; assert.equal(back[0].hidden, false); assert.equal(back[0].text, look.handle); assert.equal(back[1].hidden, true);
 });
 test("a damaged draft can't take the list down with it", () => { const d = page1(free(), [txt({})]), go = (x: object) => D.open(JSON.stringify({ ...d, ...x })); assert.equal(go({ pages: [{ ...d.pages[0], items: [{ ...txt({}), text: 5 }] }] }), null); const o = go({ name: undefined, at: "x" })!; assert.equal(o.name, "Design"); assert.equal(o.at, 0); assert.ok(D.fileName(o, 0)); });
+
+test("a line brought from a campaign replaces the starter words and never covers the handle", () => {
+  for (const kind of ["cover", "quote", "story"] as const) for (const text of ["Short", "Your credit is your street rep and the bank reads it every single month before you do ".repeat(3)]) {
+    const d = D.makeWith(kind, text, look, 1, m, SEEDS[0]), items = d.pages[0].items, main = items.find(i => i.text === text.trim().slice(0, 400))!; assert.ok(main && !main.starter, kind);
+    const l = D.layText(m, main, look, d.w, d.h); if (kind === "cover") assert.ok(l.y - l.h / 2 >= D.gridCrop(d.w, d.h).y, "outside the profile grid"); for (const i of items) { if (i === main) continue; const o = i.kind === "text" ? D.layText(m, i, look, d.w, d.h) : i; assert.ok(l.y + l.h / 2 <= o.y - o.h / 2 || l.y - l.h / 2 >= o.y + o.h / 2, `${kind} covers ${i.text || i.shape}`); }
+  }
+});

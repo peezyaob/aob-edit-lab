@@ -35,6 +35,7 @@ const Results = lazy(() => import("./screens/Results").then(m => ({ default: m.R
 const Inbox = lazy(() => import("./screens/Inbox").then(m => ({ default: m.Inbox })).catch(() => ({ default: ScreenUnavailable })));
 const Design = lazy(() => import("./screens/Design").then(m => ({ default: m.Design })).catch(() => ({ default: ScreenUnavailable })));
 const Brands = lazy(() => import("./screens/Brands").then(m => ({ default: m.Brands })).catch(() => ({ default: ScreenUnavailable })));
+const StartProject = lazy(() => import("./screens/StartProject").then(m => ({ default: m.StartProject })).catch(() => ({ default: ScreenUnavailable })));
 const Health = lazy(() => import("./screens/Health").then(m => ({ default: m.Health })).catch(() => ({ default: ScreenUnavailable })));
 const TellTeam = lazy(() => import("./screens/TellTeam").then(m => ({ default: m.TellTeam })).catch(() => ({ default: ScreenUnavailable })));
 
@@ -95,7 +96,7 @@ function AccountWorkspace() {
   const [uploading, setUploading] = useState<"" | "clip" | "music">(() => location.hash === "#upload" ? "clip" : "");
   const [designing, setDesigning] = useState<{ ask?: DesignAsk } | null>(null);
   const [phone, setPhone] = useState<PhoneClip | null>(null);
-  const [creating, setCreating] = useState(false), [finding, setFinding] = useState(false);
+  const [creating, setCreating] = useState(false), [starting, setStarting] = useState(false), [finding, setFinding] = useState(false);
   const scroll = useRef(0);
   // Remember the list position and the last project, and come back to the same place.
   const setOpen = (v: Video | null) => {
@@ -155,7 +156,7 @@ function AccountWorkspace() {
         <div className="screen" key={uploading || (designing ? "design" : open ? "open" + open.id : place + part)}>
         {uploading ? <Upload music={uploading === "music"} onBack={() => setUploading("")} onDone={openById} />
           : designing ? <Design ask={designing.ask} onBack={() => setDesigning(null)} />
-          : open ? <Project video={open} onBack={() => setOpen(null)} onScript={(id, filmed) => { setOpenRaw(null); toScript(id, filmed); }} />
+          : open ? <Project video={open} onBack={() => setOpen(null)} onUpload={() => upload("clip")} onDesign={design} onCarousel={id => { setOpenRaw(null); toCarousel(id); }} onScript={(id, filmed) => { setOpenRaw(null); toScript(id, filmed); }} />
           : place === "home" ? <Today waiting={unread} onUpload={() => upload("clip")} onFlag={id => toScript(id)} go={go} />
           : place === "projects" ? projects === "videos" ? <Projects onScript={id => id ? toScript(id) : toProjects("scripts")} onOpen={setOpen} onUpload={() => upload("clip")} filter={filter} onFilter={setFilter} onResults={() => { setPlace("mind"); setMind("results"); }} />
             : projects === "scripts" ? <><Scripts focus={focus} write={write} onWritten={() => setWrite(0)} /><Ideas /></>
@@ -175,7 +176,8 @@ function AccountWorkspace() {
         {DOCK.slice(2).map(d => <DockTab key={d[0]} d={d} on={place === d[0]} go={setPlace} badge={d[0] === "mind" ? unread : 0} />)}
       </nav> : null}
       {creating ? <CreateSheet onClose={() => setCreating(false)} onUpload={upload} onPhone={setPhone}
-        onScript={() => { toProjects("scripts"); setWrite(n => n + 1); }} onRead={() => { setWrite(0); toProjects("scripts"); }} onClip={() => { setPlace("mind"); setMind("spend"); }} onDesign={() => { setOpenRaw(null); design(); }} /> : null}
+        onScript={() => { toProjects("scripts"); setWrite(n => n + 1); }} onRead={() => { setWrite(0); toProjects("scripts"); }} onClip={() => { setPlace("mind"); setMind("spend"); }} onDesign={() => { setOpenRaw(null); design(); }} onStart={() => setStarting(true)} /> : null}
+      {starting ? <Suspense fallback={null}><StartProject onClose={() => setStarting(false)} onOpen={openById} onUpload={upload} onScript={() => { setOpenRaw(null); toProjects("scripts"); setWrite(n => n + 1); }} /></Suspense> : null}
     </main>
   );
 }

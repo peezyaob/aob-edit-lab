@@ -148,10 +148,16 @@ export function make(kind: Kind, look: Look, now: number, o: { template?: string
   return w === k.w && h === k.h ? d : resize(d, w, h);
 }
 /** A design that starts with a line brought from somewhere else (a campaign): it takes the place of the main starter words. */
-export function makeWith(kind: "cover" | "quote" | "story", text: string, look: Look, now: number, brand?: Brand): Design {
+export function makeWith(kind: "cover" | "quote" | "story", text: string, look: Look, now: number, m: Measure, brand?: Brand): Design {
   const d = make(kind === "quote" ? "quote" : "cover", look, now, { template: kind === "quote" ? "quote-plain" : "cover-words", brand }), t = text.trim();
   const main = d.pages[0].items.filter(i => i.starter).sort((a, b) => (b.size || 0) - (a.size || 0))[0];
-  if (t && main) d.pages[0].items = d.pages[0].items.map(i => i === main ? { ...i, text: t.slice(0, 400), starter: undefined } : i);
+  if (t && main) {
+    // Long lines shrink until they clear whatever sits above and below them.
+    const it: Item = { ...main, text: t.slice(0, 400), starter: undefined }, gap = d.h * 0.02, ends = d.pages[0].items.filter(i => i !== main).map(i => { const l = i.kind === "text" ? layText(m, i, d.look, d.w, d.h) : i; return [l.y - l.h / 2, l.y + l.h / 2]; });
+    const edge = kind === "cover" ? gridCrop(d.w, d.h).y + gap : marginOf(d.w, d.h), top = Math.max(edge, ...ends.filter(e => e[1] <= main.y).map(e => e[1] + gap)), low = Math.min(d.h, ...ends.filter(e => e[0] >= main.y).map(e => e[0] - gap));
+    for (let n = 0; n < 60; n++) { const l = layText(m, it, d.look, d.w, d.h); if (l.h <= low - top) { it.y = Math.min(low - l.h / 2, Math.max(top + l.h / 2, main.y)); break; } it.size = l.size * 0.95; }
+    d.pages[0].items = d.pages[0].items.map(i => i === main ? it : i);
+  }
   return kind === "story" ? { ...d, name: "Story" } : d;
 }
 export const newText = (d: Design, big: boolean): Item => words(d.w, d.h, big ? "Your headline" : "Your words", 0.5, 0.5, 0.8, Math.min(big ? 0.13 : 0.055, ((d.h / d.w) * (big ? 0.2 : 0.09))), { ...(big ? {} : BODY), ...S });

@@ -11,7 +11,7 @@ Last updated 2026-12-23. Nothing here is merged, published or deployed. Work is 
 | 1 Audit | Done (below) |
 | 2 Editor | Verified in desktop Chromium; needs a real iPhone |
 | 3 Interface | Built and checked in desktop Chromium against pretend data; needs a real iPhone |
-| 4 Production workflow | Partial: six phases on every video, one pipeline of ideas, scripts and videos, and a scene storyboard and shoot plan on every script. Starting a project from music or a reference is not started |
+| 4 Production workflow | Built and checked in desktop Chromium against pretend data: start from an idea, script, footage, song or reference; shoot plan and filmed checklist; full-screen review; campaign from one video |
 | 5 AI Director | Built and checked in desktop Chromium against pretend data: every decision can be changed on its own. Exact changes need a server deploy; until then they go to the Director as a note |
 | 6 Higgsfield | Blocked: the edit endpoint is not verified (see Blockers) |
 | 7 Advanced tools | Partial: color sliders, effects, beat marks |
@@ -27,32 +27,32 @@ Last updated 2026-12-23. Nothing here is merged, published or deployed. Work is 
 | Professional Editing Workspace | Verified in Chromium |
 | Motion & Microinteractions | Partial: opening sequence, screen changes, sheets, loading states, button feedback. No drag gestures outside the editor |
 | Redesigned Script Studio | Built: Words, Scenes, Shoot, Post, favorites, duplicate, safe saves, teleprompter from any scene. No AI rewriting: asking Don sends a note |
-| Visual Production Pipeline | Built: Plan, Capture, Create, Review, Publish, Grow, worked out from existing fields |
+| Visual Production Pipeline | Built: six phases worked out from existing fields, five ways to start, a filming plan with a checklist on every project |
 | Intelligent Decision Center | Existing decisions, now under Intelligence with a count on the dock |
 | Signature AOB Branding | Built: mark, opening sequence, palette and type everywhere |
 | Adaptive Creative Workspaces | Partial: Simple and Professional editor modes |
-| Infinity Creative Canvas | Not started |
+| Infinity Creative Canvas | Built: Design Studio with covers, thumbnails, carousels up to 20 pages, quotes, ads and a free canvas; saves real PNGs. Fixed page sizes, not an endless board. Designs stay in one browser |
 | AI Creative Copilot | Existing "tell the team"; no live copilot |
 | Live Effects & Animation Library | Partial: 9 effects and layer animations in the editor |
 | Professional Color Laboratory | Partial: 7 sliders per clip; no scopes, curves or LUTs |
 | Smart Multilayer Timeline | Verified in Chromium |
-| AOB Brand DNA Engine | Existing profile lists; profiles not started |
-| One Video to Complete Campaign | Not started |
-| Immersive Review Theater | Existing Results screen; redesign not started |
-| Creative Intelligence & Growth Center | Existing analytics; no new center |
+| AOB Brand DNA Engine | Partial: brand profiles for AOB, Born Peezy and custom clients drive colors, fonts, handle, logo and checks in designs. The AI team does not read them yet |
+| One Video to Complete Campaign | Partial: eight pieces per video with what exists, lines and time ranges picked by plain rules (not AI), and requests to the team. Nothing is made automatically |
+| Immersive Review Theater | Built: full-screen review, versions at the same second, side by side on wide screens, notes on the scrubber |
+| Creative Intelligence & Growth Center | Built: follower progress, saves, shares and follows per video, and patterns only when there are enough videos. No projections. Not checked against real records |
 
 ## Interface: where everything went
 | Section | Holds |
 |---|---|
 | Home | Greeting, review card, quick actions, in production, recent, next steps, to-dos, idea box, goal |
-| Projects | Videos (gallery, list, board), Scripts and Ideas, Carousels, Calendar (content, posting, mix) |
-| Create | Upload and auto edit, edit a phone video with no upload, music video, script, teleprompter, AI clip, idea |
-| Assets | Brand (house style, rotation, guides, profile), Library (B-roll, keywords, vault), Effects, This phone |
+| Projects | Videos (gallery, list, board), Scripts and Ideas, Carousels, Calendar (content, posting, mix). A video holds its plan, review and campaign |
+| Create | Start a project, upload and auto edit, edit a phone video with no upload, music video, script, teleprompter, design, AI clip, idea |
+| Assets | Brand (house style, rotation, guides, brand profiles, creator profile), Library (B-roll, keywords, vault), Effects, This phone |
 | Intelligence | Decisions and tell the team, Results, Team (check-ins, weekly report, learn, learned), AI clips, Health |
 
 Old links (`#upload #videos #scripts #plan #inbox #studio`) still open the right place. `tests/browser/shell.mjs` checks that every old screen is still reachable, that browsing writes nothing, and that 16 screens fit at 7 widths.
 
-Not in the Create menu because nothing real is behind them yet: podcast, commercial, design canvas, storyboard, thumbnail maker. Also not built: fonts, transitions, LUTs and favorites in Assets; commercials, designs and archived in Projects.
+Not in the Create menu because nothing real is behind them yet: podcast, commercial. Not built: fonts, transitions, LUTs and favorites in Assets; commercials, designs and archived in Projects.
 
 ## Editor: what works
 | Feature | Status | How it was checked |
@@ -68,8 +68,8 @@ Not in the Create menu because nothing real is behind them yet: podcast, commerc
 | Fits 320, 375, 390, 430, 768, 1024 and 1440 wide, 44px controls | Verified at simulated sizes | touch test |
 
 ## Test results (2026-12-23)
-- `npm test`: 153 pass, 0 fail. `npm run build`: pass.
-- `scripts.mjs`, `director.mjs`, `health.mjs` in `tests/browser`: all pass, desktop Chromium with pretend data.
+- `npm test`: 215 pass, 0 fail. `npm run build`: pass.
+- `scripts.mjs`, `director.mjs`, `health.mjs`, `design.mjs`, `growth.mjs`, `production.mjs` in `tests/browser`: all pass, desktop Chromium with pretend data.
 - `node tests/browser/export.mjs`: all pass. Files were saved by Chromium as WebM and measured with ffmpeg.
 - `node tests/browser/shell.mjs`: all pass. The real app with every Lab call answered by the test, so no live data was read or changed.
 - `node tests/browser/touch.mjs`: all pass, simulated phone sizes in Chromium.
@@ -79,12 +79,17 @@ Not in the Create menu because nothing real is behind them yet: podcast, commerc
 - **Not done: any test on a real iPhone or in Safari.** iPhone saves MP4 through a different recorder.
 
 ## Bugs fixed on the way
+- Home was 343 px wide on a 320 px phone. The width checks missed it because they compared against the browser's own widened page; they now use the real screen width.
 - Captions already in the picture were drawn a second time on export.
 - The saved file started about 90 ms late, which clipped the first word.
 - A save could hang forever; it now stops with a message after 20 seconds without progress.
 - PR #91 broke the AI clip idea test. The test now matches the stricter prompt rule and checks that other prompts are refused.
 
 ## Known limits
+- Designs, logos and design pictures are kept in one browser only. Clearing its data removes them, and the team can't see them.
+- Peezy still needs to give: an AOB logo, the usual call to action, any required disclaimers, the Born Peezy brand details, and which Instagram handle is right (the repo says @peezythecredithero, the handoff says @peezyaob).
+- Quote posts and follow-up scripts have no record in the Lab, so Campaign says "Not known" for them. Leads per video are not recorded either.
+- The AI Director does not read references or filmed ticks. The filmed checklist is what Peezy ticks; nothing checks the footage.
 - Health: "Render again" stays hidden until `aob-director-render` is deployed. Paid effects are not on that screen.
 - A paid effect whose worker is killed outright stays "running". It is never retried, because it may have been charged.
 - When the worker cuts pauses, zooms and flashes are not re-timed, so they can land off their word in steady and fast versions.

@@ -257,3 +257,14 @@ Status, limits and test results live in `docs/studio-3/TRACKER.md`; keep it curr
 - Health (Intelligence) only reads. "Render again" uses `aob-director-render` `owner-check` and `owner-retry`, makes no AI call, and shows only when the server answers `canRetry`. The limits in `lib/health.ts` copy the server's; change them together.
 - The effects budget counts approved effects that are still waiting. A failed paid effect keeps its provider number in `provider_task` and is never retried by itself.
 - `higgsfield` requests may carry `startSeconds` (optional): the second of the original footage the clip starts at.
+
+## Project starts, review theater, campaign, growth and Design Studio (2026-12-23)
+- "Start a project" never makes a separate record. An idea stays an `ideas` document until Don writes its script; everything else is one `videos` card in the upload's shape (`lib/project.ts` `newCard`, keep in step with `upload.ts`).
+- New optional `videos` fields: `references` ([{link?, note?, at}], https links only), `filmedScenes` ([{says, at}], Peezy's own checklist, matched by the line's words; it never marks a script filmed), `campaignPieces` (list of piece ids; keep unknown ones), and `version` and `at` on a `notes` item.
+- The review theater has no approval path of its own: it calls `Project.tsx`'s own functions. `render-status` signs new links on every call, so a player keeps its first link until it fails.
+- `Campaign.tsx` and `lib/campaign.ts` only read, plus `campaignPieces` and normal notes, both on a tap. They never post, schedule, approve, render or call AI. `RULES` is the wording shown on the page: change it with the code. A campaign note's first line is how the page finds it again; keep the format.
+- Follower counts have no field. A note reading exactly "Followers: 12,480 on Instagram." is a reading; the last one each Los Angeles day counts.
+- `lib/growth.ts`: no projections and no outside benchmarks. A pattern needs 3 videos of one kind and 3 others from one platform and time window.
+- New optional document `profile/brands`: `{ list: [{ id, name, handle, colors, fonts, tone, use, avoid, audience, cta, disclaimers, updatedAt }], updatedAt }`. Only `id` is required. Built-in ids are `aob` and `born-peezy`. Read fresh, change only your own fields, keep unknown rows and fields.
+- `designDraw.drawPage` is the only thing that draws a design, for the board, the thumbnails and the saved PNG. Designs are kept in localStorage `studio.design.v1.<id>`; pictures and logos in IndexedDB `studio-media`.
+- Browser width checks compare against `screen.width`, not `innerWidth`: a phone browser widens `innerWidth` to fit the overflow you are looking for.

@@ -17,8 +17,8 @@ async function lab(w, h, { docs = base(), hash = "", answer, ...more } = {}) {
   return { ...x, docs, net, doc: id => docs.find(d => d.id === id)?.data, saves: () => x.writes.map(t => JSON.parse(t)) };
 }
 const shot = (p, n) => out ? p.screenshot({ path: `${out}/pr-${n}.png` }) : null, settle = p => p.waitForTimeout(250);
-const layout = p => p.evaluate(() => { const root = document.querySelector("dialog[open]") || document.querySelector("#plan") || document.body, seen = e => e.checkVisibility() && e.getBoundingClientRect().width && !e.closest(".sr-only"); return { over: document.documentElement.scrollWidth > innerWidth || root.scrollWidth > root.clientWidth + 1,
-  wide: [...root.querySelectorAll("*")].filter(e => seen(e) && e.getBoundingClientRect().right > innerWidth + 1).slice(0, 3).map(e => e.className + "|" + e.textContent.slice(0, 30)), cut: [...root.querySelectorAll("button")].filter(e => seen(e) && e.scrollWidth > e.clientWidth + 1).slice(0, 3).map(e => e.textContent),
+const layout = p => p.evaluate(() => { const root = document.querySelector("dialog[open]") || document.querySelector("#plan") || document.body, seen = e => e.checkVisibility() && e.getBoundingClientRect().width && !e.closest(".sr-only"); return { over: document.documentElement.scrollWidth > screen.width || root.scrollWidth > root.clientWidth + 1,
+  wide: [...root.querySelectorAll("*")].filter(e => seen(e) && e.getBoundingClientRect().right > screen.width + 1).slice(0, 3).map(e => e.className + "|" + e.textContent.slice(0, 30)), cut: [...root.querySelectorAll("button")].filter(e => seen(e) && e.scrollWidth > e.clientWidth + 1).slice(0, 3).map(e => e.textContent),
   small: [...root.querySelectorAll("button,select,input:not([type=checkbox]),textarea,summary,a,label:has([type=checkbox])")].filter(e => seen(e) && (e.getBoundingClientRect().height < 43.5 || e.getBoundingClientRect().width < 43.5)).slice(0, 4).map(e => e.outerHTML.slice(0, 90)) }; });
 const fine = r => !r.over && !r.wide.length && !r.cut.length && !r.small.length;
 

@@ -102,7 +102,7 @@ async function fits(w, h) {
     const { p, c } = await go(w, h, q); await (q ? p.locator(".cp-count") : card(p, "What to do next")).waitFor(); if (q) { for (const x of await p.locator(".cp-link").all()) await p.locator(".cp-link").first().click(); }
     await p.evaluate(() => document.querySelectorAll("details").forEach(d => { d.open = true; }));
     const r = await p.evaluate(() => { const vis = e => e.checkVisibility() && e.getBoundingClientRect().width, inScroll = e => { while ((e = e.parentElement)) if (/auto|scroll|hidden/.test(getComputedStyle(e).overflowX)) return true; return false; };
-      return { over: document.documentElement.scrollWidth > innerWidth, wide: [...document.querySelectorAll(".screen *")].filter(e => vis(e) && !e.closest(".sr-only") && !inScroll(e) && e.getBoundingClientRect().right > innerWidth + 1).map(e => e.className || e.tagName).slice(0, 4),
+      return { over: document.documentElement.scrollWidth > screen.width, wide: [...document.querySelectorAll(".screen *")].filter(e => vis(e) && !e.closest(".sr-only") && !inScroll(e) && e.getBoundingClientRect().right > screen.width + 1).map(e => e.className || e.tagName).slice(0, 4),
         small: [...document.querySelectorAll(".screen :is(button,summary,textarea,input,a.btn)")].filter(e => vis(e) && !e.closest("table") && e.getBoundingClientRect().height < 43.5).map(e => e.innerText).slice(0, 4) }; });
     ok(`${w}x${h} ${name}: fits and targets are 44px tall`, !r.over && !r.wide.length && !r.small.length, r); if (out) await p.screenshot({ path: `${out}/${name}-${w}.png`, fullPage: true }); await c.close();
   }

@@ -113,9 +113,10 @@ function Inside({ id, data, onBack, onEdit, onDesign, onScript, onCarousel }: { 
   const v = data.video as Card, script = data.script, map = useMemo(() => mediaMap(v, PUB), [v]);
   const url = (x: unknown) => map[String(x)] || blobUrl(String(x));
   // A cover or story starts from the best line that isn't flagged as a possible promise.
-  const top = data.lines.find(x => !x.check);
-  const design = (kind: DesignAsk["kind"], x: { text: string; start?: number | null; end?: number | null }) => onDesign && data.lines.length
-    ? <button className="btn ghost" onClick={() => onDesign({ kind, videoId: v.id, text: x.text, ...(x.start != null && x.end != null ? { start: x.start, end: x.end } : {}) })}>{kind === "quote" ? "Design this" : "Design from the first line"}</button> : null;
+  // With no usable line it starts from the video's title, which Peezy already wrote.
+  const line = data.lines.find(x => !x.check), named = String(v.title || "").trim(), top = line || (named ? { text: named } : null);
+  const design = (kind: DesignAsk["kind"], x: { text: string; start?: number | null; end?: number | null }) => onDesign
+    ? <button className="btn ghost" onClick={() => onDesign({ kind, videoId: v.id, text: x.text, ...(x.start != null && x.end != null ? { start: x.start, end: x.end } : {}) })}>{kind === "quote" ? "Design this" : line ? "Design from the first line" : "Design from the title"}</button> : null;
   switch (id) {
     case "reel": {
       const done = (data.renders || []).find(r => r.status === "completed" && isHttps(r.output_url)), file = isHttps(v.link) ? v.link : done?.output_url;

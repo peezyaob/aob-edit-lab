@@ -58,7 +58,7 @@ async function odd() {
   const { p, c } = await go(320, 568, server(state), { docs: [...docs.filter(d => !["v-err", "v-gone"].includes(d.id)), ...more].sort((a, d) => a.id < d.id ? -1 : 1) });
   await c.route(/aob-director-render/, r => { if (!r.request().postData()?.includes("owner-retry")) return r.fallback(); tries++; return r.fulfill({ status: 409, headers: { "access-control-allow-origin": "*" }, contentType: "application/json", body: '{"error":"This version changed a moment ago. Check again."}' }); });
   await settled(p); ok("a video that was never planned is not passed over", (await group(p, "Can't tell").innerText()).includes("hasn't planned this video"));
-  ok("a very long title fits at 320", await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth)); if (out) await p.screenshot({ path: out + "/health-odd.png", fullPage: true });
+  ok("a very long title fits at 320", await p.evaluate(() => document.documentElement.scrollWidth <= screen.width)); if (out) await p.screenshot({ path: out + "/health-odd.png", fullPage: true });
   await p.getByRole("button", { name: "Render again" }).evaluate(e => { e.click(); e.click(); }); await p.getByRole("alert").waitFor();
   ok("a double tap asks once, and a refusal is shown", tries === 1 && /changed a moment ago/.test(await p.getByRole("alert").innerText()), tries);
   await p.clock.install(); await p.getByRole("button", { name: "Check again" }).click(); await settled(p); await p.clock.runFor(5 * 60000); await p.waitForTimeout(300);
@@ -85,7 +85,7 @@ async function quiet() {
 }
 async function fits(w, h) {
   const { p, c } = await go(w, h, server(base(), { broken: ["up-v-err"] })); await settled(p);
-  const r = await p.evaluate(() => ({ over: document.documentElement.scrollWidth > innerWidth, wide: [...document.querySelectorAll(".health *")].filter(e => e.getBoundingClientRect().right > innerWidth + 1).map(e => e.className).slice(0, 3), small: [...document.querySelectorAll(".health button")].filter(e => e.getBoundingClientRect().height < 43.5).length }));
+  const r = await p.evaluate(() => ({ over: document.documentElement.scrollWidth > screen.width, wide: [...document.querySelectorAll(".health *")].filter(e => e.getBoundingClientRect().right > screen.width + 1).map(e => e.className).slice(0, 3), small: [...document.querySelectorAll(".health button")].filter(e => e.getBoundingClientRect().height < 43.5).length }));
   ok(`${w}x${h}: fits and buttons are 44px tall`, !r.over && !r.wide.length && !r.small, r); if (out && w !== 390) await p.screenshot({ path: `${out}/health-${w}.png`, fullPage: true }); await c.close();
 }
 const run = async (n, f) => { try { await f(); } catch (e) { ok(n + " ran to the end", false, e.message.slice(0, 500)); } };

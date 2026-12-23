@@ -36,9 +36,10 @@ export function Design({ onBack, videos, ask }: { onBack: () => void; videos?: V
   const start = (d: D.Design) => setAt({ open: d, full: !keepDesign(d) });
   // Words sent from a campaign open as a design in the active brand, once the brands are in.
   const asked = useRef(false);
-  useEffect(() => { if (!ask || loading || asked.current) return; asked.current = true; start(D.makeWith(ask.kind, ask.text, lookFor(brand), Date.now(), brand)); }, [ask, loading]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (!ask || loading || asked.current) return; asked.current = true; const go = () => D.makeWith(ask.kind, ask.text, lookFor(brand), Date.now(), measure, brand); void readyFonts(go()).finally(() => start(go())); }, [ask, loading]); // eslint-disable-line react-hooks/exhaustive-deps
   if (at.open) return <Studio key={at.open.id} first={at.open} full={!!at.full} sure={!bad && !loading} brands={brands} videos={videos} onBack={home} />;
   if (at.brands) return <div className="ds-home"><button className="link back" onClick={() => { home(); void load(); }}><Icon n="back" size={20} />Designs</button><Brands /></div>;
+  if (ask && !asked.current) return <div className="ds-home"><p className="meta" role="status">Starting your design…</p><div className="skel"><i /><i /></div></div>;
   if (at.kind && loading) return <div className="ds-home"><button className="link back" onClick={home}><Icon n="back" size={20} />Designs</button><p className="meta" role="status">Loading your brands…</p><div className="skel"><i /><i /></div></div>;
   if (at.kind) return <New key={JSON.stringify(lookFor(brand))} kind={at.kind} brand={brand} onBack={home} onMake={start} />;
   const drop = (d: D.Design) => { dropDesign(d.id); setSaved(savedDesigns()); setGone(l => [...l, d]); setSay(""); };
