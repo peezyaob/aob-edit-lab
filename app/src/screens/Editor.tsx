@@ -1,3 +1,6 @@
+import { DirectorRail } from "./DirectorRail";
+import { directorMarks } from "../lib/directorMarks";
+import type { Timed } from "../lib/recipeView";
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as RPointerEvent } from "react";
 import {
   TB, createDoc, split, trim, move, remove, history, commit, undo, redo, locate, mapCues, exportList, parseDoc, serialize,
@@ -13,6 +16,7 @@ import { ControlSheet, RevisionPanel } from "./Controls";
 
 type Props = {
   videoId: string; versionIndex: number; versionName: string; renderId: string; url: string;
+  edits?: Timed[]; animations?: Timed[];
   captions?: { start: number; end: number; text: string }[];
   onBack: () => void;
 };
@@ -54,6 +58,7 @@ export function Editor(p: Props) {
   }
   const real = h?.present;
   const doc = trial ?? real;
+  const marks = useMemo(() => directorMarks(doc?.clips || [], p.edits, p.animations), [doc, p.edits, p.animations]);
 
   // Open: an existing local draft for this exact render, or a new one once the video's length is known.
   useEffect(() => {
@@ -238,7 +243,7 @@ export function Editor(p: Props) {
         <button className="ed-icon" aria-label="Redo" disabled={!h?.future.length || !!trial} onClick={() => h && setH(redo(h))}>↷</button>
         <button className="btn ed-export" disabled={!real || !!trial} onClick={() => openPanel(panel === "export" ? "" : "export")}>Export</button>
       </div>
-      <p className="meta ed-note">Editing the finished render as one clip. The original stays as it is; this is a new draft on this phone.</p>
+      <p className="meta ed-note">Local draft · Original render preserved</p>
       {problem ? <p className="warn" role="alert">{problem}</p> : null}
       {full ? <p className="warn" role="alert">This phone's storage is full, so this draft isn't being saved. Export it before you leave this screen.</p> : null}
 
@@ -261,15 +266,21 @@ export function Editor(p: Props) {
       </div>
       <div className="ed-transport">
         <button className="ed-icon" aria-label="Back one frame" onClick={() => step(-1)}>‹|</button>
-        <button className="ed-icon ed-play" aria-label={playing ? "Pause" : "Play"} onClick={play} disabled={!doc}>{playing ? "❚❚" : "▶"}</button>
+        <button className="ed-icon ed-play" aria-label={playing ? "Pause" : "Play"} onClick={play} disabled={!doc}><svg width="18" height="18" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d={playing ? "M4 3h4v14H4zM12 3h4v14h-4z" : "M4 2L18 10 4 18Z"}/></svg></button>
         <button className="ed-icon" aria-label="Forward one frame" onClick={() => step(1)}>|›</button>
         <span className="ed-time" aria-live="off">{clock(head)} / {clock(total)}</span>
-        <button className={guides ? "chip on" : "chip"} aria-pressed={guides} onClick={() => setGuides(g => !g)}>Safe area</button>
+        <button className={guides ? "chip on" : "chip"} aria-pressed={guides} onClick={() => setGuides(g => !g)} aria-label="Safe area" title="Safe area"><svg width="20" height="20" viewBox="0 0 20 20" stroke="currentColor" fill="none" aria-hidden="true"><rect x="3" y="1" width="14" height="18" rx="3"/><rect x="6" y="4" width="8" height="11" strokeDasharray="2 1"/></svg></button>
         <button className={compare ? "chip on" : "chip"} aria-pressed={compare} onPointerDown={() => setCompare(true)} onPointerUp={() => setCompare(false)}
-          onPointerLeave={() => setCompare(false)} onKeyDown={e => { if (e.key === " " || e.key === "Enter") setCompare(c => !c); }}>Hold: before</button>
+          onPointerCancel={() => setCompare(false)} onPointerLeave={() => setCompare(false)} onKeyDown={e => { if (e.key === " " || e.key === "Enter") setCompare(c => !c); }} aria-label="Hold to compare with original" title="Hold to compare with original"><svg width="20" height="20" viewBox="0 0 20 20" stroke="currentColor" fill="none" aria-hidden="true"><path d="M10 0v20M7 4H2v12h5M13 4h5v12h-5"/><path fill="currentColor" d="M12 6h4v8h-4z"/></svg></button>
       </div>
 
       {doc ? <>
+        <DirectorRail marks={marks} cues={cues} head={head} jump={at => {
+          vid.current?.pause();
+          const point = locate(doc, at);
+          if (point) setSel(point.clip.id);
+          seek(at);
+        }} />
         <div className="timeline-scale">
           <button className="ed-icon" aria-label="Zoom out timeline" disabled={scale <= 32} onClick={() => setScale(scale / 2)}>−</button>
           <input type="range" aria-label="Seek in edit" min={0} max={total} step={1} value={Math.min(head,total)}
@@ -280,6 +291,8 @@ export function Editor(p: Props) {
           <div className="ed-track" style={{ width: sec(total) * scale, paddingInline: "50%" }}>
             <div className="ed-ruler">{Array.from({ length: Math.ceil(sec(total)) + 1 }, (_, s) =>
               <span key={s} style={{ left: s * scale }}>{s % 5 === 0 ? `${s}s` : "·"}</span>)}</div>
+            {!!marks.length && <div className="ed-lane dr-pins" aria-hidden="true">{marks.map((m,i) =>
+              <i key={i} data-lane={m.lane} style={{left:sec(m.at)*scale}} />)}</div>}
             <div className="ed-lane ed-clips">
               {doc.clips.map(c => {
                 const start = clipStart(doc, c.id)!;
@@ -310,11 +323,11 @@ export function Editor(p: Props) {
         </div>
         <div className="ed-tools">
           <button className="btn ghost" disabled={!!trial} onClick={() => apply(split(doc, head), "Split at the playhead.")}>Split</button>
-          <button className="btn ghost" disabled={!selected || !!trial} onClick={() => selected && apply(move(doc, selected.id, doc.clips.indexOf(selected) - 1))}>◀ Earlier</button>
-          <button className="btn ghost" disabled={!selected || !!trial} onClick={() => selected && apply(move(doc, selected.id, doc.clips.indexOf(selected) + 1))}>Later ▶</button>
+          <button className="btn ghost" disabled={!selected || !!trial} onClick={() => selected && apply(move(doc, selected.id, doc.clips.indexOf(selected) - 1))}>‹ Earlier</button>
+          <button className="btn ghost" disabled={!selected || !!trial} onClick={() => selected && apply(move(doc, selected.id, doc.clips.indexOf(selected) + 1))}>Later ›</button>
           <button className="btn ghost" disabled={!selected || !!trial} onClick={() => { if (selected) { apply(remove(doc, selected.id), "Clip removed. Undo brings it back."); setSel(""); } }}>Delete</button>
         </div>
-        <p className="meta">Tap the timeline to move the playhead. Tap a clip to select it, drag its ends to trim.</p>
+        <p className="meta">Tap to select a clip. Drag its ends to trim.</p>
       </> : !problem ? <p className="meta">Loading the video…</p> : null}
       {say && panel !== "export" ? <p className="say" role="status">{say}</p> : null}
     </section>
