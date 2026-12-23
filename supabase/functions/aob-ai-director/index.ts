@@ -563,7 +563,7 @@ Deno.serve(async (req: Request) => {
       const contentVideoId = String(body.contentVideoId || "");
       if (!uuidRe.test(contentVideoId)) return reply({ error: "A valid uploaded video reference is required" }, 400);
       const { data, error } = await admin.from("director_fx_jobs")
-        .select("id,provider,model,seconds,prompt,quote_usd,status,error,output_path,created_at")
+        .select("id,provider,model,seconds,start_seconds,prompt,quote_usd,status,error,output_path,created_at")
         .eq("content_video_id", contentVideoId).neq("status", "quoted").neq("status", "cancelled")
         .order("created_at", { ascending: false }).limit(10);
       if (error) throw error;
