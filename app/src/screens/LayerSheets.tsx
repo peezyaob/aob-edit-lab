@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ANIMS, CANVASES, EFFECTS, SHAPES, TB, sec, setCue, ticks, type Anim, type CanvasShape, type EditDoc, type Effect, type Layer, type Shape, type Ticks } from "../lib/editModel";
 import { addKey, clearKeys, isAudio, orderLayer, patchLayer, placeAt, placeLayer } from "../lib/layers";
+import { micMode } from "../lib/player";
 import { accepts, keepFile, listAssets, type Asset, type Want } from "../lib/media";
 import { Seg, Slider, type Edit } from "./Controls";
 import { EFFECT_NAME, SHAPE_NAME, TRACKS } from "./Timeline";
@@ -14,9 +15,12 @@ type Add = (l: Omit<Layer, "id" | "start" | "end">, seconds: number, at?: Ticks)
 export function Sheet({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
   return <div className="sheet" role="dialog" aria-label={title}><div className="sheet-head"><strong>{title}</strong><button className="ed-icon" aria-label={`Close ${title}`} onClick={onClose}><Icon n="close" size={20} /></button></div>{children}</div>;
 }
-export function Swatches({ value, onPick }: { value: string; onPick: (c: string) => void }) {
+export function Swatches({ value, onPick, onLive, e }: { value: string; onPick: (c: string) => void; onLive: (c: string) => void; e: Edit }) {
+  // The custom picker reports every shade you pass over. They show live and count as one step when it closes.
+  const custom = useRef<HTMLInputElement>(null), end = useRef(e.end); end.current = e.end;
+  useEffect(() => { const el = custom.current!, close = () => { setTimeout(() => end.current(), 0); }; el.addEventListener("change", close); return () => el.removeEventListener("change", close); }, []);
   return <div className="swatches" role="radiogroup" aria-label="Color">{COLORS.map(([c, n]) => <button key={c} role="radio" aria-checked={value === c} aria-label={n} style={{ background: c }} onClick={() => onPick(c)} />)}
-    <label aria-label="Pick any color"><input type="color" value={value} onChange={e => onPick(e.target.value.toUpperCase())} /></label></div>;
+    <label aria-label="Pick any color"><input ref={custom} type="color" value={value} onChange={ev => onLive(ev.target.value.toUpperCase())} onBlur={e.end} /></label></div>;
 }
 
 const TEXTS: { label: string; cls: string; l: Partial<Layer>; s: number }[] = [
@@ -60,33 +64,43 @@ export function GraphicSheet({ add, onClose }: { add: Add; onClose: () => void }
     <div className="tiles">{SHAPES.filter(s => s !== "image").map(s => <button key={s} className={"tile s-" + s} onClick={() => add({ kind: "graphic", shape: s, x: 0.5, y: s === "progress" ? 0.95 : 0.5, color: "#E32661", animIn: s === "progress" ? "none" : "pop", animOut: s === "progress" ? "none" : "fade" }, s === "progress" ? 1e6 : 2.5, s === "progress" ? 0 : undefined)}><i aria-hidden="true" /><b>{SHAPE_NAME[s]}</b></button>)}</div>
     <p className="meta">Files stay on this phone. They aren't uploaded.</p></Sheet>;
 }
-export function AudioSheet({ add, onClose, onMix, mute }: { add: Add; onClose: () => void; onMix: () => void; mute: (on: boolean) => void }) {
+const NO_MIC: Record<string, string> = {
+  NotAllowedError: "The microphone is off for this site. Turn it on in your browser settings, then try again.",
+  NotFoundError: "No microphone was found on this device.",
+};
+export function AudioSheet({ add, now, onClose, onMix, mute }: { add: Add; now: () => Ticks; onClose: () => void; onMix: () => void; mute: (on: boolean) => void }) {
   const f = useFile((a, tag) => {
     const kind = tag as "music" | "voice" | "sfx";
     add({ kind, media: a.id, name: a.name, mediaLen: ticks(a.seconds), gain: kind === "music" ? 0.5 : 1, ...(kind === "music" ? { duck: 0.6, fadeOut: TB } : {}) }, a.seconds, kind === "music" ? 0 : undefined);
   });
   const [saved, setSaved] = useState<Asset[]>([]);
   useEffect(() => { listAssets().then(l => setSaved(l.filter(a => a.type.startsWith("audio/") && a.name !== "Voiceover").slice(0, 8)), () => {}); }, []);
-  const [rec, setRec] = useState<MediaRecorder | null>(null), dead = useRef(false);
-  useEffect(() => () => { dead.current = true; }, []);
+  const [rec, setRec] = useState<MediaRecorder | null>(null), [asking, setAsking] = useState(false), dead = useRef(false);
+  useEffect(() => { dead.current = false; return () => { dead.current = true; }; }, []);
   useEffect(() => () => { if (rec && rec.state !== "inactive") rec.stop(); }, [rec]);
   async function record() {
     if (rec) { rec.stop(); return; }
+    if (asking) return;
+    let s: MediaStream | null = null; setAsking(true); mute(true); micMode(true);
+    const off = () => { s?.getTracks().forEach(t => t.stop()); micMode(false); mute(false); };
     try {
-      const s = await navigator.mediaDevices.getUserMedia({ audio: true }), r = new MediaRecorder(s), parts: Blob[] = [];
+      s = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (dead.current) { off(); return; } // the sheet was closed before the question was answered
+      const r = new MediaRecorder(s), parts: Blob[] = [], from = now();
       r.ondataavailable = e => parts.push(e.data);
       r.onstop = async () => {
-        s.getTracks().forEach(t => t.stop()); mute(false); if (dead.current) return; setRec(null);
+        off(); if (dead.current) return; setRec(null);
         const type = (r.mimeType || "audio/mp4").split(";")[0];
-        try { const a = await keepFile(new File(parts, "Voiceover", { type }), "sound"); add({ kind: "voice", media: a.id, name: "Voiceover", mediaLen: ticks(a.seconds), gain: 1 }, a.seconds); }
+        try { const a = await keepFile(new File(parts, "Voiceover", { type }), "sound"); add({ kind: "voice", media: a.id, name: "Voiceover", mediaLen: ticks(a.seconds), gain: 1 }, a.seconds, from); }
         catch (x) { f.setErr(x instanceof Error ? x.message : "That recording didn't save."); }
       };
-      mute(true); r.start(); setRec(r);
-    } catch { f.setErr("The microphone is off for this site. Turn it on in your browser settings, then try again."); }
+      r.start(); setRec(r);
+    } catch (x) { off(); f.setErr(NO_MIC[(x as Error)?.name] || "The microphone couldn't start. Close any other app using it, then try again."); }
+    setAsking(false);
   }
   return <Sheet title="Audio" onClose={onClose}>{f.input}
     <div className="rows">
-      <button className={rec ? "rowbtn live" : "rowbtn"} onClick={() => void record()}><Icon n="mic" /><span><b>{rec ? "Stop recording" : "Record a voiceover"}</b><small>{rec ? "Listening now" : "Lands at the playhead"}</small></span></button>
+      <button className={rec ? "rowbtn live" : "rowbtn"} disabled={asking} onClick={() => void record()}><Icon n="mic" /><span><b>{rec ? "Stop recording" : "Record a voiceover"}</b><small>{rec ? "Listening now" : asking ? "Waiting for the microphone" : "Lands at the playhead"}</small></span></button>
       <button className="rowbtn" disabled={f.busy || !!rec} onClick={() => f.pick("sound", "music")}><Icon n="music" /><span><b>Add music</b><small>Dips under your voice on its own</small></span></button>
       <button className="rowbtn" disabled={f.busy || !!rec} onClick={() => f.pick("sound", "sfx")}><Icon n="audio" /><span><b>Add a sound effect</b><small>Lands at the playhead</small></span></button>
       <button className="rowbtn" disabled={!!rec} onClick={onMix}><Icon n="edit" /><span><b>Volume of the footage</b><small>Level, mute and fades</small></span></button>
@@ -111,7 +125,7 @@ export function LayerSheet({ doc, l, head, e, onClose, start }: { doc: EditDoc; 
           <Slider label="Text size" min={0.03} max={0.35} step={0.005} value={l.size || 0.1} fmt={v => Math.round(v * 500) + ""} e={e} onLive={v => e.live(set({ size: v }))} />
           <Seg label="Background" value={l.bg || "none"} onPick={v => e.apply(set({ bg: v }))} options={[{ v: "none", label: "Shadow" }, { v: "outline", label: "Outline" }, { v: "box", label: "Box" }]} />
         </> : null}
-        {l.kind === "text" || (l.kind === "graphic" && l.shape !== "image") ? <Swatches value={l.color || "#FFF8ED"} onPick={c => e.apply(set({ color: c }))} /> : null}
+        {l.kind === "text" || (l.kind === "graphic" && l.shape !== "image") ? <Swatches value={l.color || "#FFF8ED"} onPick={c => e.apply(set({ color: c }))} onLive={c => e.live(set({ color: c }))} e={e} /> : null}
         {l.kind === "graphic" && l.shape !== "image" ? <Seg<Shape> label="Shape" value={l.shape!} onPick={v => e.apply(set({ shape: v }))} options={SHAPES.filter(s => s !== "image").map(s => ({ v: s, label: SHAPE_NAME[s] }))} /> : null}
         {l.kind === "effect" ? <><Seg<Effect> label="Effect" value={l.effect!} onPick={v => e.apply(set({ effect: v }))} options={EFFECTS.map(s => ({ v: s, label: EFFECT_NAME[s] }))} />
           <Slider label="Strength" min={0.05} max={1} step={0.05} value={l.amount ?? 0.6} fmt={pct} e={e} onLive={v => e.live(set({ amount: v }))} /></> : null}

@@ -1,6 +1,6 @@
 import { memo, useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from "react";
 import {
-  clipLen, clipStart, mapCues, move, sec, speedOf, srcAt, ticks, totalLen, trim,
+  clipLen, clipStart, move, phrases, sec, speedOf, srcAt, ticks, totalLen, trim,
   type Clip, type EditDoc, type Layer, type LayerKind, type Ticks,
 } from "../lib/editModel";
 import { hideKind, packRows, slideLayer, snap, snapPoints, trimLayer, type Result } from "../lib/layers";
@@ -215,7 +215,7 @@ export function Timeline(p: Props) {
     if (press.current) clearTimeout(press.current.t); press.current = null; lifted.current = false;
     if (lift) { if (ok && lift.to !== doc.clips.findIndex(c => c.id === lift.id)) edit.apply(move(doc, lift.id, lift.to), "Clip moved."); setLift(null); }
   }
-  const cues = useMemo(() => mapCues(doc), [doc]);
+  const cues = useMemo(() => phrases(doc), [doc]);
   const paintFilm = useMemo(() => p.film ? footage(doc, p.film, scale) : null, [doc.clips, p.film, scale]); // eslint-disable-line react-hooks/exhaustive-deps
   const paintWave = useMemo(() => p.peaks?.length ? sound(doc, p.peaks, scale) : null, [doc.clips, p.peaks, scale]); // eslint-disable-line react-hooks/exhaustive-deps
   const step = [0.5, 1, 2, 5, 10, 30, 60].find(s => s * scale >= 56) || 120;

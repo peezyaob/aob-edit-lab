@@ -1,15 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from "react";
 import {
-  CAP_DEFAULT, createDoc, split, trim, move, remove, duplicate, setFx, history, commit, undo, redo, locate, mapCues, exportList, parseDoc, serialize,
+  CAP_DEFAULT, createDoc, split, trim, move, remove, duplicate, setFx, history, commit, undo, redo, settle, locate, phrases, exportList, parseDoc, serialize,
   totalLen, clipStart, frameTicks, sec, srcAt, ticks, type EditDoc, type History, type Layer, type Ticks,
 } from "../lib/editModel";
 import { addLayer, copyLayer, detectBeats, dropLayer, isAudio, isVisual, patchLayer, placeAt, placeLayer, planLayers, setBeats, splitLayer, toggleMarker, type Result } from "../lib/layers";
 import { directorMarks } from "../lib/directorMarks";
 import type { Timed } from "../lib/recipeView";
 import { pickMime } from "../lib/renderDraft";
-import { Player, saveVideo, type Saved } from "../lib/player";
+import { NO_PICTURE, Player, saveVideo, type Saved } from "../lib/player";
 import type { Box } from "../lib/compose";
-import { loadSourceUrl } from "../lib/labDocs";
+import { loadRenderReview, loadSourceUrl } from "../lib/labDocs";
 import { DirectorRail } from "./DirectorRail";
 import { ControlSheet, RevisionPanel, type Tab } from "./Controls";
 import { AudioSheet, CanvasSheet, CueSheet, EffectSheet, GraphicSheet, LayerSheet, Sheet, TextSheet } from "./LayerSheets";
@@ -27,11 +27,12 @@ type Props = {
   onBack: () => void;
   local?: boolean; // a file from this phone, edited without uploading
 };
-type Space = Props & { kind: "render" | "source"; toSource?: () => Promise<void>; toRender?: () => void };
+type Space = Props & { kind: "render" | "source"; toSource?: () => Promise<void>; toRender?: () => void;
+  fresh?: () => Promise<string> }; // a new link to the same file: the Lab's links stop working after 10 to 60 minutes
 const KEY = (p: Pick<Props, "videoId" | "versionIndex" | "renderId">) => `studio.edit.v1.${p.videoId}.${p.versionIndex}.${p.renderId}`;
 const MODE = "studio.editor.mode";
 function store(key: string, value?: string) {
-  try { if (value === undefined) return localStorage.getItem(key); localStorage.setItem(key, value); } catch { /* private mode */ }
+  try { if (value === undefined) return localStorage.getItem(key); localStorage.setItem(key, value); } catch { /* private mode or full */ }
   return null;
 }
 const clock = (t: Ticks) => { const s = Math.max(0, sec(t)); return `${Math.floor(s / 60)}:${(s % 60).toFixed(2).padStart(5, "0")}`; };
@@ -42,9 +43,10 @@ export function Editor(p: Props) {
   return <LabEditor {...p} />;
 }
 function LabEditor(p: Props) {
-  const [source, setSource] = useState("");
-  if (source) return <Workspace key="source" {...p} kind="source" url={source} renderId={"source-" + p.uploadId} toRender={() => setSource("")} />;
-  return <Workspace key="render" {...p} kind="render" toSource={p.uploadId ? async () => setSource(await loadSourceUrl(p.uploadId!)) : undefined} />;
+  const [source, setSource] = useState(""), id = p.uploadId;
+  const again = async () => { const r = (await loadRenderReview(id!)).renders.find(x => x.id === p.renderId); if (!r?.output_url) throw new Error("No link for this version."); return r.output_url; };
+  if (source) return <Workspace key="source" {...p} kind="source" url={source} renderId={"source-" + p.uploadId} toRender={() => setSource("")} fresh={() => loadSourceUrl(id!)} />;
+  return <Workspace key="render" {...p} kind="render" toSource={id ? async () => setSource(await loadSourceUrl(id)) : undefined} fresh={id ? again : undefined} />;
 }
 
 type Panel = "" | "export" | "ctl" | "rev" | "text" | "audio" | "graphics" | "effects" | "captions" | "cue" | "layer" | "motion" | "canvas" | "ai";
@@ -56,14 +58,17 @@ const TOOLS: { id: string; label: string; icon: string; pro?: boolean }[] = [
 
 function Workspace(p: Space) {
   const [canRecord] = useState(() => typeof AudioContext !== "undefined" && typeof HTMLCanvasElement.prototype.captureStream === "function" && !!pickMime());
-  const [h, setH] = useState<History | null>(null), [problem, setProblem] = useState(""), [say, setSay] = useState("");
+  const [h, setH] = useState<History | null>(null), now = useRef<History | null>(null), [problem, setProblem] = useState(""), [say, setSay] = useState("");
   const [head, setHead] = useState<Ticks>(0), [state, setState] = useState<"playing" | "paused" | "waiting">("paused");
   const [sel, setSel] = useState(""), [cue, setCue] = useState(""), [panel, setPanelRaw] = useState<Panel>(""), [tab, setTab] = useState<Tab>("Frame");
   const [scale, setScale] = useState(64), [guides, setGuides] = useState(false), [full, setFull] = useState(false), [compare, setCompare] = useState(false);
   const [pro, setPro] = useState(() => store(MODE) !== "simple"), [quality, setQuality] = useState(540);
   const [peaks, setPeaks] = useState<{ peaks: number[]; why?: string } | null>(null), [length, setLength] = useState(0);
   const [trial, setTrial] = useState<EditDoc | null>(null), [unsaved, setUnsaved] = useState(false);
-  const [saving, setSaving] = useState<{ p: number; stop: { stop: boolean } } | null>(null), [saved, setSaved] = useState<(Saved & { url: string; name: string }) | null>(null);
+  const [saving, setSaving] = useState<{ p: number; stop: { stop: boolean } } | null>(null), [saved, setSaved] = useState<(Saved & { url: string; name: string; doc: EditDoc }) | null>(null);
+  // Every change goes through here, so work that finishes late (a recording, a copied file) lands on the latest draft.
+  const put = (n: History) => { now.current = n; setH(n); };
+  const [link, setLink] = useState(p.url);
   const [colorOk, setColorOk] = useState(true), [missing, setMissing] = useState<string[]>([]), [sounds, setSounds] = useState(0);
   const canvas = useRef<HTMLCanvasElement>(null), player = useRef<Player | null>(null), boxes = useRef<Box[]>([]), frame = useRef<HTMLDivElement>(null);
   const [box, setBox] = useState<Box | null>(null), [lines, setLines] = useState<"" | "x" | "y" | "xy">("");
@@ -71,33 +76,43 @@ function Workspace(p: Space) {
   const setPanel = (n: Panel) => { if (n && !panel) opener.current = document.activeElement as HTMLElement | null; setPanelRaw(n); if (!n) requestAnimationFrame(() => opener.current?.focus()); };
   const real = h?.present, doc = trial ?? real, playing = state !== "paused", burned = p.kind === "render";
   const total = doc ? totalLen(doc) : 0;
-  const film = useFilm(p.url, length);
+  const film = useFilm(link, length);
 
   // The page behind doesn't scroll while the workspace is open.
   useEffect(() => { const b = document.body.style, was = b.overflow; b.overflow = "hidden"; return () => { b.overflow = was; }; }, []);
 
   // Open the saved draft for this exact version, or start one once the length is known.
-  const first = useRef<EditDoc | null>(null);
+  const first = useRef<EditDoc | null>(null), shown = useRef(doc), drawn = useRef(false); shown.current = doc; drawn.current = !!film && !!peaks?.peaks.length;
   useEffect(() => {
     first.current = null;
     const json = store(KEY(p)); let doc0: EditDoc | null = null;
+    // A draft this Studio can't open is copied aside before a new one takes its place.
+    const aside = () => { store(KEY(p) + ".unread", json!); return store(KEY(p) + ".unread") === json ? " A copy of the old one was kept on this phone." : ""; };
     if (json) try {
       const r = parseDoc(JSON.parse(json));
       if (r.doc && (p.local || r.doc.base.url.split("?")[0] === p.url.split("?")[0])) doc0 = { ...r.doc, base: { ...r.doc.base, url: p.url } };
-      else if (r.error) setProblem("Your saved draft couldn't be opened: " + r.error + " A new draft starts from the " + (burned ? "finished version." : "original footage."));
-    } catch { setProblem("Your saved draft was damaged. A new draft was started."); }
+      else setProblem("Your saved draft couldn't be opened: " + (r.error || "it was made from a different video file.") + " A new draft starts from the " + (burned ? "finished version." : "original footage.") + aside());
+    } catch { setProblem("Your saved draft was damaged. A new draft was started." + aside()); }
     first.current = doc0;
     const pl = new Player(canvas.current!, 540); player.current = pl;
-    pl.onTick = (t, b) => { boxes.current = b; setHead(t); setBox(b.find(x => x.id === selNow.current) || null); if (!pl.colorOk) setColorOk(false); };
+    pl.onTick = (t, b) => { boxes.current = b; setHead(t); setBox(b.find(x => x.id === selNow.current) || null); setColorOk(pl.colorOk); };
     pl.onState = setState;
-    pl.onFail = () => setProblem(navigator.onLine ? "This video's file is missing or can't be played on this phone. Go back and check it." : "You're offline, so the video can't load. Your draft is safe on this phone.");
+    const failed = () => { if (player.current === pl) setProblem(navigator.onLine ? "This video's file is missing or can't be played on this phone. Go back and check it." : "You're offline, so the video can't load. Your draft is safe on this phone."); };
+    let asked = -Infinity;
+    pl.onFail = () => {
+      if (pl.playing) pl.pause();
+      if (!p.fresh || !navigator.onLine || performance.now() - asked < 30000) { failed(); return; }
+      asked = performance.now(); // the link has probably run out: get a new one and carry on from the same spot
+      p.fresh().then(u => { if (player.current !== pl) return; if (!drawn.current) setLink(u); pl.load(u); }).catch(failed);
+    };
     pl.onReady = seconds => {
       if (!Number.isFinite(seconds) || seconds <= 0) { setProblem("This video's length can't be read, so it can't be edited here."); return; }
-      setLength(seconds);
+      if (!pl.sourceSize[0]) { setProblem(NO_PICTURE); return; }
+      setLength(seconds); if (shown.current) { pl.setDoc(shown.current); pl.seek(pl.t); return; }
       try {
         const d = first.current || { ...createDoc({ videoId: p.videoId, versionIndex: p.versionIndex, renderId: p.renderId,
           base: { kind: p.kind, url: p.url, duration: ticks(seconds), fps: 30, label: p.versionName }, captions: p.captions }), ...(p.kind === "source" && p.captions?.length ? { capStyle: CAP_DEFAULT } : {}) };
-        first.current = d; pl.t = Math.min(Number(d.extra.playhead) || 0, totalLen(d)); setH(x => x || history(d)); pl.setDoc(d); pl.seek(pl.t);
+        first.current = d; pl.t = Math.min(Number(d.extra.playhead) || 0, totalLen(d)); put(history(d)); pl.setDoc(d); pl.seek(pl.t);
       } catch (e) { setProblem(e instanceof Error ? e.message : "This video can't be edited here."); }
     };
     pl.load(p.url);
@@ -107,7 +122,9 @@ function Workspace(p: Space) {
   useEffect(() => { player.current?.setQuality(quality); }, [quality]);
   useEffect(() => { if (player.current) { player.current.original = compare; player.current.draw(); } }, [compare]);
   useEffect(() => { setBox(boxes.current.find(x => x.id === sel) || null); }, [sel, doc]);
-  useEffect(() => { let live = true; void loadPeaks(p.url).then(r => { if (live) setPeaks(r); }); return () => { live = false; }; }, [p.url]);
+  useEffect(() => { let live = true; void loadPeaks(link).then(r => { if (live) setPeaks(r); }); return () => { live = false; }; }, [link]);
+  // A preview belongs to its sheet: however that sheet goes away, the preview goes with it.
+  useEffect(() => { if (panel !== "rev") setTrial(null); }, [panel]);
   useEffect(() => { if (!say) return; const t = setTimeout(() => setSay(""), 6000); return () => clearTimeout(t); }, [say]);
 
   // Keep the draft and the playhead on this phone. While playing, only the draft matters.
@@ -126,24 +143,28 @@ function Workspace(p: Space) {
   function toggle() { const pl = player.current; if (!pl || !doc) return; if (pl.playing) pl.pause(); else pl.play().catch(e => setSay(e instanceof Error ? e.message : "Tap play again.")); }
   const step = (n: number) => scrub((player.current?.t || 0) + n * frameTicks(doc?.base.fps || 30));
 
-  function apply(r: Result, done?: string) {
-    if (!h) return; const out = commit(h, r);
-    if (out.error) { setSay(out.error); return; }
-    setH(out.h); if (done !== undefined) setSay(done);
-  }
-  // Sliders and drags show live, then count as one undo step when the finger lifts.
+  // Sliders, drags and typing show live, then count as one undo step. The step opens on the first change and
+  // closes when the finger lifts or the field is left, or when anything else changes the draft first.
   const liveBase = useRef<EditDoc | null>(null);
+  function closed() { const x = now.current!, b = liveBase.current; liveBase.current = null; return settle(x, b); }
+  function apply(r: Result, done?: string) {
+    if (!now.current) return; const out = commit(closed(), r); put(out.h);
+    if (out.error) { setSay(out.error); return; }
+    if (done !== undefined) setSay(done);
+  }
   const edit = {
-    begin: () => { if (h && !liveBase.current) liveBase.current = h.present; },
-    live: (r: Result) => { if ("error" in r) { setSay(r.error); return; } setH(x => x ? { ...x, present: r.doc } : x); },
-    end: () => { const b = liveBase.current; liveBase.current = null; if (b) setH(x => x && x.present !== b ? { past: [...x.past, b].slice(-100), present: x.present, future: [] } : x); },
+    begin: () => { if (!now.current) return; put(closed()); liveBase.current = now.current.present; },
+    live: (r: Result) => { if ("error" in r) { setSay(r.error); return; } const x = now.current; if (!x) return; liveBase.current ??= x.present; put({ ...x, present: r.doc }); },
+    end: () => { if (now.current) put(closed()); },
     apply,
   };
+  const open = !!liveBase.current && liveBase.current !== real; // typed words not yet counted as a step
+  const goBack = () => { if (now.current) put(undo(closed())); }, goOn = () => { if (now.current) put(redo(closed())); };
   const clip = real?.clips.find(c => c.id === sel), layer = real?.layers?.find(l => l.id === sel);
   const at = real ? locate(real, Math.min(head, totalLen(real))) : null;
   function add(l: Omit<Layer, "id" | "start" | "end">, seconds: number, from?: Ticks) {
-    if (!real) return;
-    const all = totalLen(real), start = Math.max(0, Math.min(from ?? head, all - ticks(0.2))), end = Math.min(l.kind === "music" || l.kind === "voice" || l.kind === "sfx" || l.kind === "broll" ? Math.max(all, start + 1) : all, start + ticks(seconds));
+    const real = now.current?.present; if (!real) return; // may be called long after the render it came from
+    const all = totalLen(real), start = Math.max(0, Math.min(from ?? player.current?.t ?? 0, all - ticks(0.2))), end = Math.min(l.kind === "music" || l.kind === "voice" || l.kind === "sfx" || l.kind === "broll" ? Math.max(all, start + 1) : all, start + ticks(seconds));
     const r = addLayer(real, { ...l, start, end });
     apply(r, ""); if ("doc" in r && r.id) { setSel(r.id); setPanel(l.kind === "text" ? "layer" : ""); if (!isAudio({ kind: l.kind })) scrub(Math.min(Math.round((start + end) / 2), start + ticks(0.4))); }
   }
@@ -194,11 +215,20 @@ function Workspace(p: Space) {
   }
 
   // --- saving a finished file --------------------------------------------------------------------
+  // Leaving stops a save that is still running and lets go of a finished one.
+  const run = useRef<{ stop: boolean } | null>(null), kept = useRef(""), leaving = useRef(-Infinity);
+  useEffect(() => () => { if (run.current) run.current.stop = true; if (kept.current) URL.revokeObjectURL(kept.current); kept.current = ""; }, []);
+  function leave(go: () => void) {
+    if (saving && performance.now() - leaving.current > 6000) { leaving.current = performance.now(); setSay("A video is still saving. Tap again to stop it and leave."); return; }
+    go();
+  }
   async function save() {
     if (!real || saving) return;
-    player.current?.pause(); const stop = { stop: false }; setSaving({ p: 0, stop }); setSay(""); if (saved) URL.revokeObjectURL(saved.url); setSaved(null);
-    try { const out = await saveVideo(real, x => setSaving(s => s ? { ...s, p: x } : s), stop); setSaved({ ...out, url: URL.createObjectURL(out.blob), name: `${slug(p.versionName)}-edit.${out.mime.includes("mp4") ? "mp4" : "webm"}` }); }
-    catch (e) { setSay(e instanceof Error ? e.message : "The video didn't finish saving."); }
+    player.current?.pause(); const stop = { stop: false }; run.current = stop; setSaving({ p: 0, stop }); setSay(""); if (kept.current) URL.revokeObjectURL(kept.current); kept.current = ""; setSaved(null);
+    try {
+      const out = await saveVideo(real, x => setSaving(s => s ? { ...s, p: x } : s), stop, p.fresh); if (stop.stop) throw new Error("Saving stopped.");
+      kept.current = URL.createObjectURL(out.blob); setSaved({ ...out, doc: real, url: kept.current, name: `${slug(p.versionName)}-edit.${out.mime.includes("mp4") ? "mp4" : "webm"}` });
+    } catch (e) { setSay(e instanceof Error ? e.message : "The video didn't finish saving."); }
     setSaving(null);
   }
   async function keepSaved() {
@@ -224,11 +254,12 @@ function Workspace(p: Space) {
   function usePlan() {
     if (!real) return; const plan = planLayers(real, p.edits, p.animations); let d = real;
     for (const l of plan.layers) { const r = addLayer(d, l); if ("doc" in r) d = r.doc; }
-    if (d === real) { setSay("This version's plan has no effects to add."); return; }
-    apply({ doc: d }, `${plan.layers.length} effects added as layers.${plan.skipped.length ? ` Not available here: ${plan.skipped.join(", ")}.` : ""}`); setPanel("");
+    const gone = plan.cut ? ` ${plan.cut} left out: ${plan.cut === 1 ? "its moment isn't" : "their moments aren't"} in this edit.` : "";
+    if (d === real) { setSay(plan.cut ? "Nothing to add: the moments in this plan aren't in your edit." : "This version's plan has no effects to add."); return; }
+    apply({ doc: d }, `${plan.layers.length} effect${plan.layers.length === 1 ? "" : "s"} added as layers.${gone}${plan.skipped.length ? ` Not available here: ${plan.skipped.join(", ")}.` : ""}`); setPanel("");
   }
 
-  const cues = useMemo(() => (doc ? mapCues(doc) : []), [doc]);
+  const cues = useMemo(() => (doc ? phrases(doc) : []), [doc]);
   const marks = useMemo(() => directorMarks(doc?.clips || [], p.edits, p.animations), [doc?.clips, p.edits, p.animations]); // eslint-disable-line react-hooks/exhaustive-deps
   const soundOf = useCallback((id: string) => player.current?.sound(id), []);
   const onSel = useCallback((id: string) => { setSel(id); setPanelRaw(x => x === "layer" || x === "motion" || x === "cue" ? "" : x); }, []);
@@ -244,10 +275,10 @@ function Workspace(p: Space) {
 
   return <section className="ws" aria-label="Editing workspace" data-full={full || undefined} data-panel={panel || undefined}>
     <header className="ws-bar">
-      <button className="ed-icon" aria-label="Back" onClick={p.kind === "source" && p.toRender ? p.toRender : p.onBack}><Icon n="back" /></button>
+      <button className="ed-icon" aria-label="Back" onClick={() => leave(p.kind === "source" && p.toRender ? p.toRender : p.onBack)}><Icon n="back" /></button>
       <div className="ws-title"><strong>{p.versionName}</strong><small>{p.local ? "From this phone" : p.kind === "source" ? "Original footage" : "Finished version"} · {unsaved ? "not saved" : "draft on this phone"}</small></div>
-      <button className="ed-icon" aria-label="Undo" disabled={!h?.past.length || !!trial} onClick={() => h && setH(undo(h))}><Icon n="undo" /></button>
-      <button className="ed-icon" aria-label="Redo" disabled={!h?.future.length || !!trial} onClick={() => h && setH(redo(h))}><Icon n="redo" /></button>
+      <button className="ed-icon" aria-label="Undo" disabled={(!h?.past.length && !open) || !!trial} onClick={goBack}><Icon n="undo" /></button>
+      <button className="ed-icon" aria-label="Redo" disabled={!h?.future.length || open || !!trial} onClick={goOn}><Icon n="redo" /></button>
       <button className="btn ws-export" disabled={!real || !!trial} onClick={() => setPanel(panel === "export" ? "" : "export")}>Export</button>
     </header>
     {problem || unsaved || missing.length ? <div className="ws-alerts">
@@ -320,9 +351,10 @@ function Workspace(p: Space) {
       {panel === "export" ? <Sheet title="Export" onClose={() => setPanel("")}>
         {saved ? <>
           <video className="ws-saved" src={saved.url} controls playsInline />
-          <p className="meta">{saved.width} x {saved.height}, {saved.seconds.toFixed(1)} s, {(saved.blob.size / 1e6).toFixed(1)} MB. The file opened and its length matches your edit.</p>{saved.notes.map(n => <p className="warn" key={n}>{n}</p>)}
-          <button className="btn wide" onClick={() => void keepSaved()}>Save to this phone</button>
-          <button className="btn ghost wide" onClick={() => void save()}>Make it again</button>
+          {saved.doc !== real ? <p className="warn" role="status">You've changed the edit since this video was made. Make it again to include the changes.</p> : null}
+          <p className="meta">{saved.width} x {saved.height}, {saved.seconds.toFixed(1)} s, {(saved.blob.size / 1e6).toFixed(1)} MB. {saved.doc !== real ? "The file opened, but it's the older edit." : "The file opened and its length matches your edit."}</p>{saved.notes.map(n => <p className="warn" key={n}>{n}</p>)}
+          {saved.doc !== real ? <><button className="btn wide" onClick={() => void save()}>Make it again</button><button className="btn ghost wide" onClick={() => void keepSaved()}>Save the older video</button></>
+            : <><button className="btn wide" onClick={() => void keepSaved()}>Save to this phone</button><button className="btn ghost wide" onClick={() => void save()}>Make it again</button></>}
         </> : saving ? <><div className="ws-progress" role="progressbar" aria-valuenow={Math.round(saving.p * 100)} aria-valuemin={0} aria-valuemax={100} aria-label="Saving the video"><i style={{ transform: `scaleX(${saving.p})` }} /><b>{Math.round(saving.p * 100)}%</b></div>
           <p className="meta">Keep this screen open. It plays through once, about {Math.ceil(sec(totalLen(real)))} s.</p><button className="btn ghost wide" onClick={() => { saving.stop.stop = true; }}>Stop</button></>
           : <>{canRecord ? <button className="btn wide" onClick={() => void save()}>Make the video</button> : <p className="warn">This browser can’t record video. You can still download the edit list and captions.</p>}
@@ -335,7 +367,7 @@ function Workspace(p: Space) {
       {panel === "text" ? <TextSheet add={add} onClose={() => setPanel("")} /> : null}
       {panel === "effects" ? <EffectSheet add={add} colorOk={colorOk} onClose={() => setPanel("")} /> : null}
       {panel === "graphics" ? <GraphicSheet add={add} onClose={() => setPanel("")} /> : null}
-      {panel === "audio" ? <AudioSheet add={add} onMix={() => pickClip("Audio")} mute={on => { if (on) player.current?.pause(); }} onClose={() => setPanel("")} /> : null}
+      {panel === "audio" ? <AudioSheet add={add} now={() => player.current?.t || 0} onMix={() => pickClip("Audio")} mute={on => { if (on) player.current?.pause(); }} onClose={() => setPanel("")} /> : null}
       {(panel === "layer" || panel === "motion") && layer ? <LayerSheet key={panel + layer.id} start={panel === "motion" ? "motion" : undefined} doc={real} l={layer} head={head} e={edit} onClose={() => setPanel("")} /> : null}
       {panel === "cue" ? <CueSheet doc={real} id={cue} e={edit} burned={burned} onClose={() => setPanel("")} /> : null}
       {panel === "canvas" ? <CanvasSheet doc={real} e={edit} onFrame={() => pickClip("Frame")} guides={guides} setGuides={setGuides} quality={quality} setQuality={setQuality} onClose={() => setPanel("")} /> : null}
@@ -344,7 +376,7 @@ function Workspace(p: Space) {
           <button className="rowbtn" onClick={() => { setTrial(null); setPanel("rev"); }}><Icon n="ai" /><span><b>One-tap changes</b><small>More energy, stronger hook, cut dead space</small></span></button>
           {!burned && (p.edits?.length || p.animations?.length) ? <button className="rowbtn" onClick={usePlan}><Icon n="effects" /><span><b>Add the Director's effects</b><small>Each one lands as a layer you can change</small></span></button> : null}
           <button className="rowbtn" onClick={findBeats}><Icon n="music" /><span><b>Find the beats</b><small>Marks the song so edits snap to it</small></span></button>
-          {p.toSource ? <button className="rowbtn" disabled={opening} onClick={() => void openSource()}><Icon n="video" /><span><b>{opening ? "Opening the original…" : "Edit the original footage"}</b><small>A separate draft with no captions or effects in the picture yet</small></span></button> : null}
+          {p.toSource ? <button className="rowbtn" disabled={opening} onClick={() => leave(() => void openSource())}><Icon n="video" /><span><b>{opening ? "Opening the original…" : "Edit the original footage"}</b><small>A separate draft with no captions or effects in the picture yet</small></span></button> : null}
         </div>
         <DirectorRail marks={burned ? marks : EMPTY} cues={cues} head={head} jump={t => { const l = locate(real, t); if (l) setSel(l.clip.id); scrub(t); }} />
         {peaks?.why ? <p className="meta">{peaks.why}</p> : null}

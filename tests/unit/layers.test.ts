@@ -1,10 +1,10 @@
 // Layers, speed and the rule that a layer stays on the moment it was placed over. Run with: npm test
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { TB, createDoc, split, trim, move, remove, duplicate, setSpeed, setCue, setFx, clipLen, totalLen, mapCues, locate, srcAt, parseDoc, serialize, exportList, ticks, type EditDoc, type Layer } from "../../app/src/lib/editModel.ts";
-import { addLayer, slideLayer, trimLayer, splitLayer, patchLayer, dropLayer, orderLayer, placeLayer, placeAt, addKey, packRows, snap, snapPoints, detectBeats, layerGain, speech, planLayers, setBeats, toggleMarker, hideKind } from "../../app/src/lib/layers.ts";
+import { TB, createDoc, split, trim, move, remove, duplicate, setSpeed, setCue, setFx, clipLen, totalLen, mapCues, phrases, history, settle, undo, locate, srcAt, parseDoc, serialize, exportList, ticks, type EditDoc, type Layer } from "../../app/src/lib/editModel.ts";
+import { addLayer, slideLayer, trimLayer, splitLayer, patchLayer, dropLayer, orderLayer, placeLayer, placeAt, addKey, packRows, snap, snapPoints, detectBeats, layerGain, speech, planLayers, setBeats, toggleMarker, hideKind, fitLayers } from "../../app/src/lib/layers.ts";
 import { directorMarks } from "../../app/src/lib/directorMarks.ts";
-import { mixAt } from "../../app/src/lib/compose.ts";
+import { mixAt, wordAt } from "../../app/src/lib/compose.ts";
 
 const T = ticks, ok = (r: { doc: EditDoc } | { error: string }): EditDoc => { if ("error" in r) throw new Error(r.error); return r.doc; };
 const fresh = () => createDoc({ videoId: "v", versionIndex: 0, renderId: "r", base: { kind: "render", url: "https://example.test/v.mp4", duration: T(12), fps: 30, label: "S" }, captions: [{ start: 6, end: 8, text: "pay it down" }] });
@@ -87,4 +87,28 @@ test("effects and transitions only act in their own time", () => {
 });
 test("caption words can be fixed without touching their timing", () => {
   const d = fresh(), id = d.captions[0].id, e = ok(setCue(d, id, "Pay it down.")); assert.equal(e.captions[0].text, "Pay it down."); assert.equal(e.captions[0].start, T(6)); assert.equal(ok(setCue(d, id, null)).captions.length, 0);
+});
+test("the Director's plan lands on its footage after cuts, reorders, speed and splits", () => {
+  const plan = (d: EditDoc, at = 5, until = 6) => planLayers(d, [{ at, until, type: "punch-in" }]), spots = (d: EditDoc, at?: number, until?: number) => plan(d, at, until).layers.map(l => [l.start, l.end]);
+  let d = fresh(); d = ok(trim(d, d.clips[0].id, "in", T(3))); assert.deepEqual(spots(d), [[T(2), T(3)]]);
+  assert.deepEqual(spots(ok(setSpeed(d, "all", 2))), [[T(1), T(1.5)]]);
+  assert.deepEqual([spots(d, 1, 2), plan(d, 1, 2).cut], [[], 1]); // that moment was cut out
+  let s = ok(split(fresh(), T(5.5))); assert.deepEqual(spots(s), [[T(5), T(6)]]); // a split alone changes nothing
+  s = ok(move(s, s.clips[0].id, 1)); assert.deepEqual(spots(s), [[T(11.5), T(12)]]); // the rest of it went elsewhere
+  s = fresh(); s = ok(split(s, T(4))); s = ok(duplicate(s, s.clips[1].id)); assert.deepEqual(spots(s).map(x => x[0]), directorMarks(s.clips, [{ at: 5, until: 6, type: "punch-in" }], []).map(m => m.at));
+});
+test("fades and exits finish at the end of a shortened edit", () => {
+  let d = ok(addLayer(fresh(), music({ fadeOut: T(1) }))); assert.equal(fitLayers(d), d);
+  d = ok(trim(d, d.clips[0].id, "out", T(5))); const l = fitLayers(d).layers![0]; assert.equal(l.end, T(5)); assert.equal(layerGain(l, T(4.5), []), 0.5); assert.equal(d.layers![0].end, T(12)); // trimming back out still has the whole song
+});
+test("word highlighting carries on through a split, and the caption file lists the phrase once", () => {
+  let d: EditDoc = { ...fresh(), captions: [{ id: "q", start: T(1), end: T(5), text: "one two three four five six" }] };
+  const word = (x: EditDoc, t: number) => { const q = mapCues(x).find(c => T(t) >= c.start && T(t) < c.end)!; return wordAt(q.text, q.p0 + ((q.p1 - q.p0) * (T(t) - q.start)) / (q.end - q.start)); };
+  const s = ok(split(d, T(3))); for (const t of [1.1, 2.2, 2.9, 3.1, 4.9]) assert.equal(word(s, t), word(d, t));
+  assert.deepEqual(exportList(s).captions, exportList(d).captions); assert.equal(phrases(s).length, 1);
+  d = ok(trim(s, s.clips[1].id, "in", T(4))); assert.equal(phrases(d).length, 2); // something was cut, so it stays in two
+});
+test("a live change is one undo step, and none when nothing changed", () => {
+  const a = fresh(), b = ok(setSpeed(a, "all", 2)), h = { ...history(a), present: b };
+  assert.equal(undo(settle(h, a)).present, a); assert.equal(settle(h, b), h); assert.equal(settle(h, null), h);
 });
