@@ -329,7 +329,7 @@ function ProjectDetail({ video: initial, onBack, onScript }: { video: Video; onB
       </>}
 
         <AssessmentPanel assessment={assessment && Object.keys(assessment).length ? assessment : plan?.assessment} />
-        {t ? <Details key={tab} uploadId={uploadId} t={t} videoId={video.id} /> : null}
+        {t ? <Details version={tab} uploadId={uploadId} t={t} videoId={video.id} /> : null}
         {uploadId ? <details className="more"><summary>Cinematic effects · Paid</summary><CinematicEffects uploadId={uploadId} /></details> : null}
       <VideoSettings video={video} onSaved={setVideo} onDeleted={setGone} />
 
@@ -366,7 +366,7 @@ function NextStep({ text, target }: { text: string; target: string }) {
   </div>;
 }
 
-function Details({ t, videoId, uploadId }: { uploadId?: string; t: Treatment; videoId: string }) {
+function Details({ version, t, videoId, uploadId }: { version: number; uploadId?: string; t: Treatment; videoId: string }) {
   const issues = problems(t);
   const exact = recipeRows(t.recipe);
   // With an exact recipe the renderer follows those values, so show them instead of the Director's sentences.
@@ -376,23 +376,24 @@ function Details({ t, videoId, uploadId }: { uploadId?: string; t: Treatment; vi
     : [["Style", t.styleName], ["Captions", t.captionStyle], ["Pace", t.pacing],
        ["Transitions", t.transitions], ["Hook", [t.fxName || t.hookFx, t.hookWord].filter(Boolean).join(" · ")], ["Color", t.color]];
   const moments = timeline(t.edits, t.animations);
-  const [asked, setAsked] = useState<Record<number, string>>({});
-  const [drafts, setDrafts] = useState<Record<number, string>>({});
+  const at = (i: number) => version + ":" + i; // each version keeps its own requests and wording
+  const [asked, setAsked] = useState<Record<string, string>>({});
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
   function sourceIdea(i: number) {
     const old = (t.higgsfield || [])[i];
     return old && !validPrompt(old.prompt) ? { ...old, idea: looks[i % looks.length], prompt: performerPrompt(looks[i % looks.length]), why: "Source-only alternative to an older idea" } : old;
   }
   async function ask(i: number) {
     const h = sourceIdea(i);
-    if (!uploadId || !h || asked[i] === "busy" || asked[i] === "done") return;
-    const text = drafts[i] ?? direction(h.prompt);
+    if (!uploadId || !h || asked[at(i)] === "busy" || asked[at(i)] === "done") return;
+    const text = drafts[at(i)] ?? direction(h.prompt);
     const prompt = customPrompt(text);
     if (!prompt) return;
-    setAsked(a => ({ ...a, [i]: "busy" }));
+    setAsked(a => ({ ...a, [at(i)]: "busy" }));
     try {
       await addDoc("higgsfield", { uploadId, ...clipRequest({ ...h, prompt, idea: text }, videoId, ROLE_LABEL[t.archetype || ""] || t.name || "Version", new Date().toISOString()) });
-      setAsked(a => ({ ...a, [i]: "done" }));
-    } catch { setAsked(a => ({ ...a, [i]: "failed" })); }
+      setAsked(a => ({ ...a, [at(i)]: "done" }));
+    } catch { setAsked(a => ({ ...a, [at(i)]: "failed" })); }
   }
   return <details className="transcript-review">
     <summary>How this version is built</summary>
@@ -406,10 +407,10 @@ function Details({ t, videoId, uploadId }: { uploadId?: string; t: Treatment; vi
       <p className="meta">Ideas only. Asking adds it to AI clips; your team prices it, and nothing is made or spent until you approve.</p>
       {t.higgsfield.map((_, i) => { const h = sourceIdea(i); if (!h) return null; return <div key={i} className="clip-idea">
         <p><b>{h.idea}</b> · {h.seconds || 5} s at {clock(Number(h.at) || 0)}{h.why ? ` · ${h.why}` : ""}</p>
-        <PromptEditor value={drafts[i] ?? direction(h.prompt)} reset={direction(h.prompt)} disabled={asked[i] === "busy" || asked[i] === "done"} change={value => setDrafts(d => ({ ...d, [i]: value }))} />
-        <button className="btn" disabled={!customPrompt(drafts[i] ?? direction(h.prompt)) || asked[i] === "busy" || asked[i] === "done"} onClick={() => ask(i)}>
-          {asked[i] === "done" ? "Added to AI clips" : asked[i] === "busy" ? "Adding…" : "Ask for this AI clip"}</button>
-        {asked[i] === "failed" ? <p className="meta">That did not save. Check your connection and try again.</p> : null}
+        <PromptEditor value={drafts[at(i)] ?? direction(h.prompt)} reset={direction(h.prompt)} disabled={asked[at(i)] === "busy" || asked[at(i)] === "done"} change={value => setDrafts(d => ({ ...d, [at(i)]: value }))} />
+        <button className="btn" disabled={!customPrompt(drafts[at(i)] ?? direction(h.prompt)) || asked[at(i)] === "busy" || asked[at(i)] === "done"} onClick={() => ask(i)}>
+          {asked[at(i)] === "done" ? "Added to AI clips" : asked[at(i)] === "busy" ? "Adding…" : "Ask for this AI clip"}</button>
+        {asked[at(i)] === "failed" ? <p className="meta">That did not save. Check your connection and try again.</p> : null}
       </div>; })}
     </> : null}
     {issues.length ? <ul className="issues">{issues.map(x => <li key={x}>{x}</li>)}</ul> : null}

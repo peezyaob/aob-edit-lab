@@ -233,7 +233,7 @@ const FX_CAP = Math.max(0, Number(Deno.env.get("FX_MONTHLY_CAP_USD") || "20"));
 async function fxSpentThisMonth(admin: any) {
   const start = new Date(); start.setUTCDate(1); start.setUTCHours(0, 0, 0, 0);
   const { data, error } = await admin.from("director_fx_jobs").select("quote_usd,status,charged")
-    .gte("created_at", start.toISOString()).in("status", ["running", "completed", "failed"]);
+    .gte("created_at", start.toISOString()).in("status", ["confirmed", "running", "completed", "failed"]); // confirmed = approved and waiting: already promised
   if (error) throw error;
   return (data || []).filter((r: any) => r.status !== "failed" || r.charged)
     .reduce((sum: number, r: any) => sum + Number(r.quote_usd || 0), 0);
@@ -569,17 +569,30 @@ Deno.serve(async (req: Request) => {
           .eq("id", quoteId).eq("status", "quoted");
         return reply({ ok: true });
       }
-      const { data: q, error: qError } = await admin.from("director_fx_jobs").select("id,quote_usd,status,created_at,provider,prompt,model").eq("id", quoteId).maybeSingle();
+      const { data: q, error: qError } = await admin.from("director_fx_jobs").select("id,content_video_id,quote_usd,status,created_at,provider,prompt,model").eq("id", quoteId).maybeSingle();
       if (qError) throw qError;
       if (!q || q.status !== "quoted") return reply({ error: "This price is no longer open. Get a new price." }, 409);
       if (q.provider === "higgsfield" && (!validPrompt(q.prompt) || !fxPrices().some(o => o.provider === q.provider && o.model === q.model))) return reply({ error: "Request a new performer effect price." }, 409);
       if (Date.now() - new Date(q.created_at).getTime() > 30 * 60 * 1000) return reply({ error: "This price expired. Get a new price." }, 409);
       if (Number(body.usd) !== Number(q.quote_usd)) return reply({ error: "The price changed. Get a new price." }, 409);
+      if (q.provider === "higgsfield") {
+        // Several clips are joined by the first render. Before that, the clip he checked isn't the footage this would edit.
+        const { data: v } = await admin.from("content_videos").select("source_path").eq("id", q.content_video_id).maybeSingle();
+        const { data: made } = v?.source_path ? await admin.storage.from("reels").createSignedUrl(v.source_path, 60) : { data: null };
+        if (!made?.signedUrl) return reply({ error: "Available after the first version renders." }, 409);
+      }
       const spent = await fxSpentThisMonth(admin);
       if (spent + Number(q.quote_usd) > FX_CAP) return reply({ error: `That would go over your $${FX_CAP} monthly effects budget.` }, 402);
       const { error } = await admin.from("director_fx_jobs").update({ status: "confirmed", confirmed_at: new Date().toISOString(), updated_at: new Date().toISOString() })
         .eq("id", quoteId).eq("status", "quoted");
       if (error) throw error;
+      // Two approvals in the same instant can both pass the check above. Count again now that this one is saved.
+      if (await fxSpentThisMonth(admin) > FX_CAP) {
+        const { data: undone, error: undoError } = await admin.from("director_fx_jobs").update({ status: "quoted", confirmed_at: null, updated_at: new Date().toISOString() })
+          .eq("id", quoteId).eq("status", "confirmed").select("id").maybeSingle();
+        if (undoError) throw undoError;
+        if (undone) return reply({ error: `That would go over your $${FX_CAP} monthly effects budget.` }, 402);
+      }
       return reply({ ok: true, status: "confirmed" });
     }
     if (action === "fx-list") {

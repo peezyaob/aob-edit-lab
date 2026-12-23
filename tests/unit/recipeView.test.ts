@@ -22,6 +22,7 @@ test("an AI clip idea becomes a suggested request: no price, nothing made", () =
   assert.equal(d.kind, "restyle");
   assert.equal(d.why, "Cinematic, at 1:04: covers the jump");
   assert.equal(d.videoId, "v1");
+  assert.equal(d.startSeconds, 64);
 });
 
 test("an idea that isn't about his own footage can't become a request", () => {

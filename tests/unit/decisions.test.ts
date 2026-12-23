@@ -130,7 +130,7 @@ test("what the Director skipped is named", () => {
 // ---- The server action, run in node with a pretend database ----
 const VID = "11111111-1111-4111-8111-111111111111";
 type Rowx = Record<string, any>;
-const db: { videos: Rowx[]; jobs: Rowx[]; admin: boolean; hook?: (table: string, patch: Rowx) => void } = { videos: [], jobs: [], admin: true };
+const db: { videos: Rowx[]; jobs: Rowx[]; fx?: Rowx[]; admin: boolean; hook?: (table: string, patch: Rowx) => void } = { videos: [], jobs: [], admin: true };
 class Query {
   tests: ((r: Rowx) => boolean)[] = []; patch: Rowx | null = null; one = false; table: string;
   constructor(table: string) { this.table = table; }
@@ -138,9 +138,10 @@ class Query {
   update(p: Rowx) { this.patch = p; return this; }
   eq(k: string, v: unknown) { this.tests.push(r => r[k] === v); return this; }
   is(k: string, v: unknown) { this.tests.push(r => (r[k] ?? null) === v); return this; }
+  gte(k: string, v: string) { this.tests.push(r => r[k] >= v); return this; }
   in(k: string, v: unknown[]) { this.tests.push(r => v.includes(r[k])); return this; }
   then(done: (x: unknown) => void) {
-    const all = this.table === "content_videos" ? db.videos : this.table === "app_secrets" ? [{ name: "anthropic", value: "pretend" }] : db.jobs;
+    const all = this.table === "content_videos" ? db.videos : this.table === "app_secrets" ? [{ name: "anthropic", value: "pretend" }] : this.table === "director_fx_jobs" ? db.fx || [] : db.jobs;
     if (this.patch) db.hook?.(this.table, this.patch);
     const hit = all.filter(r => this.tests.every(f => f(r))); if (this.patch) for (const r of hit) Object.assign(r, structuredClone(this.patch));
     done({ data: structuredClone(this.one ? hit[0] ?? null : hit), error: null });
@@ -222,4 +223,13 @@ test("server: a note revision that can't be queued takes its save back", async (
   db.hook = t => { if (t === "director_render_jobs") db.jobs[0].status = "rendering"; };
   const r = await call({ action: "revise", contentVideoId: VID, versionIndex: 0, note: "cooler", asks: [] }); answer = null;
   assert.equal(r.status, 409); assert.equal(stampOf(db.videos[0].director_plan.versions[0]), stampOf(make()));
+});
+test("server: approved effects still waiting count toward the monthly cap, even when approved together", async () => {
+  const now = new Date().toISOString(), id = (n: number) => `22222222-2222-4222-8222-22222222222${n}`;
+  const quotes = () => { db.fx = [1, 2, 3].map(n => ({ id: id(n), content_video_id: VID, provider: "runway", model: "aleph2", prompt: "rain", quote_usd: 8.4, status: "quoted", created_at: now, charged: false })); };
+  const yes = (n: number) => call({ action: "fx-confirm", quoteId: id(n), usd: 8.4 });
+  reset(); quotes(); assert.deepEqual([(await yes(1)).status, (await yes(2)).status, (await yes(3)).status], [200, 200, 402]);
+  assert.deepEqual(db.fx!.map(r => r.status), ["confirmed", "confirmed", "quoted"]);
+  quotes(); await Promise.all([yes(1), yes(2), yes(3)]);
+  assert.ok(db.fx!.filter(r => r.status === "confirmed").length * 8.4 <= 20, "never over the cap");
 });

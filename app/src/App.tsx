@@ -32,6 +32,7 @@ const Ideas = lazy(() => import("./screens/Ideas").then(m => ({ default: m.Ideas
 const Plan = lazy(() => import("./screens/Plan").then(m => ({ default: m.Plan })).catch(() => ({ default: ScreenUnavailable })));
 const Results = lazy(() => import("./screens/Results").then(m => ({ default: m.Results })).catch(() => ({ default: ScreenUnavailable })));
 const Inbox = lazy(() => import("./screens/Inbox").then(m => ({ default: m.Inbox })).catch(() => ({ default: ScreenUnavailable })));
+const Health = lazy(() => import("./screens/Health").then(m => ({ default: m.Health })).catch(() => ({ default: ScreenUnavailable })));
 const TellTeam = lazy(() => import("./screens/TellTeam").then(m => ({ default: m.TellTeam })).catch(() => ({ default: ScreenUnavailable })));
 
 export function App() {
@@ -63,11 +64,11 @@ function Offline() {
 type Place = "home" | "projects" | "assets" | "mind";
 type ProjectsPart = "videos" | "scripts" | "carousels" | "calendar";
 type AssetsPart = "brand" | "library" | "effects" | "phone";
-type MindPart = "decide" | "results" | "team" | "spend";
+type MindPart = "decide" | "results" | "team" | "spend" | "health";
 const PARTS = {
   projects: [["videos", "Videos"], ["scripts", "Scripts"], ["carousels", "Carousels"], ["calendar", "Calendar"]],
   assets: [["brand", "Brand"], ["library", "Library"], ["effects", "Effects"], ["phone", "This phone"]],
-  mind: [["decide", "Decisions"], ["results", "Results"], ["team", "Team"], ["spend", "AI clips"]],
+  mind: [["decide", "Decisions"], ["results", "Results"], ["team", "Team"], ["spend", "AI clips"], ["health", "Health"]],
 } as const;
 const DOCK: [Place, string, string][] = [["home", "Home", "home"], ["projects", "Projects", "projects"], ["assets", "Assets", "assets"], ["mind", "Intelligence", "mind"]];
 /** Old links and home-screen shortcuts keep working. */
@@ -157,6 +158,7 @@ function AccountWorkspace() {
             : assets === "library" ? <Plan key="library" part="library" /> : assets === "effects" ? <Effects /> : <PhoneFiles onEdit={setPhone} />
           : mind === "decide" ? <><Inbox onUnread={onUnread} onOpen={d => { if (d.videoId) void openById(d.videoId); else if (d.kind === "scripts") toProjects("scripts"); else toCarousel(d.carouselId); }} /><TellTeam /></>
           : mind === "results" ? resultsErr ? <section><p className="warn">Results didn't load. Check your connection.</p><button className="btn ghost" onClick={() => setTries(n => n + 1)}>Try again</button></section> : results ? <Results videos={results} onOpen={setOpen} /> : <Loading />
+          : mind === "health" ? <Health onOpen={id => void openById(id)} />
           : mind === "team" ? <><Plan key="team" part="team" /><YourStudio only={["team", "learn"]} title="Your team" note="Who does what, and what they have learned from you." /></>
           : <YourStudio only={["ai"]} title="AI clips" note="Nothing is made or charged until you approve its price." />}
         </div>

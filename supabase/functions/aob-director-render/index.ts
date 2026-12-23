@@ -399,6 +399,7 @@ Deno.serve(async (req) => {
       if (action === "fx-fail") {
         // A failed paid call is not retried automatically: he decides whether to pay again.
         await admin.from("director_fx_jobs").update({ status: "failed", error: String(body.error || "Effect failed").slice(0, 500),
+          ...(body.providerTask ? { provider_task: String(body.providerTask).slice(0, 120) } : {}), // so a paid result can be found again
           charged: body.charged === true, updated_at: new Date().toISOString() }).eq("id", id);
         return json({ ok: true });
       }

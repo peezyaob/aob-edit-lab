@@ -247,3 +247,13 @@ Status, limits and test results live in `docs/studio-3/TRACKER.md`; keep it curr
 - Library stills (`lib/stills.ts`) are drawn from the real video and kept in the browser cache `studio-stills`. Never show stock or generated art as a video's thumbnail.
 - "Edit it myself" opens a phone file in the editor with `local`; its draft key starts with `phone-` and nothing is uploaded.
 - `app/dev/` is a test page for `tests/browser`; Vite builds only `app/index.html`, so it never ships.
+
+## Script Studio, Director decisions and Health (2026-12-23)
+- An opened script is `ScriptStudio.tsx` (Words, Scenes, Shoot, Post). `Scripts.tsx` keeps the list, which stays mounted but hidden. Logic: `lib/scriptModel.ts`, `lib/scriptForm.ts`, `lib/scenes.ts`.
+- Only changed fields are saved. Spoken words go through `editPatch` and set `recheck: true`; plans and notes never do. `patchScript` can check the fresh copy, so someone else's change is never saved over without asking. Unsaved text: localStorage `studio.script.v1.<id>`.
+- New optional `scripts` fields: `favorite`, `keyFacts`, `delivery`, `stressWords`, `targetSec`, `cameraAngles`, `props`, `wardrobe`, `lighting`, `graphics`, `interrupts`, `editNotes`, `caption`, `sceneNotes` ([{says, at, angle?, place?, graphic?, interrupt?}], matched by the line's words, so keep `says`).
+- `DirectorDecisions.tsx` lists every decision in a plan. The rules are in `supabase/functions/aob-ai-director/decide.ts`, run by both the phone and the server. `GRAPHICS` and `LIMITS` there describe what the worker really draws: change them together, and never offer a setting nothing reads. `revisions[].before` is optional, newest entry only.
+- Show the server's plan (`LivePlan`), not the card's `directorPlan`, which keeps the first plan.
+- Health (Intelligence) only reads. "Render again" uses `aob-director-render` `owner-check` and `owner-retry`, makes no AI call, and shows only when the server answers `canRetry`. The limits in `lib/health.ts` copy the server's; change them together.
+- The effects budget counts approved effects that are still waiting. A failed paid effect keeps its provider number in `provider_task` and is never retried by itself.
+- `higgsfield` requests may carry `startSeconds` (optional): the second of the original footage the clip starts at.

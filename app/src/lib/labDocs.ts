@@ -105,10 +105,12 @@ export function cardPlan(plan: DirectorPlan, unchecked: boolean): LivePlan {
   return { exact: false, unchecked, catalog: p.catalog, versions: (p.versions || []).map(version => ({ end: endOf(version), version })) };
 }
 
-export async function loadSourceUrl(contentVideoId: string): Promise<string> {
+/** `whole`: refuse when only the first of several clips exists, because the joined cut would be different footage. */
+export async function loadSourceUrl(contentVideoId: string, whole = false): Promise<string> {
   const { data, error } = await sb.functions.invoke("aob-ai-director", { body: { action: "source-url", contentVideoId } });
   if (error || !data?.ok || typeof data.sourceUrl !== "string" || !data.sourceUrl.startsWith("https://"))
     throw new Error("Original upload unavailable.");
+  if (whole && data.firstClipOnly) throw new Error("Available after the first version renders.");
   return data.sourceUrl;
 }
 

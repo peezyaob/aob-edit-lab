@@ -57,3 +57,16 @@ with tempfile.TemporaryDirectory() as tmp:
         dc.run_fx_batch(request, output)
         assert events[-1]["action"] == "fx-fail" and not events[-1]["charged"]
         assert sdk.subscribe.call_count == 1
+        # The provider finished but saving failed: say it may be charged and keep its number.
+        job.update(start_seconds=1)
+        def lost(url, path):
+            raise RuntimeError("PUT https://private.invalid/?token=secret failed")
+        dc.run_fx_batch(request, lost)
+        end = events[-1]
+        assert end["action"] == "fx-fail" and end["charged"] and end["providerTask"] == "mock", end
+        assert "save the result" in end["error"] and "mock" in end["error"] and "secret" not in end["error"], end
+        # A clip that can't be read never puts its private link in the error, for any provider.
+        job.update(provider="runway", model="aleph2", source={"url": "file:///missing.mp4?token=secret"})
+        dc.run_fx_batch(request, output)
+        end = events[-1]
+        assert not end["charged"] and end["error"] == "Could not read the clip.", end

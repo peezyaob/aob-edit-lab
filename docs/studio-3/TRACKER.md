@@ -11,8 +11,8 @@ Last updated 2026-12-23. Nothing here is merged, published or deployed. Work is 
 | 1 Audit | Done (below) |
 | 2 Editor | Verified in desktop Chromium; needs a real iPhone |
 | 3 Interface | Built and checked in desktop Chromium against pretend data; needs a real iPhone |
-| 4 Production workflow | Partial: six phases on every video and one pipeline of ideas, scripts and videos. Storyboards, shot planning per project and starting a project from music or a reference are not started |
-| 5 AI Director | Partial: the plan shows on the timeline and can be added as editable layers |
+| 4 Production workflow | Partial: six phases on every video, one pipeline of ideas, scripts and videos, and a scene storyboard and shoot plan on every script. Starting a project from music or a reference is not started |
+| 5 AI Director | Built and checked in desktop Chromium against pretend data: every decision can be changed on its own. Exact changes need a server deploy; until then they go to the Director as a note |
 | 6 Higgsfield | Blocked: the edit endpoint is not verified (see Blockers) |
 | 7 Advanced tools | Partial: color sliders, effects, beat marks |
 | 8 Finalization | Not started |
@@ -23,10 +23,10 @@ Last updated 2026-12-23. Nothing here is merged, published or deployed. Work is 
 | Cinematic Home | Built: greeting, big review card with a real still, quick actions, in production, recent projects, top 3 next steps |
 | Premium Glassmorphism | Built across the app |
 | Visual Video Library | Built: gallery with stills from the real footage, plus list and board |
-| AI Director Command Center | Partial |
+| AI Director Command Center | Built: every decision listed, changed, turned off, moved or put back; Automatic, Assisted and Professional. Not tried with a real render |
 | Professional Editing Workspace | Verified in Chromium |
 | Motion & Microinteractions | Partial: opening sequence, screen changes, sheets, loading states, button feedback. No drag gestures outside the editor |
-| Redesigned Script Studio | Partial: new look only; scene view and new fields not started |
+| Redesigned Script Studio | Built: Words, Scenes, Shoot, Post, favorites, duplicate, safe saves, teleprompter from any scene. No AI rewriting: asking Don sends a note |
 | Visual Production Pipeline | Built: Plan, Capture, Create, Review, Publish, Grow, worked out from existing fields |
 | Intelligent Decision Center | Existing decisions, now under Intelligence with a count on the dock |
 | Signature AOB Branding | Built: mark, opening sequence, palette and type everywhere |
@@ -48,11 +48,11 @@ Last updated 2026-12-23. Nothing here is merged, published or deployed. Work is 
 | Projects | Videos (gallery, list, board), Scripts and Ideas, Carousels, Calendar (content, posting, mix) |
 | Create | Upload and auto edit, edit a phone video with no upload, music video, script, teleprompter, AI clip, idea |
 | Assets | Brand (house style, rotation, guides, profile), Library (B-roll, keywords, vault), Effects, This phone |
-| Intelligence | Decisions and tell the team, Results, Team (check-ins, weekly report, learn, learned), AI clips |
+| Intelligence | Decisions and tell the team, Results, Team (check-ins, weekly report, learn, learned), AI clips, Health |
 
-Old links (`#upload #videos #scripts #plan #inbox #studio`) still open the right place. `tests/browser/shell.mjs` checks that every old screen is still reachable, that browsing writes nothing, and that 15 screens fit at 7 widths.
+Old links (`#upload #videos #scripts #plan #inbox #studio`) still open the right place. `tests/browser/shell.mjs` checks that every old screen is still reachable, that browsing writes nothing, and that 16 screens fit at 7 widths.
 
-Not in the Create menu because nothing real is behind them yet: podcast, commercial, design canvas, storyboard, thumbnail maker. Also not built: fonts, transitions, LUTs and favorites in Assets; commercials, designs and archived in Projects; a health and failed-render page in Intelligence.
+Not in the Create menu because nothing real is behind them yet: podcast, commercial, design canvas, storyboard, thumbnail maker. Also not built: fonts, transitions, LUTs and favorites in Assets; commercials, designs and archived in Projects.
 
 ## Editor: what works
 | Feature | Status | How it was checked |
@@ -68,12 +68,14 @@ Not in the Create menu because nothing real is behind them yet: podcast, commerc
 | Fits 320, 375, 390, 430, 768, 1024 and 1440 wide, 44px controls | Verified at simulated sizes | touch test |
 
 ## Test results (2026-12-23)
-- `npm test`: 91 pass, 0 fail. `npm run build`: pass.
+- `npm test`: 153 pass, 0 fail. `npm run build`: pass.
+- `scripts.mjs`, `director.mjs`, `health.mjs` in `tests/browser`: all pass, desktop Chromium with pretend data.
 - `node tests/browser/export.mjs`: all pass. Files were saved by Chromium as WebM and measured with ffmpeg.
 - `node tests/browser/shell.mjs`: all pass. The real app with every Lab call answered by the test, so no live data was read or changed.
 - `node tests/browser/touch.mjs`: all pass, simulated phone sizes in Chromium.
 - Python worker tests: pass, except `test_director_transcription_model.py`, which needs `espeak-ng` and was not run.
-- Deno function tests: not run (Deno isn't installed here).
+- Deno: both Director functions type-check, 23 function tests pass (run from a scratch copy).
+- `export.mjs` and `touch.mjs` were last run before Script Studio, decisions and Health were added; none of those change the editor.
 - **Not done: any test on a real iPhone or in Safari.** iPhone saves MP4 through a different recorder.
 
 ## Bugs fixed on the way
@@ -83,6 +85,12 @@ Not in the Create menu because nothing real is behind them yet: podcast, commerc
 - PR #91 broke the AI clip idea test. The test now matches the stricter prompt rule and checks that other prompts are refused.
 
 ## Known limits
+- Health: "Render again" stays hidden until `aob-director-render` is deployed. Paid effects are not on that screen.
+- A worker takes up to 3 renders at once, but its permission lasts 2 hours, so a slow third render can lose finished work.
+- A paid effect whose worker is killed outright stays "running". It is never retried, because it may have been charged.
+- When the worker cuts pauses, zooms and flashes are not re-timed, so they can land off their word in steady and fast versions.
+- Footage whose sound covers less than half the video now fails with a reason instead of delivering a short file.
+- Nothing in this repo shows whether the team's jobs read the new script fields.
 - A project's phase is worked out, not stored, so it can't be set by hand. A phase passed without its work shows as skipped.
 - An idea or script with no video yet opens in Scripts, not in its own project page.
 - Home and library stills need the video host to allow reading its pixels. If it does not, the card shows its initial instead. Not checked against live footage.
@@ -102,10 +110,16 @@ Not in the Create menu because nothing real is behind them yet: podcast, commerc
 - Render jobs: 9 completed, 3 failed as "Removed by owner", none stuck. `director_fx_jobs` is empty.
 - Edge function `video-script` runs in Supabase but its code isn't in this repo.
 
+## Until the backend is deployed
+The live server still has the old effects budget check: effects approved while others wait can add up to more than the monthly cap. Approve one paid effect at a time until then.
+
 ## Blockers
-- **Higgsfield footage editing.** Text-to-video endpoints are documented, but the field names for editing an existing clip aren't confirmed, nor are price, retention or whether the subscription covers API use. `HF_VIDEO_EDIT_MODEL` stays unset and paid execution stays off. Whether `HF_KEY` and `FX_HIGGSFIELD_PRICES` are set was not checked.
+- **Higgsfield footage editing.** Text-to-video endpoints are documented, but the field names for editing an existing clip aren't confirmed, nor are price, retention or whether the subscription covers API use. `HF_VIDEO_EDIT_MODEL` stays unset, so paid Higgsfield editing stays off. Runway effects are separate: they are still offered and run after a price is approved. Whether `HF_KEY` and `FX_HIGGSFIELD_PRICES` are set was not checked.
 
 ## To deploy later (needs Peezy's go-ahead)
 1. Merge PR #91 into `main` (builds nothing on Netlify).
-2. Review and deploy PR #91's changes to the Supabase functions and the render worker. The editor needs neither, and no database migration.
+2. Review and deploy PR #91's changes to the Supabase functions and the render worker. The editor needs neither, and no database migration. This also turns on exact Director changes, "Render again", the corrected monthly effects cap and the worker's recovery fixes:
+   - `supabase functions deploy aob-ai-director` (keep the sign-in check on)
+   - `aob-director-render`, sign-in check off as today (it checks its own keys and the owner)
+   - the render worker. Any order works.
 3. Fast-forward `live` to `main`, then publish that deploy in Netlify. One production build, about 15 credits.

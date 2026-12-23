@@ -258,7 +258,7 @@ function Guides() {
 const AI_ST: Record<string, string> = { suggested: "Waiting for a price", quoted: "Needs your OK", approved: "Approved, making next", making: "Making it", done: "Ready", failed: "Didn't work", skipped: "Skipped" };
 function AiClips({ say }: { say: (m: string) => void }) {
   const data = useLoad(async () => ({ videos: await loadVideos(), reqs: await loadCollection("higgsfield"), hf: await loadDoc("profile", "higgsfield").catch(() => null) }));
-  const [ask, setAsk] = useState(""), [source, setSource] = useState(""), [len, setLen] = useState("5");
+  const [ask, setAsk] = useState(""), [source, setSource] = useState(""), [len, setLen] = useState("5"), [from, setFrom] = useState("0");
   const [busy, setBusy] = useState(false);
   const [edit, setEdit] = useState<{token: string; text: string} | null>(null);
   const [review, setReview] = useState("");
@@ -285,7 +285,7 @@ function AiClips({ say }: { say: (m: string) => void }) {
     const t = customPrompt(ask); if (!selected?.upload?.id || !t) { say("Say what the clip should show first."); return; }
     if (busy) return; setBusy(true);
     try {
-      await addDoc("higgsfield", { videoId: selected.id, uploadId: selected.upload.id, title: ask.trim().slice(0, 80), ask: t, kind: "restyle", duration: parseInt(len, 10), aspect: "9:16", by: "Peezy", status: "suggested", at: new Date().toISOString() });
+      await addDoc("higgsfield", { videoId: selected.id, uploadId: selected.upload.id, title: ask.trim().slice(0, 80), ask: t, kind: "restyle", duration: parseInt(len, 10), startSeconds: Math.max(0, Math.round((parseFloat(from) || 0) * 10) / 10), aspect: "9:16", by: "Peezy", status: "suggested", at: new Date().toISOString() });
       setAsk(""); data.reload(); say("Saved. Your team prices it on its next check and it shows here with the cost.");
     } catch { say("That did not save. Check your connection and try again."); }
     setBusy(false);
@@ -317,6 +317,7 @@ function AiClips({ say }: { say: (m: string) => void }) {
         {sources.map(v => <option key={v.id} value={v.id}>{v.title || v.upload?.name || v.id}</option>)}
       </select></label>
       <PromptEditor value={ask} change={setAsk} disabled={busy} />
+      <label>Start at (seconds)<input type="number" inputMode="decimal" min={0} step={0.1} required value={from} onChange={e => setFrom(e.target.value)} /></label>
       <label>Length<select value={len} onChange={e => setLen(e.target.value)}>{[["5", "5 seconds"], ["8", "8 seconds"], ["10", "10 seconds"]].map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
       <button className="btn" type="submit" disabled={busy || !selected || !customPrompt(ask)}>Ask for a price</button>
     </form>
@@ -324,12 +325,14 @@ function AiClips({ say }: { say: (m: string) => void }) {
       const stt = s(r.status || "suggested"), cr = typeof r.credits === "number" ? r.credits : null, short = cr !== null && bal !== null && cr > bal;
       const original = sources.find(v => v.id === r.videoId && v.upload?.id === r.uploadId);
       const eligible = !!original && validPrompt(r.ask) && r.kind === "restyle";
-      const token = JSON.stringify([r.id, r.uploadId, r.ask, r.quoteAt, cr, r.model]);
+      const from = typeof r.startSeconds === "number" ? r.startSeconds : null, range = from !== null && Number(r.duration) > 0 ? { start: from, seconds: Number(r.duration) } : {};
+      const token = JSON.stringify([r.id, r.uploadId, r.ask, r.quoteAt, cr, r.model, from]);
       const editing = edit?.token === token;
       const url = (r.result as Record<string, unknown> | undefined)?.url;
       return <div key={r.id} className="ai-req">
         {original && <span className="meta">Original · {original.title || original.upload?.name || original.id}</span>}
-        {!editing && eligible && (stt === "quoted" || stt === "done") && <SourceCheck checked={review === token} key={token} id={s(r.uploadId)} confirm={ok => setReview(ok ? token : "")} />}
+        {!editing && eligible && (stt === "quoted" || stt === "done") && <SourceCheck checked={review === token} key={token} id={s(r.uploadId)} {...range} confirm={stt === "quoted" ? ok => setReview(ok ? token : "") : undefined} />}
+        {eligible && stt === "quoted" && from === null ? <p className="meta">This request has no start time saved. Ask your team which seconds it covers before you approve.</p> : null}
         {!eligible && ["suggested","quoted"].includes(stt) && <p className="meta">Choose an upload and request a new performer effect above.</p>}
         {stt === "done" && <p className="meta">Compare face, movement and lip sync with the original before using this clip.</p>}
         <b>{s(r.title || r.ask || "AI clip")}<span className="ai-pill">{AI_ST[stt] || stt}</span></b>
@@ -344,9 +347,9 @@ function AiClips({ say }: { say: (m: string) => void }) {
           <button className="btn ghost" disabled={busy}
             onClick={() => { setReview(""); setEdit({ token, text: direction(r.ask) }); }}>Edit prompt</button>)}
         {!editing && r.ask && r.ask !== r.title ? <span style={{overflowWrap:"anywhere"}}>{s(r.ask)}</span> : null}
-        <span className="meta">{[r.by ? "Asked by " + s(r.by) : "", r.duration ? s(r.duration) + " s" : "", r.model ? s(r.model) : "", cr !== null ? cr + " credits" : "", r.at ? ago(s(r.at)) : ""].filter(Boolean).join(" · ")}</span>
+        <span className="meta">{[r.by ? "Asked by " + s(r.by) : "", r.duration ? s(r.duration) + " s" + (from !== null ? " from " + from + " s" : "") : "", r.model ? s(r.model) : "", cr !== null ? cr + " credits" : "", r.at ? ago(s(r.at)) : ""].filter(Boolean).join(" · ")}</span>
         {r.why ? <span className="meta">Why: {s(r.why)}</span> : null}{r.note ? <span className="meta">{s(r.note)}</span> : null}
-        {typeof url === "string" && /^https:\/\//.test(url) ? <a className="link" href={url} target="_blank" rel="noopener">Open the clip</a> : null}
+        {typeof url === "string" && /^https:\/\//.test(url) ? <a className="link" href={url} target="_blank" rel="noopener">{stt === "done" ? "Open the clip" : "Open the previous clip"}</a> : null}
         <div className="st-row" hidden={editing}>
           {!editing && eligible && stt === "quoted" && cr !== null && Number.isFinite(cr) && cr >= 0 ? <button className="btn" disabled={short || busy || review !== token} onClick={() => void save(r, { status: "approved", approvedCredits: cr, approvedAt: new Date().toISOString() }, "Approved. Your team makes it on its next check.")}>
             {short ? `Not enough credits (${cr})` : `Approve (${cr} credits)`}</button> : null}

@@ -2,19 +2,19 @@ import { useState } from "react";
 import { loadSourceUrl } from "../lib/labDocs";
 import "./performer.css";
 
-export function SourceCheck({ id, checked, confirm, start=0, seconds }: {
-  id: string; checked: boolean; confirm: (ok: boolean) => void; start?: number; seconds?: number
+export function SourceCheck({ id, checked=false, confirm, start=0, seconds }: {
+  id: string; checked?: boolean; confirm?: (ok: boolean) => void; start?: number; seconds?: number
 }) {
   const [src, setSrc] = useState("");
   const [error, setError] = useState("");
   const [loading,setLoading] = useState(false);
   const [ready, setReady] = useState(false);
   const end = seconds ? start + seconds : Infinity;
-  function fail(message:string) { setError(message); setReady(false); setSrc(""); confirm(false); }
+  function fail(message:string) { setError(message); setReady(false); setSrc(""); confirm?.(false); }
   async function open() {
     setLoading(true); setError("");
-    try { setSrc(await loadSourceUrl(id)); }
-    catch { fail("Couldn’t load the original. Retry the preview."); }
+    try { setSrc(await loadSourceUrl(id, true)); }
+    catch (e) { fail(e instanceof Error && e.message.startsWith("Available after") ? e.message : "Couldn’t load the original. Retry the preview."); }
     finally { setLoading(false); }
   }
   return <div className="hf-review">
@@ -32,6 +32,6 @@ export function SourceCheck({ id, checked, confirm, start=0, seconds }: {
       onError={() => fail("Playback failed. Retry the preview.")} /> :
       <button type="button" disabled={loading} onClick={open}>{loading ? "Opening…" : error ? "Retry preview" : "Preview original"}</button>}
     {error && <span role="alert">{error}</span>}
-    {ready && <label className="hf-check"><input type="checkbox" checked={checked} onChange={e => confirm(e.target.checked)} /> I checked the original performer and timing.</label>}
+    {ready && confirm && <label className="hf-check"><input type="checkbox" checked={checked} onChange={e => confirm(e.target.checked)} /> I checked the original performer and timing.</label>}
   </div>;
 }
