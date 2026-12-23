@@ -15,6 +15,7 @@ from __future__ import annotations
 import base64
 import os
 import pathlib
+import signal
 import subprocess
 import sys
 import tempfile
@@ -282,14 +283,30 @@ def run_fx_batch(request_fn, upload_fn) -> int:
     return len(jobs)
 
 
+def _stop(*_args) -> None:
+    """A deploy or restart sends SIGTERM. Leave through SystemExit so temp files go and jobs are handed back."""
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    sys.exit(143)
+
+
+SWEEP_SECONDS = 600
+
+
 def loop(render_batch, request_fn, upload_fn) -> None:
     """Always-on cloud worker: check the queue, work, wait, repeat."""
     poll = max(10, int(os.getenv("DIRECTOR_POLL_SECONDS", "20")))
+    signal.signal(signal.SIGTERM, _stop)
+    swept = None
     print(f"AOB render worker running; checking the queue every {poll}s.")
     while True:
         try:
             q = request_fn({"action": "preflight"}).get("queue", {})
-            if int(q.get("queued", 0)) > 0:
+            # This worker is idle here, so a job still marked rendering may have been lost with an earlier
+            # worker. Only a claim takes lost jobs back (after three silent hours), so ask now and then even
+            # when nothing is queued; before, a lost job waited until another video was uploaded.
+            lost = int(q.get("rendering", 0)) > 0 and (swept is None or time.monotonic() - swept >= SWEEP_SECONDS)
+            if int(q.get("queued", 0)) > 0 or lost:
+                swept = time.monotonic()
                 try:
                     render_batch()
                 except Exception as exc:

@@ -1,5 +1,6 @@
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import { createRemoteJWKSet, jwtVerify } from "npm:jose@5.9.6";
+import { retryVerdict } from "./retry.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_ROLE = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -109,6 +110,67 @@ async function reelExists(admin: any, path: string): Promise<boolean> {
   return (data || []).some((o: any) => o.name === path.slice(slash + 1));
 }
 
+// The Lab's Health screen (Studio 3): the signed-in owner, checked exactly like aob-ai-director does.
+// owner-check reads one video's renders and says which failed ones may go again; owner-retry puts one back
+// in line. Nothing here calls the AI Director, and only a job that is still failed can change.
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+async function ownerAction(req: Request, action: string, body: Record<string, unknown>): Promise<Response> {
+  const header = req.headers.get("authorization") || "", token = header.replace(/^Bearer\s+/i, "");
+  if (!token || token === header) return json({ error: "Sign in required" }, 401);
+  const userClient = createClient(SUPABASE_URL, Deno.env.get("SUPABASE_ANON_KEY")!, {
+    global: { headers: { Authorization: header } }, auth: { persistSession: false, autoRefreshToken: false },
+  });
+  const { data: userData, error: userError } = await userClient.auth.getUser(token);
+  if (userError || !userData?.user?.id || !userData.user.email) return json({ error: "Session is not valid" }, 401);
+  const { data: isLabAdmin, error: gateError } = await userClient.rpc("is_lab_admin");
+  if (gateError || isLabAdmin !== true) return json({ error: "This account is not authorized for AOB Edit Lab" }, 403);
+
+  const contentVideoId = String(body.contentVideoId || ""), jobId = String(body.jobId || "");
+  if (!UUID.test(contentVideoId)) return json({ error: "A valid uploaded video reference is required" }, 400);
+  if (action === "owner-retry" && !UUID.test(jobId)) return json({ error: "A valid render reference is required" }, 400);
+  try {
+    const admin = createClient(SUPABASE_URL, SERVICE_ROLE, { auth: { persistSession: false } });
+    const { data: video, error: videoError } = await admin.from("content_videos")
+      .select("id,source_path,source_parts,song_path,director_plan").eq("id", contentVideoId).maybeSingle();
+    if (videoError) throw videoError;
+    const sourcePath = String(video?.source_path || "");
+    // Only clips that came through the Edit Lab's own upload, as in render-status.
+    if (!video || !["mp4", "mov", "m4v"].some((ext) => sourcePath === `incoming/${contentVideoId}/source.${ext}`)) return json({ error: "That Edit Lab upload was not found" }, 404);
+    const { data: jobs, error: jobsError } = await admin.from("director_render_jobs")
+      .select("id,version_index,status,error,attempts,plan_snapshot,created_at,updated_at").eq("content_video_id", contentVideoId).order("version_index");
+    if (jobsError) throw jobsError;
+    let footage = false;
+    if ((jobs || []).some((j: any) => j.status === "failed")) {
+      footage = await reelExists(admin, sourcePath);
+      const parts: string[] = Array.isArray(video.source_parts) ? video.source_parts.map(String) : [];
+      if (!footage && parts.length) {
+        const wanted = [...parts, ...(video.song_path ? [String(video.song_path)] : [])];
+        footage = (await Promise.all(wanted.map((path) => reelExists(admin, path)))).every(Boolean);
+      }
+    }
+    const facts = { footage, plan: video.director_plan };
+    if (action === "owner-check") {
+      return json({ ok: true, canRetry: true, jobs: (jobs || []).map((j: any) => ({
+        id: j.id, version_index: j.version_index, status: j.status, attempts: j.attempts, created_at: j.created_at, updated_at: j.updated_at, ...retryVerdict(j, facts),
+      })) });
+    }
+    const job = (jobs || []).find((j: any) => j.id === jobId);
+    if (!job) return json({ error: "That render was not found" }, 404);
+    const verdict = retryVerdict(job, facts);
+    if (!verdict.retry) return json({ error: verdict.why }, 409);
+    // The status and the time it was read are both checked again here, so two taps can't start two renders.
+    const { data: requeued, error: queueError } = await admin.from("director_render_jobs").update({
+      status: "queued", attempts: 0, error: null, completed_at: null, stage: null, stage_at: null, updated_at: new Date().toISOString(),
+    }).eq("id", jobId).eq("status", "failed").eq("updated_at", job.updated_at).select("id").maybeSingle();
+    if (queueError) throw queueError;
+    if (!requeued) return json({ error: "This version changed a moment ago. Check again." }, 409);
+    return json({ ok: true, queued: true });
+  } catch (error) {
+    console.error("director render owner action:", error);
+    return json({ error: "The render queue did not answer. Try again." }, 500);
+  }
+}
+
 const STAGES = new Set(["waiting", "analyzing", "transcribing", "directing", "effects", "cutting", "rendering", "uploading"]);
 
 Deno.serve(async (req) => {
@@ -123,6 +185,7 @@ Deno.serve(async (req) => {
   }
 
   const action = String(body.action || "");
+  if (action === "owner-check" || action === "owner-retry") return await ownerAction(req, action, body);
   const jobId = String(body.jobId || "");
   const auth = await authorized(req, action, jobId);
   if (!auth) return json({ error: "unauthorized" }, 401);
@@ -198,6 +261,9 @@ Deno.serve(async (req) => {
         if (claimError) throw claimError;
         if (!claimed) continue;
 
+        // One clip that can't be opened must not cost the others: they are already marked rendering, and
+        // an error here would leave them all waiting three hours for a worker that never got them.
+        try {
         const { data: video, error: videoError } = await admin
           .from("content_videos")
           .select("id,source_path,source_parts,song_path,title,kind,director_plan")
@@ -270,6 +336,11 @@ Deno.serve(async (req) => {
           output: { path: outputPath, uploadUrl: upload.signedUrl, resolve },
           workerToken: await issueLease(claimed.id),
         });
+        } catch (prepareError) {
+          console.error("director render claim:", claimed.id, prepareError);
+          await admin.from("director_render_jobs").update({ error: "Could not open the saved clip for rendering." })
+            .eq("id", claimed.id).eq("status", "rendering");
+        }
       }
       return json({ jobs });
     }

@@ -1,0 +1,28 @@
+// Which failed renders the owner may put back in line (Studio 3, Health screen). Pure rules, so they are
+// tested in tests/unit/health.test.ts. A retry uses the saved plan and the saved footage: it never uploads
+// again, never starts a second copy of a render, and never runs the AI Director.
+export type RetryJob = { status?: string | null; error?: string | null; plan_snapshot?: unknown };
+export type RetryFacts = {
+  /** The original clip (or every uploaded part, and the song when there is one) is still in storage. */
+  footage: boolean;
+  /** content_videos.director_plan, whose `audio` says whether the worker's second look already ran. */
+  plan: unknown;
+};
+
+// The worker asks the AI Director for a second look until one is saved. A retry before that would pay for one.
+// Footage with no sound is saved with this note instead, and asking again costs nothing.
+function secondLookDone(plan: unknown): boolean {
+  const audio = plan && typeof plan === "object" ? (plan as { audio?: { analyzedAt?: unknown; note?: unknown } }).audio : null;
+  return !!audio && (!!audio.analyzedAt || audio.note === "No source audio detected.");
+}
+
+export function retryVerdict(job: RetryJob, facts: RetryFacts): { retry: boolean; why?: string } {
+  if (job.status === "queued" || job.status === "rendering") return { retry: false, why: "This version is already in line or rendering." };
+  if (job.status === "completed") return { retry: false, why: "This version already finished." };
+  if (job.status !== "failed") return { retry: false, why: "This version isn't marked failed." };
+  if (/^removed by owner/i.test(String(job.error || "").trim())) return { retry: false, why: "This version was removed on purpose." };
+  if (!job.plan_snapshot || typeof job.plan_snapshot !== "object") return { retry: false, why: "No saved plan to render from." };
+  if (!facts.footage) return { retry: false, why: "The original footage is no longer in storage." };
+  if (!secondLookDone(facts.plan)) return { retry: false, why: "The AI Director hasn't finished with this video, so rendering it again would use paid AI." };
+  return { retry: true };
+}

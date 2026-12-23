@@ -10,6 +10,8 @@ import re
 import shutil
 import subprocess
 import tempfile
+import time
+import urllib.error
 import urllib.request
 
 
@@ -46,11 +48,31 @@ def request(payload, token=TOKEN, endpoint=API):
 def download(url, target):
     req = urllib.request.Request(url, headers={"User-Agent": "AOB-Director-Renderer/2.0"})
     with urllib.request.urlopen(req, timeout=300) as response, open(target, "wb") as out:
+        expected, got = response.headers.get("Content-Length"), 0
         while True:
             chunk = response.read(1024 * 1024)
             if not chunk:
                 break
             out.write(chunk)
+            got += len(chunk)
+    # A dropped connection ends the read without an error; a half clip can still decode and render.
+    if expected and expected.isdigit() and got != int(expected):
+        raise RuntimeError(f"The clip download stopped early ({got} of {expected} bytes).")
+
+
+def report_result(payload, token, tries=3, wait=5):
+    """Send complete or fail, trying again after a dropped connection or a server error.
+    Without this, one lost message throws away a finished render. A refusal (4xx) is final."""
+    for turn in range(1, tries + 1):
+        try:
+            return request(payload, token)
+        except urllib.error.HTTPError as exc:
+            if exc.code < 500 or turn == tries:
+                raise
+        except (urllib.error.URLError, TimeoutError, ConnectionError):
+            if turn == tries:
+                raise
+        time.sleep(wait * turn)
 
 
 def upload(url, path, content_type="video/mp4"):
@@ -115,6 +137,25 @@ def verify_render(path, *, expect_audio):
         if isinstance(exc, subprocess.CalledProcessError):
             raise ValueError("Output QC failed: the media decoder rejected the render.") from exc
         raise ValueError(f"Output QC failed: {exc}") from exc
+
+
+def verify_length(source, output):
+    """The finished file must hold most of the footage it was made from. Speed changes and crossfades take
+    off well under half, so anything shorter was cut off and must not be shown as finished."""
+    want, got = _video_seconds(source), _video_seconds(output)
+    if want >= 2 and got < want * 0.5:
+        raise ValueError(f"Output QC failed: the render is {got:.1f}s long but its footage is {want:.1f}s.")
+
+
+def _video_seconds(path):
+    raw = subprocess.check_output([
+        "ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=duration",
+        "-of", "csv=p=0", path,
+    ], text=True, stderr=subprocess.PIPE, timeout=60).strip().split("\n")[0].strip(",")
+    try:
+        return float(raw)
+    except ValueError:
+        return probe_duration(path)
 
 
 def failure_reason(exc, limit=450):
@@ -773,7 +814,7 @@ def get_source(job, source, joined, join_dir):
 
 def _render_jobs(jobs, audio_refined, analyses, joined, join_dir):
     failures = 0
-    for job in jobs:
+    for index, job in enumerate(jobs):
         jid = job["id"]
         try:
             with tempfile.TemporaryDirectory(prefix="aob-director-") as td:
@@ -836,21 +877,31 @@ def _render_jobs(jobs, audio_refined, analyses, joined, join_dir):
                 report_stage(job, "rendering")
                 render(render_source, output, job, td)
                 frames = verify_render(output, expect_audio=_has_audio_stream(source))
+                verify_length(render_source, output)
                 print(f"Verified {frames} decoded frames for job {jid}.")
                 report_stage(job, "uploading")
                 upload(job["output"]["uploadUrl"], output)
                 if analysis:
                     director_cloud.upload_resolve(job, analysis, source, upload)
-                request({"action": "complete", "jobId": jid, "outputPath": job["output"]["path"]}, job["workerToken"])
+                report_result({"action": "complete", "jobId": jid, "outputPath": job["output"]["path"]}, job["workerToken"])
                 print(f"Completed treatment {job.get('version_index')} for job {jid}")
         except Exception as exc:
             message = failure_reason(exc)
             try:
-                request({"action": "fail", "jobId": jid, "error": message}, job["workerToken"])
+                report_result({"action": "fail", "jobId": jid, "error": message}, job["workerToken"])
             except Exception as report_exc:
                 print(f"Could not report failure for {jid}: {report_exc}")
             print(f"Treatment {jid} failed: {message}")
             failures += 1
+        except BaseException:
+            # The worker is being stopped (a deploy or restart). Hand back this render and the ones behind
+            # it now; otherwise they sit as "rendering" until the three-hour limit.
+            for left in jobs[index:]:
+                try:
+                    request({"action": "fail", "jobId": left["id"], "error": "The render worker was restarted."}, left["workerToken"])
+                except Exception as report_exc:
+                    print(f"Could not hand back {left['id']}: {report_exc}")
+            raise
     if failures:
         raise RuntimeError(f"{failures} Director treatment(s) failed; failed jobs were returned to the retry queue when attempts remain.")
 
