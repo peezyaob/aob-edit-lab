@@ -5,6 +5,7 @@ import { sb } from "./lib/supabase";
 import { SignIn } from "./screens/SignIn";
 import { Projects, type LibraryFilter } from "./screens/Projects";
 import { Today, type Go } from "./screens/Today";
+import { dropStills } from "./lib/stills";
 import { Icon } from "./screens/icons";
 import { CreateSheet } from "./screens/CreateSheet";
 import { PhoneFiles, type PhoneClip } from "./screens/PhoneEdits";
@@ -43,6 +44,9 @@ export function App() {
     return () => data.subscription.unsubscribe();
   }, []);
 
+  // Stills of private footage belong to one person: a different sign-in on this browser starts clean.
+  const uid = session?.user.id;
+  useEffect(() => { if (!uid) return; try { const was = localStorage.getItem("studio.lastUser"); if (was && was !== uid) void dropStills(); localStorage.setItem("studio.lastUser", uid); } catch { /* private mode */ } }, [uid]);
   return <><Opening ready={session !== undefined} />{session === undefined ? null : session ? <AccountWorkspace key={session.user.id} /> : <SignIn />}</>;
 }
 
@@ -111,13 +115,18 @@ function AccountWorkspace() {
       .then(([m, v, c, s]) => setUnread(m.filter(x => !x.read).length + decisionsOf(v as never, c, s).length), () => {});
   }, []);
   useEffect(() => { window.scrollTo(0, 0); }, [place, projects, assets, mind]);
-  useEffect(() => { if (place === "mind" && mind === "results" && !results) loadVideos().then(setResults, () => setResults([])); }, [place, mind, results]);
+  const [resultsErr, setResultsErr] = useState(false), [tries, setTries] = useState(0);
+  useEffect(() => {
+    if (place !== "mind" || mind !== "results") return; let live = true; setResultsErr(false);
+    loadVideos().then(v => { if (live) setResults(v); }, () => { if (live) setResultsErr(true); });
+    return () => { live = false; };
+  }, [place, mind, tries]);
   const shell = !uploading && !open;
   const [focus, setFocus] = useState<{ id: string; filmed: boolean; n: number } | null>(null);
   const [write, setWrite] = useState(0);
   const [carFocus, setCarFocus] = useState<{ id: string; n: number } | null>(null);
   const toCarousel = (id?: string) => { toProjects("carousels"); if (id) setCarFocus(f => ({ id, n: (f?.n || 0) + 1 })); };
-  const toScript = (id: string, filmed = false) => { toProjects("scripts"); setFocus(f => ({ id, filmed, n: (f?.n || 0) + 1 })); };
+  const toScript = (id: string, filmed = false) => { setWrite(0); toProjects("scripts"); setFocus(f => ({ id, filmed, n: (f?.n || 0) + 1 })); };
   const upload = (kind: "clip" | "music") => { window.scrollTo(0, 0); setOpenRaw(null); setUploading(kind); };
   const go: Go = (t, v, c) => { if (t === "plan") toCarousel(c); else if (t === "calendar") toProjects("calendar"); else if (t === "scripts") toProjects("scripts"); else if (t === "inbox") { setPlace("mind"); setMind("decide"); } else if (t === "studio" || t === "team") { setPlace("mind"); setMind("team"); } else toProjects("videos"); if (v) setOpen(v); };
   const part = place === "projects" ? projects : place === "assets" ? assets : mind;
@@ -142,12 +151,12 @@ function AccountWorkspace() {
           : open ? <Project video={open} onBack={() => setOpen(null)} onScript={(id, filmed) => { setOpenRaw(null); toScript(id, filmed); }} />
           : place === "home" ? <Today waiting={unread} onUpload={() => upload("clip")} onFlag={id => toScript(id)} go={go} />
           : place === "projects" ? projects === "videos" ? <Projects onScript={id => id ? toScript(id) : toProjects("scripts")} onOpen={setOpen} onUpload={() => upload("clip")} filter={filter} onFilter={setFilter} onResults={() => { setPlace("mind"); setMind("results"); }} />
-            : projects === "scripts" ? <><Scripts focus={focus} write={write} /><Ideas /></>
+            : projects === "scripts" ? <><Scripts focus={focus} write={write} onWritten={() => setWrite(0)} /><Ideas /></>
             : <Plan key={projects} part={projects} focus={carFocus} />
           : place === "assets" ? assets === "brand" ? <><YourStudio only={["house", "rot", "guides"]} title="Your brand" note="How your team edits and writes for you. Change a rule here and every teammate follows it from the next video." /><Profile /></>
             : assets === "library" ? <Plan key="library" part="library" /> : assets === "effects" ? <Effects /> : <PhoneFiles onEdit={setPhone} />
           : mind === "decide" ? <><Inbox onUnread={onUnread} onOpen={d => { if (d.videoId) void openById(d.videoId); else if (d.kind === "scripts") toProjects("scripts"); else toCarousel(d.carouselId); }} /><TellTeam /></>
-          : mind === "results" ? results ? <Results videos={results} onOpen={setOpen} /> : <Loading />
+          : mind === "results" ? resultsErr ? <section><p className="warn">Results didn't load. Check your connection.</p><button className="btn ghost" onClick={() => setTries(n => n + 1)}>Try again</button></section> : results ? <Results videos={results} onOpen={setOpen} /> : <Loading />
           : mind === "team" ? <><Plan key="team" part="team" /><YourStudio only={["team", "learn"]} title="Your team" note="Who does what, and what they have learned from you." /></>
           : <YourStudio only={["ai"]} title="AI clips" note="Nothing is made or charged until you approve its price." />}
         </div>

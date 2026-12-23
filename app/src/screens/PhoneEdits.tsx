@@ -11,10 +11,12 @@ export async function openClip(id: string): Promise<PhoneClip> {
 }
 /** Pick a video and open it in the editor. */
 export function usePickClip(open: (c: PhoneClip) => void) {
-  const box = useRef<HTMLInputElement>(null), [busy, setBusy] = useState(false), [err, setErr] = useState("");
+  const here = useRef(true), box = useRef<HTMLInputElement>(null), [busy, setBusy] = useState(false), [err, setErr] = useState("");
+  // A big copy can finish after the person has moved on. Then it stays in This phone and nothing jumps open.
+  useEffect(() => { here.current = true; return () => { here.current = false; }; }, []);
   const input = <input ref={box} type="file" hidden accept="video/*,.mov,.mp4,.m4v" onChange={async e => {
     const f = e.target.files?.[0]; e.target.value = ""; if (!f) return; setBusy(true); setErr("");
-    try { if (f.type.startsWith("image/")) throw new Error("Pick a video."); open(await openClip((await keepFile(f, "picture")).id)); } catch (x) { setErr(x instanceof Error ? x.message : "That file couldn't be opened."); }
+    try { if (f.type.startsWith("image/")) throw new Error("Pick a video."); const kept = await keepFile(f, "picture"); if (!here.current) return; const c = await openClip(kept.id); if (here.current) open(c); else URL.revokeObjectURL(c.url); } catch (x) { setErr(x instanceof Error ? x.message : "That file couldn't be opened."); }
     setBusy(false);
   }} />;
   return { input, busy, err, pick: () => box.current?.click() };

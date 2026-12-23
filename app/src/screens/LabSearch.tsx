@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { loadVideos, type Video } from "../lib/labDocs";
 import { loadCollection, type Doc } from "../lib/studioDocs";
 
@@ -31,25 +31,26 @@ export function searchLab(qIn: string, videos: AnyDoc[], scripts: AnyDoc[], cars
 
 export function LabSearch({ onVideo, onScript, onCarousels }: { onVideo: (v: Video) => void; onScript: (id: string, filmed: boolean) => void; onCarousels: () => void }) {
   const [data, setData] = useState<{ videos: AnyDoc[]; scripts: AnyDoc[]; cars: AnyDoc[] } | null>(null);
-  const [q, setQ] = useState(""), [open, setOpen] = useState(false), [err, setErr] = useState(false);
+  const [q, setQ] = useState(""), [err, setErr] = useState(false);
+  const box = useRef<HTMLInputElement>(null);
   function load() {
-    if (data) return;
+    setErr(false);
     Promise.all([loadVideos(), loadCollection("scripts"), loadCollection("carousels")])
       .then(([videos, scripts, cars]) => setData({ videos: videos as AnyDoc[], scripts: scripts as Doc[], cars: cars as Doc[] }), () => setErr(true));
   }
+  // The header button opens this, so it is ready to type in as soon as it shows.
+  useEffect(() => { box.current?.focus(); load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const hits = data ? searchLab(q, data.videos, data.scripts, data.cars) : [];
   function go(h: Hit) {
-    setOpen(false);
     if (h.go.video) { const v = data?.videos.find(x => x.id === h.go.video); if (v) onVideo(v as Video); }
     else if (h.go.script) onScript(h.go.script, !!h.go.filmed);
     else onCarousels();
   }
-  return <details className="opt labsearch" open={open} onToggle={e => { const o = (e.currentTarget as HTMLDetailsElement).open; setOpen(o); if (o) load(); }}>
-    <summary>Search clips, scripts and notes</summary>
+  return <div className="opt labsearch" role="search">
     <label className="label" htmlFor="lab-q">Search your Lab</label>
-    <input id="lab-q" type="search" autoComplete="off" placeholder="Title, script, or a note…" value={q} onChange={e => setQ(e.target.value)} />
+    <input ref={box} id="lab-q" type="search" autoComplete="off" placeholder="Title, script, or a note…" value={q} onChange={e => setQ(e.target.value)} />
     <div className="lab-results" role="listbox" aria-label="Matches">
-      {err ? <p className="warn">Search could not load. Check your connection and try again.</p>
+      {err ? <p className="warn">Search could not load. Check your connection. <button className="link" onClick={load}>Try again</button></p>
         : !data ? <p className="meta">Loading…</p>
         : !q.trim() ? <p className="meta">Type to search your clips, scripts, and notes.</p>
         : !hits.length ? <p className="meta">No clips, scripts, or notes match “{q.trim().toLowerCase()}”.</p>
@@ -57,5 +58,5 @@ export function LabSearch({ onVideo, onScript, onCarousels }: { onVideo: (v: Vid
             <b>{h.title}</b><small>{h.kind + (h.detail ? " · " + h.detail : "")}</small></button>)}
           {hits.length > 14 ? <p className="meta">Showing the first 14 matches.</p> : null}</>}
     </div>
-  </details>;
+  </div>;
 }

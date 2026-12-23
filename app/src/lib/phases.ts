@@ -9,11 +9,14 @@ export type Phase = typeof PHASES[number]["id"];
 type Linked = Video & { scriptId?: unknown };
 type Doc = { id: string; [k: string]: unknown };
 
+export const footageIn = (v: Video) => !!v.upload?.done || !!v.engineId;
 export function phaseOf(v: Video): Phase {
   if (v.stage === "posted") return "grow";
   if (v.source !== "personal" && v.stage === "variants") return "publish";
   if (v.directorStatus === "needs_retry" || v.directorStatus === "analyzing") return "create";
-  if (!v.upload?.done) return "capture";
+  // Drop Box videos have no upload record: the team marks them received (engineId) and hands the cut over for review.
+  if (!v.upload?.done && v.turn === "you" && (v.stage === "review" || v.stage === "cut")) return "review";
+  if (!footageIn(v)) return "capture";
   return v.directorStatus === "ready" ? "review" : "create";
 }
 /** How each phase is drawn. A phase that was passed without its work is "skipped", never "done". */
@@ -21,7 +24,7 @@ export function phaseMarks(v: Video): Record<Phase, "done" | "now" | "next" | "s
   const at = PHASES.findIndex(p => p.id === phaseOf(v)), out = {} as Record<Phase, "done" | "now" | "next" | "skipped">;
   PHASES.forEach((p, i) => { out[p.id] = i === at ? "now" : i > at ? "next" : "done"; });
   if (at > 0 && !(v as Linked).scriptId) out.plan = "skipped";
-  if (at > 1 && !v.upload?.done) out.capture = "skipped";
+  if (at > 1 && !footageIn(v)) out.capture = "skipped";
   if (at > 3 && !v.pickedVariant && !(v.directorPlan as { chosenAt?: unknown } | undefined)?.chosenAt) out.review = "skipped";
   return out;
 }

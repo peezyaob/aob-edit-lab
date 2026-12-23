@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { forget } from "../lib/cache";
+import { dropStills } from "../lib/stills";
 import { deleteVideoAndFiles, saveVideo, sendFeedback, type Video } from "../lib/labDocs";
 import { loadCollection, loadDoc, updateDoc, restoreDoc } from "../lib/studioDocs";
 import { sb, SUPABASE_URL } from "../lib/supabase";
@@ -521,7 +522,7 @@ function DeleteFiles({ v, setSay, onDeleted }: { v: Card; setSay: (s: string) =>
       if (!arm) { setArm(true); return; }
       setArm(false); setBusy(true); setSay("Deleting.");
       try {
-        const d = await deleteVideoAndFiles(v.id);
+        const d = await deleteVideoAndFiles(v.id); void dropStills(v as Video);
         const msg = "Deleted. The clip and " + (d?.removed ? d.removed + " file" + (d.removed === 1 ? "" : "s") : "its files") + " are gone for good.";
         setSay(msg); onDeleted?.(msg);
       } catch (e) { setSay(String((e as Error)?.message || "That did not delete. Try again.")); }

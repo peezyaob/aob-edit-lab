@@ -23,13 +23,13 @@ const STRUCT: [string, string, string[]][] = [
 const words = (t: string) => { const s = String(t || "").trim(); return s ? s.split(/\s+/).length : 0; };
 const EMPTY_SB = { step: 0, who: "", point: "", st: "fix", beats: ["", "", "", "", ""], loop: "", title: "" };
 
-export function Create({ write = 0, scripts, voice: voiceIn, onTp, onSaved }: { write?: number; scripts: Script[]; voice?: Voice; onTp: (l: Script[]) => void; onSaved: () => void }) {
+export function Create({ write = 0, onWritten, scripts, voice: voiceIn, onTp, onSaved }: { write?: number; onWritten?: () => void; scripts: Script[]; voice?: Voice; onTp: (l: Script[]) => void; onSaved: () => void }) {
   const [voice, setVoice] = useState<Voice>(voiceIn ?? null);
   const [say, setSay] = useState("");
   useEffect(() => { if (voiceIn !== undefined) return; loadDoc("profile", "voice").then(v => setVoice(v as Voice), () => setVoice(null)); }, [voiceIn]);
   // Opened from the Create button: the writer is open and in view.
   const writer = useRef<HTMLDetailsElement>(null);
-  useEffect(() => { if (!write || !writer.current) return; writer.current.open = true; const t = setTimeout(() => writer.current?.scrollIntoView({ block: "start" }), 60); return () => clearTimeout(t); }, [write]);
+  useEffect(() => { if (!write || !writer.current) return; writer.current.open = true; const t = setTimeout(() => { writer.current?.scrollIntoView({ block: "start" }); onWritten?.(); }, 60); return () => clearTimeout(t); }, [write]);
   return <div className="create">
     <h2>Create</h2>
     {say ? <p className="say" role="status">{say}</p> : null}

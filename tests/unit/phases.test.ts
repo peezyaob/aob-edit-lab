@@ -11,6 +11,9 @@ test("a video's phase comes from its real status", () => {
   assert.equal(phaseOf(v({ upload: { done: true }, directorStatus: "analyzing" })), "create");
   assert.equal(phaseOf(v({ upload: { done: true }, directorStatus: "needs_retry" })), "create");
   assert.equal(phaseOf(v({ upload: { done: true }, directorStatus: "ready" })), "review");
+  assert.equal(phaseOf(v({ stage: "review", turn: "you", engineId: "e1" })), "review");
+  assert.equal(phaseOf(v({ stage: "dropped", engineId: "e1" })), "create");
+  assert.equal(phaseMarks(v({ stage: "review", turn: "you", engineId: "e1" })).capture, "done");
   assert.equal(phaseOf(v({ stage: "variants" })), "publish");
   assert.equal(phaseOf(v({ stage: "variants", source: "personal", upload: { done: true }, directorStatus: "ready" })), "review");
   assert.equal(phaseOf(v({ stage: "posted" })), "grow");

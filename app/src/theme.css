@@ -94,7 +94,7 @@ body{background:radial-gradient(130% 420px at 78% -60px,#5b0c2b 0,#2b0a18 38%,tr
 .qi{display:flex;gap:8px;margin:12px 0}.qi input{flex:1;min-width:0}
 .shell input,.shell select,.shell textarea,.make-sheet input{border-color:var(--line);border-radius:15px}
 .shell :is(.box-s,.msg,.create details.opt,.labsearch,.addvid,.howto,.st-grp,.plan .car,.scripts .script,.decide .decision,.board-col){border:0;border-radius:20px;background:linear-gradient(165deg,#1f1f27,#15151b);box-shadow:var(--rim)}
-.shell .labsearch>summary{display:none}.shell .labsearch{padding-top:12px;margin-bottom:12px}
+.shell .labsearch{padding:12px 14px;margin-bottom:12px}
 .decide .decision,.decide .decision:first-child{background:linear-gradient(110deg,#4a1029,#1b1b22 62%)}
 .scripts .script:has(.script-head[aria-expanded=true]){background:linear-gradient(165deg,#33121f,#17171d 40%)}
 .shell .row,.video-library .row,.today .todo{border:0;border-radius:18px;background:#17171ddb;box-shadow:var(--rim)}

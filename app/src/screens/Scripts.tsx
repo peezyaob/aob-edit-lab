@@ -13,7 +13,7 @@ const FAIL = "That change did not save. Check your connection and try again.";
 const newest = (a: Script, b: Script) => String(b.createdAt || "").localeCompare(String(a.createdAt || ""));
 
 /** Don's scripts, moved from the classic page's Scripts tab (same fields, same writes). */
-export function Scripts({ focus, write = 0 }: { focus?: { id: string; filmed: boolean; n: number } | null; write?: number } = {}) {
+export function Scripts({ focus, write = 0, onWritten }: { focus?: { id: string; filmed: boolean; n: number } | null; write?: number; onWritten?: () => void } = {}) {
   const [find, setFind] = useState("");
   const [list, setList] = useState<Script[] | null>(null);
   const [err, setErr] = useState("");
@@ -96,7 +96,7 @@ export function Scripts({ focus, write = 0 }: { focus?: { id: string; filmed: bo
           <h2>{query ? "Matches" : "Scripts"} <span className="count">{matches.length}</span></h2>
           {matches.length ? <ul className="list">{matches.map(card)}</ul> : <button className="btn ghost wide" onClick={() => setFind("")}>No matches · Clear search</button>}
         </> : <p className="meta">Nothing waiting to film.</p>}
-        <Create write={write} scripts={list} onTp={l => setTp(l)} onSaved={() => void reload()} />
+        <Create write={write} onWritten={onWritten} scripts={list} onTp={l => setTp(l)} onSaved={() => void reload()} />
       </> : <Library q={q} setQ={setQ} filmed={filmed} made={made} card={card} />}
       <p className="meta later">Regenerate is still in the current Lab for now.</p>
     </section>
