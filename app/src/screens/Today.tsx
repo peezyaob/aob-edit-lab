@@ -1,5 +1,7 @@
 import { Thumb, nextOf, statusOf } from "./Projects";
 import { stageOf } from "../lib/stage";
+import { decisionsOf } from "../lib/decide";
+import { isArchived } from "../lib/library.ts";
 import { Icon } from "./icons";
 import { forget } from "../lib/cache";
 import { HowItWorks } from "./HowItWorks";
@@ -94,8 +96,10 @@ export function Today({ go, onFlag, onUpload, waiting }: { waiting: number; onUp
 
   // The big card is what's waiting on Peezy, or else the last project opened.
   let lastId = ""; try { lastId = localStorage.getItem("studio.lastOpen") || ""; } catch { /* private mode */ }
-  const lead = next || vids.find(v => v.id === lastId) || vids[0];
-  const making = vids.filter(v => statusOf(v).group === "working"), recent = vids.filter(v => v !== lead).slice(0, 8);
+  // Archived ones stay out of here, unless they still wait for Peezy.
+  const here = vids.filter(v => !isArchived(v) || statusOf(v).group === "needs" || decisionsOf([v], [], []).length > 0);
+  const lead = next || here.find(v => v.id === lastId) || here[0];
+  const making = vids.filter(v => statusOf(v).group === "working"), recent = here.filter(v => v !== lead).slice(0, 8);
   const film = d.scripts.filter(x => x.status !== "filmed" && x.status !== "skipped").length;
   const hour = new Date().getHours(), hello = hour < 5 ? "Late night" : hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
   return <section className="today">
@@ -105,7 +109,7 @@ export function Today({ go, onFlag, onUpload, waiting }: { waiting: number; onUp
       <span className={"stamp st-" + stageOf(statusOf(lead))}>{next ? "Your turn" : statusOf(lead).label}</span>
       <strong>{lead.title || "Untitled edit"}</strong>
       <span className="lead-go"><Icon n={next ? "eye" : "right"} size={20} />{next ? "Review the edit" : nextOf(lead) || "Open project"}</span>
-    </button> : <button className="lead none" onClick={onUpload}><strong>Drop your first clip</strong><span className="lead-go"><Icon n="upload" size={20} />Upload</span></button>}
+    </button> : <button className="lead none" onClick={onUpload}><strong>{vids.length ? "Drop your next clip" : "Drop your first clip"}</strong><span className="lead-go"><Icon n="upload" size={20} />Upload</span></button>}
     <div className="quick">
       <button onClick={onUpload}><Icon n="upload" /><span>Upload</span></button>
       <button onClick={() => go("scripts")}><Icon n="script" /><span>To film</span>{film ? <b>{film}</b> : null}</button>

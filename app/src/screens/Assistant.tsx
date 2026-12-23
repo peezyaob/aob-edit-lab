@@ -14,9 +14,9 @@ type Form = { kind: "note" | "idea"; to: string; text: string };
 const LIMIT = { note: 800, idea: 600 };
 const later = () => { try { return JSON.parse(localStorage.getItem("aob.decide.later") || "{}") as Record<string, number>; } catch { return {}; } };
 
-export function Assistant({ onVideo, onScript, onCarousel, onGo, onClose }: { onVideo: (v: Video, words?: string) => void; onScript: (id: string, filmed: boolean) => void; onCarousel: (id: string) => void; onGo: (to: Where) => void; onClose: () => void }) {
+export function Assistant({ words = "", onVideo, onScript, onCarousel, onDesign, onGo, onClose }: { words?: string; onDesign: (id: string, asked: string) => void; onVideo: (v: Video, words?: string) => void; onScript: (id: string, filmed: boolean) => void; onCarousel: (id: string) => void; onGo: (to: Where) => void; onClose: () => void }) {
   const [rules, setRules] = useState<typeof import("../lib/assistant") | null>(null), [data, setData] = useState<LabData | null>(null), [err, setErr] = useState(false);
-  const [q, setQ] = useState(""), [at, setAt] = useState(0), [live, setLive] = useState<Live | null>(null), [form, setForm] = useState<Form | null>(null), [busy, setBusy] = useState(false), [say, setSay] = useState("");
+  const [q, setQ] = useState(words), [at, setAt] = useState(0), [live, setLive] = useState<Live | null>(null), [form, setForm] = useState<Form | null>(null), [busy, setBusy] = useState(false), [say, setSay] = useState("");
   const box = useRef<HTMLInputElement>(null), list = useRef<HTMLDivElement>(null), who = useRef<Record<string, string>>({}), gone = useRef(false);
 
   function load() {
@@ -58,7 +58,7 @@ export function Assistant({ onVideo, onScript, onCarousel, onGo, onClose }: { on
   function act(a: Act) {
     if (a.go === "note" || a.go === "idea") { setSay(""); setForm({ kind: a.go, to: a.go === "note" ? a.to : "don", text: a.text.slice(0, LIMIT[a.go]) }); return; }
     if (a.go === "video" || a.go === "change") { const v = data?.videos.find(x => x.id === a.id); if (v) onVideo(v as unknown as Video, a.go === "change" ? a.words : undefined); }
-    else if (a.go === "script") onScript(a.id, a.filmed); else if (a.go === "carousel") onCarousel(a.id); else onGo(a.to);
+    else if (a.go === "script") onScript(a.id, a.filmed); else if (a.go === "carousel") onCarousel(a.id); else if (a.go === "design") onDesign(a.id, q); else onGo(a.to);
   }
   function keys(e: KeyboardEvent) {
     if (e.nativeEvent.isComposing) return;

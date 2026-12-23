@@ -126,7 +126,7 @@ export function StartProject({ onOpen, onScript, onUpload, onClose, onScenes }: 
         <label className="field">What you like about it<textarea rows={2} maxLength={600} value={text} onChange={e => setText(e.target.value)} /></label>
         <label className="field">Script, if there is one<select value={sid} disabled={!data} onChange={e => setSid(e.target.value)}><option value="">No script</option>{scripts.map(s => <option key={s.id} value={s.id}>{String(s.title || "Untitled script").slice(0, 60)}</option>)}</select></label>
         <label className="field">Video title<input maxLength={90} value={title} placeholder={String(script?.title || "What is it about?")} autoComplete="off" onChange={e => setTitle(e.target.value)} /></label>
-        <p className="meta">Kept on the project for you to look at. The Lab doesn't open the link, and the AI Director doesn't read it.</p>
+        <p className="meta">Kept on the project for you to look at. The Lab doesn't open the link.</p>
         {same}<button className="btn" disabled={busy || !data || (!title.trim() && !script) || (!link.trim() && !text.trim())}>{busy ? "Saving…" : twin ? "Add it and open" : "Start the project"}</button>
       </form> : null}
       {way === "podcast" || way === "commercial" ? <form className="sp-form" onSubmit={e => { e.preventDefault(); void begin(title.trim(), script, { type: way }); }}>
@@ -143,7 +143,7 @@ export function StartProject({ onOpen, onScript, onUpload, onClose, onScenes }: 
           <label className="field">Disclaimers, one per line<textarea rows={3} value={ans.disclaimers || ""} onChange={type("disclaimers")} /></label>
           <p className="meta">{brand === "bad" ? "Your brand didn't load, so nothing is filled in from it." : !brand ? "Loading your brand…" : `Filled in from ${brand.name}, where it has them.${brand.disclaimers.trim() ? "" : " It has no disclaimers saved."}`}</p></>}
         <label className="field">Script, if there is one<select value={sid} disabled={!data} onChange={e => setSid(e.target.value)}><option value="">No script</option>{scripts.map(s => <option key={s.id} value={s.id}>{String(s.title || "Untitled script").slice(0, 60)}</option>)}</select></label>
-        <p className="meta">Your answers go on the project twice: under References for you, and as notes the Editor can read. The AI Director doesn't read them. It reads the title and the script you pick when you upload.</p>
+        <p className="meta">Your answers go on the project twice: under References for you, and as notes the Editor can read. The AI Director always gets the title and the script you pick when you upload.</p>
         {same}<button className="btn" disabled={busy || !data || !title.trim()}>{busy ? "Saving…" : twin ? "Add it and open" : "Start the project"}</button>
       </form> : null}
       {way === "scenes" ? <p className="meta">Pick a script to plan its shots scene by scene.</p> : null}

@@ -12,18 +12,18 @@ import { getDraft, putDraft, type Draft } from "../lib/scriptDrafts.ts";
 // One opened script. The words, a storyboard of scenes, the shoot and the post, with one Save for everything typed.
 // The buttons save exactly what they saved in the old card; typed text sends only the fields that changed.
 export type SaveResult = "ok" | "fail" | { clash: string[] };
-type Part = "words" | "scenes" | "shoot" | "post";
+export type Part = "words" | "scenes" | "shoot" | "post";
 const PARTS: [Part, string][] = [["words", "Words"], ["scenes", "Scenes"], ["shoot", "Shoot"], ["post", "Post"]];
 const NAMES: Record<string, string> = { hook: "hook", hooks: "hooks", hookPick: "picked hook", body: "script", cta: "call to action", sceneNotes: "scene notes", shots: "shot list", title: "title", setup: "location", filming: "filming plan", cover: "cover headline", caption: "post caption",
   onScreenHook: "on-screen hook", keyFacts: "key facts", delivery: "delivery notes", stressWords: "words to stress", targetSec: "target length", cameraAngles: "camera angles", graphics: "on-screen graphics", interrupts: "pattern interrupts", editNotes: "editing notes" };
 const about = (n: number) => n ? "about " + n + " s" : "no words yet";
 
-export function ScriptStudio({ s, onSet, onSave, onTrash, onCopy, onTp, made }: {
-  s: Script; onSet: OnSet; onSave: (p: Record<string, unknown>, base: Record<string, unknown>, spoken: boolean) => Promise<SaveResult>;
+export function ScriptStudio({ s, start = "words", onSet, onSave, onTrash, onCopy, onTp, made }: {
+  s: Script; start?: Part; onSet: OnSet; onSave: (p: Record<string, unknown>, base: Record<string, unknown>, spoken: boolean) => Promise<SaveResult>;
   onTrash: () => Promise<void>; onCopy: () => Promise<void>; onTp: (s: Script, at?: number) => void; made: RecData | null;
 }) {
   const filmed = s.status === "filmed", needsLook = s.gate?.verdict === "FIX" || !!s.gate?.fixes?.length;
-  const [part, setPart] = useState<Part>("words");
+  const [part, setPart] = useState<Part>(start);
   const [d, setD] = useState<Draft>(() => getDraft(s.id));
   const [held, setHeld] = useState(true);
   const live = useRef(d); live.current = d;

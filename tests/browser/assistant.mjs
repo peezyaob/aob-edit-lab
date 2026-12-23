@@ -60,7 +60,8 @@ const shot = (p, n) => out ? p.screenshot({ path: `${out}/ask-${n}.png` }) : nul
   const { p, c } = await start(390, 844); await ask(p, "make the captions bigger on street rep"); await p.keyboard.press("Enter"); await p.waitForSelector("#change[open]", { timeout: 8000 });
   await p.locator("#change-note").fill(""); await p.locator(".ph").nth(5).click(); await p.getByRole("button", { name: "Make a campaign" }).first().click(); await p.getByRole("button", { name: /^Design/ }).first().waitFor({ state: "attached" });
   await p.evaluate(() => document.querySelectorAll("details").forEach(d => { d.open = true; })); await p.getByRole("button", { name: /^Design (this|from)/ }).first().click();
-  await p.getByRole("button", { name: "Back" }).or(p.getByRole("button", { name: "Designs" })).first().click(); if (!await p.locator("#change").count()) await p.locator(".ds-home .back").first().click(); await p.waitForSelector("#change", { state: "attached", timeout: 5000 }); await p.waitForTimeout(400);
+  await p.getByRole("button", { name: "Back", exact: true }).first().click(); await p.getByRole("button", { name: /^Design (this|from)/ }).first().waitFor({ state: "attached" }); ok("Back from a design made in a campaign returns to that campaign", !await p.locator("#change").count());
+  await p.getByRole("button", { name: /^Back/ }).first().click(); await p.waitForSelector("#change", { state: "attached", timeout: 5000 }); await p.waitForTimeout(400);
   ok("coming back from the design studio doesn't fill the request in again", await p.locator("#change-note").inputValue() === ""); await c.close();
 }
 { const { p, c } = await start(); await c.route(u => u.pathname.includes("/functions/"), r => r.request().method() === "OPTIONS" ? r.fallback() : r.fulfill({ status: 500, headers: { "access-control-allow-origin": "*" }, contentType: "application/json", body: "{}" })); await ask(p, "make the captions bigger on street rep"); await p.keyboard.press("Enter");

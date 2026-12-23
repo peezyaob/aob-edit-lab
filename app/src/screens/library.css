@@ -10,7 +10,7 @@
 .lib-open{display:flex;align-items:center;gap:12px;flex:1;min-width:0;min-height:52px;padding:6px 8px 6px 14px;border:0;background:none;color:var(--ivory);text-align:left;font:inherit}.lib-open .ico{flex:none;color:var(--champ)}
 .lib-open span{min-width:0}.lib-open b{display:block;overflow-wrap:anywhere;line-height:1.25}.lib-open small{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;color:var(--silver);font-size:.82rem}
 .lib-looks{grid-template-columns:repeat(auto-fill,minmax(min(100%,280px),1fr))}.lib-looks>li,.lib-form{display:grid;gap:12px;align-content:start}
-.lib-sample{max-width:190px}.lib label,.org label{display:grid;gap:6px;min-width:0;font-weight:600;font-size:.92rem}
+.lib+.lib{margin-top:28px;padding-top:20px;border-top:1px solid var(--line)}.lib-re{display:grid;gap:12px}.lib-sample{max-width:190px}.lib label,.org label{display:grid;gap:6px;min-width:0;font-weight:600;font-size:.92rem}
 .shell .lib :is(input,select),.shell .org select{box-sizing:border-box;width:100%;min-width:0;min-height:48px;padding:0 12px;border:1px solid var(--line);border-radius:15px;background:var(--field);color:var(--ivory);font:16px var(--body)}
 .shell .lib input[type=color]{padding:5px}.lib-duo{display:grid;grid-template-columns:1fr 1fr;gap:10px}.lib-form{margin:12px 0}.lib .chips{margin-bottom:0}.lib-acts{display:flex;gap:6px;flex:none}.lib-pick{margin-top:4px}
 .type-pick{display:flex;align-items:center;gap:10px;margin:10px 0;color:var(--silver);font-size:.92rem}.shell .type-pick select{flex:1;min-width:0;min-height:44px;padding:0 12px;border:1px solid var(--line);border-radius:15px;background:var(--field);color:var(--ivory);font:16px var(--body)}.type-pick label{flex:none}.type-pick .chip{flex:none}

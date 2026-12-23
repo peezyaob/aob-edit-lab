@@ -11,7 +11,7 @@ const q = new URLSearchParams(location.search), id = q.get("video"), told = (nam
 function Page() {
   const [list, setList] = useState<Video[] | null>(null);
   useEffect(() => { void loadVideos().then(setList); }, []);
-  const v = list?.find(x => x.id === id), acts = q.has("bare") ? {} : { onEdit: told("edit"), onDesign: told("design"), onScript: told("script"), onCarousel: told("carousel") };
+  const v = list?.find(x => x.id === id), acts = q.has("bare") ? {} : { onEdit: told("edit"), onEditPart: told("edit"), onDesign: told("design"), onScript: told("script"), onCarousel: told("carousel") };
   return <main className="shell"><div className="screen">{!list ? null : id ? v ? <Campaign video={v} onBack={told("back")} {...acts} /> : "No such video" : <Results videos={list} onOpen={x => told("open")(x.id)} />}</div><nav className="dockbar" /></main>;
 }
 createRoot(document.getElementById("root")!).render(<Page />);

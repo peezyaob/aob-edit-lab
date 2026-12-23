@@ -131,7 +131,7 @@ function References({ video, busy, add, drop }: { video: Planned; busy: boolean;
     {on ? <form className="sp-form" onSubmit={e => void save(e)}>
       <label className="field">Link<input inputMode="url" maxLength={300} value={link} placeholder="https://" autoComplete="off" onChange={e => setLink(e.target.value)} /></label>
       <label className="field">Note<textarea rows={2} maxLength={600} value={note} onChange={e => setNote(e.target.value)} /></label>
-      <p className="meta">For you to look at. The AI Director doesn't read it.</p>{err ? <p className="warn" role="alert">{err}</p> : null}
+      <p className="meta">For you to look at. Nothing opens the link.</p>{err ? <p className="warn" role="alert">{err}</p> : null}
       <div className="chips"><button className="btn" disabled={busy || (!link.trim() && !note.trim())}>Save</button><button type="button" className="btn ghost" onClick={() => { setOn(false); setErr(""); }}>Cancel</button></div>
     </form> : <button className="chip" onClick={() => setOn(true)}>Add a reference</button>}
   </section>;
