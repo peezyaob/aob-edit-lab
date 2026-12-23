@@ -418,12 +418,13 @@ FINAL_PRESET = os.getenv("DIRECTOR_FINAL_PRESET", "medium")
 
 
 def render_budget(source, duration):
-    """Encoder preset and time limit sized to the source (owner, 2026-12-22).
+    """Encoder preset and hard time limit sized to the source (owner, 2026-12-22).
 
-    A long 4K clip at the medium preset ran past the fixed 15-minute limit three times
-    on the worker. Heavy sources (above 1080p, or over a minute) encode at veryfast,
-    which keeps CRF quality and is several times quicker, and the limit grows with the
-    clip's length up to one hour. DIRECTOR_FINAL_PRESET, when set, always wins."""
+    Heavy sources (above 1080p, or over a minute) encode at veryfast, which keeps CRF quality
+    and is several times quicker. The cloud worker is a small shared machine: a 4K music video
+    still ran past 15 minutes at veryfast, so the hard limit starts at 30 minutes and grows
+    with the clip up to 90 minutes, which stays inside the job's two-hour lease. A stuck encode
+    is caught sooner by the stall check in run_encode. DIRECTOR_FINAL_PRESET always wins."""
     try:
         from director_join import display_size
         width, height = display_size(source)
@@ -432,8 +433,74 @@ def render_budget(source, duration):
     heavy = width * height > 1920 * 1088 or duration > 60
     preset = os.getenv("DIRECTOR_FINAL_PRESET") or ("veryfast" if heavy else "medium")
     scale = max(1.0, (width * height) / (1920 * 1080))
-    timeout = int(min(3600, max(900, duration * 6 * scale)))
+    timeout = int(min(5400, max(1800, duration * 20 * scale)))
     return preset, timeout
+
+
+STALL_SECONDS = int(os.getenv("DIRECTOR_STALL_SECONDS", "300"))
+
+
+class EncodeStopped(RuntimeError):
+    """An encode stopped by the watchdog; the message says why and how far it got."""
+
+
+def run_encode(cmd, limit, duration, stall=None, poll=1.0, log_every=60):
+    """Run an ffmpeg encode with a progress watchdog instead of a blind wall-clock limit.
+
+    It is stopped only when it makes no progress for `stall` seconds or passes `limit`;
+    once a minute it prints how far it is and how fast it runs, so a slow machine shows in
+    the log. Failures raise CalledProcessError with the last stderr lines."""
+    import collections
+    import threading
+    import time
+    stall = stall or STALL_SECONDS
+    if os.path.basename(cmd[0]) == "ffmpeg":
+        cmd = [cmd[0], "-nostdin", "-nostats", "-progress", "pipe:1", *cmd[1:]]
+    proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                            stderr=subprocess.PIPE, text=True, errors="replace")
+    tail = collections.deque(maxlen=40)
+    state = {"seconds": 0.0, "moved": time.monotonic(), "speed": ""}
+
+    def read_progress():
+        for line in proc.stdout:
+            key, _, value = line.strip().partition("=")
+            if key in ("out_time_us", "out_time_ms") and value.strip().isdigit():
+                seconds = int(value) / 1_000_000
+                if seconds > state["seconds"]:
+                    state["seconds"], state["moved"] = seconds, time.monotonic()
+            elif key == "speed":
+                state["speed"] = value.strip()
+
+    readers = [threading.Thread(target=read_progress, daemon=True),
+               threading.Thread(target=lambda: tail.extend(proc.stderr), daemon=True)]
+    for reader in readers:
+        reader.start()
+    started = last_log = time.monotonic()
+
+    def where():
+        done = f"{min(100, 100 * state['seconds'] / duration):.0f}%" if duration > 0 else f"{state['seconds']:.0f}s"
+        return f"{done} after {time.monotonic() - started:.0f}s" + (f", speed {state['speed']}" if state["speed"] else "")
+
+    while proc.poll() is None:
+        time.sleep(poll)
+        now = time.monotonic()
+        reason = None
+        if now - state["moved"] > stall:
+            reason = f"ffmpeg made no progress for {stall}s (stopped at {where()})"
+        elif now - started > limit:
+            reason = f"ffmpeg ran past its {limit}s limit (stopped at {where()})"
+        if reason:
+            proc.kill()
+            proc.wait()
+            raise EncodeStopped(reason)
+        if now - last_log >= log_every:
+            last_log = now
+            print(f"Encoding: {where()}.")
+    for reader in readers:
+        reader.join(timeout=5)
+    if proc.returncode:
+        raise subprocess.CalledProcessError(proc.returncode, cmd, stderr="".join(tail))
+    print(f"Encoded in {time.monotonic() - started:.0f}s" + (f" (speed {state['speed']})." if state["speed"] else "."))
 
 
 def _upscale_sharpen(source, zoom):
@@ -701,7 +768,7 @@ def render(source, output, job, tempdir):
         "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k",
         "-movflags", "+faststart", "-shortest", output,
     ]
-    subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=limit)
+    run_encode(cmd, limit, duration / speed)
     if not os.path.exists(output) or os.path.getsize(output) < 10_000:
         raise RuntimeError("FFmpeg returned without a valid rendered video")
 
@@ -714,18 +781,38 @@ def report_stage(job, stage):
         print(f"Progress update skipped ({stage}): {str(exc)[:120]}")
 
 
-def main():
-    claimed = request({"action": "claim"})
+CLAIM_LIMIT = max(1, min(3, int(os.getenv("DIRECTOR_CLAIM_LIMIT", "3") or 3)))
+_CARRY = {}  # loop mode: per-video work kept between one-job batches (see main)
+
+
+def main(carry=None):
+    """Claim and render a batch. A job's lease and upload link last two hours from its claim, so
+    the cloud worker claims one job at a time (DIRECTOR_CLAIM_LIMIT=1, owner, 2026-12-22): a slow
+    first version can no longer use up the later versions' time. In loop mode `carry` keeps each
+    video's analysis, audio-refined plans and joined source for its next version."""
+    claimed = request({"action": "claim", "limit": CLAIM_LIMIT})
     jobs = claimed.get("jobs", [])
     print(f"Claimed {len(jobs)} Director treatment job(s).")
-    audio_refined = set()
-    analyses = {}
-    joined = {}  # several clips in one upload: joined once per video, reused by its other versions
-    join_dir = tempfile.mkdtemp(prefix="aob-join-")
+    if carry is None:
+        state = {"audio_refined": set(), "analyses": {}, "joined": {}, "refined": {},
+                 "join_dir": tempfile.mkdtemp(prefix="aob-join-")}
+    else:
+        videos = {str(j.get("content_video_id") or "") for j in jobs}
+        if carry and jobs and carry.get("video") not in videos:
+            shutil.rmtree(carry["join_dir"], ignore_errors=True)
+            carry.clear()
+        if not carry:
+            carry.update({"audio_refined": set(), "analyses": {}, "joined": {}, "refined": {},
+                          "join_dir": tempfile.mkdtemp(prefix="aob-join-")})
+        if jobs:
+            carry["video"] = str(jobs[-1].get("content_video_id") or "")
+        state = carry
     try:
-        _render_jobs(jobs, audio_refined, analyses, joined, join_dir)
+        _render_jobs(jobs, state["audio_refined"], state["analyses"], state["joined"], state["join_dir"],
+                     state["refined"])
     finally:
-        shutil.rmtree(join_dir, ignore_errors=True)
+        if carry is None:
+            shutil.rmtree(state["join_dir"], ignore_errors=True)
 
 
 def get_source(job, source, joined, join_dir):
@@ -771,10 +858,15 @@ def get_source(job, source, joined, join_dir):
     shutil.copyfile(joined[video_id], source)
 
 
-def _render_jobs(jobs, audio_refined, analyses, joined, join_dir):
+def _render_jobs(jobs, audio_refined, analyses, joined, join_dir, refined=None):
+    refined = {} if refined is None else refined
     failures = 0
     for job in jobs:
         jid = job["id"]
+        cached = refined.get(str(job.get("content_video_id") or ""))
+        index = int(job.get("version_index", 0))
+        if cached and 0 <= index < len(cached):
+            job["plan_snapshot"] = cached[index]  # refined once for the video, earlier in this worker
         try:
             with tempfile.TemporaryDirectory(prefix="aob-director-") as td:
                 source = os.path.join(td, "source.mp4")
@@ -814,6 +906,7 @@ def _render_jobs(jobs, audio_refined, analyses, joined, join_dir):
                         }, job["workerToken"], endpoint=AI_DIRECTOR_API)
                         versions = refined.get("versions", [])
                         if len(versions) == 3:
+                            refined[video_id] = versions
                             for sibling in jobs:
                                 if str(sibling.get("content_video_id") or "") == video_id:
                                     index = int(sibling.get("version_index", 0))
@@ -859,6 +952,6 @@ if __name__ == "__main__":
     import sys
     if "--loop" in sys.argv or os.getenv("DIRECTOR_WORKER_LOOP") == "1":
         import director_cloud
-        director_cloud.loop(main, request, upload)
+        director_cloud.loop(lambda: main(_CARRY), request, upload)
     else:
         main()
