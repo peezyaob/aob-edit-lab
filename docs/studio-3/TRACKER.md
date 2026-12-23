@@ -15,7 +15,7 @@ Last updated 2026-12-23. Peezy approved the first release on 2026-12-23 with Hig
 | 5 AI Director | Built and checked in desktop Chromium against pretend data: every decision can be changed on its own. The server part went live 2026-12-23; not yet tried on a real video |
 | 6 Higgsfield | Blocked: the edit endpoint is not verified (see Blockers) |
 | 7 Advanced tools | Built on PR #92: color lab, music video tools, dissolves, speed curves, suggested effects, Design Studio, brand profiles, approved AI clips in the edit |
-| 8 Finalization | Not started |
+| 8 Finalization | Review done on PR #92: five independent reviews, fixes and a recheck. Release, real iPhone and live checks remain |
 
 ## The 20 upgrades
 | Upgrade | Status |
@@ -142,3 +142,18 @@ Waiting on Peezy:
 2. DigitalOcean: deploy `aob-render-worker` from `main`. Until then the worker's recovery fixes are not live; the old worker keeps rendering.
 
 Later releases need a new go-ahead from Peezy.
+
+## Final review, 2026-12-23 (PR #92)
+Five reviews (data, editor, server, everyday steps, design) gave 52 findings. Almost all were fixed, then rechecked by someone else. 302 unit tests, the build, every browser suite and the 57 saved-video checks pass in desktop Chromium with pretend data.
+
+**Security, open on the live site:** `lab-learn` v11 lets any signed-in account in the shared project use it, not only the Lab owner. The fix is in this PR and not deployed. On 2026-12-23 the project had 3 accounts, 1 of them a Lab owner, and nothing waiting in the Learn tray.
+
+**Left open**
+- Cut list and storyboard in a video's settings still save the whole list loaded on open.
+- An upload started from one of two waiting cards with the same script or title can land on the other (`upload.ts` is locked).
+- A picked cut shows in lists and on Home only after the project is opened.
+- Placeholder text left in a design is still drawn; the check list warns.
+- A failed cover save after versions changed shows a general connection message.
+- Not tested: an editor draft saved by this build opened in the first release.
+
+**Peezy decides:** commercials for a client brand still use the AOB profile; whether gold should be for selection only.

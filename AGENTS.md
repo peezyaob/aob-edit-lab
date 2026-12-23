@@ -298,3 +298,12 @@ Status, limits and test results live in `docs/studio-3/TRACKER.md`; keep it curr
 - `supabase/functions/_shared/brands.ts` turns the matching brand's words into short data, never instructions, for `aob-ai-director` (first plan only), `lab-coach` and `lab-learn`. Missing or malformed means nothing is added. Song videos get `born-peezy`, personal footage none, everything else `aob`. Deploy all three with that file; `lab-coach` keeps JWT checks off.
 - Home hides archived videos unless they need Peezy.
 - Also run `editor-finish.mjs` after editor changes.
+
+## Saving and loading rules from the final review (2026-12-23)
+- Change a shared record only with `changeDoc`, `updateDoc` or `updateOrSet` (`lib/studioDocs.ts`): they read it again and save one change at a time per record. For a list, find the row in the fresh copy and change that row. Never save a list a screen loaded earlier.
+- A screen whose record failed to load must not offer Save. Show Try again.
+- An element with class `wait` hides everything after it until it goes away, so always end the wait, also when the record is missing.
+- Unsent words are kept on the phone until they are sent, and a tap beside a form never throws them away.
+- Edge functions that use the service role or spend credits must check `is_lab_admin`. A `lab_docs` read that row security leaves empty is not a refusal.
+- In `_shared/brands.ts` a disclaimer or project note goes in whole or not at all.
+- Run `tests/browser/data.mjs` after changing how anything is saved.
