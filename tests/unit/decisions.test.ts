@@ -1,0 +1,195 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { register } from "node:module";
+import { applyDecisions, canPutBack, endOf, graphicOf, putBack, settingsOf, slim, stampOf, summaryOf, withRevision, DecideError, GRAPHICS } from "../../supabase/functions/aob-ai-director/decide.ts";
+import { catalog } from "../../app/src/lib/catalog.ts";
+import { contextOf, decisionsOf, edit, missed, noteFor, playAt, split, summary } from "../../app/src/lib/decisions.ts";
+
+const cat = { effects: [{ id: "slam", name: "Big word slam" }, { id: "bar", name: "Highlight bar" }], visuals: ["step", "sticky", "scribble", "papercut", "window", "click"].map(id => ({ id, name: id })) };
+const cues = [{ start: 0, end: 4, text: "Your credit is your street rep" }, { start: 4, end: 20, text: "Pay it before the statement date" }];
+const make = () => ({ name: "Hype", archetype: "hype", styleId: "s1", hookFx: "slam", fxName: "Big word slam", hookWord: "credit", color: "grade", visuals: ["step", "papercut"],
+  recipe: { look: "punchy", frame: "full", captions: "word-pop", captionSize: "large", captionColor: "gold", pace: "fast", camera: "handheld", transition: "flash" },
+  edits: [{ at: 2, until: 3, type: "punch-in", why: "credit" }, { at: 5, until: 6.5, type: "hard-punch", why: "" }],
+  animations: [{ at: 1, until: 1.12, type: "flash", text: "", why: "" }, { at: 4, until: 5, type: "word-pop", text: "credit", why: "" }],
+  moments: [{ at: 6, until: 9, visual: "step", why: "pay" }], captionStyle: "Big", pacing: "Fast", transitions: "Flash", motion: "Bold zooms", sound: "Voice clarity" });
+const ctx = { ...cat, end: 20, said: cues.map(c => c.text).join(" ") };
+const go = (changes: unknown, v = make()) => applyDecisions(v, changes, ctx);
+const no = (changes: unknown, msg: RegExp, v = make()) => assert.throws(() => go(changes, v), (e: unknown) => e instanceof DecideError && msg.test(e.message));
+
+test("several changes land together and the original stays as it was", () => {
+  const v = make(), kept = JSON.stringify(v);
+  const out = applyDecisions(v, [{ id: "recipe.look", value: "natural" }, { id: "hook", value: "bar" }, { id: "edit.0", at: 3, len: 1.5, type: "hard-punch" }, { id: "anim.0", off: true }], ctx);
+  assert.equal(JSON.stringify(v), kept);
+  assert.equal(out.version.recipe.look, "natural"); assert.equal(out.version.color, "original");
+  assert.deepEqual([out.version.hookFx, out.version.fxName], ["bar", "Highlight bar"]);
+  assert.deepEqual(out.version.edits.map(e => [e.at, e.until, e.type]), [[3, 4.5, "hard-punch"], [5, 6.5, "hard-punch"]]);
+  assert.deepEqual(out.version.animations.map(a => a.type), ["word-pop"]);
+  assert.equal(out.version.styleId, "s1"); assert.deepEqual(out.version.recipe.pace, "fast");
+  assert.deepEqual(out.rows.map(r => [r.before, r.after]), [["Punchy, bright color", "Natural color"], ["Big word slam", "Highlight bar"], ["Zoom in at 0:02 for 1 s", "Big zoom in at 0:03 for 1.5 s"], ["Flash at 0:01", "Off"]]);
+});
+test("one bad change refuses them all, with the reason", () => {
+  no([], /no changes/); no([{ id: "recipe.look", value: "neon" }], /isn't one the renderer has/); no([{ id: "recipe.look", value: "punchy" }], /already set/);
+  no([{ id: "styleId", value: "x" }], /isn't something/); no([{ id: "recipe.constructor", value: "x" }], /isn't one/); no([{ id: "hook", value: "nope" }], /isn't available/);
+  no([{ id: "edit.0", at: 0.5 }], /can't start before 0:01/); no([{ id: "edit.0", at: "x" }], /can't start/); no([{ id: "edit.0", len: 9 }], /0.4 to 8 seconds/); no([{ id: "edit.0", at: 40 }], /past the end/);
+  no([{ id: "edit.0", at: 4.5 }], /overlap/); no([{ id: "edit.7", off: true }], /any more/); no([{ id: "edit.0", at: 3 }, { id: "edit.0", off: true }], /twice/);
+  no([{ id: "edit.0", type: "flash" }], /renderer makes/); no([{ id: "anim.0", type: "shake", len: 2 }], /0.2 to 1.2/);
+  no([{ id: "anim.1", text: "guaranteed" }], /isn't in what you say/); no([{ id: "anim.0", type: "word-pop" }], /Type the word/);
+  no([{ id: "moment.0", visual: "window", at: 1 }], /1.5|0:01/); no([{ id: "moment.0", visual: "email" }], /isn't available/); no([{ id: "moment.0", visual: "papercut" }], /whole video/);
+  no([{ id: "color", value: "grade" }], /look decides/);
+});
+test("moving keeps the length, and a new kind keeps it when it fits", () => {
+  assert.deepEqual(go([{ id: "edit.1", at: 10 }]).version.edits[1], { at: 10, until: 11.5, type: "hard-punch", why: "" });
+  assert.deepEqual(go([{ id: "anim.1", type: "gold-sweep" }]).version.animations[1], { at: 4, until: 5, type: "gold-sweep", text: "", why: "" });
+  assert.equal(go([{ id: "anim.1", type: "flash" }]).version.animations[1].until, 4.12);
+});
+test("a graphic leaves with its last moment, so it can't stay on to the end", () => {
+  assert.deepEqual(go([{ id: "moment.0", off: true }]).version.visuals, ["papercut"]);
+  assert.deepEqual(go([{ id: "moment.0", visual: "window" }]).version.visuals, ["papercut", "window"]);
+  const two = { ...make(), moments: [...make().moments, { at: 12, until: 14, visual: "step", why: "" }] };
+  assert.deepEqual(go([{ id: "moment.0", off: true }], two).version.visuals, ["step", "papercut"]);
+  assert.deepEqual(go([{ id: "visual.papercut", off: true }]).version.visuals, ["step"]);
+  assert.deepEqual(go([{ id: "visual.papercut", visual: "sticky" }]).version.visuals, ["step", "sticky"]);
+  const always = { ...make(), visuals: ["step", "sticky"] };
+  no([{ id: "moment.0", visual: "sticky" }], /already on screen/, always);
+});
+test("every graphic the app offers is one the renderer draws, listed once", () => {
+  for (const v of catalog.visuals) assert.ok(graphicOf(v.id), v.id);
+  const ids = GRAPHICS.flatMap(g => g.ids); assert.equal(new Set(ids).size, ids.length);
+});
+test("the stamp ignores key order and history, and moves with any setting", () => {
+  const v = make(), flipped = Object.fromEntries(Object.entries(v).reverse()) as typeof v;
+  assert.equal(stampOf(v), stampOf(flipped)); assert.equal(stampOf(v), stampOf(JSON.parse(JSON.stringify(v)))); assert.equal(stampOf(v), stampOf({ ...v, revisions: [{ at: "x" }] }));
+  assert.notEqual(stampOf(v), stampOf(go([{ id: "edit.0", at: 2.5 }]).version)); assert.notEqual(stampOf(v), stampOf(go([{ id: "recipe.camera", value: "steady" }]).version));
+});
+test("history keeps five, one set of old settings, and putting back works both ways", () => {
+  let v = make() as ReturnType<typeof make> & { revisions?: { before?: unknown }[] }; const first = stampOf(v);
+  for (const at of [2.1, 2.2, 2.3, 2.4, 2.5, 2.6]) v = withRevision(v, go([{ id: "edit.0", at }], v).version, { at: "t", note: "", asks: [], summary: String(at) });
+  assert.equal(v.revisions!.length, 5); assert.equal(v.revisions!.filter(r => r.before).length, 1); assert.ok(!JSON.stringify(slim(v)).includes("before"));
+  const changed = stampOf(v), back = withRevision(v, putBack(v).version, { at: "t", note: "", asks: [], summary: "back" });
+  assert.equal(back.edits[0].at, 2.5); assert.notEqual(stampOf(back), first); assert.equal(stampOf(putBack(back).version), changed);
+  assert.equal(canPutBack(make()), false); assert.throws(() => putBack(make()), DecideError);
+});
+test("a long summary says how many, never half a list", () => {
+  const rows = Array.from({ length: 9 }, (_, i) => ({ id: "x" + i, what: "Edit", before: "Zoom in at 0:02 for 1 s", after: "Off" }));
+  assert.equal(summaryOf(rows), "9 exact changes: edit."); assert.equal(endOf({ captionCues: cues, edits: [{ until: 22 }] }), 22); assert.equal(endOf({ edits: [{ until: 22 }] }), 0);
+});
+
+// ---- The list on the phone ----
+const yes = () => true;
+test("the list holds every decision and offers only what renders", () => {
+  const t = make(), c = contextOf(cat, 20, ctx.said, (_k, id) => id !== "click"), list = decisionsOf(t, c, false), of = (id: string) => list.find(d => d.id === id)!;
+  assert.deepEqual(list.map(d => d.id), ["recipe.look", "recipe.frame", "recipe.captions", "recipe.captionSize", "recipe.captionColor", "recipe.pace", "recipe.camera", "recipe.transition", "hook", "visual.papercut", "edit.0", "edit.1", "anim.0", "anim.1", "moment.0"]);
+  assert.equal(of("hook").off, undefined); assert.equal(of("anim.0").time!.len, undefined); assert.equal(of("recipe.frame").off, undefined);
+  assert.ok(!of("moment.0").options!.some(o => o.value === "papercut" || o.value === "click"));
+  assert.deepEqual(split(list).timed.map(d => d.id), ["anim.0", "edit.0", "anim.1", "edit.1", "moment.0"]);
+  assert.equal(summary(list), "Punchy, bright color. One big word at a time. Fast, pauses cut and a little quicker. Handheld sway. Opens with: Big word slam. 2 timed edits, 2 animations, 2 graphics.");
+});
+test("settings the renderer ignores aren't offered", () => {
+  const t = make(), c = contextOf(cat, 20, ctx.said, yes), after = go([{ id: "recipe.captions", value: "top-box" }]).version;
+  assert.equal(decisionsOf(t, c, false, after).find(d => d.id === "recipe.captionColor")!.options, undefined);
+  assert.equal(decisionsOf(t, c, true).find(d => d.id === "recipe.pace")!.options, undefined);
+  const { recipe: _r, ...old } = make(), ids = decisionsOf(old, c, false).map(d => d.id);
+  assert.deepEqual(ids, ["color", "hook", "visual.papercut", "moment.0"]);
+  assert.equal(decisionsOf(t, contextOf(undefined, 20, "", yes), false).find(d => d.id === "hook")!.options, undefined);
+});
+test("tapping back to the plan's own value takes the change out", () => {
+  const d = decisionsOf(make(), ctx, false).find(x => x.id === "edit.0")!; let l = edit([], d, { at: 2.5 });
+  assert.deepEqual(l, [{ id: "edit.0", at: 2.5 }]); l = edit(l, d, { type: "mono" }); assert.deepEqual(l, [{ id: "edit.0", at: 2.5, type: "mono" }]);
+  assert.deepEqual(edit(edit(l, d, { at: 2 }), d, { type: "punch-in" }), []); assert.deepEqual(edit(l, d, { off: true }), [{ id: "edit.0", off: true }]); assert.deepEqual(edit(l, d, null), []);
+});
+test("the note names each change in the renderer's own words", () => {
+  const ch = [{ id: "recipe.look", value: "film" }, { id: "edit.0", off: true }, { id: "anim.1", at: 6 }, { id: "moment.0", off: true }], out = go(ch);
+  assert.equal(noteFor(make(), out.version, ch), 'Make exactly these changes and nothing else: recipe look = film; remove the punch-in edit at 2s; make the word-pop animation at 4s a word-pop "credit" from 6s to 7s; remove the step moment at 6s; visuals = ["papercut"].');
+});
+test("what the Director skipped is named", () => {
+  const ch = [{ id: "recipe.look", value: "film" }, { id: "edit.0", off: true }, { id: "edit.1", at: 8 }], out = go(ch), t = make();
+  assert.deepEqual(missed(t, out.version, out.version, out.rows), []);
+  assert.deepEqual(missed(t, out.version, { ...t, recipe: { ...t.recipe, look: "film" } }, out.rows), ["Edit: Off", "Edit: Big zoom in at 0:08 for 1.5 s"]);
+  assert.ok(Math.abs(playAt(10.7, t, false) - 10) < 1e-9); assert.equal(playAt(10.7, t, true), 10.7);
+});
+
+// ---- The server action, run in node with a pretend database ----
+const VID = "11111111-1111-4111-8111-111111111111";
+type Rowx = Record<string, any>;
+const db: { videos: Rowx[]; jobs: Rowx[]; admin: boolean; hook?: (table: string, patch: Rowx) => void } = { videos: [], jobs: [], admin: true };
+class Query {
+  tests: ((r: Rowx) => boolean)[] = []; patch: Rowx | null = null; one = false; table: string;
+  constructor(table: string) { this.table = table; }
+  select() { return this; } order() { return this; } maybeSingle() { this.one = true; return this; } single() { return this.maybeSingle(); }
+  update(p: Rowx) { this.patch = p; return this; }
+  eq(k: string, v: unknown) { this.tests.push(r => r[k] === v); return this; }
+  is(k: string, v: unknown) { this.tests.push(r => (r[k] ?? null) === v); return this; }
+  in(k: string, v: unknown[]) { this.tests.push(r => v.includes(r[k])); return this; }
+  then(done: (x: unknown) => void) {
+    const all = this.table === "content_videos" ? db.videos : this.table === "app_secrets" ? [{ name: "anthropic", value: "pretend" }] : db.jobs;
+    if (this.patch) db.hook?.(this.table, this.patch);
+    const hit = all.filter(r => this.tests.every(f => f(r))); if (this.patch) for (const r of hit) Object.assign(r, structuredClone(this.patch));
+    done({ data: structuredClone(this.one ? hit[0] ?? null : hit), error: null });
+  }
+}
+let answer: (() => Response) | null = null;
+let handler: (r: Request) => Promise<Response>;
+const fetched: string[] = [];
+async function call(body: Rowx) {
+  if (!handler) {
+    const g = globalThis as Rowx;
+    g.Deno = { env: { get: (k: string) => k === "DIRECTOR_CLOUD_WORKER" ? "1" : k.startsWith("SUPABASE") ? "https://x.test" : undefined }, serve: (h: typeof handler) => { handler = h; } };
+    g.__client = () => ({ auth: { getUser: async () => ({ data: { user: { id: "u1", email: "a@b.test" } }, error: null }) }, rpc: async () => ({ data: db.admin, error: null }), from: (t: string) => new Query(t),
+      storage: { from: () => ({ createSignedUrl: async () => ({ data: { signedUrl: "https://media.test/a.mp4" }, error: null }) }) } });
+    g.fetch = async (u: string) => { if (answer) return answer(); fetched.push(String(u)); throw new Error("no network in tests"); };
+    const loader = `export async function resolve(s,c,n){return s.startsWith("jsr:")?{url:"data:text/javascript,export const createClient=(...a)=>globalThis.__client(...a)",shortCircuit:true}:n(s,c)}`;
+    register("data:text/javascript," + encodeURIComponent(loader));
+    await import("../../supabase/functions/aob-ai-director/index.ts");
+  }
+  const r = await handler(new Request("https://x.test", { method: "POST", headers: { Authorization: "Bearer t" }, body: JSON.stringify(body) }));
+  return { status: r.status, body: await r.json() as Rowx };
+}
+function reset(job = "completed", others = "completed") {
+  const v = { ...make(), captionCues: cues };
+  db.admin = true; db.hook = undefined;
+  db.videos = [{ id: VID, source_path: `incoming/${VID}/source.mov`, song_path: null, status: "x", director_updated_at: "2026-12-22T00:00:00.123456+00:00", director_plan: { status: "ready", seen: "s", recommended: 0, catalog: cat, audio: { transcript: ctx.said, analyzedAt: "x" }, versions: [v, { ...v, name: "B" }, { ...v, name: "C" }] } }];
+  db.jobs = [job, others, others].map((status, i) => ({ id: "j" + i, content_video_id: VID, version_index: i, status, output_path: "o" + i, attempts: 2 }));
+}
+const decide = (x: Rowx) => call({ action: "decide", contentVideoId: VID, versionIndex: 0, ...x });
+const look = [{ id: "recipe.look", value: "film" }];
+
+test("server: render-status says exact changes are possible and hands over the plan with its stamp", async () => {
+  reset(); const { body } = await call({ action: "render-status", contentVideoId: VID });
+  assert.equal(body.decide.versions.length, 3); assert.equal(body.decide.versions[0].stamp, stampOf(make())); assert.equal(body.decide.versions[0].end, 20);
+  assert.equal(body.decide.music, false); assert.equal(body.decide.versions[0].version.captionCues, undefined); assert.equal(body.renders.length, 3);
+});
+test("server: decide saves, keeps history and captions, and queues only that version, with no AI call", async () => {
+  reset(); const { status, body } = await decide({ stamp: stampOf(make()), changes: look }), plan = db.videos[0].director_plan;
+  assert.equal(status, 200); assert.equal(plan.versions[0].recipe.look, "film"); assert.deepEqual(plan.versions[0].captionCues, cues); assert.equal(plan.versions[1].recipe.look, "punchy"); assert.equal(plan.recommended, 0);
+  assert.deepEqual(db.jobs.map(j => j.status), ["queued", "completed", "completed"]); assert.equal(db.jobs[0].plan_snapshot.recipe.look, "film"); assert.equal(db.jobs[0].attempts, 0);
+  assert.equal(plan.versions[0].revisions[0].summary, "Look: Punchy, bright color to Film look with grain."); assert.equal(body.stamp, stampOf(plan.versions[0])); assert.deepEqual(fetched, []);
+  db.jobs[0].status = "completed"; const back = await decide({ stamp: body.stamp, putBack: true });
+  assert.equal(back.status, 200); assert.equal(stampOf(db.videos[0].director_plan.versions[0]), stampOf(make())); assert.equal(db.jobs[0].status, "queued");
+});
+test("server: a double tap applies once", async () => {
+  reset(); const ask = { stamp: stampOf(make()), changes: look }, both = await Promise.all([decide(ask), decide(ask)]);
+  assert.deepEqual(both.map(x => x.status).sort(), [200, 409]); assert.equal(db.videos[0].director_plan.versions[0].revisions.length, 1);
+});
+test("server: an old stamp, a busy render, a missing job or a bad change saves nothing", async () => {
+  const kept = () => assert.equal(db.videos[0].director_plan.versions[0].recipe.look, "punchy");
+  reset(); let r = await decide({ stamp: "old", changes: look }); assert.equal(r.status, 409); assert.equal(r.body.conflict, true); kept();
+  reset("rendering"); r = await decide({ stamp: stampOf(make()), changes: look }); assert.equal(r.status, 409); assert.match(r.body.error, /already rendering/); kept();
+  reset(); db.jobs = []; r = await decide({ stamp: stampOf(make()), changes: look }); assert.match(r.body.error, /not been queued/); kept();
+  reset(); r = await decide({ stamp: stampOf(make()), changes: [{ id: "recipe.look", value: "neon" }] }); assert.equal(r.status, 400); assert.equal(db.jobs[0].status, "completed"); kept();
+  reset("completed", "rendering"); delete db.videos[0].director_plan.audio.analyzedAt; r = await decide({ stamp: stampOf(make()), changes: look }); assert.match(r.body.error, /second look/); kept();
+  reset(); r = await decide({ contentVideoId: "nope", stamp: "x", changes: look }); assert.equal(r.status, 400); r = await decide({ versionIndex: 3, stamp: "x", changes: look }); assert.equal(r.status, 400);
+  db.admin = false; r = await decide({ stamp: stampOf(make()), changes: look }); assert.equal(r.status, 403); kept();
+});
+test("server: someone else's save in between wins, and a render that just started takes the save back", async () => {
+  reset(); db.hook = t => { if (t === "content_videos") { db.videos[0].director_updated_at = "later"; db.hook = undefined; } };
+  let r = await decide({ stamp: stampOf(make()), changes: look }); assert.equal(r.status, 409); assert.equal(r.body.conflict, true); assert.equal(db.videos[0].director_plan.versions[0].recipe.look, "punchy");
+  reset(); db.hook = t => { if (t === "director_render_jobs") db.jobs[0].status = "rendering"; };
+  r = await decide({ stamp: stampOf(make()), changes: look }); assert.equal(r.status, 409); assert.equal(stampOf(db.videos[0].director_plan.versions[0]), stampOf(make())); assert.equal(settingsOf(db.videos[0].director_plan.versions[0]).recipe!.look, "punchy");
+});
+test("server: a note revision still works, can be put back, and gives way to a change made while the Director was thinking", async () => {
+  const said = () => Response.json({ content: [{ type: "text", text: JSON.stringify({ recipe: { look: "cool" }, summary: "Cooler color." }) }] }), revise = () => call({ action: "revise", contentVideoId: VID, versionIndex: 0, note: "cooler", asks: [] });
+  reset(); answer = said; let r = await revise(); const v = db.videos[0].director_plan.versions[0];
+  assert.equal(r.status, 200); assert.equal(r.body.summary, "Cooler color."); assert.equal(v.recipe.look, "cool"); assert.deepEqual([v.revisions[0].note, v.revisions[0].summary], ["cooler", "Cooler color."]); assert.equal(db.jobs[0].status, "queued"); assert.ok(canPutBack(v)); assert.deepEqual(v.captionCues, cues);
+  reset(); answer = () => { db.videos[0].director_plan.versions[0].recipe.look = "film"; return said(); };
+  r = await revise(); answer = null; assert.equal(r.status, 409); assert.equal(db.videos[0].director_plan.versions[0].recipe.look, "film"); assert.equal(db.jobs[0].status, "completed");
+});

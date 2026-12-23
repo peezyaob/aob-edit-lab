@@ -1,5 +1,6 @@
 import { cached, forget } from "./cache";
 import { sb } from "./supabase";
+import { endOf, type Change } from "../../../supabase/functions/aob-ai-director/decide.ts";
 
 // The AI team and scheduled tasks share lab_docs. This app reads it with the
 // exact collection and field names the classic page uses (see AGENTS.md).
@@ -10,8 +11,9 @@ export type Treatment = {
   name?: string; styleId?: string; styleName?: string; renderFamily?: string;
   hookFx?: string; fxName?: string; visuals?: string[]; color?: string;
   captionCues?: { start: number; end: number; text: string }[];
-  captionStyle?: string; pacing?: string; transitions?: string; why?: string; hookWord?: string; motion?: string;
-  revisions?: { at: string; note?: string; asks?: string[]; summary?: string }[];
+  captionStyle?: string; pacing?: string; transitions?: string; why?: string; hookWord?: string; motion?: string; sound?: string;
+  moments?: import("./recipeView").Moment[];
+  revisions?: { at: string; note?: string; asks?: string[]; summary?: string; before?: unknown }[];
   // Exact recipe (2026-12-22): one role per version and the values the renderer follows.
   archetype?: string; recipe?: import("./recipeView").Recipe;
   edits?: import("./recipeView").Timed[]; animations?: import("./recipeView").Timed[]; higgsfield?: import("./recipeView").ClipIdea[];
@@ -77,11 +79,29 @@ export function renderLine(r?: RenderRow | null): string {
   return r.status;
 }
 
-export async function loadRenderReview(contentVideoId: string): Promise<{ renders: RenderRow[]; assessment?: Assessment; transcript?: SourceTranscript }> {
+/** The plan the server would change right now. `decide` in the render-status reply also says the exact path exists there. */
+export type Catalog = { effects?: { id: string; name?: string }[]; visuals?: { id: string; name?: string }[] };
+/** `unchecked`: the server could not be asked, so this is the plan saved on the card. */
+export type LivePlan = { exact: boolean; unchecked?: boolean; music?: boolean; catalog?: Catalog | null; versions: { stamp?: string; end: number; version: Treatment }[] };
+export async function loadRenderReview(contentVideoId: string): Promise<{ renders: RenderRow[]; assessment?: Assessment; transcript?: SourceTranscript; live?: LivePlan }> {
   const { data, error } = await sb.functions.invoke("aob-ai-director", { body: { action: "render-status", contentVideoId } });
   if (error) throw error;
   if (!data?.ok) throw new Error(data?.error || "Could not load renders.");
-  return { renders: Array.isArray(data.renders) ? data.renders : [], assessment: data.assessment, transcript: data.transcript || undefined };
+  return { renders: Array.isArray(data.renders) ? data.renders : [], assessment: data.assessment, transcript: data.transcript || undefined,
+    live: Array.isArray(data.decide?.versions) && data.decide.versions.length ? { ...data.decide, exact: true } : undefined };
+}
+
+/** The plan as the renders use it, from the older "saved-plan" action (reads only). For servers without `decide`. */
+export async function loadSavedPlan(contentVideoId: string): Promise<LivePlan | null> {
+  const { data, error } = await sb.functions.invoke("aob-ai-director", { body: { action: "saved-plan", contentVideoId } });
+  if (error || !data?.ok) throw new Error("Could not check the newest plan.");
+  return data.directorPlan?.versions?.length ? cardPlan(data.directorPlan as DirectorPlan, false) : null;
+}
+
+/** The plan saved on the card, in the same shape. */
+export function cardPlan(plan: DirectorPlan, unchecked: boolean): LivePlan {
+  const p = plan as DirectorPlan & { catalog?: Catalog; audio?: { signals?: unknown } };
+  return { exact: false, unchecked, catalog: p.catalog, versions: (p.versions || []).map(version => ({ end: endOf(version, p.audio?.signals), version })) };
 }
 
 export async function loadSourceUrl(contentVideoId: string): Promise<string> {
@@ -123,9 +143,9 @@ async function director<T>(body: Record<string, unknown>): Promise<T> {
   const { data, error } = await sb.functions.invoke("aob-ai-director", { body });
   if (error) {
     const detail = await (error as { context?: Response }).context?.json?.().catch(() => null);
-    throw new Error(detail?.error || error.message || "The Director did not answer.");
+    throw Object.assign(new Error(detail?.error || error.message || "The Director did not answer."), { conflict: detail?.conflict === true });
   }
-  if (!data?.ok) throw new Error(data?.error || "The Director did not answer.");
+  if (!data?.ok) throw Object.assign(new Error(data?.error || "The Director did not answer."), { conflict: data?.conflict === true });
   return data as T;
 }
 
@@ -137,6 +157,11 @@ export function chooseCut(contentVideoId: string, versionIndex: number) {
 /** "Change something": the Director revises one version and only that version renders again. */
 export function reviseCut(contentVideoId: string, versionIndex: number, note: string, asks: string[]) {
   return director<{ summary: string; version: Treatment }>({ action: "revise", contentVideoId, versionIndex, note, asks });
+}
+
+/** Exact changes with no AI call. `stamp` is the plan these were made on: the server refuses them if it changed since. */
+export function decideCut(contentVideoId: string, versionIndex: number, stamp: string, what: { changes: Change[] } | { putBack: true }) {
+  return director<{ summary: string; version: Treatment; stamp: string }>({ action: "decide", contentVideoId, versionIndex, stamp, ...what });
 }
 
 export const CHANGE_TAPS: { id: string; label: string; not?: string }[] = [
