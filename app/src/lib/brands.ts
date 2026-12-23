@@ -28,7 +28,7 @@ export const SEEDS: Brand[] = [
 ];
 export const isBuiltIn = (id: string) => SEEDS.some(b => b.id === id);
 
-const str = (x: unknown, max = 1200) => typeof x === "string" ? x.slice(0, max) : "";
+const str = (x: unknown, max = 20000) => typeof x === "string" ? x.slice(0, max) : "";
 const obj = (x: unknown): Record<string, unknown> => x && typeof x === "object" && !Array.isArray(x) ? x as Record<string, unknown> : {};
 export const cleanHex = (x: unknown): string | null => {
   const m = /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(String(x ?? "").trim()); if (!m) return null;
@@ -63,15 +63,19 @@ export function changed(was: Brand, now: Brand): Patch {
   if (Object.keys(c).length) p.colors = c; if (Object.keys(f).length) p.fonts = f;
   return p;
 }
-/** The list to save: this brand's changes on top of what the Lab holds right now. Other rows, and fields
- *  this page doesn't know, stay exactly as they are. */
+/** The list to save: this brand's changes on top of what the Lab holds right now. Other rows, other fields of
+ *  this row, and anything this page can't read stay exactly as they are. */
 export function mergeBrand(doc: Record<string, unknown> | null, now: Brand, patch: Patch, at: string): unknown[] {
-  const list = rows(doc), i = list.findIndex(r => idOf(r) === now.id), raw = i < 0 ? {} : obj(list[i]);
-  const base = i < 0 ? (SEEDS.find(b => b.id === now.id) || now) : read(raw), { colors, fonts, ...words } = patch;
-  const next = { ...raw, ...base, ...words, colors: { ...obj(raw.colors), ...base.colors, ...colors }, fonts: { ...obj(raw.fonts), ...base.fonts, ...fonts }, updatedAt: at };
+  const list = rows(doc), i = list.findIndex(r => idOf(r) === now.id), raw: Record<string, unknown> = i < 0 ? { ...(SEEDS.find(b => b.id === now.id) || now) } : obj(list[i]), { colors, fonts, ...words } = patch;
+  const next = { ...raw, ...words, ...(colors ? { colors: { ...obj(raw.colors), ...colors } } : {}), ...(fonts ? { fonts: { ...obj(raw.fonts), ...fonts } } : {}), updatedAt: at };
   return i < 0 ? [...list, next] : list.map((r, k) => k === i ? next : r);
 }
-export const withoutBrand = (doc: Record<string, unknown> | null, id: string) => rows(doc).filter(r => idOf(r) !== id);
+/** Changes on top of a brand, on screen. */
+export const applied = (b: Brand, { colors, fonts, ...words }: Patch): Brand => ({ ...b, ...words, colors: { ...b.colors, ...colors }, fonts: { ...b.fonts, ...fonts } as Brand["fonts"] });
+/** The list without a brand, plus its whole row and place, so Undo can put back exactly what was there. */
+export type Taken = { row: unknown; at: number };
+export function withoutBrand(doc: Record<string, unknown> | null, id: string): { list: unknown[]; taken: Taken | null } { const l = rows(doc), at = l.findIndex(r => idOf(r) === id); return { list: l.filter(r => idOf(r) !== id), taken: at < 0 ? null : { row: l[at], at } }; }
+export function withBrandBack(doc: Record<string, unknown> | null, t: Taken): unknown[] { const l = rows(doc); return l.some(r => idOf(r) === idOf(t.row)) ? l : [...l.slice(0, t.at), t.row, ...l.slice(t.at)]; }
 
 export function problems(b: Brand): string[] {
   const out: string[] = [];

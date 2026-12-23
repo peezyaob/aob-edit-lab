@@ -56,3 +56,11 @@ test("another brand changes the look and the handle, and hides a handle it doesn
 });
 test("saved designs open again; damaged ones are refused", () => { const d = D.make("carousel", look, 3, { template: "car-steps" }); assert.deepEqual(D.open(JSON.stringify(d)), d); for (const bad of [null, "{", "{}", JSON.stringify({ ...d, pages: [] }), JSON.stringify({ ...d, w: 99999 }), JSON.stringify({ ...d, pages: [{ id: "a", items: [{ id: "b" }] }] })]) assert.equal(D.open(bad), null); });
 test("sizes a phone can save, and file names", () => { assert.equal(D.sizeProblem(1080, 1920), ""); assert.ok(D.sizeProblem(100, 500)); assert.ok(D.sizeProblem(4000, 4000)); assert.ok(D.sizeProblem(NaN, 500)); assert.equal(D.fileName({ ...free(), name: "My / Post!" }, 0), "my-post.png"); });
+test("required lines stack up instead of covering each other or the handle", () => {
+  for (const t of D.TEMPLATES) { let d = D.make(t.kind, look, 0, { template: t.id, brand: SEEDS[0] }); const p = d.pages[d.pages.length - 1].id, last = () => d.pages[d.pages.length - 1].items, seen: number[][] = [];
+    for (const line of ["Results vary.", "A longer line that has to wrap onto more than one row because it says quite a lot about what is and is not promised here."]) { const it = D.disclaimer(d, line, m, last()), l = D.layText(m, it, look, d.w, d.h); for (const [a, b] of seen) assert.ok(l.y + l.h / 2 <= a + 1 || l.y - l.h / 2 >= b - 1, t.id); seen.push([l.y - l.h / 2, l.y + l.h / 2]); d = D.addItem(d, p, it); } }
+});
+test("a handle hidden for a brand without one comes back with the next brand; one Peezy hid stays hidden", () => {
+  const none = D.lookOf(SEEDS[1]), d = page1(free(), [txt({ text: look.handle }), { ...txt({ text: look.handle }), id: "h", hidden: true }]), back = D.rebrand(D.rebrand(d, none), look).pages[0].items; assert.equal(back[0].hidden, false); assert.equal(back[0].text, look.handle); assert.equal(back[1].hidden, true);
+});
+test("a damaged draft can't take the list down with it", () => { const d = page1(free(), [txt({})]), go = (x: object) => D.open(JSON.stringify({ ...d, ...x })); assert.equal(go({ pages: [{ ...d.pages[0], items: [{ ...txt({}), text: 5 }] }] }), null); const o = go({ name: undefined, at: "x" })!; assert.equal(o.name, "Design"); assert.equal(o.at, 0); assert.ok(D.fileName(o, 0)); });

@@ -62,11 +62,12 @@ export async function decode(b: Blob): Promise<Pic> {
   catch { throw new Error("This phone can't read that picture. Try a JPG or PNG."); }
   finally { setTimeout(() => URL.revokeObjectURL(url), 0); }
 }
-const loaded = new Map<string, Pic | null>();
-/** null means the picture is no longer on this phone. */
+const loaded = new Map<string, Pic>();
+/** null means the picture is no longer on this phone. When storage doesn't answer (iPhones do this) it throws instead, so nobody is told a picture is gone when it isn't. */
 export async function loadPic(id: string): Promise<Pic | null> {
   if (loaded.has(id)) return loaded.get(id)!;
-  let p: Pic | null = null; try { const a = await getAsset(id); if (a) p = await decode(a.blob); } catch { /* gone or unreadable */ }
+  let a: Asset | undefined; try { a = await getAsset(id); } catch { throw new Error("This phone's picture storage didn't answer, so nothing was made. Close this and try again."); }
+  let p: Pic | null = null; if (a) try { p = await decode(a.blob); } catch { /* unreadable */ } if (!p) return null;
   if (loaded.size > 40) loaded.delete(loaded.keys().next().value!);
   loaded.set(id, p); return p;
 }
@@ -79,8 +80,9 @@ export const plainError = (e: unknown) => e instanceof DOMException && e.name ==
 export async function keepPicture(f: File): Promise<{ asset: Asset; pic: Pic }> {
   if (!f.type.startsWith("image/")) throw new Error("Pick a photo.");
   let p = await decode(f), file = f; const big = Math.max(p.naturalWidth, p.naturalHeight);
-  if (big > 2600) {
-    const c = document.createElement("canvas"), k = 2600 / big; c.width = Math.round(p.naturalWidth * k); c.height = Math.round(p.naturalHeight * k); c.getContext("2d")!.drawImage(p, 0, 0, c.width, c.height);
+  const drawing = f.type === "image/svg+xml"; // turned into a plain picture now: some drawings can't be copied, and that has to be said here
+  if (big > 2600 || drawing) {
+    const c = document.createElement("canvas"), k = (drawing ? 1600 : 2600) / big; c.width = Math.round(p.naturalWidth * k); c.height = Math.round(p.naturalHeight * k); c.getContext("2d")!.drawImage(p, 0, 0, c.width, c.height);
     const see = /png|webp|svg|gif/.test(f.type), b = await png(c, see ? "image/png" : "image/jpeg", 0.93); file = new File([b], f.name, { type: b.type }); p = await decode(b);
   }
   const asset = await keepFile(file, "picture"); loaded.set(asset.id, p); return { asset, pic: p };
@@ -95,7 +97,7 @@ export async function frameOf(v: HTMLVideoElement, name: string): Promise<File> 
 // --- saving ----------------------------------------------------------------------------------
 /** One page as a PNG at its full size. */
 export async function pagePng(d: Design, i: number): Promise<Blob> {
-  const held = new Map<string, Pic | null>(); for (const id of picIds({ ...d, pages: [d.pages[i]] })) held.set(id, await loadPic(id));
+  const held = new Map<string, Pic | null>(); for (const id of picIds({ ...d, pages: [{ ...d.pages[i], items: d.pages[i].items.filter(x => !x.hidden) }] })) held.set(id, await loadPic(id));
   const c = document.createElement("canvas"); c.width = d.w; c.height = d.h; const x = c.getContext("2d"); if (!x) throw new Error("This phone ran out of memory for that picture. Try a smaller page.");
   drawPage(x, d, i, id => held.get(id) || null);
   try { return await png(c); } finally { c.width = c.height = 0; }

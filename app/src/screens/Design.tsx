@@ -19,28 +19,30 @@ const lookFor = (b: Brand) => D.lookOf(b, logos()[b.id]);
 function useParts(list: D.Design[]) {
   const [ver, bump] = useReducer((n: number) => n + 1, 0), held = useRef(new Map<string, Pic | null>()), [fonts, setFonts] = useState(true);
   const ids = [...new Set(list.flatMap(picIds))].join(), faces = [...new Set(list.flatMap(d => [d.look.title, d.look.body, ...d.pages.flatMap(p => p.items.map(i => i.kind === "text" ? D.fontId(i.font, d.look) + (i.text || "").replace(/[\x00-\x7f]/g, "") : ""))]))].sort().join();
-  useEffect(() => { let live = true; for (const id of ids.split(",").filter(Boolean)) if (!held.current.has(id)) void loadPic(id).then(p => { held.current.set(id, p); if (live) bump(); }); return () => { live = false; }; }, [ids]);
+  useEffect(() => { let live = true; for (const id of ids.split(",").filter(Boolean)) if (!held.current.has(id)) { const get = (tries: number): unknown => loadPic(id).then(p => { held.current.set(id, p); if (live) bump(); }, () => { if (live && tries) setTimeout(get, 1200, tries - 1); }); void get(4); } return () => { live = false; }; }, [ids]);
   useEffect(() => { let live = true; void Promise.all(list.map(readyFonts)).then(r => { if (live) { setFonts(r.every(Boolean)); bump(); } }); return () => { live = false; }; }, [faces]);
   const pics: Pics = id => held.current.get(id) || null;
   return { ver, pics, fonts, gone: (id: string) => held.current.get(id) === null, add: (id: string, p: Pic) => { held.current.set(id, p); bump(); } };
 }
 
 export function Design({ onBack, videos }: { onBack: () => void; videos?: Video[] }) {
-  const [brands, setBrands] = useState<Brand[]>(SEEDS), [bad, setBad] = useState(false), [active, setActive] = useState(activeBrand), [at, setAt] = useState<{ kind?: D.Kind; open?: D.Design; brands?: boolean }>({}), [saved, setSaved] = useState(savedDesigns), [gone, setGone] = useState<D.Design | null>(null), [say, setSay] = useState("");
-  const load = () => loadBrands().then(l => { setBrands(l); setBad(false); }, () => setBad(true));
+  const [brands, setBrands] = useState<Brand[]>(SEEDS), [bad, setBad] = useState(false), [active, setActive] = useState(activeBrand), [at, setAt] = useState<{ kind?: D.Kind; open?: D.Design; full?: boolean; brands?: boolean }>({}), [saved, setSaved] = useState(savedDesigns), [gone, setGone] = useState<D.Design[]>([]), [say, setSay] = useState(""), [loading, setLoading] = useState(true);
+  // Never waits more than 8 seconds; brands that turn up later are still used.
+  const load = () => { setLoading(true); const late = setTimeout(() => { setBad(true); setLoading(false); }, 8000); return loadBrands().then(l => { setBrands(l); setBad(false); }, () => setBad(true)).finally(() => { clearTimeout(late); setLoading(false); }); };
   useEffect(() => { void load(); }, []);
-  useEffect(() => { if (!gone) return; const t = setTimeout(() => setGone(null), 30000); return () => clearTimeout(t); }, [gone]);
+  useEffect(() => { if (!gone.length) return; const t = setTimeout(() => setGone([]), 30000); return () => clearTimeout(t); }, [gone]);
   const brand = brands.find(b => b.id === active) || brands[0], home = () => { setAt({}); setSaved(savedDesigns()); setActive(activeBrand()); };
   const parts = useParts(saved.list.slice(0, 60).map(d => ({ ...d, pages: d.pages.slice(0, 1) })));
-  const start = (d: D.Design) => { if (!keepDesign(d)) setSay("This browser has no room to keep designs."); setAt({ open: d }); };
-  if (at.open) return <Studio key={at.open.id} first={at.open} brands={brands} videos={videos} onBack={home} />;
+  const start = (d: D.Design) => setAt({ open: d, full: !keepDesign(d) });
+  if (at.open) return <Studio key={at.open.id} first={at.open} full={!!at.full} sure={!bad && !loading} brands={brands} videos={videos} onBack={home} />;
   if (at.brands) return <div className="ds-home"><button className="link back" onClick={() => { home(); void load(); }}><Icon n="back" size={20} />Designs</button><Brands /></div>;
-  if (at.kind) return <New kind={at.kind} brand={brand} onBack={home} onMake={start} />;
-  const drop = (d: D.Design) => { dropDesign(d.id); setSaved(savedDesigns()); setGone(d); setSay(""); };
+  if (at.kind && loading) return <div className="ds-home"><button className="link back" onClick={home}><Icon n="back" size={20} />Designs</button><p className="meta" role="status">Loading your brands…</p><div className="skel"><i /><i /></div></div>;
+  if (at.kind) return <New key={JSON.stringify(lookFor(brand))} kind={at.kind} brand={brand} onBack={home} onMake={start} />;
+  const drop = (d: D.Design) => { dropDesign(d.id); setSaved(savedDesigns()); setGone(l => [...l, d]); setSay(""); };
   return <div className="ds-home"><button className="link back" onClick={onBack}><Icon n="back" size={20} />Back</button><h2>Design studio</h2>
-    <div className="ds-brand"><label>Brand<select value={brand.id} onChange={e => { setActiveBrand(e.target.value); setActive(e.target.value); }}>{brands.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}</select></label><button className="btn ghost" onClick={() => setAt({ brands: true })}>Edit brands</button></div>
+    <div className="ds-brand"><label>Brand<select value={loading ? active : brand.id} onChange={e => { setActiveBrand(e.target.value); setActive(e.target.value); }}>{loading && brand.id !== active ? <option value={active}>Loading…</option> : null}{brands.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}</select></label><button className="btn ghost" onClick={() => setAt({ brands: true })}>Edit brands</button></div>
     {bad ? <p className="say" role="alert">Your saved brands didn't load, so these are the starting ones. <button className="link" onClick={() => void load()}>Try again</button></p> : null}
-    {gone ? <p className="say undo-row" role="status"><span>{gone.name} was deleted.</span><button className="btn ghost" onClick={() => { if (keepDesign(gone)) { setGone(null); setSaved(savedDesigns()); } else setSay("There is no room to put it back. Delete another design first."); }}>Undo</button></p> : null}{say ? <p className="say" role="status">{say}</p> : null}
+    {gone.length ? <p className="say undo-row" role="status"><span>{gone.length > 1 ? `${gone.length} designs were` : `${gone[0].name} was`} deleted.</span><button className="btn ghost" onClick={() => { const left = gone.filter(d => !keepDesign(d)); setGone(left); setSaved(savedDesigns()); setSay(left.length ? "There is no room to put it back. Delete another design first." : ""); }}>Undo</button></p> : null}{say ? <p className="say" role="status">{say}</p> : null}
     <h3>New</h3><div className="ds-kinds">{D.KINDS.map(k => <button key={k.id} onClick={() => setAt({ kind: k.id })}><Icon n={k.icon} /><b>{k.name}</b><small>{k.w} x {k.h}</small></button>)}</div>
     <h3>Your designs</h3><p className="meta">Kept in this browser only. Clearing its data removes them. The team can't see them; save a picture to use it.</p>
     {saved.bad ? <p className="meta warn">{saved.bad} saved {saved.bad === 1 ? "design" : "designs"} couldn't be read and {saved.bad === 1 ? "is" : "are"} not shown.</p> : null}
@@ -71,23 +73,24 @@ function New({ kind, brand, onBack, onMake }: { kind: D.Kind; brand: Brand; onBa
 
 type Panel = "" | "words" | "style" | "color" | "place" | "crop" | "shapes" | "layers" | "page" | "brand" | "size" | "guides" | "check";
 const TITLES: Record<Panel, string> = { "": "", words: "Words", style: "Text style", color: "Color", place: "Size and order", crop: "Crop", shapes: "Shapes", layers: "Layers", page: "This page", brand: "Brand", size: "Page size", guides: "Guides", check: "Check" };
-function Studio({ first, brands, videos, onBack }: { first: D.Design; brands: Brand[]; videos?: Video[]; onBack: () => void }) {
-  const H = useRef({ past: [] as D.Design[], now: first, next: [] as D.Design[], tag: "", t: 0 }), [, draw] = useReducer((n: number) => n + 1, 0), d = H.current.now;
-  const [page, setPage] = useState(first.pages[0].id), [sel, setSel] = useState(""), [panel, setPanel] = useState<Panel>(""), [picking, setPicking] = useState<"" | "add" | "swap">(""), [saving, setSaving] = useState(false), [say, setSay] = useState(""), [kept, setKept] = useState<boolean | null>(true);
+function Studio({ first, full, sure, brands, videos, onBack }: { first: D.Design; full: boolean; sure: boolean; brands: Brand[]; videos?: Video[]; onBack: () => void }) {
+  const asked = useRef(false), H = useRef({ past: [] as D.Design[], now: first, next: [] as D.Design[], tag: "", t: 0 }), [, draw] = useReducer((n: number) => n + 1, 0), d = H.current.now;
+  const [page, setPage] = useState(first.pages[0].id), [sel, setSel] = useState(""), [panel, setPanel] = useState<Panel>(""), [picking, setPicking] = useState<"" | "add" | "swap">(""), [saving, setSaving] = useState(false), [say, setSay] = useState(""), [kept, setKept] = useState<boolean | null>(!full);
   const [guides, setGuides] = useState<Guides>({ safe: true, grid: first.kind === "cover" }), [look, setLook] = useState({ all: false, n: 0 }), [notes, setNotes] = useState<D.Note[]>([]), parts = useParts([d]);
   const cur = d.pages.find(p => p.id === page) || d.pages[0], pid = cur.id, item = cur.items.find(i => i.id === sel), brand = brands.find(b => b.id === d.look.brand), n = d.pages.indexOf(cur);
 
   // --- history: one step per drag, one per run of typing or sliding ---
-  const put = (x: D.Design) => { H.current.now = { ...x, at: Date.now() }; draw(); };
+  const put = (x: D.Design) => { H.current.now = { ...x, at: Date.now() }; asked.current = false; draw(); };
   const mark = () => { const h = H.current; h.past = [...h.past.slice(-79), h.now]; h.next = []; h.tag = ""; };
   const edit = (x: D.Design, tag = "") => { const h = H.current; if (x === h.now) return; if (!tag || tag !== h.tag || Date.now() - h.t > 1200) mark(); h.tag = tag; h.t = Date.now(); put(x); };
   const step = (back: boolean) => { const h = H.current, from = back ? h.past : h.next, to = from[from.length - 1]; if (!to) return; if (back) { h.past = h.past.slice(0, -1); h.next = [...h.next, h.now]; } else { h.next = h.next.slice(0, -1); h.past = [...h.past, h.now]; } h.tag = ""; setSay(""); put(to); };
   const set = (p: Partial<D.Item>, tag = "") => { if (item && !item.locked) edit(D.withItem(d, pid, item.id, i => ({ ...i, ...p })), tag ? tag + item.id : ""); };
 
   // --- saved as it changes ---
-  const wrote = useRef(first), flush = () => { if (wrote.current === H.current.now) return; const ok = keepDesign(H.current.now); if (ok) wrote.current = H.current.now; setKept(ok); };
+  const wrote = useRef<D.Design | null>(full ? null : first), flush = () => { if (wrote.current === H.current.now) return true; const ok = keepDesign(H.current.now); if (ok) { wrote.current = H.current.now; asked.current = false; } setKept(ok); return ok; };
+  const leave = () => { if (flush() || asked.current) return onBack(); asked.current = true; setSay("This browser is out of room, so your last changes would be lost. Save the picture first, or tap Back again to leave."); };
   useEffect(() => { if (wrote.current === d) return; setKept(null); const t = setTimeout(flush, 350); return () => clearTimeout(t); }, [d]);
-  useEffect(() => { const away = () => { if (document.visibilityState === "hidden") flush(); }; document.addEventListener("visibilitychange", away); window.addEventListener("pagehide", flush); return () => { document.removeEventListener("visibilitychange", away); window.removeEventListener("pagehide", flush); if (wrote.current !== H.current.now) keepDesign(H.current.now); }; }, []);
+  useEffect(() => { const away = () => { if (document.visibilityState === "hidden") flush(); }; document.addEventListener("visibilitychange", away); const gone = () => { flush(); }; window.addEventListener("pagehide", gone); return () => { document.removeEventListener("visibilitychange", away); window.removeEventListener("pagehide", gone); if (wrote.current !== H.current.now) keepDesign(H.current.now); }; }, []);
   useEffect(() => { const t = setTimeout(() => setNotes([...faint(d, parts.pics), ...D.review(d, measure, brand, parts.gone)].sort((a, b) => a.page - b.page)), 250); return () => clearTimeout(t); }, [d, parts.ver, brand]);
   useEffect(() => { if (!say) return; const t = setTimeout(() => setSay(""), 5000); return () => clearTimeout(t); }, [say]);
   const pick = (p: string, i: string) => { setPage(p); setSel(i); setPanel(q => i ? (q === "layers" || q === "check" || (i === sel && q)) ? q : "" : ""); };
@@ -111,7 +114,7 @@ function Studio({ first, brands, videos, onBack }: { first: D.Design; brands: Br
   const act = (icon: string, label: string, f: () => void, off = false) => <button className="ds-tool" disabled={off} onClick={f}><Icon n={icon} /><span>{label}</span></button>;
 
   return <div className="ds">
-    <header className="ds-bar"><button className="icon-btn" aria-label="Back to designs" onClick={() => { flush(); onBack(); }}><Icon n="back" /></button>
+    <header className="ds-bar"><button className="icon-btn" aria-label="Back to designs" onClick={leave}><Icon n="back" /></button>
       <div className="ds-name"><input aria-label="Design name" maxLength={60} value={d.name} onChange={e => edit({ ...d, name: e.target.value }, "name")} /><small role="status">{kept === false ? "Not saved: this browser is out of room" : kept ? "Kept on this phone" : "Keeping…"}</small></div>
       <button className="icon-btn" aria-label="Undo" disabled={!H.current.past.length} onClick={() => step(true)}><Icon n="undo" /></button><button className="icon-btn" aria-label="Redo" disabled={!H.current.next.length} onClick={() => step(false)}><Icon n="redo" /></button>
       <button className="btn" onClick={() => setSaving(true)}>Save</button></header>
@@ -152,7 +155,7 @@ function Studio({ first, brands, videos, onBack }: { first: D.Design; brands: Br
       <p className="meta">Brand colors and fonts change on every page. Colors you mixed yourself stay.{d.look.plain ? ` ${d.look.name} has no colors yet, so it uses black and white.` : ""}</p>{brand && JSON.stringify(lookFor(brand)) !== JSON.stringify(d.look) ? <button className="btn ghost" onClick={() => edit(D.rebrand(d, lookFor(brand)))}>Use the brand's latest look</button> : null}</>;
     if (panel === "size") return <><div className="ds-acts">{D.FORMATS.map(f => <button key={f.id} className={"btn ghost" + (f.w === d.w && f.h === d.h ? " on" : "")} aria-pressed={f.w === d.w && f.h === d.h} onClick={() => { if (f.w !== d.w || f.h !== d.h) edit(D.resize(d, f.w, f.h)); }}>{f.name}<small>{f.w} x {f.h}</small></button>)}</div><p className="meta">Every page changes size. Look each one over, then move what needs it. Undo puts the old size back.</p></>;
     if (panel === "guides") return <><label className="ds-check"><input type="checkbox" checked={guides.safe} onChange={e => setGuides({ ...guides, safe: e.target.checked })} />Safe areas<small>Red is where the app puts its own buttons. The thin line is the margin.</small></label><label className="ds-check"><input type="checkbox" checked={guides.grid} onChange={e => setGuides({ ...guides, grid: e.target.checked })} />Profile grid<small>The middle 3:4 is what shows on your Instagram profile.</small></label><p className="meta">Guides are never saved into the picture.</p></>;
-    if (panel === "check") return notes.length ? <ul className="ds-notes">{notes.map((q, i) => <li key={i}><button onClick={() => { const p = d.pages[q.page]; if (!q.add) { setPage(p.id); setSel(q.item || ""); setLook(l => ({ all: false, n: l.n + 1 })); } }} disabled={!!q.add}>{d.pages.length > 1 ? <b>Page {q.page + 1}</b> : null}{q.text}</button>{q.add ? <button className="btn ghost" onClick={() => { const it = D.disclaimer(d, q.add!), p = d.pages[q.page].id; edit(D.addItem(d, p, it)); setPage(p); setSel(it.id); }}>Add it</button> : null}</li>)}</ul> : <p className="meta">Nothing to fix. It checked for hard to read words, starter text, empty pictures, words to avoid, missing disclaimers and safe areas.</p>;
+    if (panel === "check") return <>{sure && brand ? null : <p className="meta warn">{brand ? "Your saved brands" : d.look.name + "'s rules"} didn't load, so words to avoid and required disclaimers were not checked.</p>}{notes.length ? <ul className="ds-notes">{notes.map((q, i) => <li key={i}><button onClick={() => { const p = d.pages[q.page]; if (!q.add) { setPage(p.id); setSel(q.item || ""); setLook(l => ({ all: false, n: l.n + 1 })); } }} disabled={!!q.add}>{d.pages.length > 1 ? <b>Page {q.page + 1}</b> : null}{q.text}</button>{q.add ? <button className="btn ghost" onClick={() => { const it = D.disclaimer(d, q.add!, measure, d.pages[q.page].items), p = d.pages[q.page].id; edit(D.addItem(d, p, it)); setPage(p); setSel(it.id); }}>Add it</button> : null}</li>)}</ul> : <p className="meta">Nothing to fix. It checked for hard to read words, starter text, empty pictures, safe areas{sure && brand ? ", words to avoid and missing disclaimers" : " and words that are too small"}.</p>}</>;
     if (!item) return <p className="meta">Pick a layer first.</p>;
     if (item.locked) return <p className="meta">This layer is locked. Unlock it to change it.</p>;
     if (panel === "words") return <textarea aria-label="Words" rows={3} maxLength={1200} value={item.text || ""} autoFocus onFocus={e => { if (item.starter) e.target.select(); }} onChange={e => set({ text: e.target.value, starter: false }, "words")} />;
@@ -177,13 +180,14 @@ function Inks({ look, value, on, name, none }: { look: D.Look; value?: D.Ink; on
 
 /** The files are made first and shown as they are, so Share and Download hand over exactly this picture. */
 function Save({ d, at, notes, onClose }: { d: D.Design; at: number; notes: D.Note[]; onClose: () => void }) {
-  const many = d.pages.length > 1, [all, setAll] = useState(many), [made, setMade] = useState<{ file: File; url: string }[]>([]), [state, setState] = useState<"making" | "ready" | "failed">("making"), [say, setSay] = useState("");
+  const many = d.pages.length > 1, [all, setAll] = useState(many), [made, setMade] = useState<{ file: File; url: string }[]>([]), [state, setState] = useState<"making" | "ready" | "failed">("making"), [say, setSay] = useState(""), busy = useRef(false);
   useEffect(() => {
     let live = true; const out: { file: File; url: string }[] = []; setState("making"); setMade([]); setSay("");
     void (async () => { try { const fonts = await readyFonts(d); for (const i of all ? d.pages.keys() : [at]) { const b = await pagePng(d, i); if (!live) return; const file = new File([b], D.fileName(d, i), { type: "image/png" }); out.push({ file, url: URL.createObjectURL(file) }); setMade(out.slice()); } setState("ready"); if (!fonts) setSay("The brand fonts didn't load, so this picture has a stand-in font. Check your connection and open Save again."); } catch (e) { if (live) { setSay(plainError(e)); setState("failed"); } } })();
     return () => { live = false; setTimeout(() => out.forEach(o => URL.revokeObjectURL(o.url)), 30000); };
   }, [all]);
   const files = made.map(m => m.file), can = state === "ready" && !!navigator.canShare?.({ files }), some = notes.filter(q => all || q.page === at);
+  const once = (f: () => Promise<void>) => { if (busy.current) return; busy.current = true; void f().finally(() => { busy.current = false; }); };
   async function share() { try { await navigator.share({ files }); setSay("Handed to your phone's share sheet."); } catch (e) { if ((e as Error).name !== "AbortError") setSay("Sharing didn't work here. Use Download instead."); } }
   async function down() { for (const m of made) { const a = document.createElement("a"); a.href = m.url; a.download = m.file.name; document.body.append(a); a.click(); a.remove(); if (made.length > 1) await new Promise(r => setTimeout(r, 350)); } setSay(made.length > 1 ? `${made.length} downloads started. If your browser asks, allow several files.` : "Download started."); }
   const kb = files.reduce((n, f) => n + f.size, 0) / 1024;
@@ -193,6 +197,6 @@ function Save({ d, at, notes, onClose }: { d: D.Design; at: number; notes: D.Not
     <p className="meta" role="status">{state === "making" ? `Making ${all ? `page ${made.length + 1} of ${d.pages.length}` : "the picture"}…` : state === "ready" ? `${files.length} PNG ${files.length === 1 ? "file" : "files"}, ${d.w} x ${d.h}, ${kb > 1024 ? (kb / 1024).toFixed(1) + " MB" : Math.max(1, Math.round(kb)) + " KB"}` : "Nothing was saved."}</p>
     {some.length ? <details className="ds-some"><summary>{some.length} {some.length === 1 ? "thing" : "things"} to look at first</summary><ul>{some.map((q, i) => <li key={i}>{many ? `Page ${q.page + 1}: ` : ""}{q.text}</li>)}</ul></details> : null}
     {say ? <p className={"say" + (state === "failed" ? " bad" : "")} role={state === "failed" ? "alert" : "status"}>{say}</p> : null}
-    <div className={can ? "duo" : ""}>{can ? <button className="btn" onClick={() => void share()}>Share or save</button> : null}<button className={"btn wide" + (can ? " ghost" : "")} disabled={state !== "ready"} onClick={() => void down()}>Download</button></div>
+    <div className={can ? "duo" : ""}>{can ? <button className="btn" onClick={() => once(share)}>Share or save</button> : null}<button className={"btn wide" + (can ? " ghost" : "")} disabled={state !== "ready"} onClick={() => once(down)}>Download</button></div>
     <p className="meta">This saves the picture to your device. It does not post it or send it to the team.</p></Modal>;
 }

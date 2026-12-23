@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as Touch } from "react";
-import { covered, gridCrop, inside, marginOf, scaled, snap, snapTurn, withItem, type Design, type Item } from "../lib/design";
-import { boxOf, drawPage, type Pics } from "../lib/designDraw";
+import { covered, gridCrop, inside, layText, marginOf, scaled, snap, snapTurn, withItem, type Design, type Item } from "../lib/design";
+import { boxOf, drawPage, measure, type Pics } from "../lib/designDraw";
 import { Icon } from "./icons";
 
 // The board: every page side by side, moved and zoomed as one. Pages are drawn by drawPage, the same
@@ -36,14 +36,16 @@ export function Board({ d, page, sel, pics, ver, guides, look, onPick, begin, li
   const onPage = (x: number, y: number, i: number) => ({ x: (x - now.current.view.x) / now.current.view.z - left(i), y: (y - now.current.view.y) / now.current.view.z });
   const free = () => now.current.item && !now.current.item.locked ? now.current.item : undefined;
   const near = (x: number, y: number, slack: number) => { const it = free(); if (!it) return false; const q = onPage(x, y, now.current.at); return inside(boxOf(now.current.d, it), q.x, q.y, slack / now.current.view.z); };
+  /** Words start from the size they really show, or pulling back from "too big" would do nothing at first. */
+  const shown = (it?: Item): Item | undefined => { if (it?.kind !== "text") return it; const { d } = now.current, l = layText(measure, it, d.look, d.w, d.h); return l.size < (it.size || 60) || l.w < it.w ? { ...it, size: l.size, w: l.w } : it; };
   function down(e: Touch<HTMLDivElement>) {
     if (e.button) return; const p = local(e), grip = (e.target as Element).closest<HTMLElement>("[data-grip]")?.dataset.grip; el.current!.setPointerCapture(e.pointerId); fingers.current.set(e.pointerId, p);
     const f = [...fingers.current.values()], base = { view: now.current.view, moved: false, dist: 0, ang: 0, cx: 0, cy: 0 };
-    if (f.length === 1) g.current = { ...base, mode: grip === "size" || grip === "turn" ? grip : near(p.x, p.y, 6) ? "move" : "pan", sx: p.x, sy: p.y, item: free() };
+    if (f.length === 1) g.current = { ...base, mode: grip === "size" || grip === "turn" ? grip : near(p.x, p.y, 6) ? "move" : "pan", sx: p.x, sy: p.y, item: grip === "size" ? shown(free()) : free() };
     else if (f.length === 2) {
       const [m, n] = f, mx = (m.x + n.x) / 2, my = (m.y + n.y) / 2, it = free(), hold = !!it && (near(m.x, m.y, 0) || near(n.x, n.y, 0) || near(mx, my, 0)), was = g.current;
       if (hold && !(was?.moved && was.mode !== "pan")) begin();
-      g.current = { ...base, mode: hold ? "item2" : "view2", item: it, moved: true, sx: mx, sy: my, dist: Math.hypot(m.x - n.x, m.y - n.y) || 1, ang: Math.atan2(n.y - m.y, n.x - m.x) };
+      g.current = { ...base, mode: hold ? "item2" : "view2", item: shown(it), moved: true, sx: mx, sy: my, dist: Math.hypot(m.x - n.x, m.y - n.y) || 1, ang: Math.atan2(n.y - m.y, n.x - m.x) };
     } else if (g.current) g.current.mode = "wait";
   }
   function move(e: Touch<HTMLDivElement>) {

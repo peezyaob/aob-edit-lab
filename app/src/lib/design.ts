@@ -7,7 +7,7 @@ export type FontPick = "@title" | "@body" | FontId;
 export type ShapeKind = "box" | "circle" | "line" | "arrow" | "fade";
 export type Item = {
   id: string; kind: "text" | "pic" | "shape" | "logo"; x: number; y: number; w: number; h: number; // x, y = the middle
-  rot?: number; o?: number; hidden?: boolean; locked?: boolean;
+  rot?: number; o?: number; hidden?: boolean; locked?: boolean; parked?: boolean; // parked = a handle hidden because the brand has none
   text?: string; font?: FontPick; size?: number; align?: "left" | "center" | "right"; caps?: boolean; bg?: Ink; starter?: boolean;
   color?: Ink; shape?: ShapeKind; round?: number; asset?: string; fx?: number; fy?: number;
 };
@@ -194,7 +194,13 @@ export function review(d: Design, m: Measure, b?: Brand, gone: (asset: string) =
   for (const x of b ? lineList(b.disclaimers) : []) if (!all.some(t => t.includes(plain(x)))) out.push({ page: d.pages.length - 1, text: `${b!.name} needs this line: \u201C${x}\u201D`, add: x });
   return out;
 }
-export const disclaimer = (d: Design, text: string): Item => ({ ...words(d.w, d.h, text, 0.5, tall(d.w, d.h) ? 0.77 : 0.965, tall(d.w, d.h) ? 0.7 : 0.9, Math.min(0.026, (d.h / d.w) * 0.034), BODY) });
+/** A required line near the bottom, moved up until it isn't on top of other words. */
+export function disclaimer(d: Design, text: string, m: Measure, on: Item[] = []): Item {
+  const it = words(d.w, d.h, text, 0.5, tall(d.w, d.h) ? 0.77 : 0.965, tall(d.w, d.h) ? 0.7 : 0.9, Math.min(0.026, (d.h / d.w) * 0.034), BODY), gap = d.h * 0.006;
+  const boxes = on.filter(i => !i.hidden && (i.kind === "logo" || (i.kind === "text" && i.text?.trim()))).map(i => { const l = i.kind === "text" ? seen(m, i, d) : i, [w, h] = spread(l.w, l.h, i.rot); return { x: l.x, y: l.y, w, h }; });
+  for (let y = it.y, n = 0; n < 60; n++) { const l = layText(m, { ...it, y }, d.look, d.w, d.h), hit = boxes.find(b => Math.abs(b.x - l.x) < (b.w + l.w) / 2 && Math.abs(b.y - l.y) < (b.h + l.h) / 2); if (!hit) return { ...it, y: l.y }; y = hit.y - hit.h / 2 - l.h / 2 - gap; if (y < l.h / 2) break; }
+  return it;
+}
 /** Big words need 3 to 1, small words 4.5 to 1, judged at the size a phone shows them. */
 export const needs = (size: number, W: number) => (size * 390) / W >= 18.5 ? 3 : 4.5;
 
@@ -203,13 +209,14 @@ export function open(raw: string | null): Design | null {
   try {
     const d = JSON.parse(raw || "null") as Design;
     if (!d || d.v !== 1 || !d.id || !Array.isArray(d.pages) || !d.pages.length || sizeProblem(d.w, d.h) || !d.look?.palette) return null;
-    return d.pages.every(p => p.id && Array.isArray(p.items) && p.items.every(i => i.id && [i.x, i.y, i.w, i.h].every(Number.isFinite))) ? d : null;
+    if (!d.pages.every(p => p.id && Array.isArray(p.items) && p.items.every(i => i.id && [i.x, i.y, i.w, i.h].every(Number.isFinite) && (i.text === undefined || typeof i.text === "string")))) return null;
+    return { ...d, name: typeof d.name === "string" && d.name ? d.name : "Design", at: +d.at || 0, look: { ...d.look, name: String(d.look.name || ""), handle: String(d.look.handle || "") } };
   } catch { return null; }
 }
 export const fileName = (d: Design, i: number) => `${(d.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "design").slice(0, 50)}${d.pages.length > 1 ? "-" + String(i + 1).padStart(2, "0") : ""}.png`;
 /** Another brand, or the same one after a change. Colors and fonts follow by themselves; a layer that is
- *  exactly the old handle gets the new one, and is hidden when the new brand has none. */
+ *  exactly the old handle gets the new one. It is hidden while the brand has none, and comes back with one that does. */
 export function rebrand(d: Design, look: Look): Design {
   const old = d.look.handle, mine = (i: Item) => i.kind === "text" && !!old && old !== look.handle && i.text === old;
-  return { ...d, look, pages: d.pages.map(p => ({ ...p, items: p.items.map(i => mine(i) ? look.handle ? { ...i, text: look.handle } : { ...i, hidden: true } : i) })) };
+  return { ...d, look, pages: d.pages.map(p => ({ ...p, items: p.items.map(i => mine(i) || (i.parked && i.hidden) ? look.handle ? { ...i, text: look.handle, ...(i.parked ? { hidden: false, parked: false } : {}) } : i.hidden ? i : { ...i, hidden: true, parked: true } : i) })) };
 }

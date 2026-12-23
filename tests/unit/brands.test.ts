@@ -1,7 +1,7 @@
 // Brand profiles. Run with: npm test
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { PLAIN, SEEDS, blank, changed, cleanHex, contrast, mergeBrand, paletteOf, problems, readBrands, wordList } from "../../app/src/lib/brands.ts";
+import { PLAIN, SEEDS, blank, changed, cleanHex, contrast, mergeBrand, paletteOf, problems, readBrands, withBrandBack, withoutBrand, wordList } from "../../app/src/lib/brands.ts";
 
 const T = "2026-12-23T10:00:00.000Z";
 test("an empty Lab shows the two built-in brands, and Born Peezy holds nothing but the name", () => {
@@ -30,4 +30,12 @@ test("colors, contrast and word lists", () => {
   assert.equal(cleanHex(" 6b2438 "), "#6B2438"); assert.equal(cleanHex("red"), null); assert.equal(Math.round(contrast("#000000", "#ffffff")), 21); assert.ok(Math.abs(contrast("#767676", "#FFFFFF") - 4.54) < 0.01);
   assert.deepEqual(wordList("unlock, game-changer\n elevate ,"), ["unlock", "game-changer", "elevate"]); assert.equal(problems({ ...blank("x"), colors: { bg: "blue" } }).length, 2);
   const a = SEEDS[0].colors; assert.ok(contrast(a.text!, a.bg!) > 4.5 && contrast(a.text!, a.main!) > 4.5);
+});
+test("a save never shortens or rewrites what it didn't change, even words this page can't show", () => {
+  const long = "t".repeat(30000), lab = { list: [{ id: "c1", name: "Client", tone: long, cta: 5, colors: "red", fonts: { title: "comic" } }] }, was = readBrands(lab)[2];
+  const [r] = mergeBrand(lab, was, changed(was, { ...was, audience: "Owners" }), T) as any[]; assert.deepEqual(r, { ...lab.list[0], audience: "Owners", updatedAt: T });
+});
+test("Undo puts a removed brand's whole row back in its place, and never twice", () => {
+  const row = { id: "c1", name: "One", owner: { a: 1 } }, doc = { list: [row, { id: "c2" }] }, { list, taken } = withoutBrand(doc, "c1"); assert.deepEqual(list, [{ id: "c2" }]);
+  assert.deepEqual(withBrandBack({ list }, taken!), doc.list); assert.equal(withBrandBack(doc, taken!), doc.list); assert.equal(withoutBrand(doc, "nope").taken, null);
 });

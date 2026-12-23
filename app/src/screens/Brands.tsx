@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { activeBrand, loadBrands, logos, removeBrand, saveBrand, setActiveBrand, setLogo } from "../lib/brandStore";
-import { COLORS, FONTS, blank, changed, cleanHex, contrast, isBuiltIn, paletteOf, problems, type Brand, type ColorKey } from "../lib/brands";
+import { activeBrand, loadBrands, logos, removeBrand, restoreBrand, saveBrand, setActiveBrand, setLogo } from "../lib/brandStore";
+import { COLORS, FONTS, applied, blank, changed, cleanHex, contrast, isBuiltIn, paletteOf, problems, type Brand, type ColorKey, type Taken } from "../lib/brands";
 import { keepPicture, loadPic, plainError } from "../lib/designDraw";
 import { newId } from "../lib/studioDocs";
 import { Icon } from "./icons";
@@ -10,17 +10,18 @@ import "./design.css";
 // (profile/brands); the logo and which brand is in use stay on this phone.
 // What was typed but not saved yet, and what it was typed over. Kept while the app is open.
 const typed = new Map<string, { was: Brand; now: Brand }>();
+const odd = (e: unknown) => e instanceof Error && e.message.startsWith("The saved brands") ? e.message : "";
 const same = (a: Brand, b: Brand) => !Object.keys(changed(a, b)).length;
 
 export function Brands() {
-  const [list, setList] = useState<Brand[] | null>(null), [err, setErr] = useState(""), [say, setSay] = useState(""), [on, setOn] = useState(activeBrand), [open, setOpen] = useState(""), [gone, setGone] = useState<Brand | null>(null);
-  const load = () => { setErr(""); loadBrands().then(setList, () => setErr("Your brands didn't load. Check your connection and try again.")); };
+  const [list, setList] = useState<Brand[] | null>(null), [err, setErr] = useState(""), [say, setSay] = useState(""), [on, setOn] = useState(activeBrand), [open, setOpen] = useState(""), [gone, setGone] = useState<{ name: string; taken: Taken } | null>(null);
+  const load = () => { setErr(""); loadBrands().then(setList, e => setErr(odd(e) || "Your brands didn't load. Check your connection and try again.")); };
   useEffect(load, []);
   useEffect(() => { if (!gone) return; const t = setTimeout(() => setGone(null), 30000); return () => clearTimeout(t); }, [gone]);
   const fresh = [...typed.values()].map(x => x.now).filter(b => list && !list.some(x => x.id === b.id)), all = [...(list || []), ...fresh];
   const use = (b: Brand) => { const kept = setActiveBrand(b.id); setOn(b.id); setSay(kept ? `New designs on this phone use ${b.name || "this brand"}.` : "This browser can't remember that choice."); };
   const add = () => { const id = "brand-" + newId().slice(0, 10); typed.set(id, { was: blank(id), now: blank(id) }); setOpen(id); setSay(""); };
-  const back = async () => { const b = gone; if (!b) return; try { setList(await saveBrand(b, {})); setGone(null); setSay(`${b.name} is back.`); } catch { setSay("That did not save. Check your connection and tap Undo again."); } };
+  const back = async () => { const b = gone; if (!b) return; try { setList(await restoreBrand(b.taken)); setGone(null); setSay(`${b.name} is back.`); } catch { setSay("That did not save. Check your connection and tap Undo again."); } };
   return <section className="brands"><h2>Brands</h2>
     <p className="meta">Who each design is for. Pick one to use on this phone. Its colors, fonts, logo and handle go into new designs.</p>
     {err ? <div className="say" role="alert"><p>{err}</p><button className="btn ghost" onClick={load}>Try again</button></div> : null}
@@ -31,26 +32,28 @@ export function Brands() {
           <span className="brand-dots" aria-hidden="true">{COLORS.map(([k]) => <i key={k} style={{ background: cleanHex(b.colors[k]) || "transparent" }} />)}</span>
           <span><b>{b.name || "New brand"}</b><small>{b.handle || (typed.has(b.id) && !list.includes(b) ? "Not saved yet" : "Tap to fill in")}</small></span></button>
           <button className={"chip" + (on === b.id ? " on" : "")} aria-pressed={on === b.id} disabled={!list.includes(b)} onClick={() => use(b)}>{on === b.id ? "In use" : "Use"}</button></div>
-        {open === b.id ? <Form key={b.id} saved={b} isNew={!list.includes(b)} done={(l, m) => { setList(l); setSay(m); }} removed={(l, was) => { setList(l); setOpen(""); setGone(was); setSay(""); if (on === was.id) { setActiveBrand("aob"); setOn("aob"); } }} drop={() => { typed.delete(b.id); setOpen(""); setSay(""); }} /> : null}
+        {open === b.id ? <Form key={b.id} saved={b} isNew={!list.includes(b)} done={(l, m) => { setList(l); setSay(m); }} removed={(l, taken) => { setList(l); setOpen(""); setGone(taken && { name: b.name, taken }); setSay(taken ? "" : `${b.name} was already removed.`); if (on === b.id) { setActiveBrand("aob"); setOn("aob"); } }} drop={() => { typed.delete(b.id); setOpen(""); setSay(""); }} /> : null}
       </li>)}</ul>
       <button className="btn ghost wide" onClick={add}><Icon n="plus" size={20} />Add a client brand</button></>}
   </section>;
 }
 
-function Form({ saved, isNew, done, removed, drop }: { saved: Brand; isNew: boolean; done: (l: Brand[], m: string) => void; removed: (l: Brand[], was: Brand) => void; drop: () => void }) {
+function Form({ saved, isNew, done, removed, drop }: { saved: Brand; isNew: boolean; done: (l: Brand[], m: string) => void; removed: (l: Brand[], taken: Taken | null) => void; drop: () => void }) {
   const [b, setB] = useState(() => typed.get(saved.id)?.now || saved), [busy, setBusy] = useState(false), [bad, setBad] = useState(""), [arm, setArm] = useState(false);
   const base = useRef(typed.get(saved.id)?.was || saved), dirty = isNew || !same(base.current, b), title = (k: string) => `${saved.id}-${k}`;
-  const set = (p: Partial<Brand>) => { const n = { ...b, ...p }; setB(n); typed.set(b.id, { was: base.current, now: n }); setBad(""); };
+  const set = (p: Partial<Brand>) => { const n = { ...b, ...p }; setB(n); if (!isNew && same(base.current, n)) typed.delete(b.id); else typed.set(b.id, { was: base.current, now: n }); setBad(""); };
   async function save() {
     const wrong = problems(b); if (wrong.length) { setBad(wrong.join(" ")); return; } if (busy) return; setBusy(true); setBad("");
     const clean: Brand = { ...b, name: b.name.trim(), handle: b.handle.trim() && !/^[@#]|\s|\./.test(b.handle.trim()) ? "@" + b.handle.trim() : b.handle.trim(), colors: Object.fromEntries(COLORS.map(([k]) => [k, cleanHex(b.colors[k]) || ""])) };
-    try { const l = await saveBrand(clean, changed(base.current, clean)); typed.delete(b.id); const now = l.find(x => x.id === b.id) || clean; base.current = now; setB(now); done(l, `Saved ${now.name}.`); }
-    catch (e) { setBad(e instanceof Error && e.message.startsWith("The saved brands") ? e.message : "That did not save. What you typed is still here. Check your connection and tap Save again."); }
+    try { const l = await saveBrand(clean, changed(base.current, clean)); const now = l.find(x => x.id === b.id) || clean, later = typed.get(b.id)?.now; base.current = now; typed.delete(b.id);
+      // Words typed while the save was on its way stay, and still need saving.
+      const more = later && later !== b ? applied(now, changed(b, later)) : now; if (!same(now, more)) typed.set(b.id, { was: now, now: more }); setB(more); done(l, `Saved ${now.name}.${more === now ? "" : " You typed more since then, so save again."}`); }
+    catch (e) { setBad(odd(e) || "That did not save. What you typed is still here. Check your connection and tap Save again."); }
     setBusy(false);
   }
   async function remove() {
     if (!arm) { setArm(true); return; } setArm(false); setBusy(true);
-    try { const was = saved, l = await removeBrand(b.id); typed.delete(b.id); removed(l, was); } catch { setBad("That did not work. Check your connection and try again."); setBusy(false); }
+    try { const { list, taken } = await removeBrand(b.id); typed.delete(b.id); removed(list, taken); } catch { setBad("That did not work. Check your connection and try again."); setBusy(false); }
   }
   const p = paletteOf(b), bare = !Object.values(b.colors).some(Boolean), read = contrast(p.text, p.bg);
   const area = (k: "tone" | "use" | "avoid" | "audience" | "cta" | "disclaimers", label: string, hint: string, rows = 2) => <label>{label}<textarea rows={rows} maxLength={1200} value={b[k]} placeholder={hint} onChange={e => set({ [k]: e.target.value })} /></label>;
@@ -76,13 +79,13 @@ function Logo({ brand, name }: { brand: string; name: string }) {
   useEffect(() => {
     let live = true; setSrc(""); if (!id) return;
     void loadPic(id).then(p => { if (!live) return; if (!p) { setSay("The logo is no longer on this phone. Add it again."); return; }
-      const c = document.createElement("canvas"), k = Math.min(1, 320 / Math.max(p.naturalWidth, p.naturalHeight)); c.width = Math.max(1, p.naturalWidth * k); c.height = Math.max(1, p.naturalHeight * k); c.getContext("2d")!.drawImage(p, 0, 0, c.width, c.height); setSrc(c.toDataURL()); });
+      const c = document.createElement("canvas"), k = Math.min(1, 320 / Math.max(p.naturalWidth, p.naturalHeight)); c.width = Math.max(1, p.naturalWidth * k); c.height = Math.max(1, p.naturalHeight * k); c.getContext("2d")!.drawImage(p, 0, 0, c.width, c.height); setSrc(c.toDataURL()); }).catch(e => { if (live) setSay(plainError(e)); });
     return () => { live = false; };
   }, [id]);
   const pick = async (f?: File) => { if (!f) return; setSay(""); try { const { asset } = await keepPicture(f); setLogo(brand, asset.id); setId(asset.id); } catch (e) { setSay(plainError(e)); } };
   return <div className="brand-logo"><span className="brand-logo-pic">{src ? <img src={src} alt={`Logo for ${name}`} /> : <Icon n="image" />}</span>
     <div><b>Logo</b><p className="meta">Stays on this phone and is not backed up. Add it again on your other devices.</p>
-      <div className="st-row"><button className="btn ghost" onClick={() => box.current?.click()}>{id ? "Change" : "Add a logo"}</button>{id ? <button className="btn ghost" onClick={() => { setLogo(brand, null); setId(""); }}>Take off</button> : null}</div>
+      <div className="st-row"><button className="btn ghost" onClick={() => box.current?.click()}>{id ? "Change" : "Add a logo"}</button>{id ? <button className="btn ghost" onClick={() => { try { setLogo(brand, null); setId(""); setSay(""); } catch (e) { setSay(plainError(e)); } }}>Take off</button> : null}</div>
       {say ? <p className="warn" role="alert">{say}</p> : null}</div>
     <input ref={box} type="file" hidden accept="image/*" aria-label={`Logo file for ${name}`} onChange={e => { const f = e.target.files?.[0]; e.target.value = ""; void pick(f); }} /></div>;
 }

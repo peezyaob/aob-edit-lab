@@ -1,4 +1,4 @@
-import { mergeBrand, readBrands, withoutBrand, type Brand, type Patch } from "./brands";
+import { mergeBrand, readBrands, withBrandBack, withoutBrand, type Brand, type Patch, type Taken } from "./brands";
 import { loadDoc, updateOrSet } from "./studioDocs";
 
 // Reads and saves profile/brands. Every save reads the document again first, changes one brand and keeps
@@ -7,8 +7,12 @@ import { loadDoc, updateOrSet } from "./studioDocs";
 const doc = () => loadDoc("profile", "brands");
 export const loadBrands = async (): Promise<Brand[]> => readBrands(await doc());
 async function put(list: unknown[]) { await updateOrSet("profile", "brands", { list, updatedAt: new Date().toISOString() }); return readBrands({ list }); }
-export const saveBrand = async (now: Brand, patch: Patch) => put(mergeBrand(await doc(), now, patch, new Date().toISOString()));
-export const removeBrand = async (id: string) => put(withoutBrand(await doc(), id));
+// One at a time: a second save that read the list before the first one landed would undo it.
+let line: Promise<unknown> = Promise.resolve();
+const inTurn = <T,>(f: () => Promise<T>): Promise<T> => { const p = line.then(f); line = p.catch(() => {}); return p; };
+export const saveBrand = (now: Brand, patch: Patch) => inTurn(async () => put(mergeBrand(await doc(), now, patch, new Date().toISOString())));
+export const removeBrand = (id: string) => inTurn(async () => { const { list, taken } = withoutBrand(await doc(), id); return { list: await put(list), taken }; });
+export const restoreBrand = (t: Taken) => inTurn(async () => put(withBrandBack(await doc(), t)));
 
 // The brand in use and the logos belong to this phone.
 const ACTIVE = "studio.brand.active", LOGOS = "studio.brand.logos";
