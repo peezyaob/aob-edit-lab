@@ -1,4 +1,5 @@
-import { looks, performerPrompt, validPrompt } from "../../../supabase/functions/_shared/performer.ts";
+import { PromptEditor } from "./PromptEditor";
+import { customPrompt, direction, validPrompt, revision } from "../../../supabase/functions/_shared/performer.ts";
 import { SourceCheck } from "./SourceCheck";
 import { StyleMixer } from "./StyleMixer";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -6,7 +7,7 @@ import { catalog } from "../lib/catalog";
 import { loadVideos, type Video } from "../lib/labDocs";
 import { ago } from "../lib/inbox";
 import {
-  loadCollection, loadDoc, updateOrSet, updateDoc, addDoc, deleteDoc, restoreDoc, loadStyleHistory, today, type Doc,
+  loadCollection, loadDoc, updateOrSet, saveClipSnapshot, addDoc, deleteDoc, restoreDoc, loadStyleHistory, today, type Doc,
 } from "../lib/studioDocs";
 
 // "Your studio", moved from the classic page (index.html stHouse / stRot / stTeam / stLearn / stGuides / stAi).
@@ -259,6 +260,7 @@ function AiClips({ say }: { say: (m: string) => void }) {
   const data = useLoad(async () => ({ videos: await loadVideos(), reqs: await loadCollection("higgsfield"), hf: await loadDoc("profile", "higgsfield").catch(() => null) }));
   const [ask, setAsk] = useState(""), [source, setSource] = useState(""), [len, setLen] = useState("5");
   const [busy, setBusy] = useState(false);
+  const [edit, setEdit] = useState<{token: string; text: string} | null>(null);
   const [review, setReview] = useState("");
   const [arm, setArm] = useState(""); // delete: tap twice
   const undo = useRef<{ id: string; data: Record<string, unknown>; t: ReturnType<typeof setTimeout> } | null>(null);
@@ -269,17 +271,21 @@ function AiClips({ say }: { say: (m: string) => void }) {
   const selected = sources.find(v => v.id === source);
   const st = (data.v.hf?.status || null) as Record<string, unknown> | null;
   const bal = st && typeof st.credits === "number" ? st.credits : null;
-  async function save(id: string, patch: Record<string, unknown>, msg: string) {
+  async function save(snapshot: Doc, patch: Record<string, unknown>, msg: string) {
     if (busy) return; setBusy(true);
-    try { await updateDoc("higgsfield", id, { updatedAt: new Date().toISOString(), ...patch }); data.reload(); say(msg); }
+    try {
+      const saved = await saveClipSnapshot(snapshot, patch);
+      setReview(""); setEdit(null); data.reload();
+      say(saved ? msg : "This request changed. Review the latest version and price.");
+    }
     catch { say("That did not save. Check your connection and try again."); }
     setBusy(false);
   }
   async function submit() {
-    const t = performerPrompt(ask); if (!selected?.upload?.id || !t) { say("Say what the clip should show first."); return; }
+    const t = customPrompt(ask); if (!selected?.upload?.id || !t) { say("Say what the clip should show first."); return; }
     if (busy) return; setBusy(true);
     try {
-      await addDoc("higgsfield", { videoId: selected.id, uploadId: selected.upload.id, title: ask, ask: t, kind: "restyle", duration: parseInt(len, 10), aspect: "9:16", by: "Peezy", status: "suggested", at: new Date().toISOString() });
+      await addDoc("higgsfield", { videoId: selected.id, uploadId: selected.upload.id, title: ask.trim().slice(0, 80), ask: t, kind: "restyle", duration: parseInt(len, 10), aspect: "9:16", by: "Peezy", status: "suggested", at: new Date().toISOString() });
       setAsk(""); data.reload(); say("Saved. Your team prices it on its next check and it shows here with the cost.");
     } catch { say("That did not save. Check your connection and try again."); }
     setBusy(false);
@@ -310,35 +316,43 @@ function AiClips({ say }: { say: (m: string) => void }) {
         <option value="">Choose an uploaded video</option>
         {sources.map(v => <option key={v.id} value={v.id}>{v.title || v.upload?.name || v.id}</option>)}
       </select></label>
-      <label>Performer effect<select required value={ask} onChange={e => setAsk(e.target.value)}>
-        <option value="">Choose an effect</option>
-        {looks.map(name => <option key={name}>{name}</option>)}
-      </select></label>
+      <PromptEditor value={ask} change={setAsk} disabled={busy} />
       <label>Length<select value={len} onChange={e => setLen(e.target.value)}>{[["5", "5 seconds"], ["8", "8 seconds"], ["10", "10 seconds"]].map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
-      <button className="btn" type="submit" disabled={busy || !selected || !ask}>Ask for a price</button>
+      <button className="btn" type="submit" disabled={busy || !selected || !customPrompt(ask)}>Ask for a price</button>
     </form>
     {!list.length ? <p className="meta">No clips asked for yet.</p> : list.slice(0, 30).map(r => {
       const stt = s(r.status || "suggested"), cr = typeof r.credits === "number" ? r.credits : null, short = cr !== null && bal !== null && cr > bal;
       const original = sources.find(v => v.id === r.videoId && v.upload?.id === r.uploadId);
       const eligible = !!original && validPrompt(r.ask) && r.kind === "restyle";
       const token = JSON.stringify([r.id, r.uploadId, r.ask, r.quoteAt, cr, r.model]);
+      const editing = edit?.token === token;
       const url = (r.result as Record<string, unknown> | undefined)?.url;
       return <div key={r.id} className="ai-req">
         {original && <span className="meta">Original · {original.title || original.upload?.name || original.id}</span>}
-        {eligible && (stt === "quoted" || stt === "done") && <SourceCheck checked={review === token} key={token} id={s(r.uploadId)} confirm={ok => setReview(ok ? token : "")} />}
+        {!editing && eligible && (stt === "quoted" || stt === "done") && <SourceCheck checked={review === token} key={token} id={s(r.uploadId)} confirm={ok => setReview(ok ? token : "")} />}
         {!eligible && ["suggested","quoted"].includes(stt) && <p className="meta">Choose an upload and request a new performer effect above.</p>}
         {stt === "done" && <p className="meta">Compare face, movement and lip sync with the original before using this clip.</p>}
         <b>{s(r.title || r.ask || "AI clip")}<span className="ai-pill">{AI_ST[stt] || stt}</span></b>
-        {r.ask && r.ask !== r.title ? <span>{s(r.ask)}</span> : null}
+        {eligible && ["suggested", "quoted"].includes(stt) && (editing && edit ?
+          <div className="stack">
+            <PromptEditor value={edit.text} reset={direction(r.ask)} disabled={busy} change={text => setEdit({ token, text })} />
+            <p className="meta">Saving replaces this prompt and requests a new price. Nothing runs until you approve.</p>
+            <button className="btn" disabled={busy || !customPrompt(edit.text) || customPrompt(edit.text) === r.ask}
+              onClick={() => void save(r, revision(edit.text), "Prompt saved. Waiting for a new price.")}>Save and reprice</button>
+            <button className="btn ghost" disabled={busy} onClick={() => setEdit(null)}>Cancel edit</button>
+          </div> :
+          <button className="btn ghost" disabled={busy}
+            onClick={() => { setReview(""); setEdit({ token, text: direction(r.ask) }); }}>Edit prompt</button>)}
+        {!editing && r.ask && r.ask !== r.title ? <span style={{overflowWrap:"anywhere"}}>{s(r.ask)}</span> : null}
         <span className="meta">{[r.by ? "Asked by " + s(r.by) : "", r.duration ? s(r.duration) + " s" : "", r.model ? s(r.model) : "", cr !== null ? cr + " credits" : "", r.at ? ago(s(r.at)) : ""].filter(Boolean).join(" · ")}</span>
         {r.why ? <span className="meta">Why: {s(r.why)}</span> : null}{r.note ? <span className="meta">{s(r.note)}</span> : null}
         {typeof url === "string" && /^https:\/\//.test(url) ? <a className="link" href={url} target="_blank" rel="noopener">Open the clip</a> : null}
-        <div className="st-row">
-          {eligible && stt === "quoted" && cr !== null && Number.isFinite(cr) && cr >= 0 ? <button className="btn" disabled={short || busy || review !== token} onClick={() => void save(r.id, { status: "approved", approvedCredits: cr, approvedAt: new Date().toISOString() }, "Approved. Your team makes it on its next check.")}>
+        <div className="st-row" hidden={editing}>
+          {!editing && eligible && stt === "quoted" && cr !== null && Number.isFinite(cr) && cr >= 0 ? <button className="btn" disabled={short || busy || review !== token} onClick={() => void save(r, { status: "approved", approvedCredits: cr, approvedAt: new Date().toISOString() }, "Approved. Your team makes it on its next check.")}>
             {short ? `Not enough credits (${cr})` : `Approve (${cr} credits)`}</button> : null}
-          {["suggested", "quoted", "approved"].includes(stt) ? <button className="btn ghost" disabled={busy} onClick={() => void save(r.id, { status: "skipped" }, "Skipped. Nothing will be made.")}>Skip</button> : null}
-          {eligible && ["done", "failed", "skipped"].includes(stt) ? <button className="btn ghost" disabled={busy} onClick={() => void save(r.id, { status: "suggested", credits: null, note: "Asked again" }, "Asked again. It gets a new price on the next check.")}>Ask again</button> : null}
-          {stt !== "approved" && stt !== "making" ? <button className={arm === r.id ? "btn" : "btn ghost"} disabled={busy} onClick={() => void remove(r)}>{arm === r.id ? "Tap again to delete" : "Delete"}</button> : null}
+          {!editing && ["suggested", "quoted", "approved"].includes(stt) ? <button className="btn ghost" disabled={busy} onClick={() => void save(r, { status: "skipped" }, "Skipped. Nothing will be made.")}>Skip</button> : null}
+          {eligible && ["done", "failed", "skipped"].includes(stt) ? <button className="btn ghost" disabled={busy} onClick={() => void save(r, { status: "suggested", credits: null, note: "Asked again" }, "Asked again. It gets a new price on the next check.")}>Ask again</button> : null}
+          {!editing && stt !== "approved" && stt !== "making" ? <button className={arm === r.id ? "btn" : "btn ghost"} disabled={busy} onClick={() => void remove(r)}>{arm === r.id ? "Tap again to delete" : "Delete"}</button> : null}
         </div>
       </div>;
     })}
