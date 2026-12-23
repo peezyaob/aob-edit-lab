@@ -1,0 +1,18 @@
+/* Growth center (Results). Uses the shared tokens in theme.css. One hue for size; words and numbers stay in text colors. */
+.results{display:grid;gap:12px;min-width:0}.results>*{min-width:0;margin-block:0!important}.results p{overflow-wrap:anywhere}
+.gr-card{display:grid;gap:10px;min-width:0;padding:16px;border-radius:20px;background:linear-gradient(165deg,#1f1f27,#15151b);box-shadow:var(--rim)}
+.gr-card>*{min-width:0}.gr-card p{margin:0}.gr-card h3,.gr-card h4{margin:0!important}.gr-card h4{font-size:1rem}.gr-card ul:not(.gr-bars){margin:0;padding-left:20px}
+.gr-hero{color:var(--silver)}.gr-hero b{color:var(--ivory);font:800 2.7rem/1 var(--display)}
+.gr-bar{display:block;height:8px;border-radius:4px;background:#ffffff14;overflow:hidden}.gr-bar i{display:block;height:100%;border-radius:0 4px 4px 0;background:var(--crim)}
+.gr-bars{display:grid;gap:12px;margin:0;padding:0;list-style:none}.gr-bars li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:5px 12px;align-items:end}
+.gr-bars span:first-child{overflow-wrap:anywhere;line-height:1.3;font-size:.93rem}.gr-bars b{font-variant-numeric:tabular-nums;text-align:right}
+.gr-bars small{margin-left:7px;color:var(--silver);font-weight:500;font-size:.82rem}.gr-bars span small{display:block;margin-left:0}.gr-bars .gr-bar{grid-column:1/-1}
+.gr-form{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 8px}.gr-form label{grid-column:1/-1;font-weight:600}
+.gr-form input{min-width:0;min-height:48px;padding:0 12px;border:1px solid var(--line);background:var(--field);color:var(--ink);font:16px var(--body)}.gr-form .btn{padding:0 16px}
+.gr-say:empty{display:none}.gr-steps{display:grid;gap:14px;margin:0;padding-left:22px}.gr-steps p{margin:3px 0 8px;color:var(--silver);font-size:.92rem}.gr-steps li::marker{color:var(--champ);font-weight:700}
+.shell .gr-card .btn.ghost{min-height:44px;justify-self:start}
+.results .seg{display:flex}.results .seg button{flex:1 1 0;min-width:0;min-height:44px;padding-inline:2px}
+.gr-card .seg button{flex:1 1 auto;font-size:clamp(.78rem,3.4vw,.93rem)}.results .table-wrap th[scope=row]{min-width:10em}
+.gr-dim{display:grid;gap:5px}.gr-dim+.gr-dim{padding-top:12px;border-top:1px solid #ffffff12}
+.gr-fold summary{display:flex;align-items:center;min-height:44px;color:var(--link);cursor:pointer}.gr-fold .gr-bars{padding:4px 0 8px}
+.gr-src{display:grid;gap:10px;margin:0;padding:0 0 8px;list-style:none}.gr-src small{display:block;color:var(--silver);overflow-wrap:anywhere}.gr-src b{overflow-wrap:anywhere}
