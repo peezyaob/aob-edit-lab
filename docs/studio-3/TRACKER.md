@@ -166,6 +166,7 @@ Built and checked in desktop Chromium with pretend data, not yet on a real compu
 - Editor keys: Space, arrows, Shift + arrows, Home, End, S, Delete, M, + and -, undo, redo, Escape, and ? for the list. `/` opens the search.
 - Words say "this device" where they said "this phone".
 - Fixed on phones too: Full screen on a project hid the video instead of enlarging it.
+- Saved-video test, three runs each in turn: `main` failed 2, 3 and 3 timing checks, this build 0, 2 and 1. Different checks each time, so not caused here, and still open.
 - Test: `tests/browser/desktop.mjs` at 1024, 1440 and 1920, plus a 390 phone check.
 
 ## Final review, 2026-12-23 (PR #92)
