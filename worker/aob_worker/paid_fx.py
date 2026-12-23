@@ -106,9 +106,31 @@ def _higgsfield(q: dict, log: bool = True) -> tuple[str, str]:
         import higgsfield_client  # official Python SDK; reads HF_KEY
     except ImportError as e:
         raise Blocked("Install Higgsfield's Python SDK on the worker first.") from e
-    args = {"prompt": q["prompt"], "duration": q["seconds"], "aspect_ratio": "9:16"}
-    if q.get("source"):
-        args["image_url"] = q["source"]
+    if not q["model"] or q["model"] != os.getenv("HF_VIDEO_EDIT_MODEL"):
+        raise Blocked("No verified video editing model for this request.")
+    if not q["prompt"].endswith("Edit the supplied footage only. Keep the original performer visible throughout. Preserve face, skin tone, tattoos, build, wardrobe, movements, lip sync, timing and original audio. No new people, face swaps, duplicates, stock shots, text or cutaways. If the performer is absent or unclear, skip generation."):
+        raise Blocked("Request a new source-only prompt.")
+    if not q.get("source") or not q["source"].startswith("data:video/mp4;base64,"):
+        raise Blocked("An MP4 excerpt is required.")
+    try:
+        import base64
+        data = base64.b64decode(q["source"].split(",", 1)[1], validate=True)
+        if data[4:8] != b"ftyp":
+            raise ValueError()
+        response = requests.post("https://api.higgsfield.ai/files/generate-upload-url",
+            headers={"Authorization": f"Key {key}"}, json={"content_type": "video/mp4"},
+            timeout=30, allow_redirects=False)
+        response.raise_for_status()
+        slot = response.json()
+        if not all(slot[k].startswith("https://") for k in ("upload_url", "public_url")):
+            raise ValueError()
+        sent = requests.put(slot["upload_url"], headers=slot["upload_headers"],
+                            data=data, timeout=120, allow_redirects=False)
+        if not 200 <= sent.status_code < 300:
+            raise ValueError()
+    except Exception:
+        raise Blocked("Could not upload the video excerpt. Generation was not submitted.") from None
+    args = {"prompt": q["prompt"], "duration": q["seconds"], "video_url": slot["public_url"]}
     res = higgsfield_client.subscribe(q["model"], arguments=args)
     task = str(res.get("request_id", ""))
     if log:

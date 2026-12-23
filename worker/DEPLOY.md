@@ -37,3 +37,13 @@ Merge the pull request (removes the GitHub schedule). Upload one test clip in th
 
 ## Mac backup
 `./worker/run_mac.sh render-queue` with `DIRECTOR_RENDER_TOKEN` set in Terminal takes jobs while the cloud worker is down.
+
+### Performer-only video editing
+Leave HF_VIDEO_EDIT_MODEL unset until the vendor's exact video editing endpoint is verified.
+Set the same model ID on the worker and Director only for a model accepting prompt, video_url
+and duration (integer seconds), returning video.url with matching timing. Verify rates and
+duration limits before adding its FX_HIGGSFIELD_PRICES entry. Never substitute a still model.
+The worker uploads only a silent MP4 excerpt using a temporary provider URL. The local
+audio track is restored after generation. A URL holder may access this excerpt.
+Run python scripts/test_performer_fx.py offline before rollout. This covers director_fx_jobs,
+not the separate lab_docs Higgsfield automation. Require human review before timeline insertion.

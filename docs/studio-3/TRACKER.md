@@ -1,0 +1,133 @@
+# Studio 3 development tracker
+
+Status words: **Verified** = built and checked by a test that measures the result. **Built** = works in code and unit tests, not checked end to end. **Partial** = some of it works. **Existing** = was already in the Lab and kept. **Not started**.
+A screen existing is never enough to call something done.
+
+Last updated 2026-12-23. Peezy approved the first release on 2026-12-23 with Higgsfield footage editing left off. Color lab, music video tools, the assistant and the rest of Projects and Assets are still being built and are not in it.
+
+## Phases
+| Phase | Status |
+|---|---|
+| 1 Audit | Done (below) |
+| 2 Editor | Verified in desktop Chromium; needs a real iPhone |
+| 3 Interface | Built and checked in desktop Chromium against pretend data; needs a real iPhone |
+| 4 Production workflow | Built and checked in desktop Chromium against pretend data: start from an idea, script, footage, song or reference; shoot plan and filmed checklist; full-screen review; campaign from one video |
+| 5 AI Director | Built and checked in desktop Chromium against pretend data: every decision can be changed on its own. Exact changes need a server deploy; until then they go to the Director as a note |
+| 6 Higgsfield | Blocked: the edit endpoint is not verified (see Blockers) |
+| 7 Advanced tools | Partial: color sliders, effects, beat marks |
+| 8 Finalization | Not started |
+
+## The 20 upgrades
+| Upgrade | Status |
+|---|---|
+| Cinematic Home | Built: greeting, big review card with a real still, quick actions, in production, recent projects, top 3 next steps |
+| Premium Glassmorphism | Built across the app |
+| Visual Video Library | Built: gallery with stills from the real footage, plus list and board |
+| AI Director Command Center | Built: every decision listed, changed, turned off, moved or put back; Automatic, Assisted and Professional. Not tried with a real render |
+| Professional Editing Workspace | Verified in Chromium |
+| Motion & Microinteractions | Partial: opening sequence, screen changes, sheets, loading states, button feedback. No drag gestures outside the editor |
+| Redesigned Script Studio | Built: Words, Scenes, Shoot, Post, favorites, duplicate, safe saves, teleprompter from any scene. No AI rewriting: asking Don sends a note |
+| Visual Production Pipeline | Built: six phases worked out from existing fields, five ways to start, a filming plan with a checklist on every project |
+| Intelligent Decision Center | Existing decisions, now under Intelligence with a count on the dock |
+| Signature AOB Branding | Built: mark, opening sequence, palette and type everywhere |
+| Adaptive Creative Workspaces | Partial: Simple and Professional editor modes |
+| Infinity Creative Canvas | Built: Design Studio with covers, thumbnails, carousels up to 20 pages, quotes, ads and a free canvas; saves real PNGs. Fixed page sizes, not an endless board. Designs stay in one browser |
+| AI Creative Copilot | Existing "tell the team"; no live copilot |
+| Live Effects & Animation Library | Partial: 9 effects and layer animations in the editor |
+| Professional Color Laboratory | Partial: 7 sliders per clip; no scopes, curves or LUTs |
+| Smart Multilayer Timeline | Verified in Chromium |
+| AOB Brand DNA Engine | Partial: brand profiles for AOB, Born Peezy and custom clients drive colors, fonts, handle, logo and checks in designs. The AI team does not read them yet |
+| One Video to Complete Campaign | Partial: eight pieces per video with what exists, lines and time ranges picked by plain rules (not AI), and requests to the team. Nothing is made automatically |
+| Immersive Review Theater | Built: full-screen review, versions at the same second, side by side on wide screens, notes on the scrubber |
+| Creative Intelligence & Growth Center | Built: follower progress, saves, shares and follows per video, and patterns only when there are enough videos. No projections. Not checked against real records |
+
+## Interface: where everything went
+| Section | Holds |
+|---|---|
+| Home | Greeting, review card, quick actions, in production, recent, next steps, to-dos, idea box, goal |
+| Projects | Videos (gallery, list, board), Scripts and Ideas, Carousels, Calendar (content, posting, mix). A video holds its plan, review and campaign |
+| Create | Start a project, upload and auto edit, edit a phone video with no upload, music video, script, teleprompter, design, AI clip, idea |
+| Assets | Brand (house style, rotation, guides, brand profiles, creator profile), Library (B-roll, keywords, vault), Effects, This phone |
+| Intelligence | Decisions and tell the team, Results, Team (check-ins, weekly report, learn, learned), AI clips, Health |
+
+Old links (`#upload #videos #scripts #plan #inbox #studio`) still open the right place. `tests/browser/shell.mjs` checks that every old screen is still reachable, that browsing writes nothing, and that 16 screens fit at 7 widths.
+
+Not in the Create menu because nothing real is behind them yet: podcast, commercial. Not built: fonts, transitions, LUTs and favorites in Assets; commercials, designs and archived in Projects.
+
+## Editor: what works
+| Feature | Status | How it was checked |
+|---|---|---|
+| Filmstrip from the real video, waveform | Built | Seen in screenshots |
+| Scrub, split, trim, reorder, undo, pinch zoom by touch | Verified | `tests/browser/touch.mjs` |
+| Text, graphics, B-roll, effects, voice, music, sound effect layers | Verified for B-roll, graphics, one effect and music in the saved file; the rest Built | `tests/browser/export.mjs` |
+| Hidden layers stay out of the saved file | Verified | export test |
+| Keyframes, speed 0.25x to 4x, square canvas, exposure, mono | Verified | export test |
+| Music dips under captions, stays on beat across cuts | Verified | export test |
+| Layers stay on their moment when earlier footage changes | Verified | `tests/unit/layers.test.ts` |
+| Voiceover recording | Built | Checked in Chromium with a pretend microphone, including an imitation of the iPhone audio rule. Needs a real iPhone |
+| Fits 320, 375, 390, 430, 768, 1024 and 1440 wide, 44px controls | Verified at simulated sizes | touch test |
+
+## Test results (2026-12-23)
+- `npm test`: 222 pass, 0 fail. `npm run build`: pass.
+- `scripts.mjs`, `director.mjs`, `health.mjs`, `design.mjs`, `growth.mjs`, `production.mjs` in `tests/browser`: all pass, desktop Chromium with pretend data.
+- `node tests/browser/export.mjs`: all pass. Files were saved by Chromium as WebM and measured with ffmpeg.
+- `node tests/browser/shell.mjs`: all pass. The real app with every Lab call answered by the test, so no live data was read or changed.
+- `node tests/browser/touch.mjs`: all pass, simulated phone sizes in Chromium.
+- Python worker tests: pass, except `test_director_transcription_model.py`, which needs `espeak-ng` and was not run.
+- Deno: both Director functions type-check, 23 function tests pass (run from a scratch copy).
+- `touch.mjs` and `editor-fixes.mjs` pass on the release code. `export.mjs` has 8 cases; on a busy machine run them one at a time (`export.mjs cuts`).
+- **Not done: any test on a real iPhone or in Safari.** iPhone saves MP4 through a different recorder.
+
+## Bugs fixed on the way
+- 18 faults from the editor review, one check each in `tests/browser/editor-fixes.mjs`: expired links during a save, late recordings, undo steps, fades at the end, Director effects after trims, unreadable drafts and more.
+- Home was 343 px wide on a 320 px phone. The width checks missed it because they compared against the browser's own widened page; they now use the real screen width.
+- Captions already in the picture were drawn a second time on export.
+- The saved file started about 90 ms late, which clipped the first word.
+- A save could hang forever; it now stops with a message after 20 seconds without progress.
+- PR #91 broke the AI clip idea test. The test now matches the stricter prompt rule and checks that other prompts are refused.
+
+## Known limits
+- Closing the Audio sheet while recording throws that recording away. If the phone is offline when a video link runs out, reopen the editor.
+- An unreadable draft is copied to `.unread` on the phone; there is no button to reopen it.
+- AOB designs carry no Instagram handle, at Peezy's request. One can still be typed in under Assets, Brand.
+- Designs, logos and design pictures are kept in one browser only. Clearing its data removes them, and the team can't see them.
+- Peezy still needs to give: an AOB logo, the usual call to action, any required disclaimers, the Born Peezy brand details.
+- Quote posts and follow-up scripts have no record in the Lab, so Campaign says "Not known" for them. Leads per video are not recorded either.
+- The AI Director does not read references or filmed ticks. The filmed checklist is what Peezy ticks; nothing checks the footage.
+- Health: "Render again" stays hidden until `aob-director-render` is deployed. Paid effects are not on that screen.
+- A paid effect whose worker is killed outright stays "running". It is never retried, because it may have been charged.
+- When the worker cuts pauses, zooms and flashes are not re-timed, so they can land off their word in steady and fast versions.
+- Footage whose sound covers less than half the video now fails with a reason instead of delivering a short file.
+- Nothing in this repo shows whether the team's jobs read the new script fields.
+- A project's phase is worked out, not stored, so it can't be set by hand. A phase passed without its work shows as skipped.
+- An idea or script with no video yet opens in Scripts, not in its own project page.
+- Home and library stills need the video host to allow reading its pixels. If it does not, the card shows its initial instead. Not checked against live footage.
+- A video edited straight from the phone is not a Lab project: it stays in this browser and has no review or posting steps.
+- Saving plays the edit through once in real time with the screen open. A server or WebCodecs export is future work.
+- A saved file can start with up to 0.2 s of still first frame.
+- Saving is timing-sensitive. With another test running at the same time, a 4 s save came out 0.16 s long and failed its check; run alone it passed twice. Run `export.mjs` by itself, and expect the same drift on a busy phone.
+- Added music, pictures and voice live only in this browser. Clearing site data removes them.
+- No dissolves or speed curves. Frame stepping assumes 30 fps.
+- Word highlighting is estimated from word length, not from word timings.
+- The plan's `gold-sweep` is named as not available, not converted.
+- Where the worker removed pauses, caption and mark times can drift from the finished render.
+- The beat finder is tested on a synthetic beat, not on a real song.
+
+## Audit
+- Production branch `live` is at PR #88. `main` is ahead with PRs #89 and #90. Auto-publish is off.
+- Render jobs: 9 completed, 3 failed as "Removed by owner", none stuck. `director_fx_jobs` is empty.
+- Edge function `video-script` runs in Supabase but its code isn't in this repo.
+
+## Until the backend is deployed
+The live server still has the old effects budget check: effects approved while others wait can add up to more than the monthly cap. Approve one paid effect at a time until then.
+
+## Blockers
+- **Higgsfield footage editing.** Text-to-video endpoints are documented, but the field names for editing an existing clip aren't confirmed, nor are price, retention or whether the subscription covers API use. `HF_VIDEO_EDIT_MODEL` stays unset, so paid Higgsfield editing stays off. Runway effects are separate: they are still offered and run after a price is approved. Whether `HF_KEY` and `FX_HIGGSFIELD_PRICES` are set was not checked.
+
+## To deploy later (needs Peezy's go-ahead)
+1. Merge PR #91 into `main` (builds nothing on Netlify).
+2. Review and deploy PR #91's changes to the Supabase functions and the render worker. The editor needs neither, and no database migration. This also turns on exact Director changes, "Render again", the corrected monthly effects cap and the worker's recovery fixes:
+   - `supabase functions deploy aob-ai-director` (keep the sign-in check on)
+   - `aob-director-render`, sign-in check off as today (it checks its own keys and the owner)
+   - the render worker. Any order works.
+3. Fast-forward `live` to `main`, then publish that deploy in Netlify. One production build, about 15 credits.

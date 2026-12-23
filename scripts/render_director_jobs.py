@@ -10,6 +10,8 @@ import re
 import shutil
 import subprocess
 import tempfile
+import time
+import urllib.error
 import urllib.request
 
 
@@ -46,11 +48,31 @@ def request(payload, token=TOKEN, endpoint=API):
 def download(url, target):
     req = urllib.request.Request(url, headers={"User-Agent": "AOB-Director-Renderer/2.0"})
     with urllib.request.urlopen(req, timeout=300) as response, open(target, "wb") as out:
+        expected, got = response.headers.get("Content-Length"), 0
         while True:
             chunk = response.read(1024 * 1024)
             if not chunk:
                 break
             out.write(chunk)
+            got += len(chunk)
+    # A dropped connection ends the read without an error; a half clip can still decode and render.
+    if expected and expected.isdigit() and got != int(expected):
+        raise RuntimeError(f"The clip download stopped early ({got} of {expected} bytes).")
+
+
+def report_result(payload, token, tries=3, wait=5):
+    """Send complete or fail, trying again after a dropped connection or a server error.
+    Without this, one lost message throws away a finished render. A refusal (4xx) is final."""
+    for turn in range(1, tries + 1):
+        try:
+            return request(payload, token)
+        except urllib.error.HTTPError as exc:
+            if exc.code < 500 or turn == tries:
+                raise
+        except (urllib.error.URLError, TimeoutError, ConnectionError):
+            if turn == tries:
+                raise
+        time.sleep(wait * turn)
 
 
 def upload(url, path, content_type="video/mp4"):
@@ -115,6 +137,25 @@ def verify_render(path, *, expect_audio):
         if isinstance(exc, subprocess.CalledProcessError):
             raise ValueError("Output QC failed: the media decoder rejected the render.") from exc
         raise ValueError(f"Output QC failed: {exc}") from exc
+
+
+def verify_length(source, output):
+    """The finished file must hold most of the footage it was made from. Speed changes and crossfades take
+    off well under half, so anything shorter was cut off and must not be shown as finished."""
+    want, got = _video_seconds(source), _video_seconds(output)
+    if want >= 2 and got < want * 0.5:
+        raise ValueError(f"Output QC failed: the render is {got:.1f}s long but its footage is {want:.1f}s.")
+
+
+def _video_seconds(path):
+    raw = subprocess.check_output([
+        "ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=duration",
+        "-of", "csv=p=0", path,
+    ], text=True, stderr=subprocess.PIPE, timeout=60).strip().split("\n")[0].strip(",")
+    try:
+        return float(raw)
+    except ValueError:
+        return probe_duration(path)
 
 
 def failure_reason(exc, limit=450):
@@ -789,12 +830,13 @@ def main(carry=None):
     """Claim and render a batch. A job's lease and upload link last two hours from its claim, so
     the cloud worker claims one job at a time (DIRECTOR_CLAIM_LIMIT=1, owner, 2026-12-22): a slow
     first version can no longer use up the later versions' time. In loop mode `carry` keeps each
-    video's analysis, audio-refined plans and joined source for its next version."""
+    video's analysis and joined source for its next version. Plans are not kept: the second look is saved
+    on every waiting version, so each claim already brings its current plan, with any change made since."""
     claimed = request({"action": "claim", "limit": CLAIM_LIMIT})
     jobs = claimed.get("jobs", [])
     print(f"Claimed {len(jobs)} Director treatment job(s).")
     if carry is None:
-        state = {"audio_refined": set(), "analyses": {}, "joined": {}, "refined": {},
+        state = {"audio_refined": set(), "analyses": {}, "joined": {},
                  "join_dir": tempfile.mkdtemp(prefix="aob-join-")}
     else:
         videos = {str(j.get("content_video_id") or "") for j in jobs}
@@ -802,14 +844,13 @@ def main(carry=None):
             shutil.rmtree(carry["join_dir"], ignore_errors=True)
             carry.clear()
         if not carry:
-            carry.update({"audio_refined": set(), "analyses": {}, "joined": {}, "refined": {},
+            carry.update({"audio_refined": set(), "analyses": {}, "joined": {},
                           "join_dir": tempfile.mkdtemp(prefix="aob-join-")})
         if jobs:
             carry["video"] = str(jobs[-1].get("content_video_id") or "")
         state = carry
     try:
-        _render_jobs(jobs, state["audio_refined"], state["analyses"], state["joined"], state["join_dir"],
-                     state["refined"])
+        _render_jobs(jobs, state["audio_refined"], state["analyses"], state["joined"], state["join_dir"])
     finally:
         if carry is None:
             shutil.rmtree(state["join_dir"], ignore_errors=True)
@@ -858,15 +899,29 @@ def get_source(job, source, joined, join_dir):
     shutil.copyfile(joined[video_id], source)
 
 
-def _render_jobs(jobs, audio_refined, analyses, joined, join_dir, refined=None):
-    refined = {} if refined is None else refined
+def _render_jobs(jobs, audio_refined, analyses, joined, join_dir):
+    settled = set()
+    try:
+        _render_each(jobs, settled, audio_refined, analyses, joined, join_dir)
+    except Exception:
+        raise
+    except BaseException:
+        # The worker is being stopped (a deploy or restart). Hand back every render not settled yet;
+        # otherwise they sit as "rendering" until the three-hour limit.
+        for left in jobs:
+            if left["id"] in settled:
+                continue
+            try:
+                request({"action": "fail", "jobId": left["id"], "error": "The render worker was restarted."}, left["workerToken"])
+            except Exception as report_exc:
+                print(f"Could not hand back {left['id']}: {report_exc}")
+        raise
+
+
+def _render_each(jobs, settled, audio_refined, analyses, joined, join_dir):
     failures = 0
     for job in jobs:
         jid = job["id"]
-        cached = refined.get(str(job.get("content_video_id") or ""))
-        index = int(job.get("version_index", 0))
-        if cached and 0 <= index < len(cached):
-            job["plan_snapshot"] = cached[index]  # refined once for the video, earlier in this worker
         try:
             with tempfile.TemporaryDirectory(prefix="aob-director-") as td:
                 source = os.path.join(td, "source.mp4")
@@ -906,7 +961,6 @@ def _render_jobs(jobs, audio_refined, analyses, joined, join_dir, refined=None):
                         }, job["workerToken"], endpoint=AI_DIRECTOR_API)
                         versions = refined.get("versions", [])
                         if len(versions) == 3:
-                            refined[video_id] = versions
                             for sibling in jobs:
                                 if str(sibling.get("content_video_id") or "") == video_id:
                                     index = int(sibling.get("version_index", 0))
@@ -929,21 +983,23 @@ def _render_jobs(jobs, audio_refined, analyses, joined, join_dir, refined=None):
                 report_stage(job, "rendering")
                 render(render_source, output, job, td)
                 frames = verify_render(output, expect_audio=_has_audio_stream(source))
+                verify_length(render_source, output)
                 print(f"Verified {frames} decoded frames for job {jid}.")
                 report_stage(job, "uploading")
                 upload(job["output"]["uploadUrl"], output)
                 if analysis:
                     director_cloud.upload_resolve(job, analysis, source, upload)
-                request({"action": "complete", "jobId": jid, "outputPath": job["output"]["path"]}, job["workerToken"])
+                report_result({"action": "complete", "jobId": jid, "outputPath": job["output"]["path"]}, job["workerToken"])
                 print(f"Completed treatment {job.get('version_index')} for job {jid}")
         except Exception as exc:
             message = failure_reason(exc)
             try:
-                request({"action": "fail", "jobId": jid, "error": message}, job["workerToken"])
+                report_result({"action": "fail", "jobId": jid, "error": message}, job["workerToken"])
             except Exception as report_exc:
                 print(f"Could not report failure for {jid}: {report_exc}")
             print(f"Treatment {jid} failed: {message}")
             failures += 1
+        settled.add(jid)
     if failures:
         raise RuntimeError(f"{failures} Director treatment(s) failed; failed jobs were returned to the retry queue when attempts remain.")
 

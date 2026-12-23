@@ -1,7 +1,7 @@
 import { useState } from "react";
 import {
-  TB, CAP_DEFAULT, setFx, sampleKeys, keyAt, setCapStyle, motionPreset, sec, clipStart,
-  type Clip, type ClipFx, type EditDoc, type Key, type Ticks,
+  TB, CAP_DEFAULT, COLOR_KEYS, setFx, setSpeed, sampleKeys, keyAt, setCapStyle, motionPreset, sec, clipLen, clipStart,
+  type Clip, type ClipFx, type ColorSet, type Into, type EditDoc, type Key, type Ticks,
 } from "../lib/editModel";
 import { REVISIONS, propose, type Proposal, type RevisionId } from "../lib/revisions";
 import { tool } from "../lib/registry";
@@ -10,22 +10,22 @@ import { tool } from "../lib/registry";
 // Every change goes through the edit model, so Undo, Reset and the export all see it.
 
 type Result = ReturnType<typeof setFx>;
-type Edit = { live: (r: Result) => void; begin: () => void; end: () => void; apply: (r: Result, say?: string) => void };
-const TABS = ["Frame", "Motion", "Captions", "Layers", "Audio", "Color", "Transitions"] as const;
-type Tab = typeof TABS[number];
+export type Edit = { live: (r: Result) => void; begin: () => void; end: () => void; apply: (r: Result, say?: string) => void };
+const TABS = ["Frame", "Motion", "Captions", "Audio", "Color", "Speed", "Transitions"] as const;
+export type Tab = typeof TABS[number];
 
-function Slider(p: { label: string; min: number; max: number; step: number; value: number; fmt?: (v: number) => string;
+export function Slider(p: { label: string; min: number; max: number; step: number; value: number; fmt?: (v: number) => string;
   onLive: (v: number) => void; e: Edit; disabled?: boolean }) {
   const id = "s-" + p.label.replace(/\W+/g, "-").toLowerCase();
   return <label className="ctl-row" htmlFor={id}>
     <span>{p.label}</span>
     <input id={id} type="range" min={p.min} max={p.max} step={p.step} value={p.value} disabled={p.disabled}
-      onPointerDown={p.e.begin} onKeyDown={p.e.begin} onPointerUp={p.e.end} onKeyUp={p.e.end} onBlur={p.e.end}
+      onPointerDown={p.e.begin} onKeyDown={ev => { if (!ev.repeat) p.e.begin(); }} onPointerUp={p.e.end} onKeyUp={p.e.end} onBlur={p.e.end}
       onChange={ev => p.onLive(Number(ev.target.value))} />
     <output>{p.fmt ? p.fmt(p.value) : p.value}</output>
   </label>;
 }
-function Seg<T extends string>(p: { value: T; options: { v: T; label: string; off?: string }[]; onPick: (v: T) => void; label: string }) {
+export function Seg<T extends string>(p: { value: T; options: { v: T; label: string; off?: string }[]; onPick: (v: T) => void; label: string }) {
   return <div className="seg" role="radiogroup" aria-label={p.label}>
     {p.options.map(o => <button key={o.v} role="radio" aria-checked={p.value === o.v} className={p.value === o.v ? "on" : ""}
       disabled={!!o.off} title={o.off} onClick={() => p.onPick(o.v)}>{o.label}</button>)}
@@ -34,26 +34,30 @@ function Seg<T extends string>(p: { value: T; options: { v: T; label: string; of
 const Off = ({ why }: { why: string }) => <p className="meta off">{why}</p>;
 const pct = (v: number) => Math.round(v * 100) + "%";
 
-export function ControlSheet(p: { doc: EditDoc; sel?: Clip; peaks: number[] | null; e: Edit; onClose: () => void }) {
-  const [tab, setTab] = useState<Tab>("Frame");
+export function ControlSheet(p: { doc: EditDoc; sel?: Clip; peaks: number[] | null; e: Edit; onClose: () => void; start?: Tab; at?: Ticks; burned?: boolean; colorOk?: boolean }) {
+  const [tab, setTab] = useState<Tab>(p.start || "Frame");
+  const [spot, setSpot] = useState<"start" | "here" | "end">("start");
   const [all, setAll] = useState(false);
   const { doc, sel, e } = p;
   const target: string[] | "all" = all ? "all" : sel ? [sel.id] : [];
   const fx: ClipFx = sel?.fx || {};
   const none = !all && !sel;
   const fxSet = (patch: Partial<ClipFx>) => setFx(doc, target, patch);
-  // Start/end values are the motion at the clip's own first and last frame.
-  const keys: Key[] = sel ? [{ t: sel.in, ...sampleKeys(fx, sel.in) }, { t: sel.out, ...sampleKeys(fx, sel.out) }] : [];
-  const editKey = (which: 0 | 1, patch: Partial<Key>) => {
+  // Start and end are the clip's own first and last frame; "Playhead" is the frame on screen.
+  const here = sel && p.at !== undefined && p.at >= sel.in && p.at < sel.out ? p.at : undefined;
+  const when = !sel ? 0 : spot === "end" ? sel.out : spot === "here" && here !== undefined ? here : sel.in;
+  const now = sampleKeys(fx, when);
+  const editKey = (patch: Partial<Key>) => {
     if (!sel) return { error: "Pick a clip first." } as Result;
-    return setFx(doc, [sel.id], { keys: keyAt(fx, which === 0 ? sel.in : sel.out, patch) });
+    return setFx(doc, [sel.id], { keys: keyAt(fx, when, patch) });
   };
   const resetTab = () => {
     if (tab === "Captions") return e.apply(setCapStyle(doc, null), "Captions back to the default style.");
+    if (tab === "Speed") return e.apply(setSpeed(doc, target, 1), "Speed back to normal.");
     const patch: Record<Tab, Partial<ClipFx>> = {
       Frame: { fit: undefined, focalX: undefined, focalY: undefined }, Motion: { keys: undefined, ease: undefined },
-      Audio: { gain: undefined, mute: undefined, fadeIn: undefined, fadeOut: undefined }, Color: { look: undefined, amount: undefined },
-      Captions: {}, Layers: {}, Transitions: {},
+      Audio: { gain: undefined, mute: undefined, fadeIn: undefined, fadeOut: undefined }, Color: { look: undefined, amount: undefined, color: undefined },
+      Captions: {}, Speed: {}, Transitions: {},
     };
     e.apply(fxSet(patch[tab]), `${tab} reset${all ? " on every clip" : " on this clip"}.`);
   };
@@ -68,15 +72,15 @@ export function ControlSheet(p: { doc: EditDoc; sel?: Clip; peaks: number[] | nu
   return <div className="sheet" role="dialog" aria-label="Edit controls">
     <div className="sheet-head">
       <div className="tabs6" role="tablist">{TABS.map(t =>
-        <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? "on" : ""} onClick={() => setTab(t)}>{t}</button>)}</div>
+        <button key={t} ref={t === p.start && t === tab ? el => el?.scrollIntoView({ block: "nearest", inline: "center" }) : undefined} role="tab" aria-selected={tab === t} className={tab === t ? "on" : ""} onClick={() => setTab(t)}>{t}</button>)}</div>
       <button className="ed-icon" aria-label="Close controls" onClick={p.onClose}>✕</button>
     </div>
-    {tab !== "Captions" && tab !== "Layers" && tab !== "Transitions" ? <div className="scope">
+    {tab !== "Captions" && tab !== "Transitions" ? <div className="scope">
       <Seg label="Apply to" value={all ? "all" : "one"} onPick={v => setAll(v === "all")}
         options={[{ v: "one", label: "This clip", off: sel ? undefined : "Tap a clip on the timeline first" }, { v: "all", label: "All clips" }]} />
       <button className="chip" onClick={resetTab} disabled={none}>Reset</button>
     </div> : null}
-    {none && tab !== "Captions" && tab !== "Layers" && tab !== "Transitions" ? <p className="meta">Tap a clip on the timeline, or choose All clips.</p> : null}
+    {none && tab !== "Captions" && tab !== "Transitions" ? <p className="meta">Tap a clip on the timeline, or choose All clips.</p> : null}
 
     {tab === "Frame" ? <div className="ctl">
       <Seg label="Frame" value={fx.fit || "fill"} onPick={v => e.apply(fxSet({ fit: v }))}
@@ -97,16 +101,12 @@ export function ControlSheet(p: { doc: EditDoc; sel?: Clip; peaks: number[] | nu
       <Seg label="Easing" value={fx.ease || "linear"} onPick={v => e.apply(fxSet({ ease: v }))}
         options={[{ v: "linear", label: "Linear" }, { v: "ease", label: "Ease" }]} />
       {sel && !all ? <>
-        <h4>Start of clip</h4>
-        <Slider label="Scale" min={0.5} max={2} step={0.01} value={keys[0]?.s ?? 1} fmt={pct} e={e} onLive={v => e.live(editKey(0, { s: v }))} />
-        <Slider label="Left–right" min={-0.5} max={0.5} step={0.01} value={keys[0]?.x ?? 0} fmt={pct} e={e} onLive={v => e.live(editKey(0, { x: v }))} />
-        <Slider label="Up–down" min={-0.5} max={0.5} step={0.01} value={keys[0]?.y ?? 0} fmt={pct} e={e} onLive={v => e.live(editKey(0, { y: v }))} />
-        <Slider label="Opacity" min={0} max={1} step={0.01} value={keys[0]?.o ?? 1} fmt={pct} e={e} onLive={v => e.live(editKey(0, { o: v }))} />
-        <h4>End of clip</h4>
-        <Slider label="Scale " min={0.5} max={2} step={0.01} value={keys[keys.length - 1]?.s ?? 1} fmt={pct} e={e} onLive={v => e.live(editKey(1, { s: v }))} />
-        <Slider label="Left–right " min={-0.5} max={0.5} step={0.01} value={keys[keys.length - 1]?.x ?? 0} fmt={pct} e={e} onLive={v => e.live(editKey(1, { x: v }))} />
-        <Slider label="Up–down " min={-0.5} max={0.5} step={0.01} value={keys[keys.length - 1]?.y ?? 0} fmt={pct} e={e} onLive={v => e.live(editKey(1, { y: v }))} />
-        <Slider label="Opacity " min={0} max={1} step={0.01} value={keys[keys.length - 1]?.o ?? 1} fmt={pct} e={e} onLive={v => e.live(editKey(1, { o: v }))} />
+        <Seg label="Moment" value={spot} onPick={setSpot} options={[{ v: "start", label: "Start" }, { v: "here", label: "Playhead", off: here === undefined ? "Move the playhead inside this clip" : undefined }, { v: "end", label: "End" }]} />
+        <Slider label="Scale" min={0.5} max={3} step={0.01} value={now.s} fmt={pct} e={e} onLive={v => e.live(editKey({ s: v }))} />
+        <Slider label="Left–right" min={-0.5} max={0.5} step={0.01} value={now.x} fmt={pct} e={e} onLive={v => e.live(editKey({ x: v }))} />
+        <Slider label="Up–down" min={-0.5} max={0.5} step={0.01} value={now.y} fmt={pct} e={e} onLive={v => e.live(editKey({ y: v }))} />
+        <Slider label="Opacity" min={0} max={1} step={0.01} value={now.o} fmt={pct} e={e} onLive={v => e.live(editKey({ o: v }))} />
+        <p className="meta">{fx.keys?.length ? `${fx.keys.length} keyframe${fx.keys.length > 1 ? "s" : ""} on this clip.` : "Moving a slider sets a keyframe at that moment."}</p>
       </> : <Off why="Pick one clip to set its start and end positions." />}
     </div> : null}
 
@@ -121,19 +121,10 @@ export function ControlSheet(p: { doc: EditDoc; sel?: Clip; peaks: number[] | nu
         <button key={c} className={(doc.capStyle || CAP_DEFAULT).emphasis === c ? "chip on" : "chip"} onClick={() => e.apply(setCapStyle(doc, { emphasis: c }))}>
           <i className="swatch" style={{ background: c }} />{n}</button>)}</div>
       <button className="chip" onClick={resetTab}>Reset captions</button>
-      <Off why="Highlight is per phrase: this render has no word-by-word timings. The words stay exactly as typed." />
-      <Off why="Captions are already burned into this render, so these styled captions show on top of them in the export. Use them on versions without captions." />
+      <Seg label="Highlight" value={doc.capStyle?.words ? "word" : "phrase"} onPick={v => e.apply(setCapStyle(doc, { words: v === "word" }))} options={[{ v: "phrase", label: "Whole phrase" }, { v: "word", label: "Word by word" }]} />
+      {doc.capStyle?.words ? <Off why="Phrases are timed from the sound. Single words are estimated from their length, so one may light up slightly early or late." /> : null}
+      {p.burned ? <Off why="This finished version already has captions in the picture, so styled ones sit on top of them. To replace them, start from the original footage (AI Tools)." /> : null}
     </div>) : null}
-
-    {tab === "Layers" ? <div className="ctl layers">
-      <div className="layer"><b>Captions</b><span className="meta">{doc.captions.length ? `${doc.captions.length} phrases` : "None"}</span></div>
-      <div className="layer off"><b>Graphics and titles</b><span className="meta">Not in the editor yet: titles render on the server.</span></div>
-      <div className="layer off"><b>B-roll</b><span className="meta">No B-roll library is connected to the Studio yet.</span></div>
-      <div className="layer"><b>Footage</b><span className="meta">{doc.clips.length} clip{doc.clips.length > 1 ? "s" : ""} from {doc.base.label}</span></div>
-      {sel ? <button className="btn ghost wide" onClick={() => e.apply(setFx(doc, [sel.id], sel.fx ? {} : null, { locked: !sel.locked }),
-        sel.locked ? "Clip unlocked." : "Clip locked. Edits and one-tap revisions leave it alone.")}>{sel.locked ? "Unlock this clip" : "Lock this clip"}</button>
-        : <Off why="Tap a clip to lock it." />}
-    </div> : null}
 
     {tab === "Audio" ? <div className="ctl">
       <Slider label="Volume" min={0} max={2} step={0.05} value={fx.gain ?? 1} fmt={pct} e={e} disabled={none} onLive={v => e.live(fxSet({ gain: v }))} />
@@ -142,17 +133,23 @@ export function ControlSheet(p: { doc: EditDoc; sel?: Clip; peaks: number[] | nu
         options={[{ v: "on", label: "Sound on" }, { v: "off", label: "Mute" }]} />
       <Slider label="Fade in" min={0} max={3} step={0.1} value={sec(fx.fadeIn || 0)} fmt={v => v.toFixed(1) + " s"} e={e} disabled={none} onLive={v => e.live(fxSet({ fadeIn: Math.round(v * TB) }))} />
       <Slider label="Fade out" min={0} max={3} step={0.1} value={sec(fx.fadeOut || 0)} fmt={v => v.toFixed(1) + " s"} e={e} disabled={none} onLive={v => e.live(fxSet({ fadeOut: Math.round(v * TB) }))} />
-      <p className="meta">Previews at up to 100%; the export uses the full volume. {p.peaks ? "" : "The sound wave is still loading."}</p>
-      <Off why="Music mix and speech ducking aren't available: this draft is one finished render with the sound already mixed." />
+      {p.peaks ? null : <p className="meta">The sound wave is still loading.</p>}
     </div> : null}
 
     {tab === "Transitions" ? <div className="ctl">
       {!sel || clipStart(doc, sel.id) === 0 ? <p className="meta">Split the timeline and select a clip after the first to add a transition.</p> : <>
       <h4>Into the selected clip</h4>
-      <Seg label="Transition" value={sel?.into || "cut"} onPick={v => sel && e.apply(setFx(doc, [sel.id], sel.fx ? {} : null, { into: v as "cut" | "dip" }))}
-        options={[{ v: "cut", label: "Cut" }, { v: "dip", label: "Dip to black", off: !sel || clipStart(doc, sel.id) === 0 ? "Pick a clip after the first one" : undefined },
-          { v: "dissolve" as "cut", label: "Dissolve", off: "Needs extra footage around each cut (handles). This render has none." }]} />
+      <Seg<Into> label="Transition" value={sel.into || "cut"} onPick={v => e.apply(setFx(doc, [sel.id], sel.fx ? {} : null, { into: v }))}
+        options={[{ v: "cut", label: "Cut" }, { v: "dip", label: "Dip to black" }, { v: "flash", label: "Flash" }, { v: "zoom", label: "Zoom" }]} />
+      <Off why="Transitions never change how long the video is, so the sound stays lined up. A dissolve isn't available yet." />
       </>}
+    </div> : null}
+
+    {tab === "Speed" ? <div className="ctl">
+      <Seg label="Speed" value={String(sel?.speed || 1)} onPick={v => e.apply(setSpeed(doc, target, Number(v)), `Speed ${v}x.`)}
+        options={["0.5", "0.75", "1", "1.25", "1.5", "2"].map(v => ({ v, label: v + "x", off: none ? "Tap a clip first" : undefined }))} />
+      <Slider label="Fine tune" min={0.25} max={4} step={0.05} value={sel?.speed || 1} fmt={v => v.toFixed(2) + "x"} e={e} disabled={none} onLive={v => e.live(setSpeed(doc, target, v))} />
+      {sel && !all ? <p className="meta">This clip now lasts {sec(clipLen(sel)).toFixed(1)} s. The voice keeps its pitch.</p> : null}
     </div> : null}
 
     {tab === "Color" ? <div className="ctl">
@@ -161,10 +158,14 @@ export function ControlSheet(p: { doc: EditDoc; sel?: Clip; peaks: number[] | nu
           { v: "grade", label: "Light grade", off: grade && (grade.status === "working" || grade.status === "approximate") ? undefined : "Not available" }]} />
       <Slider label="Strength" min={0} max={1} step={0.05} value={fx.amount ?? 1} fmt={pct} e={e} disabled={none || !fx.look || fx.look === "original"}
         onLive={v => e.live(fxSet({ amount: v }))} />
-      {fx.look === "grade" ? <Off why="Light grade is an approximation of the server's grade." /> : null}
+      {COLOR_KEYS.map(k => <Slider key={k} label={COLOR_LABEL[k]} min={-1} max={1} step={0.02} value={fx.color?.[k] ?? 0} fmt={v => (v > 0 ? "+" : "") + Math.round(v * 100)} e={e} disabled={none}
+        onLive={v => e.live(fxSet({ color: { ...fx.color, [k]: v } }))} />)}
+      {p.colorOk === false ? <p className="warn">This browser can't apply color to the picture, so it won't show here and the video can't be saved with it.</p> : null}
     </div> : null}
   </div>;
 }
+
+const COLOR_LABEL: Record<keyof ColorSet, string> = { exposure: "Exposure", contrast: "Contrast", saturation: "Saturation", temp: "Warmth", tint: "Tint", highlights: "Highlights", shadows: "Shadows" };
 
 function applyEach(doc: EditDoc, k: Parameters<typeof motionPreset>[1]) {
   let d = doc;

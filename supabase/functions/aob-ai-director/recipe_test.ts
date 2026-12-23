@@ -36,10 +36,10 @@ Deno.test("word-pop only shows words that were said; flashes get a short default
 });
 
 Deno.test("Higgsfield ideas are prompts only, at most two, with a sane length", () => {
-  const h = cleanHiggsfield([{ idea: "City dusk", prompt: "Slow aerial over a city at dusk, 9:16 vertical, no text", at: 4, seconds: 30 },
-    { idea: "x", prompt: "short" }, { idea: "Desk", prompt: "Close up of a pen on a clean desk, soft window light, 9:16", at: 2 },
+  const h = cleanHiggsfield([{ idea: "Slow push-in", prompt: "Slow aerial over a city at dusk, 9:16 vertical, no text", at: 4, seconds: 30 },
+    { idea: "x", prompt: "short" }, { idea: "Warm rim light", prompt: "Close up of a pen on a clean desk, soft window light, 9:16", at: 2 },
     { idea: "Third", prompt: "A third idea that should be dropped because only two are kept" }], 20);
-  eq(h.map((x) => [x.idea, x.seconds]), [["City dusk", 10], ["Desk", 5]], "higgsfield");
+  eq(h.map((x) => [x.idea, x.seconds]), [["Slow push-in", 10], ["Warm rim light", 5]], "higgsfield");
 });
 
 Deno.test("structured fills a role with no Director input", () => {

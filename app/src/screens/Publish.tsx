@@ -1,3 +1,4 @@
+import { Icon } from "./icons";
 import { useEffect, useRef, useState } from "react";
 import { DESTS, fileChecks, fullCaption, readiness, tagList, textChecks, type Check, type Dest, type PostDraft } from "../lib/qc";
 
@@ -70,7 +71,7 @@ export function Publish(p: Props) {
   function seek(t?: number) { if (t === undefined || !player.current) return; player.current.currentTime = t; player.current.scrollIntoView({ block: "center" }); }
 
   return <section className="publish">
-    <button className="link" onClick={p.onBack}>‹ Back to the versions</button>
+    <button className="link back" onClick={p.onBack}><Icon n="left" size={20} />Back to the versions</button>
     <h2>Prepare to post</h2>
     <p className="meta">{p.versionName} · planning only. Nothing here posts, schedules or approves.</p>
     <div className="seg" role="radiogroup" aria-label="Where it goes">

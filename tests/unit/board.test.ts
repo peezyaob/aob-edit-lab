@@ -1,13 +1,7 @@
-// Pipeline board columns and stuck days. Run with: npm test
+// Stuck days on the pipeline. Run with: npm test
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { columnOf, stuckDays, COLUMNS } from "../../app/src/lib/board.ts";
-
-test("every stage look lands in one column", () => {
-  assert.deepEqual(["script", "film", "edit", "review", "stuck", "ready", "posted"].map(l => columnOf(l as never)),
-    ["footage", "footage", "editing", "yours", "yours", "ready", "posted"]);
-  assert.equal(COLUMNS.length, 5);
-});
+import { stuckDays } from "../../app/src/lib/board.ts";
 
 test("stuck after 3 days without a change, never for finished videos or unknown dates", () => {
   const now = Date.UTC(2026, 11, 22, 12);

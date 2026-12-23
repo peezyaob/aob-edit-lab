@@ -5,7 +5,7 @@ Project: `fdcaugbezpkwortcfeph` (shared with the AOB Dispute app). Moved here fr
 | Function | JWT check at the gateway | Who calls it |
 |---|---|---|
 | `aob-ai-director` | on | Lab pages (signed in), render worker (job lease) |
-| `aob-director-render` | **off** (checks its own worker key / job lease) | render worker |
+| `aob-director-render` | **off** (checks its own worker key / job lease) | render worker, Lab Health screen (owner sign-in) |
 | `lab-learn` | on | Lab pages |
 | `lab-coach` | off (checks the caller itself) | nightly job, Lab pages |
 | `lab-notify` | off (checks `x-aob-key` or the owner's sign-in) | `lab_docs` trigger, Lab pages |

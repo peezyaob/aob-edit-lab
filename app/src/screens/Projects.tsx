@@ -1,8 +1,12 @@
 import { AddVideo } from "./AddVideo";
+import { Icon } from "./icons";
 import { useEffect, useRef, useState } from "react";
 import { loadVideos, type Video } from "../lib/labDocs";
+import { stillOf } from "../lib/stills";
 import { stageOf } from "../lib/stage";
-import { COLUMNS, columnOf, stuckDays } from "../lib/board";
+import { stuckDays } from "../lib/board";
+import { PHASES, pipeline } from "../lib/phases";
+import { loadCollection, type Doc } from "../lib/studioDocs";
 
 type Tone = "ok" | "busy" | "warn" | "idle";
 type Group = "needs" | "working" | "footage" | "done";
@@ -31,56 +35,27 @@ export function nextOf(v: Video): string {
   return "";
 }
 
-// Thumbnails: only for videos with a finished file link, drawn one at a time when the row is on screen
-// (one decoder at a time; the video element is dropped right after).
-let queue: Promise<void> = Promise.resolve();
-const isClipUrl = (u?: string) => !!u && /^https:\/\/.+\.(mp4|mov)(\?|$)/i.test(u);
+/** A still from the real video (finished file, or the original upload), drawn once and kept on this phone. */
 export function Thumb({ v, cover = false }: { v: Video; cover?: boolean }) {
-  const box = useRef<HTMLCanvasElement>(null);
-  const [loaded, setLoaded] = useState("");
-  const url = isClipUrl(v.link) ? v.link! : "";
+  const box = useRef<HTMLSpanElement>(null);
+  const [img, setImg] = useState("");
   useEffect(() => {
-    const c = box.current; if (!url || !c) return;
-    let live = true;
-    let cancel: (() => void) | undefined;
+    const el = box.current; if (!el) return;
+    let live = true, url = "";
+    const stop = new AbortController();
     const io = new IntersectionObserver(([e]) => {
       if (!e.isIntersecting) return; io.disconnect();
-      queue = queue.then(() => new Promise<void>(done => {
-        if (!live) return done();
-        const el = document.createElement("video");
-        const end = () => {
-          el.onloadeddata = null; el.onerror = null;
-          clearTimeout(t); cancel = undefined;
-          el.removeAttribute("src"); el.load(); done();
-        };
-        cancel = end;
-        const t = setTimeout(end, 8000);
-        el.muted = true; el.preload = "metadata"; el.playsInline = true; 
-        el.onloadeddata = () => {
-          try {
-            const ctx = c.getContext("2d");
-            if (!live || !ctx || !el.videoWidth || !el.videoHeight) return;
-            const scale = Math.max(c.width / el.videoWidth, c.height / el.videoHeight);
-            const w = el.videoWidth * scale, h = el.videoHeight * scale;
-            ctx.drawImage(el, (c.width - w) / 2, (c.height - h) / 2, w, h);
-            setLoaded(url);
-          } finally { end(); }
-        };
-        el.onerror = end;
-        el.src = url + "#t=0.5";
-      }));
+      void stillOf(v, stop.signal).then(b => { if (b && live) { url = URL.createObjectURL(b); setImg(url); } });
     }, { rootMargin: "200px" });
-    io.observe(c);
-    return () => { live = false; io.disconnect(); cancel?.(); };
-  }, [url]);
-  const letter = (v.title || "?").trim()[0]?.toUpperCase() || "?";
-  const ok = !!url && loaded === url;
-  return <span className={cover ? "cover-frame" : "thumb"} aria-hidden="true">
-    {url ? <canvas ref={box} width={cover ? 960 : 96} height={cover ? 540 : 134} style={{opacity: ok ? 1 : 0}} /> : null}
-    {!ok && !cover ? letter : null}
+    io.observe(el);
+    return () => { live = false; stop.abort(); io.disconnect(); if (url) URL.revokeObjectURL(url); };
+  }, [v.id, v.link, v.upload?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  return <span ref={box} className={cover ? "cover-frame" : "thumb"} data-empty={img ? undefined : ""} aria-hidden="true">
+    {img ? <img src={img} alt="" /> : <span className="mono-mark">{(v.title || "?").trim()[0]?.toUpperCase() || "?"}</span>}
   </span>;
 }
 
+type View = "gallery" | "list" | "board";
 export type LibraryFilter = { query: string; status: string };
 
 const GROUPS: { id: Group; title: string; empty?: string }[] = [
@@ -90,15 +65,15 @@ const GROUPS: { id: Group; title: string; empty?: string }[] = [
   { id: "done", title: "Done" },
 ];
 
-export function Projects({ onOpen, onUpload, onResults, filter, onFilter }: {
-  onOpen: (v: Video) => void; onUpload: () => void; onResults: () => void; filter: LibraryFilter; onFilter: (filter: LibraryFilter) => void;
+export function Projects({ onScript, onOpen, onUpload, onResults, filter, onFilter }: {
+  onScript: (id?: string) => void; onOpen: (v: Video) => void; onUpload: () => void; onResults: () => void; filter: LibraryFilter; onFilter: (filter: LibraryFilter) => void;
 }) {
   const [videos, setVideos] = useState<Video[] | null>(null);
   const [err, setErr] = useState("");
   const [attempt, setAttempt] = useState(0);
   const [showDone, setShowDone] = useState(false);
-  const [view, setView] = useState<"list" | "board">(() => { try { return localStorage.getItem("studio.videosView") === "board" ? "board" : "list"; } catch { return "list"; } });
-  const pickView = (v: "list" | "board") => { setView(v); try { localStorage.setItem("studio.videosView", v); } catch { /* private mode */ } };
+  const [view, setView] = useState<View>(() => { try { const x = localStorage.getItem("studio.videosView"); return x === "board" || x === "list" ? x : "gallery"; } catch { return "gallery"; } });
+  const pickView = (v: View) => { setView(v); try { localStorage.setItem("studio.videosView", v); } catch { /* private mode */ } };
   useEffect(() => {
     let active = true;
     const request = new AbortController();
@@ -120,11 +95,10 @@ export function Projects({ onOpen, onUpload, onResults, filter, onFilter }: {
 
   return (
     <section className="video-library">
-      <div className="library-heading"><h2>Videos</h2><button className="link" onClick={onResults}>Post results ›</button></div>
-      {upload}
+      <div className="library-heading"><h2>Videos</h2><button className="link" onClick={onResults}>Post results</button></div>
       {last && !query && !active ? <button className="resume" onClick={() => onOpen(last)}>
         <Thumb v={last} />
-        <span><span className="meta">Continue editing</span><br /><b>{last.title || "Untitled video"}</b></span><span aria-hidden="true" className="chev">›</span>
+        <span><span className="meta">Continue editing</span><br /><b>{last.title || "Untitled video"}</b></span><Icon n="right" size={20} />
       </button> : null}
       <label className="sr-only" htmlFor="find">Find a video</label>
       <input id="find" className="find" type="search" value={filter.query} placeholder="Find a video"
@@ -136,10 +110,11 @@ export function Projects({ onOpen, onUpload, onResults, filter, onFilter }: {
           </button>)}
       </div>
       <div className="view-switch" role="group" aria-label="Show videos as">
+        <button aria-pressed={view === "gallery"} onClick={() => pickView("gallery")}>Gallery</button>
         <button aria-pressed={view === "list"} onClick={() => pickView("list")}>List</button>
-        <button aria-pressed={view === "board"} onClick={() => pickView("board")}>Board</button>
+        <button aria-pressed={view === "board"} onClick={() => pickView("board")}>Pipeline</button>
       </div>
-      {view === "board" ? <Board videos={active ? active.rows : matched} onOpen={onOpen} /> : null}
+      {view === "board" ? <Board videos={active ? active.rows : matched} query={active ? null : query} onOpen={onOpen} onScript={onScript} /> : null}
       {view === "board" ? null : !(active?.rows ?? matched).length ? <p role="status">No videos here. {query || active ?
         <button className="link" onClick={() => onFilter({query:"",status:""})}>Clear filters</button> : null}</p> : null}
       {view === "board" ? null : (active ? [active] : groups).map(group => {
@@ -151,6 +126,12 @@ export function Projects({ onOpen, onUpload, onResults, filter, onFilter }: {
             <h2>{group.title} <span className="count">{rows.length}</span></h2>
             {!rows.length ? <p className="meta">{group.empty}</p> : collapsed ?
               <button className="link" onClick={() => setShowDone(true)}>Show {rows.length} finished videos</button> :
+              view === "gallery" ? <ul className="gallery">{rows.map(v => { const s = statusOf(v), look = stageOf(s), stuck = stuckDays(look, v.updatedAt); return <li key={v.id}><button className="poster" onClick={() => onOpen(v)}>
+                <Thumb v={v} cover />
+                <span className={`state ${s.tone} stamp st-${look}`}>{s.label}</span>
+                <b>{v.title || "Untitled video"}</b>
+                <small>{stuck ? `No change in ${stuck} days` : nextOf(v)}</small>
+              </button></li>; })}</ul> :
               <ul className="list">
                 {rows.map(v => {
                   const s = statusOf(v);
@@ -159,33 +140,39 @@ export function Projects({ onOpen, onUpload, onResults, filter, onFilter }: {
                     <Thumb v={v} />
                     <span className="row-text"><span className="title">{v.title || "Untitled video"}</span>
                       <span className={`state ${s.tone} stamp st-${stageOf(s)}`}>{s.label}</span>{next ? <span className="next">{next}</span> : null}</span>
-                    <span aria-hidden="true" className="chev">›</span>
+                    <Icon n="right" size={20} />
                   </button></li>;
                 })}
               </ul>}
           </div>
         );
       })}
+      {upload}
       <AddVideo onAdded={onOpen} />
     </section>
   );
 }
 
-/** Pipeline board (12 features #2): the same videos in stage columns. Gold edge = your turn; red line = no change for 3+ days. */
-function Board({ videos, onOpen }: { videos: Video[]; onOpen: (v: Video) => void }) {
-  const cards = videos.map(v => { const s = statusOf(v), look = stageOf(s); return { v, s, look, col: columnOf(look), stuck: stuckDays(look, v.updatedAt) }; });
-  return <div className="board" role="list" aria-label="Videos by stage">
-    {COLUMNS.map(c => {
-      const here = cards.filter(x => x.col === c.id);
-      return <section key={c.id} className={"board-col col-" + c.id} role="listitem" aria-label={`${c.title}, ${here.length}`}>
-        <h3>{c.title} <span className="count">{here.length}</span></h3>
-        {!here.length ? <p className="meta">Nothing here.</p> : <ul className="list">{here.map(({ v, s, look, stuck }) =>
-          <li key={v.id}><button className={"board-card" + (v.turn === "you" || look === "review" ? " yours" : "")} onClick={() => onOpen(v)}>
-            <b>{v.title || "Untitled video"}</b>
-            <span className={`state ${s.tone} stamp st-${look}`}>{s.label}</span>
-            {stuck ? <span className="stuck">Stuck · {stuck} days</span> : null}
-          </button></li>)}</ul>}
+/** Pipeline: every idea, script and video in the six project phases. Gold edge = your turn; a stuck note = no change for 3+ days. */
+function Board({ videos, query, onOpen, onScript }: { videos: Video[]; query: string | null; onOpen: (v: Video) => void; onScript: (id?: string) => void }) {
+  const [plan, setPlan] = useState<{ scripts: Doc[]; ideas: Doc[] }>({ scripts: [], ideas: [] }), [err, setErr] = useState(false);
+  useEffect(() => { let live = true; Promise.all([loadCollection("scripts"), loadCollection("ideas"), loadVideos()]).then(([scripts, ideas, all]) => {
+    // A script whose video is hidden by a filter still counts as made.
+    const made = new Set(all.map(v => String((v as Video & { scriptId?: unknown }).scriptId || ""))); if (live) setPlan({ scripts: scripts.filter(s => !made.has(s.id)), ideas }); }, () => { if (live) setErr(true); }); return () => { live = false; }; }, []);
+  // A status filter is about videos, so ideas and scripts step aside (query is null).
+  const cards = pipeline(videos, query === null ? [] : plan.scripts, query === null ? [] : plan.ideas).filter(c => "video" in c || !query || c.title.toLowerCase().includes(query));
+  return <>{err ? <p className="warn">Ideas and scripts didn't load, so only videos show here.</p> : null}<div className="board" role="list" aria-label="Projects by phase">
+    {PHASES.map(p => {
+      const here = cards.filter(x => x.phase === p.id);
+      return <section key={p.id} className={"board-col col-" + p.id} role="listitem" aria-label={`${p.title}, ${here.length}`}>
+        <h3>{p.title} <span className="count">{here.length}</span></h3>
+        {!here.length ? <p className="meta">Nothing here.</p> : <ul className="list">{here.map(c => {
+          if (!("video" in c)) return <li key={c.key}><button className="board-card" onClick={() => onScript("scriptId" in c ? c.scriptId : undefined)}><b>{c.title}</b><small>{c.note}</small></button></li>;
+          const s = statusOf(c.video), look = stageOf(s), stuck = stuckDays(look, c.video.updatedAt);
+          return <li key={c.key}><button className={"board-card has-still" + (c.video.turn === "you" || look === "review" ? " yours" : "")} onClick={() => onOpen(c.video)}>
+            <Thumb v={c.video} /><span><b>{c.title}</b><span className={`state ${s.tone} stamp st-${look}`}>{s.label}</span>{stuck ? <span className="stuck">No change in {stuck} days</span> : null}</span>
+          </button></li>; })}</ul>}
       </section>;
     })}
-  </div>;
+  </div></>;
 }

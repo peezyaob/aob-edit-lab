@@ -1,10 +1,13 @@
+import { PromptEditor } from "./PromptEditor";
+import { customPrompt, direction, validPrompt, revision } from "../../../supabase/functions/_shared/performer.ts";
+import { SourceCheck } from "./SourceCheck";
 import { StyleMixer } from "./StyleMixer";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { catalog } from "../lib/catalog";
 import { loadVideos, type Video } from "../lib/labDocs";
 import { ago } from "../lib/inbox";
 import {
-  loadCollection, loadDoc, updateOrSet, updateDoc, addDoc, deleteDoc, restoreDoc, loadStyleHistory, today, type Doc,
+  loadCollection, loadDoc, updateOrSet, saveClipSnapshot, addDoc, deleteDoc, restoreDoc, loadStyleHistory, today, type Doc,
 } from "../lib/studioDocs";
 
 // "Your studio", moved from the classic page (index.html stHouse / stRot / stTeam / stLearn / stGuides / stAi).
@@ -20,15 +23,15 @@ type Tab = typeof TABS[number][0];
 const arr = (x: unknown) => Array.isArray(x) ? x.filter((y): y is Record<string, unknown> => !!y && typeof y === "object") : [];
 const s = (x: unknown) => x == null ? "" : String(x);
 
-export function YourStudio() {
-  const [tab, setTab] = useState<Tab>("house");
+export function YourStudio({ only, title, note }: { only: Tab[]; title: string; note: string }) {
+  const [tab, setTab] = useState<Tab>(only[0]);
   const [say, setSay] = useState("");
   return <section className="your-studio">
-    <h2>Your studio</h2>
-    <p className="meta">How your AI team edits and writes for you. Change a rule here and every teammate follows it from the next video.</p>
-    <div className="st-tabs" role="tablist" aria-label="Your studio">
-      {TABS.map(([id, label]) => <button key={id} role="tab" aria-selected={tab === id} className={tab === id ? "on" : ""} onClick={() => { setTab(id); setSay(""); }}>{label}</button>)}
-    </div>
+    <h2>{title}</h2>
+    <p className="meta">{note}</p>
+    {only.length > 1 ? <div className="st-tabs" role="tablist" aria-label={title}>
+      {TABS.filter(t => only.includes(t[0])).map(([id, label]) => <button key={id} role="tab" aria-selected={tab === id} className={tab === id ? "on" : ""} onClick={() => { setTab(id); setSay(""); }}>{label}</button>)}
+    </div> : null}
     {say ? <p className="say" role="status">{say}</p> : null}
     {tab === "house" ? <House say={setSay} /> : tab === "rot" ? <Rotation /> : tab === "team" ? <Team /> : tab === "learn" ? <Learned />
       : tab === "guides" ? <Guides /> : <AiClips say={setSay} />}
@@ -63,7 +66,7 @@ function House({ say }: { say: (m: string) => void }) {
   const groups: Record<string, Rule[]> = {};
   for (const r of rules) { const g = GROUPS.includes(String(r.group)) ? String(r.group) : "Your rules"; (groups[g] = groups[g] || []).push(r); }
   return <div className="st-body">
-    <p className="meta">{rules.length} rules. Safety rules stay locked.{nLearn ? ` Plus ${nLearn} lessons you saved with Learn from this.` : ""}</p>
+    <p className="meta">{rules.length} rule{rules.length === 1 ? "" : "s"}. Safety rules stay locked.{nLearn ? ` Plus ${nLearn} lessons you saved with Learn from this.` : ""}</p>
     {GROUPS.map(g => {
       const list = groups[g] || [];
       if (!list.length && g !== "Your rules") return null;
@@ -254,27 +257,35 @@ function Guides() {
 
 const AI_ST: Record<string, string> = { suggested: "Waiting for a price", quoted: "Needs your OK", approved: "Approved, making next", making: "Making it", done: "Ready", failed: "Didn't work", skipped: "Skipped" };
 function AiClips({ say }: { say: (m: string) => void }) {
-  const data = useLoad(async () => ({ reqs: await loadCollection("higgsfield"), hf: await loadDoc("profile", "higgsfield").catch(() => null) }));
-  const [ask, setAsk] = useState(""), [kind, setKind] = useState("cutaway"), [len, setLen] = useState("5");
+  const data = useLoad(async () => ({ videos: await loadVideos(), reqs: await loadCollection("higgsfield"), hf: await loadDoc("profile", "higgsfield").catch(() => null) }));
+  const [ask, setAsk] = useState(""), [source, setSource] = useState(""), [len, setLen] = useState("5"), [from, setFrom] = useState("0");
   const [busy, setBusy] = useState(false);
+  const [edit, setEdit] = useState<{token: string; text: string} | null>(null);
+  const [review, setReview] = useState("");
   const [arm, setArm] = useState(""); // delete: tap twice
   const undo = useRef<{ id: string; data: Record<string, unknown>; t: ReturnType<typeof setTimeout> } | null>(null);
   const [undoId, setUndoId] = useState("");
   const list = useMemo(() => (data.v?.reqs || []).slice().sort((a, b) => s(b.at).localeCompare(s(a.at))), [data.v]);
   if (!data.v) return <Loading err={data.err} />;
+  const sources = data.v.videos.filter(v => v.upload?.id && v.upload.done !== false);
+  const selected = sources.find(v => v.id === source);
   const st = (data.v.hf?.status || null) as Record<string, unknown> | null;
   const bal = st && typeof st.credits === "number" ? st.credits : null;
-  async function save(id: string, patch: Record<string, unknown>, msg: string) {
+  async function save(snapshot: Doc, patch: Record<string, unknown>, msg: string) {
     if (busy) return; setBusy(true);
-    try { await updateDoc("higgsfield", id, { updatedAt: new Date().toISOString(), ...patch }); data.reload(); say(msg); }
+    try {
+      const saved = await saveClipSnapshot(snapshot, patch);
+      setReview(""); setEdit(null); data.reload();
+      say(saved ? msg : "This request changed. Review the latest version and price.");
+    }
     catch { say("That did not save. Check your connection and try again."); }
     setBusy(false);
   }
   async function submit() {
-    const t = ask.trim(); if (!t) { say("Say what the clip should show first."); return; }
+    const t = customPrompt(ask); if (!selected?.upload?.id || !t) { say("Say what the clip should show first."); return; }
     if (busy) return; setBusy(true);
     try {
-      await addDoc("higgsfield", { title: t.slice(0, 80), ask: t, kind, duration: parseInt(len, 10), aspect: "9:16", by: "Peezy", status: "suggested", at: new Date().toISOString() });
+      await addDoc("higgsfield", { videoId: selected.id, uploadId: selected.upload.id, title: ask.trim().slice(0, 80), ask: t, kind: "restyle", duration: parseInt(len, 10), startSeconds: Math.max(0, Math.round((parseFloat(from) || 0) * 10) / 10), aspect: "9:16", by: "Peezy", status: "suggested", at: new Date().toISOString() });
       setAsk(""); data.reload(); say("Saved. Your team prices it on its next check and it shows here with the cost.");
     } catch { say("That did not save. Check your connection and try again."); }
     setBusy(false);
@@ -296,31 +307,55 @@ function AiClips({ say }: { say: (m: string) => void }) {
     try { await restoreDoc("higgsfield", u.id, u.data); data.reload(); say("Put back."); } catch { say("Couldn't put it back. Check your connection."); }
   }
   return <div className="st-body">
-    <p className="meta">Ask for an AI clip made with Higgsfield: a cutaway of something you mention, a new background, or a restyle. Your team prices it first. Nothing is made and no credits are spent until you tap Approve.</p>
+    <p className="meta">Choose an upload with one clear performer. Keep the same person in frame throughout. Check the original before approving credits.</p>
     <p><b>{st?.connected ? "Higgsfield connected. " : "Higgsfield not connected yet. "}</b>
       {bal !== null ? `Balance ${bal} credits${st?.checkedAt ? ` (checked ${s(st.checkedAt).slice(0, 10)})` : ""}. ` : ""}{st?.sampleQuote ? s(st.sampleQuote) + "." : ""}</p>
     {undoId ? <p className="say">Request deleted. <button className="link" onClick={() => void putBack()}>Undo</button></p> : null}
     <form className="stack" onSubmit={e => { e.preventDefault(); void submit(); }}>
-      <label>What to make<textarea rows={3} value={ask} onChange={e => setAsk(e.target.value)} placeholder="What should the clip show? Example: a credit report sliding across a desk, slow push in." /></label>
-      <label>Kind<select value={kind} onChange={e => setKind(e.target.value)}>{[["cutaway", "Cutaway (something you mention)"], ["background", "New background behind me"], ["restyle", "Restyle one of my clips"], ["angles", "New camera angles of a frame"], ["other", "Something else"]].map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
+      <label>Original footage<select required value={source} onChange={e => setSource(e.target.value)}>
+        <option value="">Choose an uploaded video</option>
+        {sources.map(v => <option key={v.id} value={v.id}>{v.title || v.upload?.name || v.id}</option>)}
+      </select></label>
+      <PromptEditor value={ask} change={setAsk} disabled={busy} />
+      <label>Start at (seconds)<input type="number" inputMode="decimal" min={0} step={0.1} required value={from} onChange={e => setFrom(e.target.value)} /></label>
       <label>Length<select value={len} onChange={e => setLen(e.target.value)}>{[["5", "5 seconds"], ["8", "8 seconds"], ["10", "10 seconds"]].map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
-      <button className="btn" type="submit" disabled={busy}>Ask for a price</button>
+      <button className="btn" type="submit" disabled={busy || !selected || !customPrompt(ask)}>Ask for a price</button>
     </form>
     {!list.length ? <p className="meta">No clips asked for yet.</p> : list.slice(0, 30).map(r => {
       const stt = s(r.status || "suggested"), cr = typeof r.credits === "number" ? r.credits : null, short = cr !== null && bal !== null && cr > bal;
+      const original = sources.find(v => v.id === r.videoId && v.upload?.id === r.uploadId);
+      const eligible = !!original && validPrompt(r.ask) && r.kind === "restyle";
+      const from = typeof r.startSeconds === "number" ? r.startSeconds : null, range = from !== null && Number(r.duration) > 0 ? { start: from, seconds: Number(r.duration) } : {};
+      const token = JSON.stringify([r.id, r.uploadId, r.ask, r.quoteAt, cr, r.model, from]);
+      const editing = edit?.token === token;
       const url = (r.result as Record<string, unknown> | undefined)?.url;
       return <div key={r.id} className="ai-req">
+        {original && <span className="meta">Original · {original.title || original.upload?.name || original.id}</span>}
+        {!editing && eligible && (stt === "quoted" || stt === "done") && <SourceCheck checked={review === token} key={token} id={s(r.uploadId)} {...range} confirm={stt === "quoted" ? ok => setReview(ok ? token : "") : undefined} />}
+        {eligible && stt === "quoted" && from === null ? <p className="meta">This request has no start time saved. Ask your team which seconds it covers before you approve.</p> : null}
+        {!eligible && ["suggested","quoted"].includes(stt) && <p className="meta">Choose an upload and request a new performer effect above.</p>}
+        {stt === "done" && <p className="meta">Compare face, movement and lip sync with the original before using this clip.</p>}
         <b>{s(r.title || r.ask || "AI clip")}<span className="ai-pill">{AI_ST[stt] || stt}</span></b>
-        {r.ask && r.ask !== r.title ? <span>{s(r.ask)}</span> : null}
-        <span className="meta">{[r.by ? "Asked by " + s(r.by) : "", r.duration ? s(r.duration) + " s" : "", r.model ? s(r.model) : "", cr !== null ? cr + " credits" : "", r.at ? ago(s(r.at)) : ""].filter(Boolean).join(" · ")}</span>
+        {eligible && ["suggested", "quoted"].includes(stt) && (editing && edit ?
+          <div className="stack">
+            <PromptEditor value={edit.text} reset={direction(r.ask)} disabled={busy} change={text => setEdit({ token, text })} />
+            <p className="meta">Saving replaces this prompt and requests a new price. Nothing runs until you approve.</p>
+            <button className="btn" disabled={busy || !customPrompt(edit.text) || customPrompt(edit.text) === r.ask}
+              onClick={() => void save(r, revision(edit.text), "Prompt saved. Waiting for a new price.")}>Save and reprice</button>
+            <button className="btn ghost" disabled={busy} onClick={() => setEdit(null)}>Cancel edit</button>
+          </div> :
+          <button className="btn ghost" disabled={busy}
+            onClick={() => { setReview(""); setEdit({ token, text: direction(r.ask) }); }}>Edit prompt</button>)}
+        {!editing && r.ask && r.ask !== r.title ? <span style={{overflowWrap:"anywhere"}}>{s(r.ask)}</span> : null}
+        <span className="meta">{[r.by ? "Asked by " + s(r.by) : "", r.duration ? s(r.duration) + " s" + (from !== null ? " from " + from + " s" : "") : "", r.model ? s(r.model) : "", cr !== null ? cr + " credits" : "", r.at ? ago(s(r.at)) : ""].filter(Boolean).join(" · ")}</span>
         {r.why ? <span className="meta">Why: {s(r.why)}</span> : null}{r.note ? <span className="meta">{s(r.note)}</span> : null}
-        {typeof url === "string" && /^https:\/\//.test(url) ? <a className="link" href={url} target="_blank" rel="noopener">Open the clip</a> : null}
-        <div className="st-row">
-          {stt === "quoted" && cr !== null ? <button className="btn" disabled={short || busy} onClick={() => void save(r.id, { status: "approved", approvedCredits: cr, approvedAt: new Date().toISOString() }, "Approved. Your team makes it on its next check.")}>
+        {typeof url === "string" && /^https:\/\//.test(url) ? <a className="link" href={url} target="_blank" rel="noopener">{stt === "done" ? "Open the clip" : "Open the previous clip"}</a> : null}
+        <div className="st-row" hidden={editing}>
+          {!editing && eligible && stt === "quoted" && cr !== null && Number.isFinite(cr) && cr >= 0 ? <button className="btn" disabled={short || busy || review !== token} onClick={() => void save(r, { status: "approved", approvedCredits: cr, approvedAt: new Date().toISOString() }, "Approved. Your team makes it on its next check.")}>
             {short ? `Not enough credits (${cr})` : `Approve (${cr} credits)`}</button> : null}
-          {["suggested", "quoted", "approved"].includes(stt) ? <button className="btn ghost" disabled={busy} onClick={() => void save(r.id, { status: "skipped" }, "Skipped. Nothing will be made.")}>Skip</button> : null}
-          {["done", "failed", "skipped"].includes(stt) ? <button className="btn ghost" disabled={busy} onClick={() => void save(r.id, { status: "suggested", credits: null, note: "Asked again" }, "Asked again. It gets a new price on the next check.")}>Ask again</button> : null}
-          {stt !== "approved" && stt !== "making" ? <button className={arm === r.id ? "btn" : "btn ghost"} disabled={busy} onClick={() => void remove(r)}>{arm === r.id ? "Tap again to delete" : "Delete"}</button> : null}
+          {!editing && ["suggested", "quoted", "approved"].includes(stt) ? <button className="btn ghost" disabled={busy} onClick={() => void save(r, { status: "skipped" }, "Skipped. Nothing will be made.")}>Skip</button> : null}
+          {eligible && ["done", "failed", "skipped"].includes(stt) ? <button className="btn ghost" disabled={busy} onClick={() => void save(r, { status: "suggested", credits: null, note: "Asked again" }, "Asked again. It gets a new price on the next check.")}>Ask again</button> : null}
+          {!editing && stt !== "approved" && stt !== "making" ? <button className={arm === r.id ? "btn" : "btn ghost"} disabled={busy} onClick={() => void remove(r)}>{arm === r.id ? "Tap again to delete" : "Delete"}</button> : null}
         </div>
       </div>;
     })}

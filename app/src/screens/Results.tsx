@@ -1,20 +1,40 @@
 import { useEffect, useMemo, useState } from "react";
-import { loadDoc } from "../lib/studioDocs";
+import { loadCollection, loadDoc, type Doc } from "../lib/studioDocs";
 import type { Video } from "../lib/labDocs";
 import { snapshotOf, dedupe, inWindow, aggregateRate, rate, pct, nextExperiment, baseline, type Snapshot } from "../lib/analytics";
+import { comparable, dayOf, dimsOf, nextSteps, patterns, readings, type Row } from "../lib/growth";
+import type { Script } from "../lib/scriptModel";
+import { Common, Followers, Leads, PerVideo, Sources, Steps } from "./GrowthParts";
 
-// Batch 6: recorded results across posted videos. Read-only, from the debriefs already in the Lab.
-// Observed numbers only: nothing is estimated, polled or tracked here.
+// Batch 6: recorded results across posted videos, from the debriefs already in the Lab, and since 2026-12-23
+// the growth center around them (lib/growth.ts, GrowthParts.tsx).
+// Observed numbers only: nothing is estimated, polled or tracked here. The only write is a follower
+// count Peezy types, saved as a normal note to Joan.
 
 const DAYS = [7, 30, 90] as const;
 const n = (v: number | null) => v === null ? "—" : v.toLocaleString();
 
-export function Results({ videos, onOpen, onBack }: { videos: Video[]; onOpen: (v: Video) => void; onBack: () => void }) {
+export function Results({ videos, onOpen, onBack }: { videos: Video[]; onOpen: (v: Video) => void; onBack?: () => void }) {
   const [days, setDays] = useState<number>(30);
   const [hookscores, setHookscores] = useState<Record<string, unknown> | null>(null);
   useEffect(() => { loadDoc("profile", "hookscores").then(setHookscores, () => {}); }, []);
+  // undefined while loading or when it failed; `tried` tells the two apart.
+  const [more, setMore] = useState<{ scripts?: Doc[]; notes?: Doc[]; reports?: Doc[]; keywords?: Record<string, unknown> | null }>({}), [tried, setTried] = useState(false);
+  useEffect(() => {
+    let live = true; const get = <T,>(x: Promise<T>) => x.then(y => y, () => undefined);
+    void Promise.all([get(loadCollection("scripts")), get(loadCollection("notes")), get(loadCollection("reports")), get(loadDoc("profile", "keywords"))])
+      .then(([scripts, notes, reports, keywords]) => { if (live) { setMore({ scripts, notes, reports, keywords }); setTried(true); } });
+    return () => { live = false; };
+  }, []);
   const all = useMemo(() => dedupe(videos.map(snapshotOf).filter((s): s is Snapshot => !!s)), [videos]);
   const list = useMemo(() => inWindow(all, days).sort((a, b) => String(b.at).localeCompare(String(a.at))), [all, days]);
+  const follow = useMemo(() => more.notes ? readings(more.notes) : tried ? null : undefined, [more.notes, tried]);
+  const share = useMemo(() => {
+    const rows: Row[] = all.map(snap => { const v = videos.find(x => x.id === snap.videoId) as Record<string, unknown>; return { snap, dims: dimsOf(v, more.scripts?.find(x => v.scriptId && x.id === v.scriptId) as Script | undefined) }; });
+    const c = comparable(rows), days = c.rows.map(r => dayOf(r.snap.at)).sort();
+    return { ...c, found: patterns(c.rows), from: days[0] || "", to: days[days.length - 1] || "", where: c.rows.length ? `All ${c.window} numbers${c.platform !== "unknown" ? " from " + c.platform[0].toUpperCase() + c.platform.slice(1) : ", platform not recorded"}.` : "" };
+  }, [all, videos, more.scripts]);
+  const steps = useMemo(() => nextSteps({ follow: follow || null, found: share.found, rows: share.rows, videos }), [follow, share, videos]);
   const undated = all.filter(s => !s.at).length;
   const saves = aggregateRate(list, "saves"), shares = aggregateRate(list, "shares"), follows = aggregateRate(list, "follows");
   const idea = nextExperiment(list);
@@ -22,9 +42,12 @@ export function Results({ videos, onOpen, onBack }: { videos: Video[]; onOpen: (
   const trend = list.slice().reverse().filter(s => s.counts.views !== null);
 
   return <section className="results">
-    <button className="link" onClick={onBack}>‹ All videos</button>
+    {onBack ? <button className="link" onClick={onBack}>All videos</button> : null}
     <h2>Results</h2>
     <p className="meta">Observed numbers from your recorded 48-hour debriefs. Personal videos are never included. A dash means not recorded; 0 means zero.</p>
+    <Followers list={follow} onSent={n => setMore(m => ({ ...m, notes: [n, ...(m.notes || [])] }))} />
+    {tried ? <Steps steps={steps} videos={videos} onOpen={onOpen} /> : null}
+    <h3>Recent posts</h3>
     <div className="seg" role="radiogroup" aria-label="Time window">
       {DAYS.map(d => <button key={d} role="radio" aria-checked={days === d} className={days === d ? "on" : ""} onClick={() => setDays(d)}>{d} days</button>)}
     </div>
@@ -43,19 +66,21 @@ export function Results({ videos, onOpen, onBack }: { videos: Video[]; onOpen: (
         <figcaption className="meta">Views per post, oldest to newest. The table below has the exact numbers.</figcaption>
       </figure> : null}
       {idea ? <div className="say"><b>Next experiment.</b> {idea}</div> : <p className="meta">A next experiment shows once 3 posts in this window have views and saves.</p>}
-      <div className="table-wrap" tabIndex={0} aria-label="Results table">
+      <PerVideo list={list} days={days} />
+      <div className="table-wrap" tabIndex={0} role="region" aria-label="Results table">
         <table>
           <caption className="sr-only">Recorded results, newest first</caption>
-          <thead><tr><th scope="col">Video</th><th scope="col">Views</th><th scope="col">Saves</th><th scope="col">Shares</th><th scope="col">Follows</th><th scope="col">vs usual</th></tr></thead>
+          <thead><tr><th scope="col">Video</th><th scope="col">Views</th><th scope="col">Saves</th><th scope="col">Shares</th><th scope="col">Comments</th><th scope="col">Follows</th><th scope="col">vs usual</th></tr></thead>
           <tbody>{list.map(s => {
             const b = baseline(s, all);
             const v = videos.find(x => x.id === s.videoId);
             return <tr key={s.videoId + s.window}>
               <th scope="row"><button className="link" onClick={() => v && onOpen(v)}>{s.title}</button>
-                <small className="meta">{[s.platform !== "unknown" ? s.platform : "", s.window, s.at?.slice(0, 10)].filter(Boolean).join(" · ")}</small></th>
+                <small className="meta">{[s.platform !== "unknown" ? s.platform : "", s.window, dayOf(s.at)].filter(Boolean).join(" · ")}</small></th>
               <td>{n(s.counts.views)}</td>
               <td>{n(s.counts.saves)}<small>{pct(rate(s.counts.saves, s.counts.views))}</small></td>
               <td>{n(s.counts.shares)}<small>{pct(rate(s.counts.shares, s.counts.views))}</small></td>
+              <td>{n(s.counts.comments)}<small>{pct(rate(s.counts.comments, s.counts.views))}</small></td>
               <td>{n(s.counts.follows)}<small>{pct(rate(s.counts.follows, s.counts.views), 2)}</small></td>
               <td>{b && b.ratio !== null ? <>{b.ratio.toFixed(1)}×<small>median of {b.sample}</small></> : "—"}</td>
             </tr>;
@@ -64,6 +89,9 @@ export function Results({ videos, onOpen, onBack }: { videos: Video[]; onOpen: (
       </div>
       <p className="meta">“vs usual” compares views with the median of the 10 posts before it on the same platform and window. It needs at least 5 earlier posts.</p>
     </>}
+    {tried ? <><Common found={share.found} videos={share.rows.length} left={share.left} from={share.from} to={share.to} where={share.where} partial={!more.scripts} />
+      <Leads keywords={more.keywords} reports={more.reports} /></> : null}
+    <Sources list={all} />
     <Scoreboard videos={videos} hookscores={hookscores} />
   </section>;
 }

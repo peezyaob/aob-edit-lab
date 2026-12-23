@@ -13,8 +13,10 @@ exactly as before.
 from __future__ import annotations
 
 import base64
+import multiprocessing
 import os
 import pathlib
+import signal
 import subprocess
 import sys
 import tempfile
@@ -213,7 +215,7 @@ def upload_resolve(job: dict, analysis, source: str, upload_fn) -> None:
 def _segment_data_uri(source_url: str, start: float, seconds: int, tempdir: str) -> str:
     """Cut exactly the paid seconds at 720p so the provider bills only what was quoted."""
     out = os.path.join(tempdir, "fx_in.mp4")
-    subprocess.run(["ffmpeg", "-y", "-v", "error", "-ss", str(start), "-t", str(seconds), "-i", source_url,
+    subprocess.run(["ffmpeg", "-y", "-v", "quiet", "-ss", str(start), "-t", str(seconds), "-i", source_url,
                     "-vf", "scale=720:1280:force_original_aspect_ratio=increase,crop=720:1280",
                     "-c:v", "libx264", "-preset", "veryfast", "-crf", "26", "-an", out], check=True, timeout=300)
     data = pathlib.Path(out).read_bytes()
@@ -222,11 +224,11 @@ def _segment_data_uri(source_url: str, start: float, seconds: int, tempdir: str)
     return "data:video/mp4;base64," + base64.b64encode(data).decode()
 
 
-def _still_data_uri(source_url: str, start: float, tempdir: str) -> str:
-    out = os.path.join(tempdir, "fx_still.jpg")
-    subprocess.run(["ffmpeg", "-y", "-v", "error", "-ss", str(start), "-i", source_url, "-frames:v", "1",
-                    "-q:v", "3", out], check=True, timeout=120)
-    return "data:image/jpeg;base64," + base64.b64encode(pathlib.Path(out).read_bytes()).decode()
+def _check_video(path, seconds):
+    duration = float(subprocess.check_output(["ffprobe", "-v", "error", "-select_streams", "v:0",
+        "-show_entries", "stream=duration", "-of", "csv=p=0", str(path)], timeout=30))
+    if not abs(duration - seconds) <= 0.12:
+        raise ValueError("Video timing differs from the requested excerpt.")
 
 
 def run_fx_batch(request_fn, upload_fn) -> int:
@@ -235,7 +237,7 @@ def run_fx_batch(request_fn, upload_fn) -> int:
     jobs = claimed.get("jobs", [])
     for job in jobs:
         jid, token = job["id"], job["workerToken"]
-        charged = False
+        charged, task, step = False, "", "read the clip"
         try:
             from aob_worker.paid_fx import execute_confirmed
             with tempfile.TemporaryDirectory(prefix="aob-fx-") as td:
@@ -245,12 +247,31 @@ def run_fx_batch(request_fn, upload_fn) -> int:
                 elif job["provider"] == "runway":
                     src = None  # text to video: no input clip
                 else:
-                    src = _still_data_uri(job["source"]["url"], start, td)
+                    if job["provider"] != "higgsfield":
+                        raise ValueError("Unsupported provider")
+                    seconds = int(job["seconds"])
+                    if not 1 <= seconds <= 30 or not start >= 0:
+                        raise ValueError("Invalid clip range")
+                    src = _segment_data_uri(job["source"]["url"], start, seconds, td)
+                    _check_video(os.path.join(td, "fx_in.mp4"), seconds)
                 charged = True  # from here a provider may bill even if a later step fails
+                step = "make the effect"
                 url, task = execute_confirmed(job, src)
+                step = "download the result"
                 out = os.path.join(td, "fx_out.mp4")
                 with urllib.request.urlopen(url, timeout=300) as r, open(out, "wb") as f:
                     f.write(r.read())
+                if job["provider"] == "higgsfield":
+                    step = "match the result to your timing"
+                    _check_video(out, seconds)
+                    step = "put your original sound back"
+                    restored = os.path.join(td, "restored.mp4")
+                    subprocess.run(["ffmpeg", "-y", "-v", "quiet", "-i", out,
+                        "-ss", str(start), "-i", job["source"]["url"], "-t", str(seconds),
+                        "-map", "0:v:0", "-map", "1:a:0?", "-c:v", "copy", "-c:a", "aac",
+                        "-movflags", "+faststart", restored], check=True, timeout=300)
+                    out = restored
+                step = "save the result"
                 upload_fn(job["output"]["uploadUrl"], out)
                 request_fn({"action": "fx-complete", "jobId": jid, "outputPath": job["output"]["path"],
                             "providerTask": task}, token)
@@ -258,28 +279,63 @@ def run_fx_batch(request_fn, upload_fn) -> int:
         except Exception as exc:
             if type(exc).__name__ == "Blocked":
                 charged = False  # stopped before any provider call
+            elif task:
+                # The provider finished, so it may have billed. Keep its number so the result can be found, not paid for twice.
+                exc = RuntimeError(f"The effect was made but we could not {step}. You may have been charged. Don't pay again yet: the result can be looked up as {task}.")
+            elif not charged and isinstance(exc, (subprocess.CalledProcessError, subprocess.TimeoutExpired)):
+                exc = RuntimeError("Could not read the clip.")  # the real message holds a private link
+            elif job["provider"] == "higgsfield":
+                exc = RuntimeError("Video preparation or generation failed. Check timing and provider status.")
             print(f"Paid effect {jid} failed: {str(exc)[:300]}")
             try:
-                request_fn({"action": "fx-fail", "jobId": jid, "error": str(exc)[:450], "charged": charged}, token)
+                request_fn({"action": "fx-fail", "jobId": jid, "error": str(exc)[:450], "charged": charged, "providerTask": task}, token)
             except Exception as report_exc:
                 print(f"Could not report effect failure: {report_exc}")
     return len(jobs)
 
 
+def _stop(*_args) -> None:
+    """A deploy or restart sends SIGTERM. Leave through SystemExit so temp files go and jobs are handed back."""
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    # Analysis and transcription run in a child process, and leaving waits for it. End it, or the host's
+    # stop limit runs out before any job is handed back.
+    for child in multiprocessing.active_children():
+        child.terminate()
+    sys.exit(143)
+
+
+SWEEP_SECONDS = 600
+
+
 def loop(render_batch, request_fn, upload_fn) -> None:
     """Always-on cloud worker: check the queue, work, wait, repeat."""
     poll = max(10, int(os.getenv("DIRECTOR_POLL_SECONDS", "20")))
+    signal.signal(signal.SIGTERM, _stop)
+    swept = None
     print(f"AOB render worker running; checking the queue every {poll}s.")
     while True:
         try:
             q = request_fn({"action": "preflight"}).get("queue", {})
-            if int(q.get("queued", 0)) > 0:
+            # This worker is idle here, so a job still marked rendering may have been lost with an earlier
+            # worker. Only a claim takes lost jobs back (after three silent hours), so ask now and then even
+            # when nothing is queued; before, a lost job waited until another video was uploaded.
+            lost = int(q.get("rendering", 0)) > 0 and (swept is None or time.monotonic() - swept >= SWEEP_SECONDS)
+            if int(q.get("queued", 0)) > 0 or lost:
+                swept = time.monotonic()
                 try:
                     render_batch()
                 except Exception as exc:
                     print(f"Render batch finished with errors: {str(exc)[:300]}")
             if int(q.get("fxConfirmed", 0)) > 0:
-                run_fx_batch(request_fn, upload_fn)
+                # A paid effect may already be charged, and it is never retried. Let it finish, then stop.
+                asked = []
+                signal.signal(signal.SIGTERM, lambda *_: asked.append(True))
+                try:
+                    run_fx_batch(request_fn, upload_fn)
+                finally:
+                    signal.signal(signal.SIGTERM, _stop)
+                    if asked:
+                        _stop()
         except Exception as exc:
             print(f"Queue check failed; retrying: {str(exc)[:200]}")
         time.sleep(poll)

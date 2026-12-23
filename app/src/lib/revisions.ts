@@ -2,7 +2,7 @@
 // differences with a reason. Nothing changes until it is accepted, and Undo takes it back.
 // Proposals never touch locked clips, never change the words, never call a server or spend credits.
 import {
-  TB, clipLen, sec, setCapStyle, motionPreset, validate, newId, type Clip, type EditDoc, type Ticks,
+  TB, clipLen, offAt, withClips, sec, setCapStyle, motionPreset, validate, newId, type Clip, type EditDoc, type Ticks,
 } from "./editModel.ts";
 
 export const REVISIONS = [
@@ -55,12 +55,14 @@ function cutSilence(d: EditDoc, peaks: number[], onlyEdges: boolean): { clips: C
         if (onlyEdges && !edge) { next.push([x, y]); continue; }
         if (a - x >= min) next.push([x, a]);
         if (y - b >= min) next.push([b, y]);
-        changes.push({ at: starts[i] + Math.max(0, a - c.in), text: `Cut ${sec(Math.min(b, y) - Math.max(a, x)).toFixed(1)} s of silence` });
+        changes.push({ at: starts[i] + offAt(c, Math.max(a, c.in)), text: `Cut ${sec(Math.min(b, y) - Math.max(a, x)).toFixed(1)} s of silence` });
       }
       pieces = next;
     }
     if (!pieces.length) { clips.push(c); return; } // never remove a whole clip
-    pieces.forEach(([x, y], k) => clips.push({ ...c, id: k === 0 ? c.id : newId(), in: x, out: y, into: k === 0 ? c.into : "cut" }));
+    // The clip's own fades stay at its two ends, never at the cuts inside it.
+    pieces.forEach(([x, y], k) => clips.push({ ...c, id: k === 0 ? c.id : newId(), in: x, out: y, into: k === 0 ? c.into : "cut",
+      ...(c.fx ? { fx: { ...c.fx, ...(k > 0 ? { fadeIn: 0 } : {}), ...(k < pieces.length - 1 ? { fadeOut: 0 } : {}) } } : {}) }));
   });
   return { clips, changes };
 }
@@ -70,7 +72,7 @@ export function propose(d: EditDoc, id: RevisionId, peaks: number[] | null): Pro
   const starts = seqStarts(d.clips);
   const done = (clips: Clip[], changes: Change[], extra?: Partial<EditDoc>): Proposal => {
     if (!changes.length) return { id, label, none: "Nothing to change for this one." };
-    const doc = { ...d, ...extra, clips, updatedAt: new Date().toISOString() };
+    const doc = { ...withClips(d, clips), ...extra };
     const errs = validate(doc);
     return errs.length ? { id, label, none: errs[0] } : { id, label, doc, changes };
   };
@@ -131,7 +133,7 @@ export function propose(d: EditDoc, id: RevisionId, peaks: number[] | null): Pro
     case "fewer": {
       const changes: Change[] = [];
       const clips = d.clips.map((c, i) => {
-        if (c.locked || (!c.fx && c.into !== "dip")) return c;
+        if (c.locked || (!c.fx && (!c.into || c.into === "cut"))) return c;
         changes.push({ at: starts[i], text: "Back to the plain picture and sound, hard cut" });
         const { fx: _fx, ...rest } = c;
         return { ...rest, into: "cut" as const };

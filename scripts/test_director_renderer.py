@@ -163,10 +163,9 @@ def assert_one_job_claims():
         calls.append(payload)
         return {"jobs": [{"id": f"j{len(calls)}", "content_video_id": video["n"], "version_index": len(calls) - 1}]}
 
-    def fake_render(jobs, audio_refined, analyses, joined, join_dir, refined):
+    def fake_render(jobs, audio_refined, analyses, joined, join_dir):
         rendered.append((jobs[0]["id"], join_dir))
         analyses.setdefault(jobs[0]["content_video_id"], ("analysis", None))
-        refined.setdefault(jobs[0]["content_video_id"], ["a", "b", "c"])
 
     renderer.request, renderer._render_jobs, renderer.CLAIM_LIMIT = fake_request, fake_render, 1
     carry = {}
@@ -175,8 +174,8 @@ def assert_one_job_claims():
         renderer.main(carry)
         if [c.get("limit") for c in calls] != [1, 1]:
             raise AssertionError(f"The worker must ask for one job per claim: {calls}")
-        if rendered[0][1] != rendered[1][1] or "v1" not in carry["analyses"] or carry["refined"]["v1"] != ["a", "b", "c"]:
-            raise AssertionError("A video's analysis and refined plans must carry to its next version")
+        if rendered[0][1] != rendered[1][1] or "v1" not in carry["analyses"]:
+            raise AssertionError("A video's analysis must carry to its next version")
         video["n"] = "v2"
         renderer.main(carry)
         if os.path.exists(rendered[0][1]) or "v1" in carry["analyses"]:
@@ -184,7 +183,7 @@ def assert_one_job_claims():
         shutil.rmtree(carry["join_dir"], ignore_errors=True)
     finally:
         renderer.request, renderer._render_jobs, renderer.CLAIM_LIMIT = real_request, real_render, real_limit
-    print("PASS: the cloud worker claims one version at a time and reuses its video's analysis and plans.")
+    print("PASS: the cloud worker claims one version at a time and reuses its video's analysis.")
 
 
 def run():

@@ -232,3 +232,41 @@ Peezy: "include animations and edits and the Higgsfield plan/prompt in the ai di
 - `higgsfield`: up to two AI clip ideas `{idea, prompt, at, seconds, why}`. Ideas only. "Ask for this AI clip" on the video page adds a normal `higgsfield` request (`status: "suggested"`, `by: "AI Director"`, `videoId`, `why`); the usual price-then-approve flow applies and nothing is spent without his tap.
 - The renderer (`scripts/director_recipe.py`) follows the recipe exactly; plans without one render as before. Music videos keep the song's timing: the hype version punches in on every other shot and flashes on the cuts.
 - "Change something" quick taps set recipe values (`revise.ts`): bigger/smaller captions → `captionSize`, faster/slower → `pace`, grade/original → `look`, fewer effects halves timed edits and animations.
+
+## Studio 3 editing workspace (owner's brief, 2026-12-23)
+Status, limits and test results live in `docs/studio-3/TRACKER.md`; keep it current and never mark something done because its screen exists.
+- The editor (`Editor.tsx`, `Timeline.tsx`, `LayerSheets.tsx`, `lib/layers.ts`, `lib/compose.ts`, `lib/player.ts`) adds optional draft fields: `layers`, `markers`, `canvas`, clip `speed` and `fx.color`. Old drafts still open.
+- `compose.ts` draws both the preview and the saved file. Never add an effect to one without the other.
+- Added music, pictures and voice are kept in IndexedDB `studio-media` on the device. The editor still writes nothing to `lab_docs` and uploads nothing.
+- The original footage has its own draft (`source-<uploadId>`); the finished render's draft is separate.
+- Palette: Obsidian #09090D, Carbon #141419, Graphite #212129, Ruby Burgundy #A30D40, Electric Crimson #E32661, Champagne Gold #E8C581, Warm Ivory #FFF8ED, Silver #B7B7C5. JetBrains Mono is for timecodes and technical values only.
+- Five destinations replace the old tabs: Home, Projects, Create, Assets, Intelligence (`App.tsx`). Old hash links must keep working. Moving a screen is fine; losing one is not: update `tests/browser/shell.mjs` when you move something.
+- `theme.css` loads after `styles.css` and holds the visual system. Put new shared styling there.
+- The six project phases (`lib/phases.ts`) are read from existing fields (`stage`, `directorStatus`, `scriptId`). Never store a phase, and never show a skipped phase as done.
+- The Create sheet lists only things that work. Add a tile when the feature is real, not before.
+- Library stills (`lib/stills.ts`) are drawn from the real video and kept in the browser cache `studio-stills`. Never show stock or generated art as a video's thumbnail.
+- "Edit it myself" opens a phone file in the editor with `local`; its draft key starts with `phone-` and nothing is uploaded.
+- Lab links stop working after 10 minutes (original footage) or 60 minutes (finished versions). `saveVideo` takes a `fresh()` link; never rely on the one the editor opened with.
+- Every draft change in `Editor.tsx` goes through `put`, `apply` or `edit.live`. Use `fitLayers` wherever layers are drawn or played, and `phrases` to list captions. An unreadable draft is kept under its key plus `.unread`.
+- `app/dev/` is a test page for `tests/browser`; Vite builds only `app/index.html`, so it never ships.
+
+## Script Studio, Director decisions and Health (2026-12-23)
+- An opened script is `ScriptStudio.tsx` (Words, Scenes, Shoot, Post). `Scripts.tsx` keeps the list, which stays mounted but hidden. Logic: `lib/scriptModel.ts`, `lib/scriptForm.ts`, `lib/scenes.ts`.
+- Only changed fields are saved. Spoken words go through `editPatch` and set `recheck: true`; plans and notes never do. `patchScript` can check the fresh copy, so someone else's change is never saved over without asking. Unsaved text: localStorage `studio.script.v1.<id>`.
+- New optional `scripts` fields: `favorite`, `keyFacts`, `delivery`, `stressWords`, `targetSec`, `cameraAngles`, `props`, `wardrobe`, `lighting`, `graphics`, `interrupts`, `editNotes`, `caption`, `sceneNotes` ([{says, at, angle?, place?, graphic?, interrupt?}], matched by the line's words, so keep `says`).
+- `DirectorDecisions.tsx` lists every decision in a plan. The rules are in `supabase/functions/aob-ai-director/decide.ts`, run by both the phone and the server. `GRAPHICS` and `LIMITS` there describe what the worker really draws: change them together, and never offer a setting nothing reads. `revisions[].before` is optional, newest entry only.
+- Show the server's plan (`LivePlan`), not the card's `directorPlan`, which keeps the first plan.
+- Health (Intelligence) only reads. "Render again" uses `aob-director-render` `owner-check` and `owner-retry`, makes no AI call, and shows only when the server answers `canRetry`. The limits in `lib/health.ts` copy the server's; change them together.
+- The effects budget counts approved effects that are still waiting. A failed paid effect keeps its provider number in `provider_task` and is never retried by itself.
+- `higgsfield` requests may carry `startSeconds` (optional): the second of the original footage the clip starts at.
+
+## Project starts, review theater, campaign, growth and Design Studio (2026-12-23)
+- "Start a project" never makes a separate record. An idea stays an `ideas` document until Don writes its script; everything else is one `videos` card in the upload's shape (`lib/project.ts` `newCard`, keep in step with `upload.ts`).
+- New optional `videos` fields: `references` ([{link?, note?, at}], https links only), `filmedScenes` ([{says, at}], Peezy's own checklist, matched by the line's words; it never marks a script filmed), `campaignPieces` (list of piece ids; keep unknown ones), and `version` and `at` on a `notes` item.
+- The review theater has no approval path of its own: it calls `Project.tsx`'s own functions. `render-status` signs new links on every call, so a player keeps its first link until it fails.
+- `Campaign.tsx` and `lib/campaign.ts` only read, plus `campaignPieces` and normal notes, both on a tap. They never post, schedule, approve, render or call AI. `RULES` is the wording shown on the page: change it with the code. A campaign note's first line is how the page finds it again; keep the format.
+- Follower counts have no field. A note reading exactly "Followers: 12,480 on Instagram." is a reading; the last one each Los Angeles day counts.
+- `lib/growth.ts`: no projections and no outside benchmarks. A pattern needs 3 videos of one kind and 3 others from one platform and time window.
+- New optional document `profile/brands`: `{ list: [{ id, name, handle, colors, fonts, tone, use, avoid, audience, cta, disclaimers, updatedAt }], updatedAt }`. Only `id` is required. Built-in ids are `aob` and `born-peezy`. Read fresh, change only your own fields, keep unknown rows and fields.
+- `designDraw.drawPage` is the only thing that draws a design, for the board, the thumbnails and the saved PNG. Designs are kept in localStorage `studio.design.v1.<id>`; pictures and logos in IndexedDB `studio-media`.
+- Browser width checks compare against `screen.width`, not `innerWidth`: a phone browser widens `innerWidth` to fit the overflow you are looking for.
