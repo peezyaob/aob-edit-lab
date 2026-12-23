@@ -13,6 +13,9 @@ export type Row = { id: string; version_index: number; status: string; output_ur
 
 const plain = (t: unknown) => String(t || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 const list = <T>(v: unknown): T[] => (Array.isArray(v) ? v : []).filter(x => x && typeof x === "object") as T[];
+/** Saving keeps every item that was there, even one these screens can't read. */
+const raw = (v: unknown): unknown[] => Array.isArray(v) ? v : [];
+const isObj = (x: unknown): x is Record<string, unknown> => !!x && typeof x === "object";
 const byId = (a: Any, b: Any) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
 
 /** The video a script already has: one still in the works first, then a posted one, then a personal one. */
@@ -27,6 +30,8 @@ export function waitingCard<T extends Any>(videos: T[], title: string, scriptId 
   return videos.find(v => v.stage === "dropped" && !v.engineId && !(v.upload as { done?: boolean } | undefined)?.done && v.source !== "personal" && plain(v.title) === t
     && (!scriptId || !v.scriptId || v.scriptId === scriptId)) || null;
 }
+/** Would an upload land on this card? It matches the script first, then a dropped card with the same title (lib/upload.ts). */
+export const uploadLands = (v: Any) => v.source !== "personal" && v.stage !== "posted" && !v.engineId && (v.scriptId ? true : !!waitingCard([v], String(v.title || "")));
 const LETTERS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 export const newCode = (pick = () => Math.random()) => Array.from({ length: 4 }, () => LETTERS.charAt(Math.floor(pick() * LETTERS.length))).join("");
 /** The same card the upload makes for a script, before there is any footage. */
@@ -40,12 +45,13 @@ export function newCard(o: { title: string; script?: Any | null; more?: Record<s
 export function makeReference(link: string, note: string, now = new Date().toISOString()): Reference | string {
   const l = link.trim(), n = note.trim();
   if (!l && !n) return "Add a link or a note.";
-  if (l) { let ok = false; try { ok = new URL(l).protocol === "https:"; } catch { /* not a link */ } if (!ok) return "The link has to start with https://"; }
+  if (l) { let ok = /^https:\/\//i.test(l); try { new URL(l); } catch { ok = false; } if (!ok) return "The link has to start with https://"; }
   return { ...(l ? { link: l.slice(0, 300) } : {}), ...(n ? { note: n.slice(0, 600) } : {}), at: now };
 }
-export const referencesOf = (v: unknown) => list<Reference>(v).filter(r => typeof r.link === "string" || typeof r.note === "string");
-export const addReference = (v: unknown, r: Reference) => [...list<Reference>(v), r];
-export const dropReference = (v: unknown, r: Reference) => list<Reference>(v).filter(x => !(x.at === r.at && x.link === r.link && x.note === r.note));
+/** The references to show, with their words made safe. `saved` is the item as it is on the card, for removing it. */
+export const referencesOf = (v: unknown) => list<Reference>(v).map(saved => ({ saved, link: typeof saved.link === "string" && /^https:\/\//i.test(saved.link) ? saved.link : "", note: typeof saved.note === "string" ? saved.note : "" })).filter(r => r.link || r.note);
+export const addReference = (v: unknown, r: Reference): unknown[] => [...raw(v), r];
+export const dropReference = (v: unknown, r: Reference): unknown[] => raw(v).filter(x => !(isObj(x) && x.at === r.at && x.link === r.link && x.note === r.note));
 
 // ---- Filmed checklist ----
 const ticksOf = (v: unknown) => list<Tick>(v).filter(t => typeof t.says === "string");
@@ -76,17 +82,20 @@ export function nextFinished(rows: (Row | undefined)[], from: number, step: 1 | 
 /** Where to land in another version: the same second, or its last frame when it is shorter. */
 export const sameMoment = (t: number, duration: number) => Math.max(0.001, Number.isFinite(duration) && duration > 0 ? Math.min(t, duration - 0.05) : t);
 export const NOTE_MAX = 200; // the same limit as the notes box under Settings
+/** What a note's words start with. */
+export const tag = (name: string) => name.slice(0, 40) + ": ";
+const when = (n: unknown) => (isObj(n) && Number(n.t)) || 0;
 /** The version's name goes in the words too, because the team reads only `t` and `text`. */
 export function makeNote(t: number, text: string, version: number, name: string, now = new Date().toISOString()): CutNote {
-  return { t: Math.max(0, Math.round(t * 10) / 10), text: (name + ": " + text.trim()).slice(0, NOTE_MAX), version, at: now };
+  return { t: Math.max(0, Math.round(t * 10) / 10), text: (tag(name) + text.trim()).slice(0, NOTE_MAX), version, at: now };
 }
-export const addNote = (notes: unknown, n: CutNote) => [...list<CutNote>(notes), n].sort((a, b) => (Number(a.t) || 0) - (Number(b.t) || 0));
-export const dropNote = (notes: unknown, n: CutNote) => list<CutNote>(notes).filter(x => !(x.at === n.at && x.t === n.t && x.text === n.text));
+export const addNote = (notes: unknown, n: CutNote): unknown[] => [...raw(notes), n].sort((a, b) => when(a) - when(b));
+export const dropNote = (notes: unknown, n: CutNote): unknown[] => raw(notes).filter(x => !(isObj(x) && x.at === n.at && x.t === n.t && x.text === n.text));
 export type ShownNote = { note: CutNote; text: string; moved: boolean };
 /** This version's notes, and the ones that name no version. A note older than the current render may sit at a different moment now. */
 export function notesFor(notes: unknown, version: number, name: string, renderedAt?: string | null): { mine: ShownNote[]; general: ShownNote[] } {
-  const all = list<CutNote>(notes).filter(n => n.text), cut = Date.parse(renderedAt || "");
-  const show = (note: CutNote): ShownNote => ({ note, text: note.text.startsWith(name + ": ") ? note.text.slice(name.length + 2) : note.text, moved: Number.isInteger(note.version) && Date.parse(note.at || "") < cut });
+  const all = list<CutNote>(notes).filter(n => typeof n.text === "string" && n.text), cut = Date.parse(renderedAt || "");
+  const show = (note: CutNote): ShownNote => ({ note, text: note.text.startsWith(tag(name)) ? note.text.slice(tag(name).length) : note.text, moved: Number.isInteger(note.version) && Date.parse(note.at || "") < cut });
   return { mine: all.filter(n => n.version === version).map(show), general: all.filter(n => !Number.isInteger(n.version)).map(show) };
 }
 export const stamp = (s: number) => { const n = Math.max(0, Math.floor(s)); return Math.floor(n / 60) + ":" + String(n % 60).padStart(2, "0"); };

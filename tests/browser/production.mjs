@@ -101,6 +101,26 @@ async function pair() {
   const src = await rt.locator("video").evaluateAll(l => l.map(v => v.src)); await rt.locator(".rt-name").nth(1).click(); await settle(p); ok("tapping the other side moves the sound without loading it again", (await sound()).join() === "true,false" && src.join() === (await rt.locator("video").evaluateAll(l => l.map(v => v.src))).join() && await rt.getByRole("button", { name: "Use Viral" }).count() === 1); await tap("Pause"); ok("both pause", await rt.locator("video").evaluateAll(l => l.every(v => v.paused)));
   await p.setViewportSize({ width: 390, height: 844 }); await settle(p); ok("a narrow screen goes back to one", await rt.locator("video").count() === 1 && (await rt.locator("video").getAttribute("src")).includes("v1.mp4")); await x.c.close();
 }
+/** Odd data, two saves at once, and words that could be lost. */
+async function hard() {
+  const odd = { references: [{ link: 5, note: "Kept as is" }, { link: "HTTPS://example.test/loud", at: "1" }, { note: "Good one", at: "2" }, "plain"] };
+  const docs = base().map(d => d.id === "video-gggg" ? { ...d, data: { ...d.data, ...odd } } : d.id === "video-aaaa" ? { ...d, data: { ...d.data, scriptId: "", notes: [{ t: 1, text: 12 }, "Loose words", { t: 5, text: "Signature: Cut this pause", version: 0, at: ago(3) }] } } : d);
+  docs.find(d => d.id === "script-0").data = { ...full, body: [...full.body, " "] };
+  const x = await lab(390, 844, { docs, answer: renders().answer }), { p } = x, box = p.locator("#plan"); await project(x, "Planned one"); await box.getByText("Good one").waitFor();
+  ok("odd references do not break the page, and good ones show", await box.locator(".pp-refs li").count() === 3 && await box.getByRole("link", { name: "example.test/loud" }).count() === 1, await box.locator(".pp-refs").textContent()); ok("a blank line is not a scene to film", await box.getByText("0 of 3 filmed").count() === 1);
+  await box.getByRole("button", { name: "Teleprompter" }).click(); const gap = await p.locator(".tp-copy p").first().evaluate(e => parseFloat(getComputedStyle(e).marginBottom)); ok("the teleprompter keeps its space between lines", gap > 20, gap); const from = (await p.locator(".tp-from").boundingBox()).height; ok("and its Start from list is 44px when Scripts was never opened", from >= 44, from); if (out) await shot(p, "tele"); await p.keyboard.press("Escape");
+  // Reads are slowed so a tick and an unlink are both on their way at once.
+  await p.route(u => u.pathname.endsWith("/lab_docs"), async r => { const id = /[?&]id=eq\.([^&]+)/.exec(r.request().url())?.[1]; if (r.request().method() !== "GET" || !id) return r.fallback();
+    const body = JSON.stringify({ data: x.doc(id) }); await new Promise(f => setTimeout(f, 250)); return r.fulfill({ status: 200, headers: cors, contentType: "application/json", body }); });
+  await box.getByRole("checkbox").first().check(); await p.waitForTimeout(300); await box.getByRole("button", { name: "Unlink" }).click(); await box.getByText("Script unlinked").waitFor(); await p.waitForTimeout(900);
+  const d = x.doc("video-gggg"); ok("a tick and an unlink at the same time both stay saved", d.scriptId === "" && d.filmedScenes?.length === 1, [d.scriptId, d.filmedScenes]); ok("saving never drops a reference it can't read", d.references.length === 4, d.references);
+  await p.getByRole("button", { name: "All videos" }).click(); await project(x, "Business credit from zero"); await p.locator(".ph", { hasText: "Capture" }).click(); const says = await p.locator(".ph-panel p").textContent(); ok("the page only promises a match the upload would make", !says.includes("lands here"), says);
+  await p.getByRole("button", { name: "All videos" }).click(); await project(x, TITLE); await p.getByRole("button", { name: "Full-screen review" }).click(); const rt = p.locator("dialog.rt"); await rt.waitFor(); ok("odd notes do not break the review", await rt.locator(".rt-scrub").count() === 1);
+  await p.waitForFunction(() => document.querySelector(".rt video").readyState >= 2); await rt.getByRole("button", { name: /^Note at/ }).click(); await rt.getByRole("textbox").fill("Do not lose me"); await rt.getByRole("button", { name: "Close review" }).click(); await settle(p); ok("closing with an unsaved note asks first", await rt.count() === 1 && await rt.getByRole("textbox").inputValue() === "Do not lose me" && await rt.getByText("Save or cancel your note first.").count() === 1);
+  if (await rt.count()) { await rt.getByRole("button", { name: "Save note" }).click(); await rt.getByText("Note saved").waitFor(); const n = x.doc("video-aaaa").notes; ok("a new note leaves every other note in place", n.length === 4 && n.includes("Loose words") && n.some(y => y.text === 12), n);
+    await rt.getByRole("button", { name: "Request changes" }).click(); for (let i = 0; i < 2; i++) await rt.getByRole("button", { name: "Add my notes on this version" }).click(); const t = await rt.getByRole("textbox").inputValue(); ok("adding the notes twice does not repeat them", t.split("Cut this pause").length === 2, t); }
+  await x.c.close();
+}
 async function fits(w, h) {
   const bad = [], x = await theater(w, h, renders()), { p, rt, tap } = x, look = async n => { const r = await layout(p); if (!fine(r)) bad.push([n, r]); }; const v = await rt.locator("video").boundingBox(); await rt.locator(".rt-notes summary").click(); await look("review"); if (out && [320, 844, 1440].includes(w)) await shot(p, "rt-" + w); const still = await rt.locator("video").boundingBox();
   if (still.height < 110 || v.width < 110) bad.push(["video too small", still]); if (w >= 700) { await tap("Side by side"); await x.ready(); await look("pair"); if (w === 844) await shot(p, "rt-844-two"); await tap("Show one"); } await tap(/^Note at/); await look("note"); await rt.getByRole("button", { name: "Cancel" }).click(); await tap("Request changes"); await look("change"); await tap("Close review"); await rt.waitFor({ state: "detached" });
@@ -110,6 +130,6 @@ async function fits(w, h) {
 }
 const run = async (n, f) => { try { await f(); } catch (e) { ok(n + " ran to the end", false, e.message.slice(0, 600)); } };
 // "links" mostly waits for the page's own 15 second check, so it runs beside the rest.
-const slow = run("links", links); await Promise.all([run("start", start), run("film", film)]); await Promise.all([run("review", review), run("pair", pair)]);
+const slow = run("links", links); await Promise.all([run("start", start), run("film", film)]); await Promise.all([run("review", review), run("pair", pair), run("hard", hard)]);
 const list = [[320, 568], [390, 844], [844, 390], [568, 320], [768, 1024], [1440, 900]]; while (list.length) await Promise.all(list.splice(0, 3).map(s => run("fits " + s, () => fits(...s)))); await slow;
 await b.close(); console.log(failed() ? failed() + " failed" : "all passed"); process.exit(failed() ? 1 : 0);

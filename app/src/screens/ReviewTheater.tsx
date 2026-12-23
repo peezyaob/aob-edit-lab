@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type MutableRefObject } from "react";
 import { CHANGE_TAPS, renderLine, type RenderRow } from "../lib/labDocs";
-import { finished, makeNote, nextFinished, notesFor, notReady, NOTE_MAX, sameMoment, stamp, type CutNote, type Row, type ShownNote } from "../lib/project.ts";
+import { finished, makeNote, nextFinished, notesFor, notReady, NOTE_MAX, sameMoment, stamp, tag, type CutNote, type Row, type ShownNote } from "../lib/project.ts";
 import { Icon } from "./icons";
 import "./production.css";
 
@@ -83,15 +83,15 @@ export function ReviewTheater(x: TheaterProps) {
   }
   async function undo() { if (!last || busy) return; setBusy(true); try { await x.onRemoveNote(last); setLast(null); setMsg("Note removed."); } catch { setMsg("That did not save. Try again."); } setBusy(false); }
   function useNotes() {
-    const l = mine.filter(n => !n.note.done).map(n => `${stamp(n.note.t)} ${n.text}`).join("; "), t = [x.change.trim(), l].filter(Boolean).join(". ");
+    const l = mine.filter(n => !n.note.done).map(n => `${stamp(n.note.t)} ${n.text}`).filter(n => !x.change.includes(n)).join("; "), t = [x.change.trim(), l].filter(Boolean).join(". ");
     if (t.length > 600) setMsg("Your notes are too long for one request. Type the main ones."); else x.onChange(t);
   }
-  const close = () => { pause(); box.current?.close(); };
+  const close = () => { pause(); if (draft.text.trim()) { setPanel("note"); setMsg("Save or cancel your note first."); return; } box.current?.close(); };
   const slotKeys: (0 | 1)[] = both ? [0, 1] : [on];
   const near = mine.find(n => Math.abs(n.note.t - time) < 1.2);
 
   return <dialog ref={box} className="rt" aria-labelledby="rt-h" onClose={() => x.onClose(clock.current)}
-    onCancel={e => { if (panel) { e.preventDefault(); setPanel(""); } }}
+    onCancel={e => { if (panel) { e.preventDefault(); setPanel(""); } else if (draft.text.trim()) { e.preventDefault(); close(); } }}
     onKeyDown={e => { if (e.key !== " " || (e.target as HTMLElement).closest("button,input,textarea,select,summary")) return; e.preventDefault(); if (playing) pause(); else play(); }}>
     <div className={"rt-in" + (panel ? " has-panel" : "")}>
       <header><h2 id="rt-h">{x.title}</h2><button className="icon-btn" aria-label="Close review" onClick={close}><Icon n="close" /></button></header>
@@ -121,7 +121,7 @@ export function ReviewTheater(x: TheaterProps) {
         {x.say ? <p className="say" role="status">{x.say}</p> : null}
 
         {panel === "note" ? <form className="sp-form" onSubmit={e => void saveNote(e)}>
-          <label className="field">Note at {stamp(draft.t)} on {name}<textarea autoFocus rows={2} maxLength={NOTE_MAX - name.length - 2} value={draft.text} placeholder="What should change here?" onChange={e => setDraft({ ...draft, text: e.target.value })} /></label>
+          <label className="field">Note at {stamp(draft.t)} on {name}<textarea autoFocus rows={2} maxLength={NOTE_MAX - tag(name).length} value={draft.text} placeholder="What should change here?" onChange={e => setDraft({ ...draft, text: e.target.value })} /></label>
           <div className="rt-acts"><button className="btn" disabled={busy || !draft.text.trim()}>{busy ? "Saving…" : "Save note"}</button><button type="button" className="btn ghost" onClick={() => { setPanel(""); setDraft({ t: 0, text: "", v: -1 }); }}>Cancel</button></div>
         </form> : panel === "change" && ready ? <div className="sp-form">
           <h3>Request changes to {name}</h3>
@@ -139,7 +139,7 @@ export function ReviewTheater(x: TheaterProps) {
         {mine.length || general.length ? <details className="rt-notes"><summary>Notes ({mine.length + general.length})</summary>
           <Notes list={mine} go={ready ? t => { pause(); seek(t); } : undefined} />
           {general.length ? <><p className="meta">Not tied to a version:</p><Notes list={general} go={ready ? t => { pause(); seek(t); } : undefined} /></> : null}
-          <p className="meta">Remove or send them to the Editor from Settings and notes.</p></details> : null}
+          <p className="meta">Remove them under Edit settings and notes on the project page.</p></details> : null}
       </div>
     </div>
   </dialog>;

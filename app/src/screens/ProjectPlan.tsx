@@ -1,13 +1,15 @@
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { saveVideo, type Video } from "../lib/labDocs";
 import { loadCollection, loadDoc, type Doc } from "../lib/studioDocs";
 import { FILMHOOKS, FILMHOW, setupOf, type Script } from "../lib/scriptModel.ts";
-import { allLines, attach, placeShots, scenesOf, totalSecs, type Shot } from "../lib/scenes.ts";
+import { allLines, attach, norm, placeShots, scenesOf, totalSecs, type Shot } from "../lib/scenes.ts";
 import { plainStart, type PlainKey } from "../lib/scriptForm.ts";
 import { addReference, applyTaps, dropReference, filmedLines, makeReference, referencesOf, tap, videoFor, type Reference, type Toggle } from "../lib/project.ts";
 import { footageIn, phaseOf } from "../lib/phases";
 import { Icon } from "./icons";
 import { Teleprompter } from "./Teleprompter";
+import "./scriptStudio.css"; // the teleprompter's Start from list is styled there
 import "./production.css";
 
 // Plan and filming on the video page. The script is only read here and is edited in Script Studio. What it saves is on the video card:
@@ -67,13 +69,13 @@ function Inside({ video, onSaved, onScript }: { video: Planned; onSaved: (v: Vid
       </>}
     <References video={video} busy={busy} add={r => put(async () => ({ references: addReference(await refs(), r) }))}
       drop={r => void put(async () => ({ references: dropReference(await refs(), r) }), "Reference removed.", async () => ({ references: addReference(await refs(), r) }))} />
-    {read && s ? <Teleprompter list={[s]} onClose={() => setRead(false)} /> : null}
+    {read && s ? createPortal(<Teleprompter list={[s]} onClose={() => setRead(false)} />, document.querySelector("main.shell") || document.body) : null}
   </div>;
 }
 
 /** What to say, line by line, with what was planned for it and a tick when it's filmed. */
 function Scenes({ s, video, onSaved }: { s: Script; video: Planned; onSaved: (v: Video) => void }) {
-  const lines = allLines(s), scenes = scenesOf(s), { by } = attach(s.sceneNotes, lines), shots = placeShots(s, scenes);
+  const lines = allLines(s), scenes = scenesOf(s).filter(x => norm(x.text)), { by } = attach(s.sceneNotes, lines), shots = placeShots(s, scenes);
   const [taps, setTaps] = useState(() => held(video.id)), [state, setState] = useState<"" | "saving" | "kept" | "lost">("");
   const live = useRef(taps), running = useRef(false), saved = useRef(onSaved); saved.current = onSaved;
   const keep = (l: Toggle[]) => { live.current = l; setTaps(l); return hold(video.id, l); };
@@ -124,8 +126,8 @@ function References({ video, busy, add, drop }: { video: Planned; busy: boolean;
     setErr(""); if (await add(r)) { setLink(""); setNote(""); setOn(false); }
   }
   return <section><h4>References</h4>
-    {list.length ? <ul className="pp-refs">{list.map((r, i) => <li key={r.at + i}><div>{r.link?.startsWith("https://") ? <a href={r.link} target="_blank" rel="noopener noreferrer">{r.link.replace(/^https:\/\/(www\.)?/, "").slice(0, 60)}</a> : null}{r.note ? <p>{r.note}</p> : null}</div>
-      <button className="icon-btn" aria-label={"Remove reference " + (i + 1)} disabled={busy} onClick={() => drop(r)}><Icon n="trash" size={20} /></button></li>)}</ul> : on ? null : <p className="meta">None yet.{footageIn(video) ? "" : " A link or a note to look at while you film."}</p>}
+    {list.length ? <ul className="pp-refs">{list.map((r, i) => <li key={i}><div>{r.link ? <a href={r.link} target="_blank" rel="noopener noreferrer">{r.link.replace(/^https:\/\/(www\.)?/i, "").slice(0, 60)}</a> : null}{r.note ? <p>{r.note}</p> : null}</div>
+      <button className="icon-btn" aria-label={"Remove reference " + (i + 1)} disabled={busy} onClick={() => drop(r.saved)}><Icon n="trash" size={20} /></button></li>)}</ul> : on ? null : <p className="meta">None yet.{footageIn(video) ? "" : " A link or a note to look at while you film."}</p>}
     {on ? <form className="sp-form" onSubmit={e => void save(e)}>
       <label className="field">Link<input inputMode="url" maxLength={300} value={link} placeholder="https://" autoComplete="off" onChange={e => setLink(e.target.value)} /></label>
       <label className="field">Note<textarea rows={2} maxLength={600} value={note} onChange={e => setNote(e.target.value)} /></label>

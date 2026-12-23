@@ -1,7 +1,7 @@
 // Starting a project, the filmed checklist and review notes. Run with: npm test
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { addNote, addReference, applyTaps, dropNote, dropReference, filmedLines, makeNote, makeReference, newCard, newCode, nextFinished, notesFor, notReady, sameMoment, tap, videoFor, waitingCard } from "../../app/src/lib/project.ts";
+import { addNote, addReference, applyTaps, dropNote, dropReference, filmedLines, makeNote, makeReference, newCard, newCode, nextFinished, notesFor, notReady, referencesOf, sameMoment, tag, tap, uploadLands, videoFor, waitingCard } from "../../app/src/lib/project.ts";
 import { allLines } from "../../app/src/lib/scenes.ts";
 
 test("a script opens the video it already has", () => {
@@ -22,9 +22,20 @@ test("a new card has the fields the upload writes", () => {
   assert.match(newCode(), /^[A-HJ-NP-Z2-9]{4}$/); assert.equal(newCode(() => 0.9999999), "9999");
 });
 test("references need a real https link or a note", () => {
-  assert.equal(typeof makeReference("", " "), "string"); for (const bad of ["http://a.test", "javascript:alert(1)", "https://"]) assert.equal(typeof makeReference(bad, "x"), "string", bad);
+  assert.equal(typeof makeReference("", " "), "string"); for (const bad of ["https:a.test", "http://a.test", "javascript:alert(1)", "https://"]) assert.equal(typeof makeReference(bad, "x"), "string", bad);
   const a = makeReference(" https://a.test/x ", "", "1"), b = makeReference("", "gold light", "2"); assert.ok(typeof a !== "string" && typeof b !== "string"); if (typeof a === "string" || typeof b === "string") return;
   assert.deepEqual(a, { link: "https://a.test/x", at: "1" }); assert.deepEqual(dropReference(addReference(addReference(undefined, a), b), a), [b]);
+});
+test("odd saved items are kept when saving and never break the screen", () => {
+  const refs = ["plain", { link: 5, note: "Words" }, { link: "javascript:alert(1)" }, { link: "HTTPS://a.test" }], r = { note: "New", at: "9" };
+  assert.deepEqual(referencesOf(refs).map(x => [x.link, x.note]), [["", "Words"], ["HTTPS://a.test", ""]]); assert.deepEqual(dropReference(addReference(refs, r), r), refs); assert.deepEqual(referencesOf("nope"), []);
+  const notes = ["Loose", { t: 3, text: 12 }, { t: "x", text: { a: 1 } }], n = makeNote(9, "Hi", 0, "Viral"); assert.equal(addNote(notes, n).length, 4); assert.equal(dropNote(addNote(notes, n), n).length, 3);
+  const s = notesFor(addNote(notes, n), 0, "Viral"); assert.deepEqual([s.mine.length, s.general.length], [1, 0]);
+  const long = "N".repeat(300), m = makeNote(1, "Hello", 2, long); assert.equal(m.text, tag(long) + "Hello"); assert.equal(notesFor([m], 2, long).mine[0].text, "Hello");
+});
+test("the page says footage lands here only when the upload would pick this card", () => {
+  const v = { id: "a", title: "Late payments", stage: "dropped" }; assert.equal(uploadLands(v), true); assert.equal(uploadLands({ ...v, stage: undefined }), false); assert.equal(uploadLands({ ...v, stage: undefined, scriptId: "s" }), true);
+  for (const x of [{ source: "personal" }, { stage: "posted" }, { engineId: "e" }]) assert.equal(uploadLands({ ...v, scriptId: "s", ...x }), false);
 });
 test("ticks follow the words, and a rewritten line is not filmed", () => {
   const before = allLines({ id: "s", hook: "Stop paying collections first", body: ["Same line.", "Pull your report today and read it", "Closing line."] } as never);

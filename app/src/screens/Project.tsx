@@ -25,7 +25,7 @@ import { Editor } from "./Editor";
 import { PhaseTrack } from "./PhaseTrack";
 import { ProjectPlan, type Planned } from "./ProjectPlan";
 import { ReviewTheater } from "./ReviewTheater";
-import { addNote, dropNote, finished, type CutNote } from "../lib/project.ts";
+import { addNote, dropNote, finished, uploadLands } from "../lib/project.ts";
 import { Publish } from "./Publish";
 import { VideoSettings } from "./VideoSettings";
 
@@ -216,7 +216,7 @@ function ProjectDetail({ video: initial, onBack, onScript, onUpload }: { video: 
   /** Only the saved fields go on the page, so the plan stays the same object and the renders are not checked again. */
   const saved = (next: Video, keys: string[]) => setVideo(v => ({ ...v, updatedAt: next.updatedAt, ...Object.fromEntries(keys.map(k => [k, (next as Record<string, unknown>)[k]])) }));
   /** The card's `notes`, the same list as under Settings, changed on a fresh copy. */
-  async function changeNotes(change: (notes: unknown) => CutNote[]) {
+  async function changeNotes(change: (notes: unknown) => unknown[]) {
     const doc = await loadDoc("videos", video.id); if (!doc) throw new Error("gone");
     saved(await saveVideo(video.id, { notes: change(doc.notes) }), ["notes"]);
   }
@@ -238,8 +238,8 @@ function ProjectDetail({ video: initial, onBack, onScript, onUpload }: { video: 
     suggestedCaption={(video.variants || []).find(x => x && typeof x.caption === "string" && x.caption.trim())?.caption}
     onBack={() => setEditing("")} />;
 
-  const sid = (video as Planned).scriptId, canUse = !canPost && !video.pickedVariant && (tab !== chosen || !picked) && !!ready;
-  const noFootage = video.engineId ? "The Editor has your footage." : "No footage yet. " + (sid ? "Add it from Create, and pick this video's script there." : video.source === "personal" ? "" : `Add it from Create under the same title, "${video.title || ""}", and it lands here.`);
+  const sid = (video as Planned).scriptId, lands = uploadLands(video), canUse = !canPost && !video.pickedVariant && (tab !== chosen || !picked) && !!ready;
+  const noFootage = video.engineId ? "The Editor has your footage." : "No footage yet. " + (!lands ? "" : sid ? "Add it from Create, and pick this video's script there." : `Add it from Create under the same title, "${video.title || ""}", and it lands here.`);
   return (
     <section className="review">
       {theater !== null ? <ReviewTheater title={video.title || "Untitled video"} names={versions.map((v, i) => SHORT[v.name || ""] || v.name || `Version ${i + 1}`)} renders={renders || []} tab={tab} start={theater}
@@ -255,7 +255,7 @@ function ProjectDetail({ video: initial, onBack, onScript, onUpload }: { video: 
       <NextStep text={nextOf(video)} target={canRetry ? "retry" : canPost ? "post" : versions.length ? "watch" : ""} />
       <PhaseTrack video={video} onScript={onScript} acts={{
         capture: { note: video.upload?.done ? `Footage is in${video.upload.name ? ": " + video.upload.name : ""}.` : noFootage, acts: [
-          { label: "Plan and checklist", go: () => jumpTo("plan") }, ...(!video.upload?.done && !video.engineId && video.source !== "personal" && onUpload ? [{ label: "Upload footage", go: onUpload }] : [])] },
+          { label: "Plan and checklist", go: () => jumpTo("plan") }, ...(!video.upload?.done && lands && onUpload ? [{ label: "Upload footage", go: onUpload }] : [])] },
         create: { note: video.directorStatus === "analyzing" ? "The AI Director is planning the cuts." : versions.length ? `${versions.length} version${versions.length === 1 ? "" : "s"} planned.` : "Not edited yet.", acts: [
           ...(ready ? [{ label: "Edit timeline", go: () => { player.current?.pause(); setEditing("timeline"); } }] : []),
           ...(versions.length ? [{ label: "Request changes", go: () => jumpTo("change") }] : []), { label: "Settings", go: () => jumpTo("vset-" + video.id) }] },
