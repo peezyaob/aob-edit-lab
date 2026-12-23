@@ -222,11 +222,11 @@ def _segment_data_uri(source_url: str, start: float, seconds: int, tempdir: str)
     return "data:video/mp4;base64," + base64.b64encode(data).decode()
 
 
-def _still_data_uri(source_url: str, start: float, tempdir: str) -> str:
-    out = os.path.join(tempdir, "fx_still.jpg")
-    subprocess.run(["ffmpeg", "-y", "-v", "error", "-ss", str(start), "-i", source_url, "-frames:v", "1",
-                    "-q:v", "3", out], check=True, timeout=120)
-    return "data:image/jpeg;base64," + base64.b64encode(pathlib.Path(out).read_bytes()).decode()
+def _check_video(path, seconds):
+    duration = float(subprocess.check_output(["ffprobe", "-v", "error", "-select_streams", "v:0",
+        "-show_entries", "stream=duration", "-of", "csv=p=0", str(path)], timeout=30))
+    if not abs(duration - seconds) <= 0.12:
+        raise ValueError("Video timing differs from the requested excerpt.")
 
 
 def run_fx_batch(request_fn, upload_fn) -> int:
@@ -245,12 +245,26 @@ def run_fx_batch(request_fn, upload_fn) -> int:
                 elif job["provider"] == "runway":
                     src = None  # text to video: no input clip
                 else:
-                    src = _still_data_uri(job["source"]["url"], start, td)
+                    if job["provider"] != "higgsfield":
+                        raise ValueError("Unsupported provider")
+                    seconds = int(job["seconds"])
+                    if not 1 <= seconds <= 30 or not start >= 0:
+                        raise ValueError("Invalid clip range")
+                    src = _segment_data_uri(job["source"]["url"], start, seconds, td)
+                    _check_video(os.path.join(td, "fx_in.mp4"), seconds)
                 charged = True  # from here a provider may bill even if a later step fails
                 url, task = execute_confirmed(job, src)
                 out = os.path.join(td, "fx_out.mp4")
                 with urllib.request.urlopen(url, timeout=300) as r, open(out, "wb") as f:
                     f.write(r.read())
+                if job["provider"] == "higgsfield":
+                    _check_video(out, seconds)
+                    restored = os.path.join(td, "restored.mp4")
+                    subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", out,
+                        "-ss", str(start), "-i", job["source"]["url"], "-t", str(seconds),
+                        "-map", "0:v:0", "-map", "1:a:0?", "-c:v", "copy", "-c:a", "aac",
+                        "-movflags", "+faststart", restored], check=True, timeout=300)
+                    out = restored
                 upload_fn(job["output"]["uploadUrl"], out)
                 request_fn({"action": "fx-complete", "jobId": jid, "outputPath": job["output"]["path"],
                             "providerTask": task}, token)
@@ -258,6 +272,8 @@ def run_fx_batch(request_fn, upload_fn) -> int:
         except Exception as exc:
             if type(exc).__name__ == "Blocked":
                 charged = False  # stopped before any provider call
+            if job["provider"] == "higgsfield" and type(exc).__name__ != "Blocked":
+                exc = RuntimeError("Video preparation or generation failed. Check timing and provider status.")
             print(f"Paid effect {jid} failed: {str(exc)[:300]}")
             try:
                 request_fn({"action": "fx-fail", "jobId": jid, "error": str(exc)[:450], "charged": charged}, token)
