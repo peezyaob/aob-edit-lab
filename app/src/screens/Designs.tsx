@@ -3,7 +3,7 @@ import { KINDS } from "../lib/design";
 import { savedDesigns } from "../lib/designStore";
 import { Preview } from "./DesignPreview";
 import { Fav, FavFull, useFavorites } from "./Fav";
-import type { DesignStart } from "./OpenAt";
+import type { DesignStart } from "./Design";
 
 /** Projects, Designs: everything made in Design Studio on this browser. */
 export function Designs({ onDesign }: { onDesign: (start?: DesignStart) => void }) {

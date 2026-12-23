@@ -5,6 +5,7 @@
 // It only writes: profile/playbook, one inbox/coach-YYYYMMDD message, health/coach, and the "LEARNED (Coach):"
 // items in profile/carousel (once at least 3 carousels have posted).
 import { createClient } from "jsr:@supabase/supabase-js@2";
+import { BRAND_RULE, brandNotes } from "../_shared/brands.ts";
 
 const URL = Deno.env.get("SUPABASE_URL")!;
 const ANON = Deno.env.get("SUPABASE_ANON_KEY")!;
@@ -116,6 +117,8 @@ CAROUSELS. postedQueue rows with media_type "images" are carousels (label "From 
 
 GROWTH TIPS. growthTips are marketing and Instagram growth rules he saved himself. Never change them; when your evidence shows one working or not working, say so in logLine and inbox.
 
+BRAND PROFILE. brandProfile, when it is there, is how Peezy describes the AOB brand. ${BRAND_RULE} Rules you write for scripts and captions should fit it.
+
 MARKET (only when market data is given). Formats, structures and topics only. Never copy a script, a line, a claim or a story, never treat a creator's promised result as true. Nothing about a law, a rule or a score model becomes a rule. Mark everything from the market as research he has not tested: it goes in explore (marked research) or a testing line, never in the leaderboard.
 
 RULES FOR THE RULES.
@@ -210,6 +213,7 @@ async function run(trigger: string) {
       pillars: A(prof.pillars?.pillars).map((p) => `${p.id}: ${p.name} (${p.job})`),
       pillarRules: (Array.isArray(prof.pillars?.rules) ? prof.pillars.rules : []).map((r: unknown) => S(r, 600)),
       houseStyle: prof.style?.rules || null,
+      brandProfile: brandNotes(prof.brands, "aob") ?? undefined,
       market: mk,
     };
 

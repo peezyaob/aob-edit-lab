@@ -165,3 +165,4 @@ body{background:radial-gradient(130% 420px at 78% -60px,#5b0c2b 0,#2b0a18 38%,tr
   .lead .cover-frame img{object-position:50% 30%}.make-sheet{margin:auto;border-radius:28px}
 }
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important;transition:none!important}}
+#ai-clips .fxlist{display:grid;gap:22px}#ai-clips li{display:grid;gap:10px;justify-items:start;min-width:0}#ai-clips li>*{max-width:100%;margin:0}#ai-clips li>:is(video,div:not(.chips)){width:100%}

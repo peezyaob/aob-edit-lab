@@ -4,7 +4,7 @@ import { KINDS, make, TEMPLATES } from "../lib/design";
 import { keepDesign } from "../lib/designStore";
 import { loadCollection, type Doc } from "../lib/studioDocs";
 import { lookFor, Preview, useBrands } from "./DesignPreview";
-import type { DesignStart } from "./OpenAt";
+import type { DesignStart } from "./Design";
 import "./library.css";
 
 const words = (x: unknown): string[] => (Array.isArray(x) ? x : [x]).map(y => typeof y === "string" ? y.trim() : "").filter(Boolean);

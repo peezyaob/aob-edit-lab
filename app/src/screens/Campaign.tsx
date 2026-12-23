@@ -19,7 +19,7 @@ import "./campaign.css";
 export type EditAsk = { start: number; end: number; text: string };
 export type DesignAsk = { kind: "cover" | "quote" | "story"; videoId: string; text: string; start?: number; end?: number };
 type Props = {
-  video: Video; onBack: () => void; onEdit?: (range?: EditAsk) => void; onDesign?: (ask: DesignAsk) => void;
+  video: Video; onBack: () => void; onEdit?: () => void; onEditPart?: (part: EditAsk) => Promise<void> | void; onDesign?: (ask: DesignAsk) => void;
   onScript?: (id: string) => void; onCarousel?: (id: string) => void;
 };
 type Loaded = { video: Card; scripts: Doc[] | null; cars: Doc[] | null; notes: Doc[] | null; renders: RenderRow[] | null; words?: SourceTranscript };
@@ -35,7 +35,7 @@ export function Campaign(p: Props) {
 }
 const Back = ({ go }: { go: () => void }) => <button className="link back" onClick={go}><Icon n="left" size={20} />Back to the video</button>;
 
-function Pieces({ video, onBack, onEdit, onDesign, onScript, onCarousel }: Props) {
+function Pieces({ video, onBack, onEdit, onEditPart, onDesign, onScript, onCarousel }: Props) {
   const [d, setD] = useState<Loaded | null>(null), [tries, setTries] = useState(0), [missed, setMissed] = useState<string[]>([]);
   const [want, setWant] = useState<string[]>(() => chosen(video)), [say, setSay] = useState("");
   // `todo` holds taps not saved yet, so a reload or another phone's picks can't undo them, and they can't undo those.
@@ -99,7 +99,7 @@ function Pieces({ video, onBack, onEdit, onDesign, onScript, onCarousel }: Props
           <div className="cp-head"><Icon n={p.icon} size={26} /><h3>{p.name}</h3>
             <button className="cp-want" aria-pressed={on} aria-label={`I want this: ${p.name}`} onClick={() => pick(p.id)}><Icon n={on ? "check" : "plus"} size={18} />{on ? "Wanted" : "I want this"}</button></div>
           <p className="cp-state"><span className={"cp-tag " + st.state}>{TAG[st.state]}</span> {st.text}</p>
-          <Inside id={p.id} data={data} {...{ onBack, onEdit, onDesign, onScript, onCarousel }} />
+          <Inside id={p.id} data={data} {...{ onBack, onEdit, onEditPart, onDesign, onScript, onCarousel }} />
           {asked ? <p className="meta">Asked {who(String(asked.to))} on {day(asked.at)}. {asked.seenBy && Object.keys(asked.seenBy).length ? "Seen by " + Object.keys(asked.seenBy).map(who).join(", ") + "." : "Not seen yet."}{asked.reply ? " Reply: " + String(asked.reply) : ""}</p> : null}
           <Ask p={p} data={data} again={!!asked} onSent={onNote} />
         </li>;
@@ -109,7 +109,7 @@ function Pieces({ video, onBack, onEdit, onDesign, onScript, onCarousel }: Props
 }
 
 /** What exists for one piece, and what can be done with it today. */
-function Inside({ id, data, onBack, onEdit, onDesign, onScript, onCarousel }: { id: PieceId; data: Data } & Omit<Props, "video">) {
+function Inside({ id, data, onBack, onEdit, onEditPart, onDesign, onScript, onCarousel }: { id: PieceId; data: Data } & Omit<Props, "video">) {
   const v = data.video as Card, script = data.script, map = useMemo(() => mediaMap(v, PUB), [v]);
   const url = (x: unknown) => map[String(x)] || blobUrl(String(x));
   // A cover or story starts from the best line that isn't flagged as a possible promise.
@@ -143,7 +143,7 @@ function Inside({ id, data, onBack, onEdit, onDesign, onScript, onCarousel }: { 
       {data.lines.map((x, i) => <div key={i} className="cp-item"><p className="cp-quote">{x.text}</p>
         <p className="meta">{x.start !== null && x.end !== null ? <span className="cp-time">{span(x.start, x.end)}</span> : null} {x.why}</p>
         {x.check ? <p className="cp-warn"><Icon n="eye" size={16} />This could read as a promise. Check it before you use it.</p> : null}
-        <Row><Copy text={x.text} label="Copy" />{design("quote", x)}{onEdit && x.start !== null && x.end !== null ? <button className="btn ghost" onClick={() => onEdit({ start: x.start!, end: x.end!, text: x.text })}>Open in editor</button> : null}</Row></div>)}</Fold> : null;
+        <Row><Copy text={x.text} label="Copy" />{design("quote", x)}{x.start !== null && x.end !== null ? <OpenPart go={onEditPart} part={{ start: x.start, end: x.end, text: x.text }} /> : null}</Row></div>)}</Fold> : null;
     case "story": {
       const ss = (Array.isArray(v.stories) ? v.stories : []).filter((q: any) => q && (okId(q.id) || isHttps(q.url)));
       return <>{ss.length ? <Row>{ss.map((q: any, i: number) => <a key={i} className="btn ghost" href={isHttps(q.url) ? q.url : url(q.id)} target="_blank" rel="noopener">Open frame {i + 1}</a>)}</Row> : null}
@@ -158,13 +158,20 @@ function Inside({ id, data, onBack, onEdit, onDesign, onScript, onCarousel }: { 
       {data.cuts.length ? <Fold title={`Parts that could stand alone · ${data.cuts.length}`}>
         <p className="meta">Picked by simple rules, not by AI. {RULES.cut} Times are from your original footage, not the finished cut.</p>
         {data.cuts.map((c, i) => <div key={i} className="cp-item"><b className="cp-time">{span(c.start, c.end)}</b><p className="cp-text">{c.text}</p><p className="meta">{c.why}</p>
-          <Row>{onEdit ? <button className="btn ghost" onClick={() => onEdit({ start: c.start, end: c.end, text: c.text })}>Open in editor</button> : null}<Copy text={`${span(c.start, c.end)}\n${c.text}`} label="Copy" /></Row></div>)}</Fold> : null}</>;
+          <Row><OpenPart go={onEditPart} part={{ start: c.start, end: c.end, text: c.text }} /><Copy text={`${span(c.start, c.end)}\n${c.text}`} label="Copy" /></Row></div>)}</Fold> : null}</>;
     case "followup": {
       const p2 = part2(script);
       return <>{p2 ? <div className="cp-item"><b>Part 2, from your script</b><p className="cp-text">{p2}</p></div> : null}
         <Row>{script && onScript ? <button className="btn ghost" onClick={() => onScript(script.id)}>Open this video's script</button> : null}{p2 ? <Copy text={p2} label="Copy the idea" /> : null}</Row></>;
     }
   }
+}
+/** Opens the original footage on these seconds. Only there when the editor can do that, because the finished cut has other times. */
+function OpenPart({ go, part }: { go: Props["onEditPart"]; part: EditAsk }) {
+  const [state, setState] = useState("");
+  if (!go) return null;
+  return <><button className="btn ghost" disabled={state === "busy"} onClick={() => { setState("busy"); void Promise.resolve().then(() => go(part)).then(() => setState(""), e => setState(e instanceof Error && e.message ? e.message : "The original footage didn't open. Try again.")); }}>{state === "busy" ? "Opening…" : "Open in editor"}</button>
+    {state && state !== "busy" ? <span className="meta" role="alert">{state}</span> : null}</>;
 }
 const Row = ({ children }: { children: ReactNode }) => <div className="cp-row">{children}</div>;
 const Fold = ({ title, children }: { title: string; children: ReactNode }) => <details className="cp-fold"><summary>{title}<Icon n="right" size={18} /></summary><div>{children}</div></details>;

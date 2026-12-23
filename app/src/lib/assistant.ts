@@ -8,7 +8,7 @@ type AnyDoc = Record<string, any> & { id: string };
 export type Where = "home" | "videos" | "scripts" | "carousels" | "designs" | "calendar" | "brand" | "library" | "effects" | "favorites" | "templates" | "presets" | "fonts" | "phone" | "decide" | "results" | "team" | "spend" | "health"
   | "upload" | "music" | "script" | "design" | "start" | "create";
 export type Act = { go: "place"; to: Where } | { go: "video"; id: string } | { go: "change"; id: string; words: string } | { go: "script"; id: string; filmed: boolean }
-  | { go: "carousel"; id: string } | { go: "idea"; text: string } | { go: "note"; to: string; text: string };
+  | { go: "carousel"; id: string } | { go: "design"; id: string } | { go: "idea"; text: string } | { go: "note"; to: string; text: string };
 export type Option = { key: string; icon: string; title: string; detail: string; act: Act };
 /** `live`: the renders have to be asked for before this can be answered in full. */
 export type Answer = { say: string; options: Option[]; live?: "making" | "failed" };
@@ -36,7 +36,7 @@ function searchWith(match: (hay: string) => boolean, d: Pick<LabData, "videos" |
   d.cars.filter(c => has(c.title, c.topic, c.from))
     .forEach(c => hits.push({ key: "c" + c.id, kind: "Carousel", icon: "carousel", title: titleOf(c, "Untitled carousel"), detail: `Carousel · ${String(c.topic || "Publishing")}`, act: { go: "carousel", id: c.id } }));
   (d.designs || []).filter(x => has(x.name))
-    .forEach(x => hits.push({ key: "d" + x.id, kind: "Design", icon: "image", title: x.name || "Untitled design", detail: "Design on this device · opens the design studio", act: { go: "place", to: "design" } }));
+    .forEach(x => hits.push({ key: "d" + x.id, kind: "Design", icon: "image", title: x.name || "Untitled design", detail: "Design on this device", act: { go: "design", id: x.id } }));
   return hits;
 }
 export function searchLab(text: string, d: Pick<LabData, "videos" | "scripts" | "cars" | "designs">): Hit[] {

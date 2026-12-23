@@ -8,7 +8,7 @@ import { isReady, tools } from "../lib/registry";
 import { loadCollection, type Doc } from "../lib/studioDocs";
 import { useBrands } from "./DesignPreview";
 import { Fav, FavFull, useFavorites } from "./Fav";
-import type { DesignStart } from "./OpenAt";
+import type { DesignStart } from "./Design";
 import { openClip, plainName, type PhoneClip } from "./PhoneEdits";
 import { Icon } from "./icons";
 

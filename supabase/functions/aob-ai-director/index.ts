@@ -1,3 +1,4 @@
+import { brandFor, brandNotes, projectNotes, promptNotes } from "../_shared/brands.ts";
 import { validPrompt } from "../_shared/performer.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import { applyAsks } from "./revise.ts";
@@ -263,6 +264,20 @@ async function toolRegistry(): Promise<Map<string, { status: string; notes: stri
   }
 }
 const READY = new Set(["working", "approximate"]);
+// The brand's words and this project's own notes, as data for the first plan. Optional: any problem means the plan is made without them.
+async function writtenNotes(admin: any, contentVideoId: unknown): Promise<string> {
+  try {
+    const id = String(contentVideoId || "");
+    if (!/^[0-9a-f-]{36}$/i.test(id)) return "";
+    const [{ data: cards }, { data: brands }] = await Promise.all([
+      admin.from("lab_docs").select("data").eq("collection", "videos").eq("data->upload->>id", id).limit(1),
+      admin.from("lab_docs").select("data").eq("collection", "profile").eq("id", "brands").maybeSingle(),
+    ]);
+    const card = cards?.[0]?.data;
+    return card ? promptNotes(brandNotes(brands?.data, brandFor(card)), projectNotes(card)) : "";
+  } catch (e) { console.warn("[aob-ai-director] brand and project notes skipped", String((e as Error)?.message || e).slice(0, 160)); return ""; }
+}
+
 function registryFilter(items: any[], prefix: string, reg: Map<string, { status: string; notes: string }> | null) {
   if (!reg) return items;
   const out: any[] = [];
@@ -934,7 +949,7 @@ Deno.serve(async (req: Request) => {
       .limit(80);
     if (feedbackError) throw feedbackError;
 
-    const mem = await styleMemory(admin);
+    const [mem, written] = await Promise.all([styleMemory(admin), writtenNotes(admin, body.contentVideoId)]);
     const styleById = new Map<string, any>(
       catalog.layouts.concat(catalog.styles).map((x: any): [string, any] => [String(x.id), x])
     );
@@ -957,7 +972,7 @@ Audio transcription (from the uploaded source audio; empty means audio has not y
 Audio signals: ${JSON.stringify(audioSignals)}
 Use the transcript only as evidence of what was actually said. Never invent words, claims, music, sound effects, or audience reactions. If audio transcription is unavailable, explicitly avoid making claims about speech, tone, or music.
 
-AVAILABLE CREATIVE CATALOG (use exact IDs only)
+${written}AVAILABLE CREATIVE CATALOG (use exact IDs only)
 ${JSON.stringify(catalog)}
 
 STYLE ROTATION (the creator's rule: be creative and never repeat the same edit)

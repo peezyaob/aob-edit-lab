@@ -4,8 +4,9 @@ import { KINDS, make, newKey, rebrand, TEMPLATES, type Design, type Kind, type L
 import { keepDesign, savedDesigns } from "../lib/designStore";
 import { dropLook, keepLook, savedLooks, type SavedLook } from "../lib/library.ts";
 import { lookFor, Preview, useBrands } from "./DesignPreview";
+import { ColorLooks } from "./ColorLooks";
 import { Icon } from "./icons";
-import type { DesignStart } from "./OpenAt";
+import type { DesignStart } from "./Design";
 import "./library.css";
 
 const NOROOM = "This browser has no room to keep that. Delete a design first.";
@@ -29,7 +30,7 @@ export function Presets({ onDesign }: { onDesign: (start?: DesignStart) => void 
     setWarn(""); setUndo({ label: `${was.name} now has ${l.name}.`, run: () => keepDesign(was), open: id }); reload();
   }
   const look = (p: Partial<Look>) => setEdit(e => e && { ...e, look: { ...e.look, ...p } });
-  return <section className="lib"><h2>Design looks</h2>
+  return <><section className="lib"><h2>Design looks</h2>
     <p className="meta">Colors, fonts, handle and logo under one name, to put on any design. Kept in this browser only.</p>
     {warn ? <p className="warn" role="alert">{warn}</p> : null}
     {undo ? <p className="say undo-row" role="status"><span>{undo.label}</span><span className="lib-acts">{undo.open ? <button className="btn ghost" onClick={() => onDesign({ open: undo.open! })}>Open</button> : null}<button className="btn ghost" onClick={() => { if (undo.run()) setUndo(null); else setWarn(NOROOM); reload(); }}>Undo</button></span></p> : null}
@@ -48,7 +49,7 @@ export function Presets({ onDesign }: { onDesign: (start?: DesignStart) => void 
       <label className="lib-pick">New design with it<select value="" onChange={e => start(l, e.target.value as Kind)}><option value="">Choose a kind</option>{KINDS.map(k => <option key={k.id} value={k.id}>{k.name}</option>)}</select></label>
       {designs.length ? <label className="lib-pick">Put it on a design<select value="" onChange={e => apply(l, e.target.value)}><option value="">Choose a design</option>{designs.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}</select></label> : null}
     </li>)}</ul>}
-  </section>;
+  </section><ColorLooks /></>;
 }
 function Swatch({ look }: { look: Look }) {
   const sig = JSON.stringify(look), d = useMemo((): Design => make("quote", look, 0, { template: "quote-plain" }), [sig]); // eslint-disable-line react-hooks/exhaustive-deps

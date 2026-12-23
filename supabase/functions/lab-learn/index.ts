@@ -2,6 +2,7 @@
 // works out what it teaches, and returns ready-to-save items for the right place in the Lab.
 // It never writes to the Lab itself: the signed-in owner reviews and taps Add in the app, which saves through RLS.
 import { createClient } from "jsr:@supabase/supabase-js@2";
+import { brandNotes, promptNotes } from "../_shared/brands.ts";
 
 const URL = Deno.env.get("SUPABASE_URL")!;
 const ANON = Deno.env.get("SUPABASE_ANON_KEY")!;
@@ -231,9 +232,11 @@ Deno.serve(async (req: Request) => {
 
     // What the Lab already has, so nothing gets added twice.
     const { data: have } = await admin.from("lab_docs").select("collection,id,data")
-      .or("and(collection.eq.profile,id.in.(hooks2027,playbook,growth,style,formats,hookfx,visuals,carousel)),collection.eq.styles");
+      .or("and(collection.eq.profile,id.in.(hooks2027,playbook,growth,style,formats,hookfx,visuals,carousel,brands)),collection.eq.styles");
     const names: string[] = [];
+    let brand = "";
     for (const d of have ?? []) {
+      if (d.collection === "profile" && d.id === "brands") { brand = promptNotes(brandNotes(d.data, "aob")); continue; }
       const x = d.data || {};
       if (d.collection === "styles") names.push(String(x.name || d.id));
       for (const k of ["list", "more", "don", "editor", "film", "rules"]) for (const it of Array.isArray(x[k]) ? x[k] : []) {
@@ -254,7 +257,7 @@ ${images.length ? `\n${images.length} image(s) attached: screenshots or frames f
 WHERE THINGS GO (target: where it is saved, who uses it, item shape)
 ${Object.entries(TARGETS).map(([k, t]) => `- ${k}: ${t.where}, used by ${t.who}. Shape ${t.shape}`).join("\n")}
 
-ALREADY IN THE LAB (skip anything that says the same thing): ${JSON.stringify(names.slice(0, 250))}
+${brand}ALREADY IN THE LAB (skip anything that says the same thing): ${JSON.stringify(names.slice(0, 250))}
 
 RULES
 - Only lessons actually in the material. Do not pad, invent sources or make up statistics.
