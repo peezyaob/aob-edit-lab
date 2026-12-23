@@ -5,7 +5,8 @@ import { sendNote, WHO } from "../lib/notes";
 import { SUPABASE_URL } from "../lib/supabase";
 import { blobUrl, isHttps, mediaMap, okId, type Card } from "../lib/videoCard";
 import { scriptFormats, type Script } from "../lib/scriptModel";
-import { PIECES, RULES, askedFor, captionsFor, carouselsFor, chosen, cutdowns, draftNote, noteHead, noteRoom, outline, part2, quoteLines, sentences, span, statusOf, toggle, type Data, type Piece, type PieceId } from "../lib/campaign";
+import { PIECES, RULES, askedFor, captionsFor, carouselsFor, chosen, cutdowns, draftNote, noteHead, noteRoom, outline, part2, quoteLines, sentences, span, statusOf, withTaps, type Data, type Piece, type PieceId } from "../lib/campaign";
+import { dayOf, showDay } from "../lib/growth";
 import { sourceCues } from "./TranscriptReview";
 import { Icon } from "./icons";
 import "./campaign.css";
@@ -23,8 +24,8 @@ type Props = {
 };
 type Loaded = { video: Card; scripts: Doc[] | null; cars: Doc[] | null; notes: Doc[] | null; renders: RenderRow[] | null; words?: SourceTranscript };
 const PUB = SUPABASE_URL + "/storage/v1/object/public/reels/";
-const TAG = { have: "Made", wait: "Waiting", none: "Not made" };
-const day = (x: unknown) => { const d = new Date(String(x || "")); return isNaN(+d) ? "" : d.toLocaleDateString("en-US", { month: "short", day: "numeric" }); };
+const TAG = { have: "Made", wait: "Waiting", none: "Not made", unknown: "Not known" };
+const day = (x: unknown) => showDay(dayOf(x));
 const who = (to: string) => (WHO[to] || to).split(",")[0];
 
 export function Campaign(p: Props) {
@@ -37,16 +38,17 @@ const Back = ({ go }: { go: () => void }) => <button className="link back" onCli
 function Pieces({ video, onBack, onEdit, onDesign, onScript, onCarousel }: Props) {
   const [d, setD] = useState<Loaded | null>(null), [tries, setTries] = useState(0), [missed, setMissed] = useState<string[]>([]);
   const [want, setWant] = useState<string[]>(() => chosen(video)), [say, setSay] = useState("");
-  const saved = useRef(want), queue = useRef<Promise<void>>(Promise.resolve()), turn = useRef(0);
+  // `todo` holds taps not saved yet, so a reload or another phone's picks can't undo them, and they can't undo those.
+  const saved = useRef(want), queue = useRef<Promise<void>>(Promise.resolve()), turn = useRef(0), todo = useRef(new Map<string, boolean>());
   useEffect(() => {
-    let live = true;
+    let live = true; const at = turn.current;
     void (async () => {
       const id = video.upload?.id, get = <T,>(x: Promise<T>) => x.then(y => y, () => null);
       const [fresh, scripts, cars, notes, review] = await Promise.all([get(loadDoc("videos", video.id)), get(loadCollection("scripts")), get(loadCollection("carousels")), get(loadCollection("notes")),
         id && video.directorPlan ? get(loadRenderReview(id)) : Promise.resolve({ renders: [] as RenderRow[], transcript: undefined })]);
       if (!live) return;
       const v = { ...video, ...(fresh || {}), id: video.id } as Card;
-      saved.current = chosen(v); setWant(saved.current);
+      if (fresh && turn.current === at) { saved.current = chosen(v); setWant(saved.current); }
       setMissed([!fresh && "this video's newest details", !scripts && "scripts", !cars && "carousels", !notes && "team notes", !review && "the renders"].filter(Boolean) as string[]);
       setD({ video: v, scripts, cars, notes, renders: review ? review.renders : null, words: review?.transcript });
     })();
@@ -63,13 +65,19 @@ function Pieces({ video, onBack, onEdit, onDesign, onScript, onCarousel }: Props
   }, [d]);
 
   function pick(id: PieceId) {
-    const next = toggle(want, id), mine = ++turn.current;
-    setWant(next); setSay("Saving…");
+    const mine = ++turn.current; todo.current.set(id, !want.includes(id));
+    setWant(withTaps(saved.current, todo.current)); setSay("Saving…");
     // One save at a time, in order, so quick taps can't finish out of order.
     queue.current = queue.current.then(async () => {
       if (mine !== turn.current) return;
-      try { await saveVideo(video.id, { campaignPieces: next }); saved.current = next; if (mine === turn.current) setSay("Your picks are saved on this video."); }
-      catch { if (mine === turn.current) { setWant(saved.current); setSay("That didn't save, so your last saved picks are back. Check your connection and try again."); } }
+      const taps = new Map(todo.current);
+      try {
+        const now = await loadDoc("videos", video.id); if (!now) throw new Error("gone");
+        const next = withTaps(chosen(now), taps);
+        await saveVideo(video.id, { campaignPieces: next }); saved.current = next;
+        taps.forEach((on, k) => { if (todo.current.get(k) === on) todo.current.delete(k); });
+        setWant(withTaps(next, todo.current)); if (mine === turn.current) setSay("Your picks are saved on this video.");
+      } catch { if (mine === turn.current) { todo.current.clear(); setWant(saved.current); setSay("That didn't save, so your last saved picks are back. Check your connection and try again."); } }
     });
   }
   const onNote = (n: Doc) => setD(x => x ? { ...x, notes: [n, ...(x.notes || [])] } : x);
@@ -81,7 +89,7 @@ function Pieces({ video, onBack, onEdit, onDesign, onScript, onCarousel }: Props
     <h2>{video.title || "Untitled video"}</h2>
     <p className="cp-lead">What this video can become, and what exists today. Pick the pieces you want.</p>
     <p className="meta">Nothing is posted or scheduled from here. Posting still goes through your approvals.</p>
-    {missed.length ? <div className="cp-say" role="alert"><p>Couldn't load {missed.join(", ")}. A piece marked “Not made” may exist.</p><button className="btn ghost" onClick={() => setTries(n => n + 1)}>Try again</button></div> : null}
+    {missed.length ? <div className="cp-say" role="alert"><p>Couldn't load {missed.join(", ")}. A piece that isn't marked “Made” may exist.</p><button className="btn ghost" onClick={() => setTries(n => n + 1)}>Try again</button></div> : null}
     {!data || !d ? <p className="meta" role="status">Checking what exists…</p> : <>
       <p className="cp-count"><b>{wanted.length ? `You want ${wanted.length} of ${PIECES.length} pieces. ${made} ${made === 1 ? "is" : "are"} made.` : "No pieces picked yet."}</b></p>
       <p className="cp-saved" role="status">{say}</p>
@@ -104,8 +112,10 @@ function Pieces({ video, onBack, onEdit, onDesign, onScript, onCarousel }: Props
 function Inside({ id, data, onBack, onEdit, onDesign, onScript, onCarousel }: { id: PieceId; data: Data } & Omit<Props, "video">) {
   const v = data.video as Card, script = data.script, map = useMemo(() => mediaMap(v, PUB), [v]);
   const url = (x: unknown) => map[String(x)] || blobUrl(String(x));
+  // A cover or story starts from the best line that isn't flagged as a possible promise.
+  const top = data.lines.find(x => !x.check);
   const design = (kind: DesignAsk["kind"], x: { text: string; start?: number | null; end?: number | null }) => onDesign && data.lines.length
-    ? <button className="btn ghost" onClick={() => onDesign({ kind, videoId: v.id, text: x.text, ...(x.start != null && x.end != null ? { start: x.start, end: x.end } : {}) })}>Design this</button> : null;
+    ? <button className="btn ghost" onClick={() => onDesign({ kind, videoId: v.id, text: x.text, ...(x.start != null && x.end != null ? { start: x.start, end: x.end } : {}) })}>{kind === "quote" ? "Design this" : "Design from the first line"}</button> : null;
   switch (id) {
     case "reel": {
       const done = (data.renders || []).find(r => r.status === "completed" && isHttps(r.output_url)), file = isHttps(v.link) ? v.link : done?.output_url;
@@ -117,7 +127,7 @@ function Inside({ id, data, onBack, onEdit, onDesign, onScript, onCarousel }: { 
       const covers = (Array.isArray(v.variants) ? v.variants : []).filter((x: any) => x && (okId(x.cover) || isHttps(x.cover) || (typeof x.coverPath === "string" && x.coverPath)))
         .map((x: any) => ({ name: String(x.label || x.name || "Cover"), src: x.coverPath ? PUB + x.coverPath : url(x.cover) }));
       return <>{covers.length ? <ul className="cp-shots" aria-label="Covers">{covers.map((c: { name: string; src: string }, i: number) => <li key={i}><a href={c.src} target="_blank" rel="noopener"><img src={c.src} alt={"Cover for " + c.name} loading="lazy" /><span>{c.name}</span></a></li>)}</ul> : null}
-        <Row>{covers.length ? <button className="btn ghost" onClick={onBack}>Change it on the video page</button> : null}{data.lines[0] ? design("cover", data.lines[0]) : null}</Row></>;
+        <Row>{covers.length ? <button className="btn ghost" onClick={onBack}>Change it on the video page</button> : null}{top ? design("cover", top) : null}</Row></>;
     }
     case "carousel": {
       const out = outline(script);
@@ -136,7 +146,7 @@ function Inside({ id, data, onBack, onEdit, onDesign, onScript, onCarousel }: { 
     case "story": {
       const ss = (Array.isArray(v.stories) ? v.stories : []).filter((q: any) => q && (okId(q.id) || isHttps(q.url)));
       return <>{ss.length ? <Row>{ss.map((q: any, i: number) => <a key={i} className="btn ghost" href={isHttps(q.url) ? q.url : url(q.id)} target="_blank" rel="noopener">Open frame {i + 1}</a>)}</Row> : null}
-        {data.lines[0] ? <Row>{design("story", data.lines[0])}</Row> : null}</>;
+        {top ? <Row>{design("story", top)}</Row> : null}</>;
     }
     case "caption": {
       const list = captionsFor(v, script), from = script ? scriptFormats(script).filter(f => f[0].startsWith("Post caption")) : [];

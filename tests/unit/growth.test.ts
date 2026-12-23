@@ -1,7 +1,7 @@
 // Growth center rules. Run with: npm test
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { comparable, dimsOf, followerCount, followerNote, leadsOf, lengthBand, nextSteps, patterns, perVideo, readings, sayFinding, toGoal, type Row } from "../../app/src/lib/growth.ts";
+import { comparable, dayOf, dimsOf, followerCount, followerNote, leadsOf, lengthBand, nextSteps, patterns, perVideo, readings, sayFinding, toGoal, type Row } from "../../app/src/lib/growth.ts";
 import type { Snapshot } from "../../app/src/lib/analytics.ts";
 
 const snap = (id: string, saves: number | null, x: Partial<Snapshot> = {}): Snapshot => ({ videoId: id, title: id, platform: "instagram", format: "reel", window: "48h", postId: id, at: "2026-12-01T20:00:00Z", source: "Instagram",
@@ -37,18 +37,25 @@ test("below three of each it says there is not enough", () => {
 test("a finding carries its counts", () => {
   const f = patterns([row("a", 50, "X"), row("b", 40, "X"), row("c", 30, "X"), row("d", 5, "Y"), row("e", 10, "Y"), row("f", 15, "Z")])[0].finding!;
   assert.deepEqual([f.value, f.videos, f.restVideos, f.above], ["X", 3, 3, 3]); assert.equal(f.rate, 4); assert.equal(f.rest, 1);
-  assert.equal(sayFinding(f), "X: 4.0% of views saved or shared, against 1.0% for the rest. 3 videos against 3, and 3 of the 3 beat your middle video.");
+  assert.equal(sayFinding(f), "X: 4.0% of views saved or shared, against 1.0% for the rest. 3 videos against 3, and 3 of the 3 beat the middle one of those 6.");
 });
 test("one big post can't carry its kind", () => {
   const p = patterns([row("a", 500, "X"), row("b", 1, "X"), row("c", 1, "X"), row("d", 20, "Y"), row("e", 20, "Y"), row("f", 20, "Y")])[0];
   assert.equal(p.finding, null); assert.match(p.note, /No clear difference across 6/);
 });
+test("the middle is of the videos compared, so low ones with no kind recorded can't make a finding", () => {
+  const big = row("f", 50, "Y"); big.snap.counts.views = 100000; // seen by many, saved by few
+  const known = [row("a", 30, "X"), row("b", 30, "X"), row("c", 30, "X"), row("d", 50, "Y"), row("e", 50, "Y"), big], none = Array.from({ length: 8 }, (_, i) => row("n" + i, 0));
+  assert.equal(patterns([...known, ...none])[0].finding, null);
+});
+test("a plain date stays that day", () => { assert.equal(dayOf("2026-12-10"), "2026-12-10"); assert.equal(dayOf("2026-12-10T02:00:00Z"), "2026-12-09"); assert.equal(dayOf("soon"), ""); });
+test("nothing saved or shared is not a video to reuse", () => assert.deepEqual(nextSteps({ follow: null, found: [], rows: [row("a", 0), row("b", 0), row("c", 0)], videos: [] }), []));
 test("per video numbers leave out what isn't recorded and keep zero", () => {
   const p = perVideo([snap("a", 0), snap("b", null), snap("c", 9)], "saves"); assert.deepEqual(p.rows.map(x => x.videoId), ["c", "a"]); assert.equal(p.missing, 1); assert.equal(p.max, 9);
 });
 test("leads come only from recorded keyword counts and the newest report", () => {
-  const l = leadsOf({ list: [{ keyword: "LETTER", leads: 4 }, { keyword: "PLAN" }, { keyword: "X", leads: "many" }, { keyword: "CARD", leads: 0 }], updatedAt: "2026-12-02T20:00:00Z" }, [{ id: "2026-12-01", leads: ["old"] }, { id: "2026-12-08", title: "Week 2", leads: ["6 new", ""] }]);
-  assert.deepEqual(l.list, [{ keyword: "LETTER", leads: 4 }, { keyword: "CARD", leads: 0 }]); assert.equal(l.at, "2026-12-02"); assert.deepEqual(l.report, { title: "Week 2", lines: ["6 new"] });
+  const l = leadsOf({ list: [{ keyword: "LETTER", leads: 4 }, { keyword: "PLAN" }, { keyword: "X", leads: "many" }, { keyword: "CARD", leads: 0 }, { keyword: "BIG", leads: "1,200" }, { keyword: "ODD", leads: -3 }], updatedAt: "2026-12-02T20:00:00Z" }, [{ id: "2026-12-01", leads: ["old"] }, { id: "2026-12-08", title: "Week 2", leads: ["6 new", ""] }]);
+  assert.deepEqual(l.list, [{ keyword: "BIG", leads: 1200 }, { keyword: "LETTER", leads: 4 }, { keyword: "CARD", leads: 0 }]); assert.equal(l.at, "2026-12-02"); assert.deepEqual(l.report, { title: "Week 2", lines: ["6 new"] });
   assert.deepEqual(leadsOf(null, []), { list: [], at: "", report: null });
 });
 test("next steps come only from what is recorded", () => {

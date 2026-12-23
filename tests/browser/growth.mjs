@@ -17,7 +17,12 @@ const docs = sort([main, vid("v-bare", "W".repeat(150), { upload: { done: false 
   { collection: "carousels", id: "c-one", data: { title: "Two dates, five slides", from: "Your credit is your street rep", createdAt: ago(5), versions: [{ label: "A", slides: [], caption: "Swipe." }] } },
   { collection: "profile", id: "keywords", data: { list: [{ keyword: "LETTER", leads: 12 }, { keyword: "PLAN" }], updatedAt: days(2) } }, { collection: "reports", id: "2026-12-14", data: { title: "Week of Dec 14", leads: ["9 new people wrote in"] } }]);
 const answer = a => a.action === "render-status" ? { ok: true, transcript: { text: cues.map(c => c.text).join(" "), cues }, renders: [{ id: "j0", version_index: 0, status: "completed", output_url: "https://media.test/a.mp4" }] } : null;
-const go = (w, h, q, x = {}) => open(w, h, { hash: "dev/growth.html" + q, docs, answer, ...x });
+/** Like the real server, what is saved is there on the next read. */
+const go = async (w, h, q, x = {}) => {
+  const mine = structuredClone(x.docs || docs), r = await open(w, h, { hash: "dev/growth.html" + q, answer, ...x, docs: mine });
+  r.writes.push = t => { const d = JSON.parse(t), i = mine.findIndex(y => y.collection === d.collection && y.id === d.id); if (i < 0) sort(mine.splice(mine.length, 0, d) && mine); else mine[i] = d; return Array.prototype.push.call(r.writes, t); };
+  return { ...r, docs: mine };
+};
 const text = (p, s) => p.locator(s).innerText(), card = (p, name) => p.locator(".gr-card").filter({ has: p.getByRole("heading", { name, exact: true }) }), piece = (p, id) => p.locator("#piece-" + id);
 const saved = writes => writes.map(x => JSON.parse(x));
 
@@ -33,7 +38,7 @@ async function growth() {
   ok("saves per video, highest first, with the rate", (await rows()).slice(0, 2).join("|") === "Two dates 80 4.0%|Read this first 60 6.0%" && (await rows()).length === 6, await rows());
   await each.getByRole("radio", { name: "Comments" }).click(); ok("a missing number is counted, not drawn as zero", (await rows()).length === 5 && /1 video has no comments recorded/.test(await each.innerText()), await each.innerText());
   const same = await card(p, "What your better videos share").innerText();
-  ok("a pattern gives both rates and both counts", same.includes("Read Your Report: 6.5% of views saved or shared, against 1.2% for the rest. 3 videos against 3, and 3 of the 3 beat your middle video."), same);
+  ok("a pattern gives both rates and both counts", same.includes("Read Your Report: 6.5% of views saved or shared, against 1.2% for the rest. 3 videos against 3, and 3 of the 3 beat the middle one of those 6."), same);
   ok("hook and length too, and version says there isn't enough", /Warning: 6\.5%/.test(same) && /Under 30 seconds: 6\.5%/.test(same) && /Not enough videos yet\. 0 of 7 have a picked version/.test(same), same);
   const next = await card(p, "What to do next").innerText(); ok("next steps follow from the records", /Reuse “Read this first”/.test(next) && /1 posted video has no numbers/.test(next) && !/Record your follower count/.test(next), next);
   const leads = await card(p, "Leads").innerText(); ok("leads are per keyword and from the report, never per video", /doesn't record leads per video/.test(leads) && /LETTER\s*12/.test(leads) && !/PLAN/.test(leads) && /9 new people wrote in/.test(leads), leads);
@@ -51,7 +56,7 @@ async function empty() {
 }
 async function campaign() {
   const { p, c, writes, calls } = await go(390, 844, "?video=v-main"); await p.locator(".cp-count").waitFor(); const says = id => piece(p, id).locator(".cp-state").innerText().then(t => t.replace(/\s+/g, " "));
-  ok("each piece shows its real status", (await says("reel")).startsWith("Waiting Finished versions") && (await says("cover")) === "Made 1 cover made." && /Waiting 1 carousel: 1 waiting/.test(await says("carousel")) && /Made 1 frame/.test(await says("story")) && /Made 1 caption/.test(await says("caption")) && /Not made/.test(await says("quote")) && /names a part 2/.test(await says("followup")), await p.locator(".cp-state").allInnerTexts());
+  ok("each piece shows its real status", (await says("reel")).startsWith("Waiting Finished versions") && (await says("cover")) === "Made 1 cover made." && /Waiting 1 carousel: 1 waiting/.test(await says("carousel")) && /Made 1 frame/.test(await says("story")) && /Made 1 caption/.test(await says("caption")) && /^Not known 6 lines/.test(await says("quote")) && /^Not known/.test(await says("followup")) && /names a part 2/.test(await says("followup")), await p.locator(".cp-state").allInnerTexts());
   ok("nothing is picked for Peezy", /No pieces picked yet/.test(await text(p, ".cp-count")));
   for (const n of ["Quote posts", "Carousel", "Cover", "Carousel"]) await p.getByRole("button", { name: "I want this: " + n }).click();
   await p.getByText("Your picks are saved on this video.").waitFor(); const w = saved(writes), last = w[w.length - 1];
@@ -70,6 +75,18 @@ async function campaign() {
   ok("sending adds one normal note", writes.length === n + 1 && note.collection === "notes" && note.data.to === "stan" && note.data.status === "new" && note.data.text.startsWith("Campaign, Quote posts. From “Your credit is your street rep” (video v-main).\n") && note.data.text.length <= 800, note);
   ok("and the piece shows it was asked for", /Asked Stan on .*Not seen yet\./.test(await q.innerText()) && await q.getByRole("button", { name: "Send Stan another note" }).count() === 1, await q.innerText());
   ok("no render, no AI Director run, nothing posted", calls.every(x => x.action === "render-status"), calls.map(x => x.action)); await c.close();
+}
+async function picks() {
+  const { p, c, writes, docs: lab } = await go(390, 844, "?video=v-main"); await p.locator(".cp-count").waitFor(); const v = lab.find(x => x.id === "v-main"), want = n => p.getByRole("button", { name: "I want this: " + n });
+  v.data = { ...v.data, campaignPieces: ["story"] }; await want("Cover").click(); await p.getByText("Your picks are saved").waitFor();
+  ok("picks made on another phone are kept", saved(writes).at(-1).data.campaignPieces.join() === "story,cover" && await piece(p, "story").getByRole("button", { pressed: true }).count() === 1, saved(writes).at(-1).data.campaignPieces);
+  await want("Reel").evaluate(e => { e.click(); }); for (let i = 0; i < 2; i++) await want("Reel").evaluate(e => e.click()); await p.waitForTimeout(500);
+  ok("quick taps end on the last one", lab.find(x => x.id === "v-main").data.campaignPieces.join() === "story,cover,reel" && await piece(p, "reel").getByRole("button", { pressed: true }).count() === 1, lab.find(x => x.id === "v-main").data.campaignPieces); await c.close();
+  // A failed load offers Try again. A pick made while that is still running must not be put back by it.
+  const a = await go(390, 844, "?video=v-main"); let slow = false; await a.c.route(/lab_docs.*collection=eq\.carousels/, async r => { if (!slow) return r.abort(); await new Promise(z => setTimeout(z, 1500)); return r.fallback(); }); await a.p.reload();
+  await a.p.getByText("Couldn't load carousels").waitFor({ timeout: 20000 }); ok("a carousel that couldn't be checked isn't called not made", /^Not known/.test(await piece(a.p, "carousel").locator(".cp-state").innerText()));
+  slow = true; await a.p.getByRole("button", { name: "Try again" }).click(); await a.p.getByRole("button", { name: "I want this: Cover" }).click(); await a.p.getByText("Your picks are saved").waitFor(); await a.p.getByText("Couldn't load").waitFor({ state: "detached" });
+  ok("a pick made during a reload stays", await piece(a.p, "cover").getByRole("button", { pressed: true }).count() === 1); await a.c.close();
 }
 async function odd() {
   const lines = d => d.map(x => x.id === "v-main" ? { ...x, data: { ...x.data, campaignPieces: ["story", "podcast"] } } : x), a = await go(390, 844, "?video=v-main&bare", { docs: lines(docs) }); await a.p.locator(".cp-count").waitFor();
@@ -91,6 +108,6 @@ async function fits(w, h) {
   }
 }
 const run = async (n, f) => { try { await f(); } catch (e) { ok(n + " ran to the end", false, e.message.slice(0, 600)); } };
-await run("growth", growth); await run("empty", empty); await run("campaign", campaign); await run("odd", odd);
-for (const [w, h] of [[320, 568], [430, 932], [768, 1024], [1440, 900]]) await run("fits " + w, () => fits(w, h));
+await run("growth", growth); await run("empty", empty); await run("campaign", campaign); await run("picks", picks); await run("odd", odd);
+for (const [w, h] of [[320, 568], [390, 844], [430, 932], [768, 1024], [1440, 900]]) await run("fits " + w, () => fits(w, h));
 await b.close(); console.log(failed() ? failed() + " failed" : "all passed"); process.exit(failed() ? 1 : 0);
