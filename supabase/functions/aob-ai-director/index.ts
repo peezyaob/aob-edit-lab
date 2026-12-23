@@ -2,6 +2,7 @@ import { validPrompt } from "../_shared/performer.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import { applyAsks } from "./revise.ts";
 import { CHOICES, RECIPE_PROMPT, ROLE_NAMES, anyRecipe, assignRoles, cleanAnimations, cleanEdits, structured } from "./recipe.ts";
+import { DecideError, applyDecisions, endOf, putBack, slim, stampOf, withRevision } from "./decide.ts";
 
 type ScoreKey = "hook" | "retention" | "visual" | "audio" | "cta";
 type ScoreItem = { score: number; evidence: string; next: string };
@@ -290,6 +291,26 @@ function suggestOf(plan: any) {
   };
 }
 
+const RENDERING = "This version is already rendering. Change it once it's done.";
+const PLAN_CHANGED = "This version's plan changed since you opened it. Nothing was saved. Check the new plan and make your changes again.";
+/** Save one version, only if nobody saved this plan since `seenAt`. False means someone did and nothing was written. */
+async function savePlan(admin: any, id: string, plan: any, seenAt: string | null, index: number, version: any, now: string): Promise<boolean> {
+  const versions = plan.versions.map((v: any, i: number) => i === index ? version : v);
+  const update = admin.from("content_videos").update({ director_plan: { ...plan, versions }, director_updated_at: now }).eq("id", id);
+  const { data, error } = await (seenAt ? update.eq("director_updated_at", seenAt) : update.is("director_updated_at", null)).select("id").maybeSingle();
+  if (error) throw error;
+  return Boolean(data);
+}
+/** Put one finished or failed version back in line. False means a render started a moment ago. */
+async function requeue(admin: any, jobId: string, plan: any, index: number, version: any, now: string): Promise<boolean> {
+  const { data, error } = await admin.from("director_render_jobs").update({
+    status: "queued", attempts: 0, error: null, completed_at: null, stage: null, stage_at: null, updated_at: now,
+    plan_snapshot: { ...version, directorSeen: plan.seen, recommended: Number(plan.recommended || 0) === index },
+  }).eq("id", jobId).in("status", ["completed", "failed"]).select("id").maybeSingle();
+  if (error) throw error;
+  return Boolean(data);
+}
+
 const allowedFields = new Set([
   "layout", "color", "hookFx", "visuals", "pickedVariant", "variants",
   "caption", "cover", "cuts", "storyboard"
@@ -370,7 +391,7 @@ Deno.serve(async (req: Request) => {
         "Keep all three treatments distinct. hookWord must be grounded in the transcript or empty.",
         'Also include an assessment object. audio: integer score 0–100 with evidence and next, only if the measurements support it. Now that you have the real words, you may also rescore hook, retention and cta the same way (score, evidence, next; each observation and edit under 14 words; never forecast views). Omit anything unsupported.',
         'Return strict JSON only: {"assessment":{},"versions":[{"styleId":"same exact ID","sound":"...","captionStyle":"...","pacing":"...","transitions":"...","motion":"...","hookWord":"...","hookFx":"catalog ID or same as before","visuals":["catalog IDs"],"moments":[{"at":0,"until":0,"visual":"ID","why":"..."}],"edits":[],"animations":[],"audioRationale":"..."}]}',
-        "TIMED TRANSCRIPT LINES (seconds):", timedLines || "No intelligible speech detected.", "AUDIO SIGNAL ANALYSIS:", JSON.stringify(signals), "CURRENT TREATMENTS:", JSON.stringify(current.versions.map((v: any) => { const { captionCues, ...rest } = v || {}; return rest; }))
+        "TIMED TRANSCRIPT LINES (seconds):", timedLines || "No intelligible speech detected.", "AUDIO SIGNAL ANALYSIS:", JSON.stringify(signals), "CURRENT TREATMENTS:", JSON.stringify(current.versions.map((v: any) => { const { captionCues, ...rest } = slim(v || {}); return rest; }))
       ].join("\n\n");
       const { response, raw } = await callClaude(String(secret.value), { max_tokens: 6000, messages: [{ role: "user", content: prompt }] });
       if (!response.ok) throw new Error("Audio refinement failed (" + response.status + "): " + String(raw?.error?.message || "Provider error").slice(0, 200));
@@ -434,6 +455,8 @@ Deno.serve(async (req: Request) => {
       const versions = current.versions.map((original: any) => {
         const candidate = refined.versions.find((x: any) => String(x.styleId || "") === String(original.styleId || ""));
         if (!candidate) throw new Error("Audio refinement changed or omitted a treatment identity.");
+        // A version Peezy already changed keeps those settings if the second look runs late.
+        if (Array.isArray(original.revisions) && original.revisions.length) return { ...original, captionCues: cues };
         return { ...original, captionCues: cues,
           sound: String(candidate.sound || original.sound || "").slice(0, 220),
           captionStyle: String(candidate.captionStyle || original.captionStyle || "").slice(0, 220),
@@ -618,7 +641,7 @@ Deno.serve(async (req: Request) => {
       // Only expose render jobs for clips created through the Edit Lab's authenticated upload RPC.
       const { data: source, error: sourceError } = await admin
         .from("content_videos")
-        .select("id,source_path,status,director_plan")
+        .select("id,source_path,song_path,status,director_plan")
         .eq("id", contentVideoId)
         .maybeSingle();
       if (sourceError) throw sourceError;
@@ -653,26 +676,77 @@ Deno.serve(async (req: Request) => {
           output_url,
         };
       }));
-      return reply({ ok: true, contentVideoId, sourceStatus: source.status, renders, transcript: reviewTranscript(source.director_plan), assessment: scoreItems(source.director_plan?.assessment, ["hook", "retention", "visual", "audio", "cta"]) });
+      // Tells the Studio that action "decide" exists, with the plan it would change (additive, 2026-12-23).
+      const saved = source.director_plan;
+      const decide = saved && Array.isArray(saved.versions) && saved.versions.length ? {
+        music: Boolean(source.song_path),
+        catalog: saved.catalog && typeof saved.catalog === "object" ? saved.catalog : null,
+        versions: saved.versions.map((v: any) => ({ stamp: stampOf(v), end: endOf(v, saved.audio?.signals), version: { ...v, captionCues: undefined } })),
+      } : undefined;
+      return reply({ ok: true, contentVideoId, sourceStatus: source.status, renders, decide, transcript: reviewTranscript(source.director_plan), assessment: scoreItems(source.director_plan?.assessment, ["hook", "retention", "visual", "audio", "cta"]) });
     }
 
     // "Use this cut" in the Studio app (owner, 2026-12-19): his choice becomes the plan's recommended
     // treatment, the field the Editor already reads through the content engine.
-    if (action === "choose" || action === "revise") {
+    if (action === "choose" || action === "revise" || action === "decide") {
       const contentVideoId = String(body.contentVideoId || "");
       const index = Number(body.versionIndex);
       if (!uuidRe.test(contentVideoId)) return reply({ error: "A valid uploaded video reference is required" }, 400);
       if (!Number.isInteger(index) || index < 0 || index > 2) return reply({ error: "Pick version 1, 2 or 3." }, 400);
-      const { data: video, error: videoError } = await admin.from("content_videos").select("id,director_plan").eq("id", contentVideoId).maybeSingle();
+      const { data: video, error: videoError } = await admin.from("content_videos").select("id,director_plan,director_updated_at").eq("id", contentVideoId).maybeSingle();
       if (videoError) throw videoError;
       const plan = video?.director_plan;
       if (!plan || !Array.isArray(plan.versions) || !plan.versions[index]) return reply({ error: "This video has no Director plan yet." }, 409);
       const now = new Date().toISOString();
 
       if (action === "choose") {
-        const { error } = await admin.from("content_videos").update({ director_plan: { ...plan, recommended: index, chosenAt: now }, director_updated_at: now }).eq("id", contentVideoId);
-        if (error) throw error;
-        return reply({ ok: true, recommended: index });
+        // Saved onto the plan as it is now, so a pick can't undo a change saved a moment earlier.
+        for (let current: any = video, tries = 0; tries < 3; tries++) {
+          const update = admin.from("content_videos").update({ director_plan: { ...current.director_plan, recommended: index, chosenAt: now }, director_updated_at: now }).eq("id", contentVideoId);
+          const { data: saved, error } = await (current.director_updated_at ? update.eq("director_updated_at", current.director_updated_at) : update.is("director_updated_at", null)).select("id").maybeSingle();
+          if (error) throw error;
+          if (saved) return reply({ ok: true, recommended: index });
+          const again = await admin.from("content_videos").select("id,director_plan,director_updated_at").eq("id", contentVideoId).maybeSingle();
+          if (again.error) throw again.error;
+          current = again.data;
+          if (!current?.director_plan?.versions?.[index]) break;
+        }
+        return reply({ error: "The plan was being saved at the same moment. Tap it again." }, 409);
+      }
+
+      // Exact changes to the decisions the Studio showed: no AI call, all of them or none (2026-12-23).
+      if (action === "decide") {
+        const { data: jobs, error: jobsError } = await admin.from("director_render_jobs").select("id,version_index,status").eq("content_video_id", contentVideoId);
+        if (jobsError) throw jobsError;
+        const working = (j: any) => j.status === "queued" || j.status === "rendering";
+        const job = (jobs || []).find((j: any) => Number(j.version_index) === index);
+        if (!job) return reply({ error: "This version has not been queued yet." }, 409);
+        if (working(job)) return reply({ error: RENDERING }, 409);
+        // The first render re-times all three versions to the real words. A change saved during it would be lost.
+        if (!plan.audio?.analyzedAt && (jobs || []).some(working)) return reply({ error: "The Director is still taking its second look at this video. Try again when the first version is done." }, 409);
+        const original = plan.versions[index];
+        if (String(body.stamp || "") !== stampOf(original)) return reply({ error: PLAN_CHANGED, conflict: true }, 409);
+        const cues = Array.isArray(original.captionCues) ? original.captionCues : [];
+        const list = (x: any) => Array.isArray(x) ? x.map((e: any) => ({ id: String(e?.id || ""), name: String(e?.name || "") })) : null;
+        let done: { version: any; summary: string };
+        try {
+          done = body.putBack === true ? putBack(original) : applyDecisions(original, body.changes, {
+            effects: list(plan.catalog?.effects), visuals: list(plan.catalog?.visuals), end: endOf(original, plan.audio?.signals),
+            said: [...cues.map((c: any) => String(c?.text || "")), String(plan.audio?.transcript || "")].join(" "),
+          });
+        } catch (e) {
+          if (e instanceof DecideError) return reply({ error: e.message }, 400);
+          throw e;
+        }
+        const next = withRevision(original, done.version, { at: now, note: "", asks: [], summary: done.summary });
+        if (!await savePlan(admin, contentVideoId, plan, video.director_updated_at ?? null, index, next, now)) return reply({ error: PLAN_CHANGED, conflict: true }, 409);
+        // Without a render the saved plan would no longer match the video, so it goes back to what it was.
+        const undo = () => savePlan(admin, contentVideoId, plan, now, index, original, new Date().toISOString());
+        let queued = false;
+        try { queued = await requeue(admin, job.id, plan, index, next, now); } catch (e) { await undo(); throw e; }
+        if (!queued) { await undo(); return reply({ error: RENDERING }, 409); }
+        await startRenderWorker();
+        return reply({ ok: true, summary: done.summary, stamp: stampOf(next), version: { ...next, captionCues: undefined } });
       }
 
       // "Change something": the Director adjusts ONE treatment from his note and quick taps, then only that
@@ -694,7 +768,7 @@ Deno.serve(async (req: Request) => {
       const { data: job, error: jobError } = await admin.from("director_render_jobs").select("id,status").eq("content_video_id", contentVideoId).eq("version_index", index).maybeSingle();
       if (jobError) throw jobError;
       if (!job) return reply({ error: "This version has not been queued yet." }, 409);
-      if (job.status === "queued" || job.status === "rendering") return reply({ error: "This version is already rendering. Change it once it's done." }, 409);
+      if (job.status === "queued" || job.status === "rendering") return reply({ error: RENDERING }, 409);
 
       const original = plan.versions[index];
       const offered = plan.catalog && typeof plan.catalog === "object" ? plan.catalog : null;
@@ -702,7 +776,7 @@ Deno.serve(async (req: Request) => {
       const visualIds = new Set<string>((Array.isArray(offered?.visuals) ? offered.visuals : []).map((x: any) => String(x.id)));
       const cues = Array.isArray(original.captionCues) ? original.captionCues : [];
       const timedLines = cues.slice(0, 160).map((c: any) => `[${Number(c.start).toFixed(1)}-${Number(c.end).toFixed(1)}] ${c.text}`).join("\n").slice(0, 9000);
-      const { captionCues: _omit, ...currentFields } = original;
+      const { captionCues: _omit, ...currentFields } = slim(original);
       const { data: secret, error: secretError } = await admin.from("app_secrets").select("value").eq("name", "anthropic").single();
       if (secretError || !secret?.value) throw new Error("The server-side AI provider key is not configured.");
       const prompt = [
@@ -764,18 +838,19 @@ Deno.serve(async (req: Request) => {
       applyAsks(original, revised, asks, offered ? effectIds : null);
       if (offered && revised.hookFx !== original.hookFx) revised.fxName = String((offered.effects || []).find((x: any) => String(x.id) === revised.hookFx)?.name || "");
       const summary = str(r.summary, "Revised from your note.", 200);
-      revised.revisions = [...(Array.isArray(original.revisions) ? original.revisions : []), { at: now, note, asks, summary }].slice(-5);
-      const versions = plan.versions.map((v: any, i: number) => i === index ? revised : v);
-      const { error: saveError } = await admin.from("content_videos").update({ director_plan: { ...plan, versions }, director_updated_at: now }).eq("id", contentVideoId);
-      if (saveError) throw saveError;
-      const { data: requeued, error: queueError } = await admin.from("director_render_jobs").update({
-        status: "queued", attempts: 0, error: null, completed_at: null, stage: null, stage_at: null, updated_at: now,
-        plan_snapshot: { ...revised, directorSeen: plan.seen, recommended: Number(plan.recommended || 0) === index },
-      }).eq("id", job.id).in("status", ["completed", "failed"]).select("id").maybeSingle();
-      if (queueError) throw queueError;
-      if (!requeued) return reply({ error: "This version started rendering a moment ago. Try again once it's done." }, 409);
+      const next: any = withRevision(original, revised, { at: now, note, asks, summary });
+      // The Director took a while to answer. Save onto the plan as it is now, and only if this version is unchanged.
+      const { data: latest, error: latestError } = await admin.from("content_videos").select("director_plan,director_updated_at").eq("id", contentVideoId).maybeSingle();
+      if (latestError) throw latestError;
+      const fresh = latest?.director_plan;
+      if (!Array.isArray(fresh?.versions) || stampOf(fresh.versions[index] || {}) !== stampOf(original)) return reply({ error: PLAN_CHANGED, conflict: true }, 409);
+      if (!await savePlan(admin, contentVideoId, fresh, latest?.director_updated_at ?? null, index, next, now)) return reply({ error: PLAN_CHANGED, conflict: true }, 409);
+      if (!await requeue(admin, job.id, fresh, index, next, now)) {
+        await savePlan(admin, contentVideoId, fresh, now, index, fresh.versions[index], new Date().toISOString());
+        return reply({ error: "This version started rendering a moment ago. Try again once it's done." }, 409);
+      }
       await startRenderWorker();
-      return reply({ ok: true, summary, version: { ...revised, captionCues: undefined } });
+      return reply({ ok: true, summary, version: { ...next, captionCues: undefined } });
     }
 
     if (action === "feedback") {

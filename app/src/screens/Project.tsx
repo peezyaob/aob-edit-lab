@@ -3,8 +3,8 @@ import { PromptEditor } from "./PromptEditor";
 import { looks, performerPrompt, validPrompt, direction, customPrompt } from "../../../supabase/functions/_shared/performer.ts";
 import { useEffect, useRef, useState, type RefObject } from "react";
 import {
-  CHANGE_TAPS, LIKE_TAPS, chooseCut, loadRenderReview, renderLine, reviseCut, saveVideo, sendFeedback,
-  type Assessment, type RenderRow, type SourceTranscript, type Treatment, type Video,
+  CHANGE_TAPS, LIKE_TAPS, chooseCut, loadRenderReview, loadSavedPlan, cardPlan, renderLine, reviseCut, saveVideo, sendFeedback,
+  type Assessment, type LivePlan, type RenderRow, type SourceTranscript, type Treatment, type Video,
 } from "../lib/labDocs";
 import { tool, isReady } from "../lib/registry";
 import { statusOf, nextOf } from "./Projects";
@@ -15,6 +15,8 @@ import { loadVideos } from "../lib/labDocs";
 import { recoverPlan } from "../lib/recover";
 import { addDoc } from "../lib/studioDocs";
 import { ROLE_LABEL, clipRequest, recipeRows, timeline, clock } from "../lib/recipeView";
+import { keepPending, savedPending, type Pending } from "../lib/decisions";
+import { DirectorDecisions } from "./DirectorDecisions";
 import { CutNotes } from "./CutNotes";
 import { ProjectDebrief } from "./ProjectDebrief";
 import { TranscriptReview } from "./TranscriptReview";
@@ -47,12 +49,17 @@ export function Project({ video, onBack, onScript }: { video: Video; onBack: () 
 function ProjectDetail({ video: initial, onBack, onScript }: { video: Video; onBack: () => void; onScript?: OnScript }) {
   const [video, setVideo] = useState(initial);
   const plan = video.directorPlan;
-  const versions = plan?.versions || [];
+  // The card keeps the first plan; the server's copy has the second look and every change since. Show that one when it's here.
+  const [live, setLive] = useState<LivePlan | null>(null);
+  const versions = (plan?.versions || []).map((v, i) => live?.versions[i] ? { captionCues: v.captionCues, ...live.versions[i].version } : v);
   const uploadId = video.upload?.id;
   const [chosen, setChosen] = useState<number>(Number.isInteger(plan?.recommended) ? Number(plan?.recommended) : 0);
   const [picked, setPicked] = useState(!!plan?.chosenAt);
   const [tab, setTab] = useState(chosen);
   const [renders, setRenders] = useState<RenderRow[] | null>(null);
+  const [pending, setPending] = useState<Record<number, Pending>>(() => savedPending(uploadId));
+  useEffect(() => { if (uploadId) keepPending(uploadId, pending); }, [uploadId, pending]);
+  const [duration, setDuration] = useState(0);
   const [transcript, setTranscript] = useState<SourceTranscript>();
   const [assessment, setAssessment] = useState<Assessment>();
   const [rErr, setRErr] = useState("");
@@ -78,13 +85,20 @@ function ProjectDetail({ video: initial, onBack, onScript }: { video: Video; onB
     let timer: ReturnType<typeof setTimeout> | undefined;
     if (!uploadId || !plan) { setRenders([]); return; }
     const id = uploadId;
+    let asked: string | null = null;
     async function load() {
       try {
         const review = await loadRenderReview(id);
         if (!current) return;
+        if (review.live) setLive(review.live);
+        else {
+          // Asked again whenever a render moves on: the first one re-times the plan to the real words.
+          const at = review.renders.map(x => x.status).join();
+          if (asked !== at) { asked = at; loadSavedPlan(id).then(x => { if (current) setLive(x || cardPlan(plan!, false)); }, () => { if (current) { asked = null; setLive(x => x || cardPlan(plan!, true)); } }); }
+        }
         setRenders(review.renders); setAssessment(review.assessment); setTranscript(review.transcript); setRErr("");
         if (review.renders.some(busy)) timer = setTimeout(load, 15000);
-      } catch (e) { if (current) setRErr(e instanceof Error ? e.message : "Could not check the renders."); }
+      } catch (e) { if (current) { setRErr(e instanceof Error ? e.message : "Could not check the renders."); setLive(x => x || cardPlan(plan!, true)); } }
     }
     void load();
     return () => { current = false; clearTimeout(timer); };
@@ -103,7 +117,7 @@ function ProjectDetail({ video: initial, onBack, onScript }: { video: Video; onB
   const [expanded, setExpanded] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const [playErr, setPlayErr] = useState("");
-  useEffect(() => { setPlayErr(""); }, [r?.output_url]);
+  useEffect(() => { setPlayErr(""); setDuration(0); }, [r?.output_url]);
   const focusButton = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (!expanded) return;
@@ -157,17 +171,22 @@ function ProjectDetail({ video: initial, onBack, onScript }: { video: Video; onB
     setWorking("");
   }
 
+  /** A changed version goes on the page at once; the next check brings the server's copy. */
+  function changed(version: Treatment, stamp?: string) {
+    setVideo(v => ({ ...v, directorPlan: { ...v.directorPlan, versions: versions.map((x, i) => i === tab ? { ...x, ...version } : x) } }));
+    setLive(l => l?.versions[tab] ? { ...l, versions: l.versions.map((x, i) => i === tab ? { ...x, stamp: stamp || x.stamp, version } : x) } : l);
+    setRefresh(n => n + 1);
+  }
+
   async function redo() {
     if (!uploadId || !t) return;
     if (!asks.length && !note.trim()) { setSay("Tap a change or type what to change."); return; }
     setWorking("revise"); setSay("The AI Director is revising this version…");
     try {
       const out = await reviseCut(uploadId, tab, note.trim(), asks);
-      const next = versions.map((v, i) => i === tab ? { ...v, ...out.version } : v);
-      setVideo(v => ({ ...v, directorPlan: { ...v.directorPlan, versions: next } }));
+      changed(out.version);
       setAsks([]); setNote("");
       setSay(`${out.summary} It's rendering again now (about 25–40 minutes). You can leave this screen.`);
-      setRefresh(n => n + 1);
     } catch (e) { setSay(e instanceof Error ? e.message : "The revision didn't go through."); }
     setWorking("");
   }
@@ -240,7 +259,7 @@ function ProjectDetail({ video: initial, onBack, onScript }: { video: Video; onB
           {ready && playErr ? <div className="meta play-err"><p>{playErr}</p>
             <button className="btn ghost" onClick={() => { setPlayErr(""); setRefresh(n => n + 1); }}>Reload video</button></div> :
           ready ? <video key={r!.output_url!} ref={player} src={r!.output_url!} controls playsInline preload="metadata"
-            onError={() => setPlayErr("This version didn't load on this phone. Reload to get a fresh link.")} /> :
+            onLoadedMetadata={e => setDuration(Number.isFinite(e.currentTarget.duration) ? e.currentTarget.duration : 0)} onError={() => setPlayErr("This version didn't load on this phone. Reload to get a fresh link.")} /> :
             <p className="meta">{rErr ? "Can't reach the renders right now." : renders === null ? "Checking the renders…" :
               r?.status === "failed" ? "This version didn't render: " + (r.error || "unknown error") :
               busy(r) ? renderLine(r) + "…" : "Not rendered yet."}</p>}
@@ -279,6 +298,15 @@ function ProjectDetail({ video: initial, onBack, onScript }: { video: Video; onB
           (tab !== chosen || !picked) && ready ? <button className="btn primary wide" disabled={!!working} onClick={useThisCut}>{working === "choose" ? "Saving…" : "Use this cut"}</button> : null}
 
         {say ? <p className="say" role="status">{say}</p> : null}
+
+        {t && uploadId ? <DirectorDecisions uploadId={uploadId} index={tab} t={t} live={live} working={working} setWorking={setWorking} duration={duration} cues={transcript?.cues}
+          said={[transcript?.text, ...(transcript?.cues || []).map(c => c.text), plan?.audio?.transcript].filter(Boolean).join(" ")}
+          music={live?.music ?? / and the song: /.test(video.upload?.name || "")}
+          wait={renders === null ? "Checking the renders…" : rErr ? "Can't reach the renders right now." : !r ? "This version hasn't been queued yet." : busy(r) ? "This version is rendering. Change it when it's done." : ""}
+          pending={pending[tab]} setPending={x => setPending(({ [tab]: _old, ...rest }) => x ? { ...rest, [tab]: x } : rest)}
+          onSeek={ready && !playErr ? s => { const v = player.current; if (!v) return; v.currentTime = Math.min(s, Number.isFinite(v.duration) ? v.duration : s); v.scrollIntoView({ block: "nearest", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }); } : undefined}
+          onApplied={changed} onStale={() => setRefresh(n => n + 1)} liked={liked} onLike={ready ? like : undefined}
+          canLike={id => { const x = LIKE_TAPS.find(l => l.id === id)?.value(t); return typeof x === "object" ? !!t.hookFx : !!x; }} /> : null}
 
         <details className="change" id="change">
           <summary>Request changes{asks.length || note ? " · Draft" : ""}</summary>
