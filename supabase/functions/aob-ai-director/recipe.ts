@@ -1,3 +1,4 @@
+import { looks, performerPrompt } from "../_shared/performer.ts";
 // Exact recipes for the three versions (owner, 2026-12-22: "I want each of the 3 versions to be very unique
 // and different from each other"). Each version has one fixed role, and each role may only use its own looks,
 // caption styles and pacing, so no two versions can come out alike. The renderer
@@ -112,7 +113,7 @@ export function cleanHiggsfield(raw: unknown, clipEnd: number) {
   const end = clipEnd > 0 ? clipEnd : 3600;
   return (Array.isArray(raw) ? raw : []).slice(0, 4)
     .map((h: any) => ({
-      idea: words(h?.idea, 80), prompt: words(h?.prompt, 600),
+      idea: words(h?.idea, 80), prompt: performerPrompt(words(h?.idea, 80)),
       at: Math.max(0, num(h?.at) || 0), seconds: Math.max(3, Math.min(10, Math.round(Number(h?.seconds) || 5))),
       why: words(h?.why, 160),
     }))
@@ -140,5 +141,5 @@ For each version also return:
 - "recipe": the exact settings the renderer follows. Only these values exist: ${JSON.stringify(CHOICES)}. Each role may use only: ${JSON.stringify(ALLOWED)}.
 - "edits": timed cuts and zooms [{"at":seconds,"until":seconds,"type":"punch-in|hard-punch|mono","why":"what happens then"}], never in the first second, never overlapping. Hype uses many (one every few seconds), clean a few, cinematic one or none.
 - "animations": timed motion [{"at":seconds,"until":seconds,"type":"flash|shake|word-pop|gold-sweep","text":"for word-pop only: a word actually said","why":"..."}]. Hype uses many, clean one or two gold sweeps, cinematic almost none.
-- "higgsfield": up to two AI clip ideas made with Higgsfield that would add a shot this footage does not have [{"idea":"short name","prompt":"a complete Higgsfield prompt: subject, setting, camera move, lighting, mood, 9:16 vertical, no text","at":seconds where it would go,"seconds":3-10,"why":"..."}]. Match the role's look (clean: bright minimal B-roll; hype: bold fast motion; cinematic: moody film shots). Never real people's faces, clients, documents, logos, money or results. Use [] when nothing would help. These are ideas only; nothing is made or paid for unless the creator asks.
+- "higgsfield": Only if you clearly see the original performer at that time, suggest up to two edits of THAT performer. Choose idea verbatim from ${looks.join(", ")}. Format [{"idea":"Slow push-in","at":0,"seconds":5,"why":"Explain the visual cue"}]. Keep the same person visible throughout, preserve voice, appearance and timing. No additional people, stock shots, cutaways, clients, documents, logos or results. Return [] if unclear. No generation or spending.
 Without a transcript, place timed edits and animations from the duration and frames only, and keep them few; they are re-timed to the real words later.`;
