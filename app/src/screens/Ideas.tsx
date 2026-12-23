@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { loadCollection, loadDoc, addDoc, deleteDoc, restoreDoc, type Doc } from "../lib/studioDocs";
+import { useWords } from "../lib/words";
 
 // "Send Don an idea" and "What your comments keep asking", moved from the classic page (index.html
 // #idea form, renderIdeas). Same writes: ideas add {text, link, status: "new", createdAt}; comment
@@ -9,7 +10,7 @@ import { loadCollection, loadDoc, addDoc, deleteDoc, restoreDoc, type Doc } from
 export function Ideas() {
   const [ideas, setIdeas] = useState<Doc[] | null>(null);
   const [cmts, setCmts] = useState<Record<string, unknown> | null>(null);
-  const [text, setText] = useState(""), [link, setLink] = useState("");
+  const [text, setText] = useWords("idea"), [link, setLink] = useWords("idea.link");
   const [busy, setBusy] = useState(false), [say, setSay] = useState("");
   const [sent, setSent] = useState<Record<string, boolean>>({});
   const [undo, setUndo] = useState<{ id: string; data: Record<string, unknown> } | null>(null);

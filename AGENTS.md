@@ -123,7 +123,7 @@ Teleprompter (`app/src/screens/Teleprompter.tsx`, a port of the classic `openTp`
 `app/src/screens/Create.tsx`, under the To film list: the classic script builder (`renderSB`), Plan the shoot (`renderPL`), Shoot day kit, Hook starters and Five checks. Same writes: "Save to my scripts" adds a `scripts` document with the classic fields (`source: "you"`, `setup: "Any spot"`, `structure`, `openLoop`...); "Send to Don to polish" adds an `ideas` document `{text, from: "script builder", status: "new", createdAt}`; "Save my filming plan" updates `scripts/<id>` with `{plan: {beats, gather, madeAt}, shots, filming, updatedAt}`. Filming spots come from `profile/voice.spots`. Nothing here uses AI.
 
 ## Approved search, Add a video and How it works in the Studio (2026-12-22)
-- `LabSearch.tsx` (top of every home tab): the classic "Search clips, scripts and notes" (`renderGlobalSearch`/`searchText`), same matching and first 14 results. Reads only. A script result opens that script on the Scripts tab (`Scripts` takes a `focus` prop); a carousel result opens Plan.
+- `Assistant.tsx` (the search button in the top bar, was `LabSearch.tsx`), rules in `lib/assistant.ts`: the classic "Search clips, scripts and notes" matching and 14-result limit, plus plain questions. Fixed word rules, no AI, and the box must keep saying so. Exact title matches must always show. It reads only, except a note (`sendNote`) and an idea, each behind its own button. A change request only fills the project's Request changes box and never sends. "What's rendering" and "what failed" read `render-status` for the 6 newest uploads, only when asked. A new page needs its words in `PLACES`.
 - `AddVideo.tsx` (bottom of the Videos list): the classic `#add` form. Same write: a `videos` document `{title, kind, source, stage: "dropped", turn: "editor", color, layout, code, draftFirst, notes: [], createdAt, updatedAt}`; `code` is 4 characters from the classic alphabet. It has its own `newCode` so `upload.ts` stays untouched.
 - `HowItWorks.tsx` (bottom of Today): the classic `#howto` timeline, copied word for word.
 - "Put the Lab on your Mac" stays classic-only: it uses the Claude app's desktop install, which the Studio page doesn't have.
@@ -270,3 +270,42 @@ Status, limits and test results live in `docs/studio-3/TRACKER.md`; keep it curr
 - New optional document `profile/brands`: `{ list: [{ id, name, handle, colors, fonts, tone, use, avoid, audience, cta, disclaimers, updatedAt }], updatedAt }`. Only `id` is required. Built-in ids are `aob` and `born-peezy`. Read fresh, change only your own fields, keep unknown rows and fields.
 - `designDraw.drawPage` is the only thing that draws a design, for the board, the thumbnails and the saved PNG. Designs are kept in localStorage `studio.design.v1.<id>`; pictures and logos in IndexedDB `studio-media`.
 - Browser width checks compare against `screen.width`, not `innerWidth`: a phone browser widens `innerWidth` to fit the overflow you are looking for.
+
+## Projects and Assets pages, motion and accessibility (2026-12-23)
+- New optional `videos` fields: `projectType` ("video" | "music" | "podcast" | "commercial"; `kind` still means the script kind) and `archivedAt` (ISO time, "" once put back or started again). Only the Studio reads them. Archiving hides a card from Projects only: it never stops an edit, decision or post, and the screen must keep saying so (`stillOn` in `lib/library.ts` builds the wording).
+- Podcast and commercial answers are saved as `references` and `notes`. Until the new `aob-ai-director` is deployed the AI Director reads neither. After that its first plan gets the reference notes (never links) and the podcast or commercial notes.
+- New optional `videos` field `brandId`: the id of the `profile/brands` row a commercial is for. Missing means AOB, as before. Only commercials use it, and a commercial with a client keeps that client even when it is marked personal. Starting a client's commercial on a card of another type makes it a commercial. Start a project sets it, and "Made for" in the video's settings changes it. Reference and note lines filled in from a brand carry an optional `brand` id, so changing the client removes exactly those (`forBrand` in `lib/library.ts`); typed lines stay and are named. A tagged line never goes to the AI Director with another brand (`projectNotes`). A client's brief also gets a "Client: name" line, which the Editor and `clientCard` read.
+- Never let AOB's words, handle, logo or look stand in for a client's. A brand that is missing or didn't load means neutral, and the screen or the log says so.
+- `studio.favorites.v1` and `studio.looks.v1` (named design looks; color looks are `studio.color.looks.v1`) are localStorage, one browser only.
+- Fonts page: keep `APP_FONTS` and `VIDEO_FONTS` true. `tests/unit/library.test.ts` compares them with the real files.
+- `Design` takes `start` ({open: id} or {kind}) and `Scripts` takes `focus.part`. Don't wrap `Scripts` in an element: CSS hides Ideas by its place next to it. Project's `onDesign` passes the current video as its second argument, so coming back never uses an old copy.
+- Motion lives in `motion.css`: transform and opacity only, 160 to 340 ms, nothing endless except loading. Any dialog with class `make-sheet` can be pulled down to close, never with typed words in it. `access.css` holds large-text and target rules.
+- No text under 12px. `--badge`, not `--crim`, behind small white text. One hidden h1 per screen, set in `App.tsx`.
+- Run `tests/browser/a11y.mjs [screens|dialogs|motion]` after changing a screen, and add new screens to its `SCREENS`. Don't edit app files while browser tests run: the dev server reloads the page and they fail.
+
+## Color lab and music video tools in the editor (2026-12-23)
+- A clip with `media` (an id in the `studio-media` store), `mediaLen` and `name` plays that file; without `media` it is the main file. Use `fileOf`, `fileLen` and `footLen` from `editModel.ts`. Captions, director marks and pause removal belong to the main file only.
+- `layer.master` marks the one master song: it sets the edit's length and only `trimSong` in `song.ts` may change it. `locate()` returns null once the footage runs out, and the picture is black. `doc.sync[file]` is a file's time when the edit starts; "" is the main file.
+- New color belongs in `ClipFx`, `COLOR_FX` (`color.ts`) and the one grader (`compose.ts`), so preview and export match. Order: sliders and look, balance, curve, LUT. LUTs sit in `studio-media` as `application/x-cube`; copied color is `studio.color.copied`.
+- A save with added sound first records about a second of flashes and beeps, measures this browser's gap and holds the added sound back by it. Never hard-code that gap.
+- Every video element is unlocked inside the Save tap (iPhone rule). Sheets inside `.ws` must not change size on focus.
+- After editor changes run `touch.mjs`, `editor-fixes.mjs`, `color-music.mjs`, then `export.mjs` by itself.
+
+## Dissolves, speed curves, suggestions and links between screens (2026-12-23)
+- New optional clip fields: `dissolve` (wanted length in ticks, on the clip after the cut) and `ramp` ([{t: SOURCE ticks, v: speed}], used instead of `speed`). A dissolve never moves a cut and only plays footage that was cut away. Use `dissolveFor`, `dissolveAt` and `crossing`, never `clip.dissolve` directly.
+- Convert time only with `clipLen`, `srcAt`, `srcFree`, `offAt` and `speedAt`; never multiply by `speed`. `steady(c)`: plays at normal speed. `joined`: nothing cut between two clips. `rampGain` mutes a clip's own sound while its speed changes.
+- `lib/autoPlace.ts` suggests effects by fixed rules from captions, cuts, beats and the Director's plan. The screen must keep saying it isn't AI, and must claim nothing about faces.
+- Editor props, read once on opening: `at` and `range` (seconds of the file that opens), `clip` (an approved AI clip, added as B-roll) and `original` (a link: open on the original footage). Campaign and `captionCues` times are seconds of the original footage. Never use them on a finished version.
+- `ProjectClips.tsx` lists only finished, approved AI clips of that video. It is read only and checks one file at a time.
+- `supabase/functions/_shared/brands.ts` turns the matching brand's words into short data, never instructions, for `aob-ai-director` (first plan only), `lab-coach` and `lab-learn`. Missing or malformed means nothing is added. Song videos get `born-peezy`, personal footage none, a commercial the brand in its `brandId`, everything else `aob`. If a client's brand is gone or can't be read, no brand words are sent and it is logged. For a client, `aob-ai-director` also adds a rule to every prompt (first plan, second look, changes), starts with white captions and no cream border, and leaves out the graphics marked `aob` in `decide.ts`, because the renderer writes AOB's name in them (`tests/unit/clientServer.test.ts`). Deploy all three with that file; `lab-coach` keeps JWT checks off.
+- Home hides archived videos unless they need Peezy.
+- Also run `editor-finish.mjs` after editor changes.
+
+## Saving and loading rules from the final review (2026-12-23)
+- Change a shared record only with `changeDoc`, `updateDoc` or `updateOrSet` (`lib/studioDocs.ts`): they read it again and save one change at a time per record. For a list, find the row in the fresh copy and change that row. Never save a list a screen loaded earlier.
+- A screen whose record failed to load must not offer Save. Show Try again.
+- An element with class `wait` hides everything after it until it goes away, so always end the wait, also when the record is missing.
+- Unsent words are kept on the phone until they are sent, and a tap beside a form never throws them away.
+- Edge functions that use the service role or spend credits must check `is_lab_admin`. A `lab_docs` read that row security leaves empty is not a refusal.
+- In `_shared/brands.ts` a disclaimer or project note goes in whole or not at all.
+- Run `tests/browser/data.mjs` after changing how anything is saved.

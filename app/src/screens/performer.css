@@ -1,7 +1,7 @@
 .hf,.hf-review{box-sizing:border-box;min-width:0;width:100%;display:grid;grid-template-columns:minmax(0,1fr);gap:12px;padding:14px;background:radial-gradient(ellipse at top right,#48162c,transparent 54%),#15131b;border:1px solid #62404f;border-radius:18px;color:#fff4e7}
 .hf-heading,.hf-field>span,.hf-foot,.hf-tools,.hf-time{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}
 .hf-heading strong{font:800 1.28rem var(--display);letter-spacing:.02em;text-transform:uppercase}
-.hf-heading span,.hf-label,.hf-time{font:700 .69rem/1.4 ui-monospace,monospace;color:#ffda99;text-transform:uppercase;letter-spacing:.055em}
+.hf-heading span,.hf-label,.hf-time{font:700 .75rem/1.4 var(--body);color:#ffda99}
 .hf-heading span{letter-spacing:0;text-transform:none}
 .hf-field>span{font-size:.86rem;font-weight:600;margin-bottom:7px}
 .hf-field small{color:#dac5d2;font-weight:400}

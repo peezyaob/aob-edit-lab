@@ -47,6 +47,12 @@ export function roleRecipe(role: Role, raw: any): Recipe {
   };
 }
 
+/** The first recipe for a client's commercial. The renderer's cream, gold and burgundy are AOB's colors, so it starts with white captions,
+ *  no burgundy box behind them and no cream border. */
+export const clientRecipe = (r: Recipe): Recipe => ({ ...r, captionColor: "white", captions: r.captions === "top-box" ? "lower-clean" : r.captions, frame: r.frame === "border" ? "full" : r.frame });
+/** The animations the Director may add to a client's commercial by itself: never the sweep in AOB's gold. Peezy can still pick one. */
+export const clientAnimations = <T extends { type?: string }>(list: T[]): T[] => list.filter((x) => x?.type !== "gold-sweep");
+
 /** A recipe after his own change request: any value is allowed, otherwise the current one stays. */
 export function anyRecipe(current: Recipe, raw: any): Recipe {
   const r = raw && typeof raw === "object" ? raw : {};

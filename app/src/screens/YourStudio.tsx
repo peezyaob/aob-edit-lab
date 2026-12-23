@@ -7,7 +7,7 @@ import { catalog } from "../lib/catalog";
 import { loadVideos, type Video } from "../lib/labDocs";
 import { ago } from "../lib/inbox";
 import {
-  loadCollection, loadDoc, updateOrSet, saveClipSnapshot, addDoc, deleteDoc, restoreDoc, loadStyleHistory, today, type Doc,
+  changeDoc, loadCollection, loadDoc, rowsOf, saveClipSnapshot, addDoc, deleteDoc, restoreDoc, loadStyleHistory, today, type Doc,
 } from "../lib/studioDocs";
 
 // "Your studio", moved from the classic page (index.html stHouse / stRot / stTeam / stLearn / stGuides / stAi).
@@ -44,10 +44,10 @@ function useLoad<T>(fn: () => Promise<T>, deps: unknown[] = []) {
   useEffect(() => { let live = true; fn().then(x => { if (live) setV(x); }, e => { if (live) setErr(String(e?.message || e)); }); return () => { live = false; }; }, [n, ...deps]); // eslint-disable-line react-hooks/exhaustive-deps
   return { v, err, reload: () => setN(x => x + 1), set: setV };
 }
-const Loading = ({ err }: { err: string }) => err ? <p className="warn">Couldn't load this: {err}</p> : <p className="meta">Loading…</p>;
+const Loading = ({ err }: { err: string }) => err ? <p className="warn">Couldn't load this: {err}</p> : <p className="meta wait">Loading…</p>;
 
 function House({ say }: { say: (m: string) => void }) {
-  const style = useLoad(() => loadDoc("profile", "style"));
+  const style = useLoad(() => loadDoc("profile", "style").then(d => d || {}));
   const learned = useLoad(() => loadCollection("learned"));
   const [edit, setEdit] = useState<Rule | null>(null);
   const [busy, setBusy] = useState(false);
@@ -56,11 +56,12 @@ function House({ say }: { say: (m: string) => void }) {
   if (style.v === null && !style.err) return <Loading err="" />;
   const rules: Rule[] = Array.isArray(style.v?.rules) ? (style.v!.rules as Rule[]) : [];
   const nLearn = (learned.v || []).reduce((n, e) => n + (Array.isArray(e.items) ? e.items.length : 0), 0);
-  async function save(next: Rule[], msg: string) {
-    if (busy) return; setBusy(true);
+  /** `change` works on the rules saved right now, not on this screen's copy. Null means the rule it was for has changed since. */
+  async function save(change: (now: Rule[]) => Rule[] | null, msg: string) {
+    if (busy) return; setBusy(true); let moved = false;
     // classic stSave: {rules, updatedAt: date}, update when the doc exists, set it when it doesn't
-    try { await updateOrSet("profile", "style", { rules: next, updatedAt: today() }); setEdit(null); setConfirm(null); style.reload(); say(msg); }
-    catch { say("That did not save. Check your connection and try again."); }
+    try { await changeDoc("profile", "style", d => { const next = change(rowsOf(d, "rules")); if (!next) { moved = true; throw new Error("moved"); } return { rules: next, updatedAt: today() }; }); setEdit(null); setConfirm(null); style.reload(); say(msg); }
+    catch { say(!moved ? "That did not save. Check your connection and try again." : edit ? "That rule was changed somewhere else since you opened it, so yours wasn't saved. Copy your words, then tap Cancel to see the newest rules." : "That rule was changed somewhere else, so nothing was removed. The newest rules are below."); if (moved && !edit) { setConfirm(null); style.reload(); } }
     setBusy(false);
   }
   const groups: Record<string, Rule[]> = {};
@@ -74,13 +75,13 @@ function House({ say }: { say: (m: string) => void }) {
         <summary>{g} · {list.length}</summary>
         {!list.length ? <p className="meta">Rules you add without a section show up here.</p> : null}
         {list.map((r, i) => same(edit, r)
-          ? <RuleForm key={i} rule={r} busy={busy} onCancel={() => setEdit(null)} onSave={(l, v, grp) => save(rules.map(x => same(x, r)
-              ? { ...x, label: l, value: v, group: grp === "Your rules" ? undefined : grp, edited: today() } : x), "Rule saved. Your team follows it from the next video.")} />
+          ? <RuleForm key={i} rule={r} busy={busy} onCancel={() => { setEdit(null); style.reload(); }} onSave={(l, v, grp) => save(now => now.some(x => same(x, r)) ? now.map(x => same(x, r)
+              ? { ...x, label: l, value: v, group: grp === "Your rules" ? undefined : grp, edited: today() } : x) : null, "Rule saved. Your team follows it from the next video.")} />
           : <div key={i} className="st-rule"><b>{s(r.label)}</b><span>{s(r.value)}</span>
             <div className="st-row">
               <button className="btn ghost" onClick={() => setEdit(r)}>Edit</button>
               {same(confirm, r)
-                ? <button className="btn" disabled={busy} onClick={() => void save(rules.filter(x => !same(x, r)), "Rule removed.")}>Tap again to remove</button>
+                ? <button className="btn" disabled={busy} onClick={() => void save(now => now.some(x => same(x, r)) ? now.filter(x => !same(x, r)) : null, "Rule removed.")}>Tap again to remove</button>
                 : <button className="btn ghost" onClick={() => setConfirm(r)}>Remove</button>}
             </div></div>)}
       </details>;
@@ -88,7 +89,7 @@ function House({ say }: { say: (m: string) => void }) {
     <details className="st-grp"><summary>Add a rule</summary>
       <RuleForm busy={busy} onSave={(l, v, grp) => {
         const o: Rule = { label: l, value: v, added: today() }; if (grp !== "Your rules") o.group = grp;
-        void save(rules.concat([o]), "Rule saved. Your team follows it from the next video.");
+        void save(now => now.concat([o]), "Rule saved. Your team follows it from the next video.");
       }} />
     </details>
   </div>;
@@ -188,10 +189,10 @@ function Group({ title, note, children }: { title: string; note?: string; childr
   return <div className="st-grp"><h3>{title}</h3>{note ? <p className="meta">{note}</p> : null}{children}</div>;
 }
 function Learned() {
-  const data = useLoad(() => loadDoc("profile", "playbook"));
-  if (data.v === null && !data.err) return <Loading err="" />;
+  const data = useLoad(() => loadDoc("profile", "playbook").then(d => d || {}));
+  if (!data.v) return <Loading err={data.err} />;
   const pb = data.v;
-  if (!pb) return <p className="meta">Nothing yet. The Coach studies your edits, picks and results every night at 10:13pm and writes what it learns here.</p>;
+  if (!Object.keys(pb).length) return <p className="meta">Nothing yet. The Coach studies your edits, picks and results every night at 10:13pm and writes what it learns here.</p>;
   const log = arr(pb.log), last = log[log.length - 1];
   const rules = (list: unknown) => arr(list).map((r, i) => <div key={i} className="st-learn-item"><span>{s(r.rule)}<Level l={r.level} /></span>
     {r.why ? <span className="meta">Why: {s(r.why)}</span> : null}{r.evidence ? <span className="meta">Based on: {s(r.evidence)}</span> : null}</div>);

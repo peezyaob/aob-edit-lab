@@ -90,7 +90,8 @@ export function makeNote(t: number, text: string, version: number, name: string,
   return { t: Math.max(0, Math.round(t * 10) / 10), text: (tag(name) + text.trim()).slice(0, NOTE_MAX), version, at: now };
 }
 export const addNote = (notes: unknown, n: CutNote): unknown[] => [...raw(notes), n].sort((a, b) => when(a) - when(b));
-export const dropNote = (notes: unknown, n: CutNote): unknown[] => raw(notes).filter(x => !(isObj(x) && x.at === n.at && x.t === n.t && x.text === n.text));
+export const sameNote = (x: unknown, n: CutNote) => isObj(x) && x.at === n.at && x.t === n.t && x.text === n.text;
+export const dropNote = (notes: unknown, n: CutNote): unknown[] => raw(notes).filter(x => !sameNote(x, n));
 export type ShownNote = { note: CutNote; text: string; moved: boolean };
 /** This version's notes, and the ones that name no version. A note older than the current render may sit at a different moment now. */
 export function notesFor(notes: unknown, version: number, name: string, renderedAt?: string | null): { mine: ShownNote[]; general: ShownNote[] } {

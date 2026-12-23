@@ -3,7 +3,7 @@
 Status words: **Verified** = built and checked by a test that measures the result. **Built** = works in code and unit tests, not checked end to end. **Partial** = some of it works. **Existing** = was already in the Lab and kept. **Not started**.
 A screen existing is never enough to call something done.
 
-Last updated 2026-12-23. Peezy approved the first release on 2026-12-23 with Higgsfield footage editing left off. Color lab, music video tools, the assistant and the rest of Projects and Assets are still being built and are not in it.
+Last updated 2026-12-23. Peezy approved the first release on 2026-12-23 with Higgsfield footage editing left off. The assistant and the rest of Projects and Assets are finished on PR #92, not released. Color lab and music video tools are finished there too.
 
 ## Phases
 | Phase | Status |
@@ -12,10 +12,10 @@ Last updated 2026-12-23. Peezy approved the first release on 2026-12-23 with Hig
 | 2 Editor | Verified in desktop Chromium; needs a real iPhone |
 | 3 Interface | Built and checked in desktop Chromium against pretend data; needs a real iPhone |
 | 4 Production workflow | Built and checked in desktop Chromium against pretend data: start from an idea, script, footage, song or reference; shoot plan and filmed checklist; full-screen review; campaign from one video |
-| 5 AI Director | Built and checked in desktop Chromium against pretend data: every decision can be changed on its own. Exact changes need a server deploy; until then they go to the Director as a note |
+| 5 AI Director | Built and checked in desktop Chromium against pretend data: every decision can be changed on its own. The server part went live 2026-12-23; not yet tried on a real video |
 | 6 Higgsfield | Blocked: the edit endpoint is not verified (see Blockers) |
-| 7 Advanced tools | Partial: color sliders, effects, beat marks |
-| 8 Finalization | Not started |
+| 7 Advanced tools | Built on PR #92: color lab, music video tools, dissolves, speed curves, suggested effects, Design Studio, brand profiles, approved AI clips in the edit |
+| 8 Finalization | Review done on PR #92: five independent reviews, fixes and a recheck. Release, real iPhone and live checks remain |
 
 ## The 20 upgrades
 | Upgrade | Status |
@@ -25,18 +25,18 @@ Last updated 2026-12-23. Peezy approved the first release on 2026-12-23 with Hig
 | Visual Video Library | Built: gallery with stills from the real footage, plus list and board |
 | AI Director Command Center | Built: every decision listed, changed, turned off, moved or put back; Automatic, Assisted and Professional. Not tried with a real render |
 | Professional Editing Workspace | Verified in Chromium |
-| Motion & Microinteractions | Partial: opening sequence, screen changes, sheets, loading states, button feedback. No drag gestures outside the editor |
+| Motion & Microinteractions | Built: opening sequence, one set of press, screen, list and sheet motion, pull down to close, a short waveform when a render finishes. The editor keeps its own |
 | Redesigned Script Studio | Built: Words, Scenes, Shoot, Post, favorites, duplicate, safe saves, teleprompter from any scene. No AI rewriting: asking Don sends a note |
 | Visual Production Pipeline | Built: six phases worked out from existing fields, five ways to start, a filming plan with a checklist on every project |
 | Intelligent Decision Center | Existing decisions, now under Intelligence with a count on the dock |
 | Signature AOB Branding | Built: mark, opening sequence, palette and type everywhere |
 | Adaptive Creative Workspaces | Partial: Simple and Professional editor modes |
 | Infinity Creative Canvas | Built: Design Studio with covers, thumbnails, carousels up to 20 pages, quotes, ads and a free canvas; saves real PNGs. Fixed page sizes, not an endless board. Designs stay in one browser |
-| AI Creative Copilot | Existing "tell the team"; no live copilot |
+| AI Creative Copilot | Partial: the search box answers plain questions, opens any page, and prepares ideas, notes and change requests. Word rules, not AI, and it says so |
 | Live Effects & Animation Library | Partial: 9 effects and layer animations in the editor |
-| Professional Color Laboratory | Partial: 7 sliders per clip; no scopes, curves or LUTs |
+| Professional Color Laboratory | Verified in Chromium: sliders, curves, shadow/midtone/highlight balance, .cube LUTs, looks, copy and paste, waveform and histogram. Measured in the saved file |
 | Smart Multilayer Timeline | Verified in Chromium |
-| AOB Brand DNA Engine | Partial: brand profiles for AOB, Born Peezy and custom clients drive colors, fonts, handle, logo and checks in designs. The AI team does not read them yet |
+| AOB Brand DNA Engine | Partial: brand profiles for AOB, Born Peezy and custom clients drive colors, fonts, handle, logo and checks in designs. The AI Director's first plan, the Coach and Learn read them (deployed 2026-12-23, not yet tried on real data). A commercial records its client and uses that client's brand in the AI Director, notes, designs and the post preview. The renderer still draws AOB's colors in some graphics |
 | One Video to Complete Campaign | Partial: eight pieces per video with what exists, lines and time ranges picked by plain rules (not AI), and requests to the team. Nothing is made automatically |
 | Immersive Review Theater | Built: full-screen review, versions at the same second, side by side on wide screens, notes on the scrubber |
 | Creative Intelligence & Growth Center | Built: follower progress, saves, shares and follows per video, and patterns only when there are enough videos. No projections. Not checked against real records |
@@ -52,7 +52,7 @@ Last updated 2026-12-23. Peezy approved the first release on 2026-12-23 with Hig
 
 Old links (`#upload #videos #scripts #plan #inbox #studio`) still open the right place. `tests/browser/shell.mjs` checks that every old screen is still reachable, that browsing writes nothing, and that 16 screens fit at 7 widths.
 
-Not in the Create menu because nothing real is behind them yet: podcast, commercial. Not built: fonts, transitions, LUTs and favorites in Assets; commercials, designs and archived in Projects.
+On PR #92: Designs, project types, drafts, completed and archive in Projects; podcast, commercial, thumbnail and storyboard in Create; Favorites, Templates, Presets (design looks) and Fonts in Assets. Not built because nothing real is behind them: a music library, LUTs and a transitions shelf.
 
 ## Editor: what works
 | Feature | Status | How it was checked |
@@ -68,7 +68,8 @@ Not in the Create menu because nothing real is behind them yet: podcast, commerc
 | Fits 320, 375, 390, 430, 768, 1024 and 1440 wide, 44px controls | Verified at simulated sizes | touch test |
 
 ## Test results (2026-12-23)
-- `npm test`: 222 pass, 0 fail. `npm run build`: pass.
+- PR #92 with everything merged: `npm test` 295 pass, build passes, and every suite in `tests/browser` passes, including all 57 checks in `export.mjs`.
+- First release: `npm test` 222 pass, 0 fail. `npm run build`: pass.
 - `scripts.mjs`, `director.mjs`, `health.mjs`, `design.mjs`, `growth.mjs`, `production.mjs` in `tests/browser`: all pass, desktop Chromium with pretend data.
 - `node tests/browser/export.mjs`: all pass. Files were saved by Chromium as WebM and measured with ffmpeg.
 - `node tests/browser/shell.mjs`: all pass. The real app with every Lab call answered by the test, so no live data was read or changed.
@@ -87,6 +88,15 @@ Not in the Create menu because nothing real is behind them yet: podcast, commerc
 - PR #91 broke the AI clip idea test. The test now matches the stricter prompt rule and checks that other prompts are refused.
 
 ## Known limits
+- PR #92 server part: `aob-ai-director` v44, `lab-coach` v13 and `lab-learn` v12 deployed 2026-12-23. Not yet run on real data with brand profiles or project notes. The Director's second look and "Change something" still don't read them.
+- Dissolves play two videos at once. Try one on a real iPhone before relying on it. They need footage that was cut away; the sheet says when there isn't enough.
+- A Higgsfield request marked done without a direct https video link can't go in the edit. The page says so.
+- Music video: added sound landed 100 to 120 ms before the picture in saved files; now within 60 ms in Chromium. **Save one short music video on a real iPhone and watch the lips before relying on it.**
+- Music video: a 3 minute song takes about 3 minutes to save with the screen on. Beats are loudness jumps, not musical bars. Lining up by sound was only tried on made-up audio.
+- Added clips, songs and LUTs live on one phone. If one is missing the editor names it and blocks saving.
+- PR #92: podcast and commercial answers don't reach the AI Director. Calendar posts are matched to videos by title only. Archived projects still show on Home, in Decisions, search and the calendar.
+- PR #92: if the connection drops just after a note reaches the server, the ask box says it did not save, and sending again makes a second note.
+- PR #92: first JavaScript is about 143 KB compressed, 3 KB more than before.
 - Closing the Audio sheet while recording throws that recording away. If the phone is offline when a video link runs out, reopen the editor.
 - An unreadable draft is copied to `.unread` on the phone; there is no button to reopen it.
 - AOB designs carry no Instagram handle, at Peezy's request. One can still be typed in under Assets, Brand.
@@ -94,7 +104,7 @@ Not in the Create menu because nothing real is behind them yet: podcast, commerc
 - Peezy still needs to give: an AOB logo, the usual call to action, any required disclaimers, the Born Peezy brand details.
 - Quote posts and follow-up scripts have no record in the Lab, so Campaign says "Not known" for them. Leads per video are not recorded either.
 - The AI Director does not read references or filmed ticks. The filmed checklist is what Peezy ticks; nothing checks the footage.
-- Health: "Render again" stays hidden until `aob-director-render` is deployed. Paid effects are not on that screen.
+- Health: "Render again" needs `aob-director-render` v15, deployed 2026-12-23. Not yet tried on a real failed render. Paid effects are not on that screen.
 - A paid effect whose worker is killed outright stays "running". It is never retried, because it may have been charged.
 - When the worker cuts pauses, zooms and flashes are not re-timed, so they can land off their word in steady and fast versions.
 - Footage whose sound covers less than half the video now fails with a reason instead of delivering a short file.
@@ -107,27 +117,51 @@ Not in the Create menu because nothing real is behind them yet: podcast, commerc
 - A saved file can start with up to 0.2 s of still first frame.
 - Saving is timing-sensitive. With another test running at the same time, a 4 s save came out 0.16 s long and failed its check; run alone it passed twice. Run `export.mjs` by itself, and expect the same drift on a busy phone.
 - Added music, pictures and voice live only in this browser. Clearing site data removes them.
-- No dissolves or speed curves. Frame stepping assumes 30 fps.
+- Frame stepping assumes 30 fps.
 - Word highlighting is estimated from word length, not from word timings.
 - The plan's `gold-sweep` is named as not available, not converted.
 - Where the worker removed pauses, caption and mark times can drift from the finished render.
 - The beat finder is tested on a synthetic beat, not on a real song.
 
 ## Audit
-- Production branch `live` is at PR #88. `main` is ahead with PRs #89 and #90. Auto-publish is off.
+- `main` and `live` are both at PR #91 (`86aab6c`). Auto-publish is off, so the site changes only when Peezy publishes that deploy.
 - Render jobs: 9 completed, 3 failed as "Removed by owner", none stuck. `director_fx_jobs` is empty.
 - Edge function `video-script` runs in Supabase but its code isn't in this repo.
-
-## Until the backend is deployed
-The live server still has the old effects budget check: effects approved while others wait can add up to more than the monthly cap. Approve one paid effect at a time until then.
 
 ## Blockers
 - **Higgsfield footage editing.** Text-to-video endpoints are documented, but the field names for editing an existing clip aren't confirmed, nor are price, retention or whether the subscription covers API use. `HF_VIDEO_EDIT_MODEL` stays unset, so paid Higgsfield editing stays off. Runway effects are separate: they are still offered and run after a price is approved. Whether `HF_KEY` and `FX_HIGGSFIELD_PRICES` are set was not checked.
 
-## To deploy later (needs Peezy's go-ahead)
-1. Merge PR #91 into `main` (builds nothing on Netlify).
-2. Review and deploy PR #91's changes to the Supabase functions and the render worker. The editor needs neither, and no database migration. This also turns on exact Director changes, "Render again", the corrected monthly effects cap and the worker's recovery fixes:
-   - `supabase functions deploy aob-ai-director` (keep the sign-in check on)
-   - `aob-director-render`, sign-in check off as today (it checks its own keys and the owner)
-   - the render worker. Any order works.
-3. Fast-forward `live` to `main`, then publish that deploy in Netlify. One production build, about 15 credits.
+## First release, 2026-12-23
+Done:
+- PR #91 merged into `main`, and `live` fast-forwarded to it. That starts one Netlify production build.
+- `aob-ai-director` v43 (sign-in check on) and `aob-director-render` v15 (sign-in check off, as before) deployed. The files sent match the repo exactly. No database change. To go back, redeploy the files from `a1299b6`.
+- The corrected monthly effects cap is live with v43.
+
+Waiting on Peezy:
+1. Netlify: open the newest `live` deploy, check it says `86aab6c`, tap Publish deploy.
+2. DigitalOcean: deploy `aob-render-worker` from `main`. Until then the worker's recovery fixes are not live; the old worker keeps rendering.
+
+Later releases need a new go-ahead from Peezy.
+
+## Second release, 2026-12-23 (PR #92)
+Peezy's go-ahead: "Clients and do everything for me then publish".
+- Functions deployed first; the files sent match the repo exactly: `aob-ai-director` v44 (sign-in check on), `lab-coach` v13 and `lab-learn` v12 (they check sign-in themselves). No database change. To go back, redeploy the files from `86aab6c`, but keep `lab-learn` v12: the older one has the security hole.
+- Then PR #92 goes to `main` and `live` for one Netlify build that replaces the unpublished first-release deploy. The site changes only when that deploy is published.
+- The render worker's code is the same as in the first release, so the DigitalOcean step above still stands.
+
+## Final review, 2026-12-23 (PR #92)
+Five reviews (data, editor, server, everyday steps, design) gave 52 findings. Almost all were fixed, then rechecked by someone else. After client branding: 316 unit tests, 25 server tests, the build and every browser suite pass in desktop Chromium with pretend data. The saved-video suite had timing failures in full runs on the final code (length up to 0.26 s over, cuts or color marks off by up to 0.07 s). The version before client branding, which passed earlier, failed the same way when rerun, so it is not from that change; the affected sections pass twice each when run alone. Likely the test machine's speed, not proven.
+
+**Security, fixed on the live site 2026-12-23:** `lab-learn` v11 let any signed-in account in the shared project use it, not only the Lab owner. v12 checks for the owner. Unsigned and invalid requests are refused; a signed-in non-owner was not tried live. Whether anyone else used v11 was not checked.
+
+**Left open**
+- Cut list and storyboard in a video's settings still save the whole list loaded on open.
+- An upload started from one of two waiting cards with the same script or title can land on the other (`upload.ts` is locked).
+- A picked cut shows in lists and on Home only after the project is opened.
+- Placeholder text left in a design is still drawn; the check list warns.
+- A failed cover save after versions changed shows a general connection message.
+- Not tested: an editor draft saved by this build opened in the first release.
+
+**Decided by Peezy, 2026-12-23:** a commercial made for a client uses the client's brand. Built; `aob-ai-director` v44 is deployed. The graphics that write "AOB / KEY POINT" or "JOIN THE CONVERSATION" are never used for a client, and first plans have no gold sweep, burgundy caption box or cream border. Still AOB's colors in the finished video: the renderer's fixed gold, cream and burgundy in hook cards, sticky notes, statement, board and equation cards, scribbles, chat frame, phone outlines and paper strips. That needs a change in `scripts/render_director_jobs.py`. If a client is picked after the first plan and the render can't reach `aob-ai-director` at all, that render still uses the old plan.
+
+**Peezy decides:** whether gold should be for selection only.

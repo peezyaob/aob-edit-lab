@@ -1,9 +1,9 @@
 import { Icon } from "./icons";
 import { PromptEditor } from "./PromptEditor";
 import { looks, performerPrompt, validPrompt, direction, customPrompt } from "../../../supabase/functions/_shared/performer.ts";
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { lazy, Suspense, useEffect, useRef, useState, type RefObject } from "react";
 import {
-  CHANGE_TAPS, LIKE_TAPS, chooseCut, loadRenderReview, loadSavedPlan, cardPlan, renderLine, reviseCut, saveVideo, sendFeedback,
+  CHANGE_TAPS, LIKE_TAPS, chooseCut, loadRenderReview, loadSavedPlan, loadSourceUrl, cardPlan, renderLine, reviseCut, saveVideo, sendFeedback,
   type Assessment, type LivePlan, type RenderRow, type SourceTranscript, type Treatment, type Video,
 } from "../lib/labDocs";
 import { tool, isReady } from "../lib/registry";
@@ -12,21 +12,25 @@ import { stageOf } from "../lib/stage";
 import { forget } from "../lib/cache";
 import { retryDirector } from "../lib/upload";
 import { loadVideos } from "../lib/labDocs";
+import { clientCard } from "../lib/library";
 import { recoverPlan } from "../lib/recover";
 import { addDoc, loadDoc } from "../lib/studioDocs";
 import { ROLE_LABEL, clipRequest, recipeRows, timeline, clock } from "../lib/recipeView";
 import { keepPending, savedPending, type Pending } from "../lib/decisions";
+import { keepWords, keptWords } from "../lib/words";
 import { DirectorDecisions } from "./DirectorDecisions";
 import { CutNotes } from "./CutNotes";
 import { ProjectDebrief } from "./ProjectDebrief";
 import { TranscriptReview } from "./TranscriptReview";
 import { CinematicEffects, OpenInResolve } from "./Extras";
-import { Editor } from "./Editor";
 import { Campaign, type DesignAsk } from "./Campaign";
+import { Done } from "./Brand";
 import { PhaseTrack } from "./PhaseTrack";
 import { ProjectPlan, type Planned } from "./ProjectPlan";
 import { ReviewTheater } from "./ReviewTheater";
 import { addNote, dropNote, finished, uploadLands } from "../lib/project.ts";
+import type { EditorStart } from "../lib/editorStart";
+import { ProjectClips } from "./ProjectClips";
 import { Publish } from "./Publish";
 import { VideoSettings } from "./VideoSettings";
 
@@ -42,15 +46,17 @@ function problems(t: Treatment): string[] {
   return out;
 }
 
+// The editor is the largest screen, so a project opens without waiting for it.
+const Editor = lazy(() => import("./Editor").then(m => ({ default: m.Editor })).catch(() => ({ default: () => <p className="warn" role="alert">The editor didn't load. Check your connection and reload.</p> })));
 const SHORT: Record<string, string> = { "Signature Cut": "Signature", "Alternative Cut": "Alternative", "Experimental Cut": "Experimental" };
 const busy = (r?: RenderRow) => !!r && (r.status === "queued" || r.status === "rendering");
 
 type OnScript = (id: string, filmed: boolean) => void;
-export function Project({ video, onBack, onScript, onUpload, onDesign, onCarousel }: { video: Video; onBack: () => void; onScript?: OnScript; onUpload?: () => void; onDesign?: (ask: DesignAsk) => void; onCarousel?: (id: string) => void }) {
-  return <ProjectDetail key={video.id + "/" + (video.upload?.id || "")} video={video} onBack={onBack} onScript={onScript} onUpload={onUpload} onDesign={onDesign} onCarousel={onCarousel} />;
+export function Project({ video, onBack, onScript, onUpload, onHealth, onDesign, onCarousel, words, campaign }: { video: Video; campaign?: boolean; words?: string; onBack: () => void; onScript?: OnScript; onUpload?: (to: Video) => void; onHealth?: () => void; onDesign?: (ask: DesignAsk, now: Video) => void; onCarousel?: (id: string) => void }) {
+  return <ProjectDetail key={video.id + "/" + (video.upload?.id || "")} video={video} onBack={onBack} onScript={onScript} onUpload={onUpload} onHealth={onHealth} onDesign={onDesign} onCarousel={onCarousel} words={words} campaign={campaign} />;
 }
 
-function ProjectDetail({ video: initial, onBack, onScript, onUpload, onDesign, onCarousel }: { video: Video; onBack: () => void; onScript?: OnScript; onUpload?: () => void; onDesign?: (ask: DesignAsk) => void; onCarousel?: (id: string) => void }) {
+function ProjectDetail({ video: initial, onBack, onScript, onUpload, onHealth, onDesign, onCarousel, words = "", campaign: onCampaign }: { video: Video; campaign?: boolean; words?: string; onBack: () => void; onScript?: OnScript; onUpload?: (to: Video) => void; onHealth?: () => void; onDesign?: (ask: DesignAsk, now: Video) => void; onCarousel?: (id: string) => void }) {
   const [video, setVideo] = useState(initial);
   const plan = video.directorPlan;
   // The card keeps the first plan; the server's copy has the second look and every change since. Show that one when it's here.
@@ -58,7 +64,7 @@ function ProjectDetail({ video: initial, onBack, onScript, onUpload, onDesign, o
   const versions = (plan?.versions || []).map((v, i) => live?.versions[i] ? { captionCues: v.captionCues, ...live.versions[i].version } : v);
   const uploadId = video.upload?.id;
   const [chosen, setChosen] = useState<number>(Number.isInteger(plan?.recommended) ? Number(plan?.recommended) : 0);
-  const [picked, setPicked] = useState(!!plan?.chosenAt);
+  const [picked, setPicked] = useState(!!plan?.chosenAt), pickedHere = useRef(false);
   const [tab, setTab] = useState(chosen);
   const [renders, setRenders] = useState<RenderRow[] | null>(null);
   const [pending, setPending] = useState<Record<number, Pending>>(() => savedPending(uploadId));
@@ -68,13 +74,13 @@ function ProjectDetail({ video: initial, onBack, onScript, onUpload, onDesign, o
   const [assessment, setAssessment] = useState<Assessment>();
   const [rErr, setRErr] = useState("");
   const [refresh, setRefresh] = useState(0);
-  const [asks, setAsks] = useState<string[]>([]);
-  const [note, setNote] = useState("");
+  const [asks, setAsks] = useState<string[]>(() => savedAsk(uploadId, tab).asks);
+  const [note, setNote] = useState(() => { const was = savedAsk(uploadId, tab).note; return (words && was && !was.includes(words) ? was + "\n" + words : words || was).slice(0, 600); }); // words typed in the Lab search arrive here; sending them is still the button below
   const [working, setWorking] = useState("");
-  const [say, setSay] = useState("");
+  const [say, setSay] = useState(""), [good, setGood] = useState(""), was = useRef<RenderRow[]>([]); // good: the message that is good news
   const [liked, setLiked] = useState<Record<string, boolean>>({});
   const player = useRef<HTMLVideoElement>(null);
-  const [editing, setEditing] = useState<"" | "timeline" | "post" | "campaign">("");
+  const [editing, setEditing] = useState<"" | "timeline" | "post" | "campaign">(onCampaign ? "campaign" : ""), [cut, setCut] = useState<{ start: EditorStart; from: "" | "campaign" }>({ start: {}, from: "" });
   const [gone, setGone] = useState("");
 
   // The AI Director may have finished after the phone lost the answer: pick that plan up first.
@@ -100,6 +106,8 @@ function ProjectDetail({ video: initial, onBack, onScript, onUpload, onDesign, o
           const at = review.renders.map(x => x.status).join();
           if (asked !== at) { asked = at; loadSavedPlan(id).then(x => { if (current) setLive(x || cardPlan(plan!, false)); }, () => { if (current) { asked = null; setLive(x => x || cardPlan(plan!, true)); } }); }
         }
+        const next = review.renders.filter(x => x.status === "completed" && was.current.some(o => o.id === x.id && busy(o))); was.current = review.renders;
+        if (next.length) { const m = `${next.map(x => x.version_name || `Version ${x.version_index + 1}`).join(" and ")} finished rendering.`; setSay(m); setGood(m); }
         setRenders(review.renders); setAssessment(review.assessment); setTranscript(review.transcript); setRErr("");
         if (review.renders.some(busy)) timer = setTimeout(load, 15000);
       } catch (e) { if (current) { setRErr(e instanceof Error ? e.message : "Could not check the renders."); setLive(x => x || cardPlan(plan!, true)); } }
@@ -108,7 +116,17 @@ function ProjectDetail({ video: initial, onBack, onScript, onUpload, onDesign, o
     return () => { current = false; clearTimeout(timer); };
   }, [uploadId, plan, refresh]);
 
-  const s = statusOf(video);
+  // The pick is kept with the plan on the server, not on the card, so it is asked for once each time the project opens.
+  const open = useRef(""); open.current = working || asks.length || note ? "busy" : String(tab);
+  useEffect(() => {
+    if (!uploadId || !plan || picked) return; let live = true; const first = String(tab);
+    loadSavedPlan(uploadId).then(x => { if (!live || pickedHere.current || x?.pick === undefined || !versions[x.pick]) return; setChosen(x.pick); setPicked(true); if (open.current === first) selectTab(x.pick); }, () => {});
+    return () => { live = false; };
+  }, [uploadId, !!plan]); // eslint-disable-line react-hooks/exhaustive-deps
+  // A change being written stays on this phone, for each version, until it is sent.
+  useEffect(() => { if (uploadId) keepAsk(uploadId, tab, asks, note); }, [uploadId, tab, asks, note]);
+
+  const now = picked && plan && !plan.chosenAt ? { ...video, directorPlan: { ...plan, chosenAt: "picked" } } : video, s = statusOf(now);
   const t = versions[tab];
   const r = (renders || []).find(x => x.version_index === tab);
   const ready = r?.status === "completed" && r.output_url;
@@ -116,6 +134,12 @@ function ProjectDetail({ video: initial, onBack, onScript, onUpload, onDesign, o
   const variants = (video.variants || []).filter(x => x && x.pickUrl?.startsWith("https://"));
   const canPost = video.stage === "variants" && video.source !== "personal" && !video.pickedVariant && variants.length > 0;
 
+  // Opened with a change typed in the Lab search: show the box, filled in, once it is on screen.
+  const asked = useRef<HTMLDetailsElement>(null), shown = useRef(false), hasBox = !!t && (!!renders || !!rErr);
+  useEffect(() => {
+    if (!words || shown.current || !hasBox || !asked.current) return; shown.current = true;
+    asked.current.open = true; asked.current.scrollIntoView({ block: "center" }); asked.current.querySelector("textarea")?.focus({ preventScroll: true });
+  }, [words, hasBox]);
   const drafts = useRef(new Map<number, { asks: string[]; note: string; liked: Record<string, boolean> }>());
   const touch = useRef<{ x: number; y: number } | null>(null);
   const [expanded, setExpanded] = useState(false);
@@ -134,8 +158,8 @@ function ProjectDetail({ video: initial, onBack, onScript, onUpload, onDesign, o
     if (working || i === tab || !versions[i]) return;
     drafts.current.set(tab, { asks, note, liked });
     player.current?.pause();
-    const saved = drafts.current.get(i);
-    setTab(i); setAsks(saved?.asks || []); setNote(saved?.note || ""); setSay(""); setLiked(saved?.liked || {});
+    const saved = drafts.current.get(i) || { ...savedAsk(uploadId, i), liked: {} };
+    setTab(i); setAsks(saved.asks); setNote(saved.note); setSay(""); setLiked(saved.liked);
   }
   function toggleAsk(id: string) {
     const tap = CHANGE_TAPS.find(x => x.id === id);
@@ -168,9 +192,9 @@ function ProjectDetail({ video: initial, onBack, onScript, onUpload, onDesign, o
     setWorking("choose"); setSay("");
     try {
       await chooseCut(uploadId, tab);
-      setChosen(tab); setPicked(true);
+      pickedHere.current = true; setChosen(tab); setPicked(true);
       void sendFeedback(video.id, {}, { layout: t.styleId || "" }, "accepted_version");
-      setSay(`${t.name || "This cut"} is your pick. The Editor uses it for this video.`);
+      const m = `${t.name || "This cut"} is your pick. The Editor uses it for this video.`; setSay(m); setGood(m);
     } catch (e) { setSay(e instanceof Error ? e.message : "That didn't save."); }
     setWorking("");
   }
@@ -218,8 +242,7 @@ function ProjectDetail({ video: initial, onBack, onScript, onUpload, onDesign, o
   const saved = (next: Video, keys: string[]) => setVideo(v => ({ ...v, updatedAt: next.updatedAt, ...Object.fromEntries(keys.map(k => [k, (next as Record<string, unknown>)[k]])) }));
   /** The card's `notes`, the same list as under Settings, changed on a fresh copy. */
   async function changeNotes(change: (notes: unknown) => unknown[]) {
-    const doc = await loadDoc("videos", video.id); if (!doc) throw new Error("gone");
-    saved(await saveVideo(video.id, { notes: change(doc.notes) }), ["notes"]);
+    saved(await saveVideo(video.id, card => ({ notes: change(card.notes) })), ["notes"]);
   }
 
   async function post(key: string) {
@@ -232,12 +255,19 @@ function ProjectDetail({ video: initial, onBack, onScript, onUpload, onDesign, o
 
   if (gone) return <section className="review"><button className="link back" onClick={onBack}><Icon n="left" size={20} />All videos</button><p className="say" role="status">{gone}</p></section>;
   const vName = t ? SHORT[t.name || ""] || t.name || `Version ${tab + 1}` : "";
+  // Times handed to the editor are always of the file it opens: this version's player, or the original footage.
+  const edit = (start: EditorStart = {}, from: "" | "campaign" = "") => { player.current?.pause(); setCut({ start, from }); setEditing("timeline"); };
+  const editHere = () => { const at = player.current?.ended ? 0 : player.current?.currentTime || 0; // watched to the end: start as usual
+    edit(at > 0.1 ? { at } : {}); };
+  const editFinished = () => { if (!watchable.includes(tab)) selectTab(watchable[0]); edit({}, "campaign"); };
+  const editPart = async (x: { start: number; end: number }) => { const original = await loadSourceUrl(uploadId!); if (!watchable.includes(tab)) selectTab(watchable[0]); edit({ original, at: x.start, range: { start: x.start, end: x.end } }, "campaign"); };
   const campaign = video.source === "personal" ? [] : [{ label: "Make a campaign", go: () => { player.current?.pause(); window.scrollTo(0, 0); setEditing("campaign"); } }];
-  if (editing === "campaign") return <Campaign video={video} onBack={() => setEditing("")} onDesign={onDesign} onCarousel={onCarousel} onScript={onScript ? id => onScript(id, video.stage === "posted" || !!video.upload?.done) : undefined} />;
-  if (editing === "timeline" && ready && t && r) return <Editor videoId={video.id} versionIndex={tab} versionName={vName}
-    renderId={r.id} url={r.output_url!} uploadId={uploadId || undefined} captions={t.captionCues} edits={t.edits} animations={t.animations} onBack={() => setEditing("")} />;
+  const client = clientCard(video);
+  if (editing === "campaign") return <Campaign video={video} onBack={() => setEditing("")} onEdit={watchable.length && (!working || watchable.includes(tab)) ? editFinished : undefined} onEditPart={uploadId && watchable.length && (!working || watchable.includes(tab)) ? editPart : undefined} onDesign={onDesign ? ask => onDesign(ask, video) : undefined} onCarousel={onCarousel} onScript={onScript ? id => onScript(id, video.stage === "posted" || !!video.upload?.done) : undefined} />;
+  if (editing === "timeline" && ready && t && r) return <Suspense fallback={<p className="screen-loading" role="status">Opening the editor…</p>}><Editor videoId={video.id} versionIndex={tab} versionName={vName}
+    renderId={r.id} url={r.output_url!} uploadId={uploadId || undefined} captions={t.captionCues} edits={t.edits} animations={t.animations} {...cut.start} onBack={() => setEditing(cut.from)} /></Suspense>;
   if (editing === "post" && ready && t && r) return <Publish videoId={video.id} title={video.title || "Untitled video"} versionName={vName}
-    renderId={r.id} url={r.output_url!} posted={video.stage === "posted"} cues={t.captionCues || []}
+    renderId={r.id} url={r.output_url!} posted={video.stage === "posted"} cues={t.captionCues || []} client={client || undefined}
     suggestedCaption={(video.variants || []).find(x => x && typeof x.caption === "string" && x.caption.trim())?.caption}
     onBack={() => setEditing("")} />;
 
@@ -255,12 +285,12 @@ function ProjectDetail({ video: initial, onBack, onScript, onUpload, onDesign, o
         <h2>{video.title || "Untitled video"}</h2>
         <span className={`state ${s.tone} stamp st-${stageOf(s)}`}>{s.label}</span>
       </div>
-      <NextStep text={nextOf(video)} target={canRetry ? "retry" : canPost ? "post" : versions.length ? "watch" : ""} />
-      <PhaseTrack video={video} onScript={onScript} acts={{
+      <NextStep text={nextOf(now)} target={canRetry ? "retry" : canPost ? "post" : versions.length ? "watch" : ""} />
+      <PhaseTrack video={now} onScript={onScript} acts={{
         capture: { note: video.upload?.done ? `Footage is in${video.upload.name ? ": " + video.upload.name : ""}.` : noFootage, acts: [
-          { label: "Plan and checklist", go: () => jumpTo("plan") }, ...(!video.upload?.done && lands && onUpload ? [{ label: "Upload footage", go: onUpload }] : [])] },
+          { label: "Plan and checklist", go: () => jumpTo("plan") }, ...(!video.upload?.done && lands && onUpload ? [{ label: "Upload footage", go: () => onUpload(video) }] : [])] },
         create: { note: video.directorStatus === "analyzing" ? "The AI Director is planning the cuts." : versions.length ? `${versions.length} version${versions.length === 1 ? "" : "s"} planned.` : "Not edited yet.", acts: [
-          ...(ready ? [{ label: "Edit timeline", go: () => { player.current?.pause(); setEditing("timeline"); } }] : []),
+          ...(ready ? [{ label: "Edit timeline", go: editHere }] : []),
           ...(versions.length ? [{ label: "Request changes", go: () => jumpTo("change") }] : []), { label: "Settings", go: () => jumpTo("vset-" + video.id) }] },
         review: { note: !versions.length ? "Nothing to watch yet." : picked ? "You picked a cut." : "Watch the versions, then use one.", acts: [
           ...(watchable.length ? [{ label: "Full-screen review", go: openTheater }] : []),
@@ -300,6 +330,7 @@ function ProjectDetail({ video: initial, onBack, onScript, onUpload, onDesign, o
             <p className="meta">{rErr ? "Can't reach the renders right now." : renders === null ? "Checking the renders…" :
               r?.status === "failed" ? "This version didn't render: " + (r.error || "unknown error") :
               busy(r) ? renderLine(r) + "…" : "Not rendered yet."}</p>}
+          {r?.status === "failed" && onHealth ? <button className="btn ghost" onClick={onHealth}>See it in Health</button> : null}
         </div>
 
         <button ref={focusButton} className="focus-toggle" aria-pressed={expanded} onClick={() => setExpanded(x => !x)}>
@@ -317,7 +348,7 @@ function ProjectDetail({ video: initial, onBack, onScript, onUpload, onDesign, o
 
         </div>
         {ready ? <div className="ed-tools two">
-          <button className="btn ghost" onClick={() => { player.current?.pause(); setEditing("timeline"); }}>Edit timeline</button>
+          <button className="btn ghost" onClick={editHere}>Edit timeline</button>
           {video.source !== "personal" ? <button className="btn ghost" onClick={() => { player.current?.pause(); setEditing("post"); }}>Prepare to post</button> : null}
         </div> : null}
 
@@ -334,18 +365,18 @@ function ProjectDetail({ video: initial, onBack, onScript, onUpload, onDesign, o
         </div> : video.pickedVariant ? <p className="done-line">Picked: {video.pickedVariant}. It posts at the next slot.</p> :
           canUse ? <button className="btn primary wide" disabled={!!working} onClick={useThisCut}>{working === "choose" ? "Saving…" : "Use this cut"}</button> : null}
 
-        {say ? <p className="say" role="status">{say}</p> : null}
+        {say ? say === good ? <Done key={say}>{say}</Done> : <p className="say" role="status">{say}</p> : null}
 
         {t && uploadId ? <DirectorDecisions uploadId={uploadId} index={tab} t={t} live={live} working={working} setWorking={setWorking} duration={duration} cues={transcript?.cues}
           said={[transcript?.text, ...(transcript?.cues || []).map(c => c.text), plan?.audio?.transcript].filter(Boolean).join(" ")}
-          music={live?.music ?? / and the song: /.test(video.upload?.name || "")}
+          client={!!client} music={live?.music ?? / and the song: /.test(video.upload?.name || "")}
           wait={renders === null ? "Checking the renders…" : rErr ? "Can't reach the renders right now." : !r ? "This version hasn't been queued yet." : busy(r) ? "This version is rendering. Change it when it's done." : ""}
           pending={pending[tab]} setPending={x => setPending(({ [tab]: _old, ...rest }) => x ? { ...rest, [tab]: x } : rest)}
           onSeek={ready && !playErr ? s => { const v = player.current; if (!v) return; v.currentTime = Math.min(s, Number.isFinite(v.duration) ? v.duration : s); v.scrollIntoView({ block: "nearest", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }); } : undefined}
           onApplied={changed} onStale={() => setRefresh(n => n + 1)} liked={liked} onLike={ready ? like : undefined}
           canLike={id => { const x = LIKE_TAPS.find(l => l.id === id)?.value(t); return typeof x === "object" ? !!t.hookFx : !!x; }} /> : null}
 
-        <details className="change" id="change">
+        <details className="change" id="change" ref={asked}>
           <summary>Request changes{asks.length || note ? " · Draft" : ""}</summary>
           <div className="chips">
             {CHANGE_TAPS.map(c => <button key={c.id} className={asks.includes(c.id) ? "chip on" : "chip"} aria-pressed={asks.includes(c.id)}
@@ -354,8 +385,10 @@ function ProjectDetail({ video: initial, onBack, onScript, onUpload, onDesign, o
           <label className="sr-only" htmlFor="change-note">Or say what to change</label>
           <textarea id="change-note" value={note} maxLength={600} placeholder="Or say it: punchier opening, gold captions, no grade"
             onChange={e => setNote(e.target.value)} />
+          {words && note === words.slice(0, 600) ? <p className="meta">Your words are filled in for {t?.name || "this version"}. Nothing is sent until you press Redo this version.</p> : null}
           <button className="btn ghost wide" disabled={!!working || busy(r) || !ready} onClick={redo}>
             {working === "revise" ? "Revising…" : busy(r) ? "Rendering — change it when it's done" : "Redo this version"}</button>
+          {r?.status === "failed" ? <p className="meta">Redo works on a version that has rendered. This one failed: Health says why, and offers to render it again when that can help. Your words stay here.</p> : null}
         </details>
 
         {ready ? <div className="liked">
@@ -367,6 +400,7 @@ function ProjectDetail({ video: initial, onBack, onScript, onUpload, onDesign, o
 
         <AssessmentPanel assessment={assessment && Object.keys(assessment).length ? assessment : plan?.assessment} />
         {t ? <Details version={tab} uploadId={uploadId} t={t} videoId={video.id} /> : null}
+        {uploadId ? <ProjectClips videoId={video.id} uploadId={uploadId} onUse={ready ? clip => edit({ clip }) : undefined} /> : null}
         {uploadId ? <details className="more"><summary>Cinematic effects · Paid</summary><CinematicEffects uploadId={uploadId} /></details> : null}
       <VideoSettings video={video} onSaved={setVideo} onDeleted={setGone} />
 
@@ -383,6 +417,13 @@ function ProjectDetail({ video: initial, onBack, onScript, onUpload, onDesign, o
     </section>
   );
 }
+
+/** A change request not sent yet, kept on this phone like the Decisions list keeps its own. */
+const askKey = (id: string, i: number) => `ask.${id}.${i}`;
+function savedAsk(id: string | undefined, i: number): { asks: string[]; note: string } {
+  try { const x = JSON.parse(id ? keptWords(askKey(id, i)) : ""); return { asks: (Array.isArray(x.asks) ? x.asks : []).filter((a: unknown) => CHANGE_TAPS.some(t => t.id === a)), note: String(x.note || "").slice(0, 600) }; } catch { return { asks: [], note: "" }; }
+}
+const keepAsk = (id: string, i: number, asks: string[], note: string) => keepWords(askKey(id, i), asks.length || note ? JSON.stringify({ asks, note }) : "");
 
 /** Scroll to a section of the video page; opens it if it's a closed drop-down. */
 function jumpTo(id: string) {

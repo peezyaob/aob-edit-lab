@@ -2,6 +2,7 @@
 // works out what it teaches, and returns ready-to-save items for the right place in the Lab.
 // It never writes to the Lab itself: the signed-in owner reviews and taps Add in the app, which saves through RLS.
 import { createClient } from "jsr:@supabase/supabase-js@2";
+import { brandNotes, promptNotes } from "../_shared/brands.ts";
 
 const URL = Deno.env.get("SUPABASE_URL")!;
 const ANON = Deno.env.get("SUPABASE_ANON_KEY")!;
@@ -190,8 +191,9 @@ Deno.serve(async (req: Request) => {
     const userClient = createClient(URL, ANON, { global: { headers: { Authorization: auth } }, auth: { persistSession: false, autoRefreshToken: false } });
     const { data: u, error: ue } = await userClient.auth.getUser(token);
     if (ue || !u?.user?.id) return reply({ error: "Session is not valid" }, 401);
-    const { error: gateError } = await userClient.from("lab_docs").select("id").limit(1);
-    if (gateError) return reply({ error: "This account is not authorized for AOB Edit Lab" }, 403);
+    // The same gate as the AI Director: a read that row security leaves empty is not a refusal, and this function spends credits.
+    const { data: isLabAdmin, error: gateError } = await userClient.rpc("is_lab_admin");
+    if (gateError || isLabAdmin !== true) return reply({ error: "This account is not authorized for AOB Edit Lab" }, 403);
 
     const admin = createClient(URL, SERVICE, { auth: { persistSession: false, autoRefreshToken: false } });
     const body = await req.json();
@@ -231,9 +233,11 @@ Deno.serve(async (req: Request) => {
 
     // What the Lab already has, so nothing gets added twice.
     const { data: have } = await admin.from("lab_docs").select("collection,id,data")
-      .or("and(collection.eq.profile,id.in.(hooks2027,playbook,growth,style,formats,hookfx,visuals,carousel)),collection.eq.styles");
+      .or("and(collection.eq.profile,id.in.(hooks2027,playbook,growth,style,formats,hookfx,visuals,carousel,brands)),collection.eq.styles");
     const names: string[] = [];
+    let brand = "";
     for (const d of have ?? []) {
+      if (d.collection === "profile" && d.id === "brands") { brand = promptNotes(brandNotes(d.data, "aob")); continue; }
       const x = d.data || {};
       if (d.collection === "styles") names.push(String(x.name || d.id));
       for (const k of ["list", "more", "don", "editor", "film", "rules"]) for (const it of Array.isArray(x[k]) ? x[k] : []) {
@@ -254,7 +258,7 @@ ${images.length ? `\n${images.length} image(s) attached: screenshots or frames f
 WHERE THINGS GO (target: where it is saved, who uses it, item shape)
 ${Object.entries(TARGETS).map(([k, t]) => `- ${k}: ${t.where}, used by ${t.who}. Shape ${t.shape}`).join("\n")}
 
-ALREADY IN THE LAB (skip anything that says the same thing): ${JSON.stringify(names.slice(0, 250))}
+${brand}ALREADY IN THE LAB (skip anything that says the same thing): ${JSON.stringify(names.slice(0, 250))}
 
 RULES
 - Only lessons actually in the material. Do not pad, invent sources or make up statistics.

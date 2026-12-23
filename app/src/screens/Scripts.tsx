@@ -5,7 +5,7 @@ import { loadVideos, type Video } from "../lib/labDocs";
 import { addDoc, loadCollection, loadDoc, type Doc } from "../lib/studioDocs";
 import { recordGroups, type RecData } from "../lib/record";
 import { Teleprompter } from "./Teleprompter";
-import { ScriptStudio, type SaveResult } from "./ScriptStudio";
+import { ScriptStudio, type Part, type SaveResult } from "./ScriptStudio";
 import { clashes, duplicateOf } from "../lib/scriptForm.ts";
 import { hasDraft } from "../lib/scriptDrafts.ts";
 import { Create } from "./Create";
@@ -18,11 +18,11 @@ let shown = 0; // the last "open this script" request already followed, so comin
 const newest = (a: Script, b: Script) => String(b.createdAt || "").localeCompare(String(a.createdAt || ""));
 
 /** Don's scripts, moved from the classic page's Scripts tab (same fields, same writes). */
-export function Scripts({ focus, write = 0, onWritten }: { focus?: { id: string; filmed: boolean; n: number } | null; write?: number; onWritten?: () => void } = {}) {
+export function Scripts({ focus, write = 0, onWritten }: { focus?: { id: string; filmed: boolean; n: number; part?: Part } | null; write?: number; onWritten?: () => void } = {}) {
   const [find, setFind] = useState("");
   const [list, setList] = useState<Script[] | null>(null);
   const [err, setErr] = useState("");
-  const [open, setOpen] = useState<string | null>(null);
+  const [open, setOpen] = useState<string | null>(null), [at, setAt] = useState<{ part: Part; n: number }>({ part: "words", n: 0 }); // the part an opened script starts on
   const [mode, setMode] = useState<"film" | "lib">("film");
   const [q, setQ] = useState("");
   const [made, setMade] = useState<RecData | null>(null);
@@ -37,7 +37,7 @@ export function Scripts({ focus, write = 0, onWritten }: { focus?: { id: string;
   useEffect(() => {
     if (!focus || !list || shown === focus.n) return;
     shown = focus.n;
-    setMode(focus.filmed ? "lib" : "film"); setQ(""); setFind(""); back.current = 0; setOpen(focus.id);
+    setMode(focus.filmed ? "lib" : "film"); setQ(""); setFind(""); back.current = 0; setAt({ part: focus.part || "words", n: focus.n }); setOpen(focus.id);
     requestAnimationFrame(() => requestAnimationFrame(() => document.getElementById("script-card-" + focus.id)?.scrollIntoView({ block: "start" })));
   }, [focus?.n, !!list]); // eslint-disable-line react-hooks/exhaustive-deps
   // The Create button wants the writer, which lives on the list.
@@ -84,7 +84,7 @@ export function Scripts({ focus, write = 0, onWritten }: { focus?: { id: string;
   // Opening a script hides the list and closing it comes back to the same place.
   function show(id: string | null) {
     if (id && !open) back.current = window.scrollY;
-    setSay(""); setOpen(id);
+    setSay(""); setAt({ part: "words", n: 0 }); setOpen(id);
     requestAnimationFrame(() => requestAnimationFrame(() => { if (id) document.getElementById("script-card-" + id)?.scrollIntoView({ block: "start" }); else window.scrollTo(0, back.current); }));
   }
   async function trash(s: Script) {
@@ -105,7 +105,7 @@ export function Scripts({ focus, write = 0, onWritten }: { focus?: { id: string;
   }
 
   if (err) return <section><p className="warn">Could not load your scripts: {err}</p><button className="btn ghost" onClick={() => { setErr(""); void reload(); }}>Retry</button></section>;
-  if (!list) return <section><p className="meta">Loading your scripts…</p></section>;
+  if (!list) return <section><p className="meta wait">Loading your scripts…</p></section>;
   const live = list.filter(x => x.status !== "skipped");
   const todo = live.filter(x => x.status !== "filmed").sort(newest);
   const query = find.trim().toLowerCase();
@@ -122,7 +122,7 @@ export function Scripts({ focus, write = 0, onWritten }: { focus?: { id: string;
         <button className="link back" onClick={() => show(null)}><Icon n="left" size={20} />All scripts</button>
         <div className="ss-note">{note}</div>
         <div id={"script-card-" + cur.id}><ScriptRow s={cur} open onToggle={() => show(null)} onTp={() => setTp({ list: [cur] })}>
-          <ScriptStudio key={cur.id} s={cur} made={made} onSet={(p, label, fail) => set(cur, p, label, fail)} onSave={(p, base, spoken) => save(cur, p, base, spoken)}
+          <ScriptStudio key={cur.id + at.n} start={at.part} s={cur} made={made} onSet={(p, label, fail) => set(cur, p, label, fail)} onSave={(p, base, spoken) => save(cur, p, base, spoken)}
             onTrash={() => trash(cur)} onCopy={() => copy(cur)} onTp={(s, at) => setTp({ list: [s], at })} /></ScriptRow></div>
       </> : null}
       <div hidden={!!cur}>
@@ -153,7 +153,7 @@ function ScriptRow({ s, open, onToggle, onTp, children }: { s: Script; open: boo
     <article className={"msg script" + (filmed ? "" : " unread")}>
       <button className="script-head" aria-expanded={open} onClick={onToggle}>
         <span className="chips">
-          <span className={"tag stamp st-" + scriptStage(filmed, !!s.approved)}>{filmed ? "Filmed" : s.approved ? "Approved to film" : "Ready to film"}</span>
+          <span className={"tag stamp st-" + scriptStage(filmed, !!s.approved)}>{filmed ? "Filmed" : s.approved ? "Approved to film" : "Not approved yet"}</span>
           <span className="tag idle">{KIND[String(s.kind)] || "Script"}</span>
           {s.topic ? <span className="tag idle">{String(s.topic)}</span> : null}
           {s.gate?.verdict === "FIX" ? <span className="tag warn">Needs a look</span> : null}

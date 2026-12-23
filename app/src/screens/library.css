@@ -1,0 +1,25 @@
+/* Designs, Favorites, Templates, Presets, Fonts, organizing videos, and briefs. Tokens come from theme.css. */
+.lib{min-width:0}.lib>*{min-width:0}.lib>h2:not(:first-child){margin-top:1.4em}.lib h3{margin:16px 0 6px}
+.lib .ds-list li>div.lib-name,.lib-name{display:flex;align-items:center;gap:4px;margin:0}.lib-name>:first-child{flex:1;min-width:0;overflow-wrap:anywhere}.lib-name span>*{display:block}.lib-name small{color:var(--silver);font-size:.8rem}
+.fav{color:var(--silver)}.fav[aria-pressed=true]{color:var(--champ)}.fav[aria-pressed=true] path{fill:currentColor}
+.lib-rows,.lib-list,.lib-looks,.org{display:grid;gap:9px;margin:12px 0;padding:0;list-style:none}
+.lib-rows{grid-template-columns:repeat(auto-fill,minmax(min(100%,280px),1fr))}.lib-rows>li,.lib-looks>li,.lib-form{min-width:0;padding:14px 16px;border-radius:18px;background:linear-gradient(165deg,#1f1f27,#15151b);box-shadow:var(--rim)}
+.lib-rows p{margin:4px 0 0;color:var(--silver);font-size:.9rem;overflow-wrap:anywhere}.lib-rows .lib-font{margin:0 0 8px;color:var(--ivory);line-height:1.15!important}.lib-rows h4{margin:12px 0 0;font:700 .9rem var(--body)}
+.lib-rows summary{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:44px;margin:-10px 0;cursor:pointer}.lib-rows details[open] summary{margin-bottom:0}.lib-rows small{color:var(--champ);font-size:.78rem}
+.lib-list{grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr))}.lib-list li{display:flex;align-items:center;min-width:0;padding:4px 4px 4px 0;border-radius:18px;background:#17171d;box-shadow:var(--rim)}
+.lib-open{display:flex;align-items:center;gap:12px;flex:1;min-width:0;min-height:52px;padding:6px 8px 6px 14px;border:0;background:none;color:var(--ivory);text-align:left;font:inherit}.lib-open .ico{flex:none;color:var(--champ)}
+.lib-open span{min-width:0}.lib-open b{display:block;overflow-wrap:anywhere;line-height:1.25}.lib-open small{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;color:var(--silver);font-size:.82rem}
+.lib-looks{grid-template-columns:repeat(auto-fill,minmax(min(100%,280px),1fr))}.lib-looks>li,.lib-form{display:grid;gap:12px;align-content:start}
+.lib+.lib{margin-top:28px;padding-top:20px;border-top:1px solid var(--line)}.lib-re{display:grid;gap:12px}.lib-sample{max-width:190px}.lib label,.org label{display:grid;gap:6px;min-width:0;font-weight:600;font-size:.92rem}
+.shell .lib :is(input,select),.shell .org select{box-sizing:border-box;width:100%;min-width:0;min-height:48px;padding:0 12px;border:1px solid var(--line);border-radius:15px;background:var(--field);color:var(--ivory);font:16px var(--body)}
+.shell .lib input[type=color]{padding:5px}.lib-duo{display:grid;grid-template-columns:1fr 1fr;gap:10px}.lib-form{margin:12px 0}.lib .chips{margin-bottom:0}.lib-acts{display:flex;gap:6px;flex:none}.lib-pick{margin-top:4px}
+.type-pick{display:flex;align-items:center;gap:10px;margin:10px 0;color:var(--silver);font-size:.92rem}.shell .type-pick select{flex:1;min-width:0;min-height:44px;padding:0 12px;border:1px solid var(--line);border-radius:15px;background:var(--field);color:var(--ivory);font:16px var(--body)}.type-pick label{flex:none}.type-pick .chip{flex:none}
+.org{grid-template-columns:repeat(auto-fill,minmax(min(100%,320px),1fr))}.org>li{display:grid;gap:10px;align-content:start;min-width:0;padding:10px 12px 12px;border-radius:18px;background:#17171d;box-shadow:var(--rim)}
+.org-open{display:flex;align-items:center;gap:12px;width:100%;min-width:0;min-height:62px;padding:0;border:0;background:none;color:var(--ivory);text-align:left;font:inherit}.org-open>span:last-child{min-width:0}.org-open b{display:block;margin-bottom:5px;overflow-wrap:anywhere;line-height:1.25}
+.org-acts{display:grid;grid-template-columns:1fr auto;gap:8px;align-items:end}.org ul{margin:0;padding-left:18px;color:var(--silver);font-size:.92rem}.org p{margin:0;font-size:.92rem}.org-ask{display:grid;gap:8px}.org-ask .chips{margin:0}
+.fx-list li.has-fav{display:flex;align-items:flex-start;gap:4px;padding-right:6px}.fx-list li.has-fav>div{flex:1;min-width:0}.fx-list li.has-fav .fav{margin-top:-10px}
+.sp .make-grid button:nth-child(-n+4){grid-column:span 3;min-height:104px}
+@media(max-width:359px){.make-sheet .make-grid button{grid-column:span 3;min-height:92px}.make-sheet .make-grid button:last-child:nth-child(odd){grid-column:span 6}}
+.video-library .library-heading{gap:20px}
+.list.files{grid-template-columns:minmax(0,1fr)}.files .file{min-width:0;gap:8px}.files .file .icon-btn,.files .file .btn{flex:none}
+@media(max-width:480px){.files .can-edit{flex-wrap:wrap}.files .can-edit>span{flex:1 1 calc(100% - 40px)}.files .can-edit .btn{margin:0 auto 0 32px}}

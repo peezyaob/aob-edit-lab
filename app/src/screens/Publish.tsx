@@ -1,5 +1,7 @@
 import { Icon } from "./icons";
 import { useEffect, useRef, useState } from "react";
+import { loadBrands } from "../lib/brandStore";
+import type { Brand } from "../lib/brands";
 import { DESTS, fileChecks, fullCaption, readiness, tagList, textChecks, type Check, type Dest, type PostDraft } from "../lib/qc";
 
 // Batch 5: publishing PREPARATION only. Drafts stay on this phone, one per video + render + destination.
@@ -9,6 +11,8 @@ import { DESTS, fileChecks, fullCaption, readiness, tagList, textChecks, type Ch
 type Props = {
   videoId: string; title: string; versionName: string; renderId: string; url: string;
   posted: boolean; suggestedCaption?: string; cues: { start: number; end: number; text: string }[];
+  /** Set when this is a client's commercial. */
+  client?: { id: string; name: string };
   onBack: () => void;
 };
 const key = (p: Props, d: Dest) => `studio.pub.v1.${p.videoId}.${p.renderId}.${d}`;
@@ -34,6 +38,9 @@ export function Publish(p: Props) {
   const [busy, setBusy] = useState(false);
   const [say, setSay] = useState("");
   const [storeErr, setStoreErr] = useState("");
+  // The preview and the examples follow the client. Until that brand is read, only its name shows.
+  const [brand, setBrand] = useState<Brand | null>(null), cid = p.client?.id;
+  useEffect(() => { let live = true; setBrand(null); if (cid) loadBrands().then(l => { if (live) setBrand(l.find(b => b.id === cid) || null); }, () => {}); return () => { live = false; }; }, [cid]);
   const player = useRef<HTMLVideoElement>(null), capBox = useRef<HTMLTextAreaElement>(null);
   const stop = useRef({ stop: false });
   useEffect(() => () => { stop.current.stop = true; }, []);
@@ -84,7 +91,7 @@ export function Publish(p: Props) {
 
     <div className="phone-preview" aria-label={`${rules.label} preview`}>
       <video ref={player} src={p.url} controls playsInline preload="metadata" onError={() => setSay("This version's file couldn't be played here.")} />
-      <div className="pp-cap"><b>aobcapitalgroup</b> {cap.length > 125 ? cap.slice(0, 125) + "… more" : cap || <span className="meta">Your caption shows here</span>}</div>
+      <div className="pp-cap"><b>{!p.client ? "aobcapitalgroup" : brand?.handle.trim().replace(/^@/, "") || brand?.name || p.client.name || "The client"}</b> {cap.length > 125 ? cap.slice(0, 125) + "… more" : cap || <span className="meta">Your caption shows here</span>}</div>
     </div>
     <button className="btn ghost wide" onClick={() => { if (player.current) set({ coverAt: +player.current.currentTime.toFixed(2) }); }}>
       Use this frame as the cover {d.coverAt ? `(now ${d.coverAt.toFixed(1)} s)` : ""}</button>
@@ -92,10 +99,10 @@ export function Publish(p: Props) {
     <div className="stack">
       {dest === "youtube" ? <label>Title<input value={d.title} maxLength={140} onChange={e => set({ title: e.target.value })} /></label> : null}
       <label>Caption<textarea ref={capBox} value={d.caption} rows={5} onChange={e => set({ caption: e.target.value })} /></label>
-      <label>Call to action<input value={d.cta} placeholder="Comment CREDIT and I'll send the guide" onChange={e => set({ cta: e.target.value })} /></label>
-      <label>Hashtags<input value={d.hashtags} placeholder="#creditrepair #businesscredit" onChange={e => set({ hashtags: e.target.value })} />
+      <label>Call to action<input value={d.cta} placeholder={!p.client ? "Comment CREDIT and I'll send the guide" : brand?.cta.trim() || "What people should do next"} onChange={e => set({ cta: e.target.value })} /></label>
+      <label>Hashtags<input value={d.hashtags} placeholder={p.client ? "Tags that fit this client" : "#creditrepair #businesscredit"} onChange={e => set({ hashtags: e.target.value })} />
         <span className="meta">{tagList(d.hashtags).length} of {rules.tags}</span></label>
-      <label>Alt text<input value={d.alt} placeholder="Peezy explains how to dispute a late payment" onChange={e => set({ alt: e.target.value })} /></label>
+      <label>Alt text<input value={d.alt} placeholder={p.client ? "What happens in the video, in one line" : "Peezy explains how to dispute a late payment"} onChange={e => set({ alt: e.target.value })} /></label>
       <label>First comment (optional)<input value={d.firstComment} onChange={e => set({ firstComment: e.target.value })} /></label>
       <label>Planned time (your notes only)<input type="datetime-local" value={d.when} onChange={e => set({ when: e.target.value })} />
         <span className="meta">{d.tz}. Not scheduled anywhere.</span></label>

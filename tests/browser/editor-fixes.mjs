@@ -1,6 +1,6 @@
 // Faults once found in the editor, each kept fixed by one check. Run: node tests/browser/editor-fixes.mjs [name]
 // Needs the same server and media as export.mjs, plus ffmpeg. The Lab's answers are pretend; nothing live is called.
-// Three cases save short videos in real time, so run it by itself.
+// Five cases save short videos in real time, so run it by itself.
 import { createRequire } from "node:module";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync } from "node:fs";
@@ -49,6 +49,36 @@ const S = {
     const q = await open({ v: "https://media.test/a.webm?k=old", up: "up-1", dead }); ok("link: the preview reloads itself with a new link", await q.locator("[role=alert]").count() === 0 && await q.locator(".tl-clip").count() === 1, await q.locator("[role=alert]").allTextContents());
     dead.add("?k=1").add("?k=2"); await q.context().close();
     const n = await open({ v: "https://media.test/a.webm?k=old", up: "up-1", dead: { has: () => true }, wait: false }); await n.locator("[role=alert]").waitFor(); ok("link: a file that is really gone says so", (await n.locator("[role=alert]").first().textContent()).includes("missing"));
+  },
+  async lut() {
+    const p = await open({ opts: WIDE, init: () => { const t = Blob.prototype.text; Blob.prototype.text = async function () { await new Promise(r => setTimeout(r, 1500)); return t.call(this); }; } });
+    await btn(p, "Edit").click(); await btn(p, "Color").click(); await p.getByRole("radio", { name: "LUT", exact: true }).click(); const size = 2, cube = "LUT_3D_SIZE 2\n" + Array.from({ length: size ** 3 }, (_, i) => `${i & 1} ${(i >> 1) & 1} ${i >> 2}`).join("\n");
+    const [fc] = await Promise.all([p.waitForEvent("filechooser"), p.getByText("Import a .cube file").click()]); await fc.setFiles({ name: "slow.cube", mimeType: "text/plain", buffer: Buffer.from(cube) });
+    await btn(p, "Copy").evaluate(b => b.click()); const n = (await draft(p)).clips.length; await p.getByText("LUT strength").waitFor(); const d = await draft(p);
+    ok("lut: an edit made while a LUT is being checked is kept", n === 2 && d.clips.length === 2 && d.clips.filter(c => c.fx?.lut).length === 1, [n, d.clips.map(c => c.fx)]);
+  },
+  async listen() {
+    const go = async (up, calls, dead) => {
+      const p = await open({ v: "https://media.test/a.webm?k=old", up, dead, calls }); await btn(p, "Music video").click(); const [fc] = await Promise.all([p.waitForEvent("filechooser"), btn(p, "Add the song").click()]); await fc.setFiles("app/dev/beat.wav");
+      await btn(p, "Line up with the song").click(); dead.add("?k=old"); calls.length = 0; await btn(p, "Line it up by its sound").click(); await p.locator(".mv [role=alert]").waitFor({ timeout: 20000 }); return p.locator(".mv [role=alert]").textContent();
+    };
+    const calls = [], a = await go("up-1", calls, new Set()); ok("listen: after the link ran out, the take is still heard through a new one", a.startsWith("Not sure") && calls.includes("render-status"), [a, calls]);
+    const b = await go("", [], new Set()); ok("listen: a main video that can't be loaded isn't called missing from the phone", b.includes("couldn't be loaded"), b);
+  },
+  async timing() {
+    // Without a way to read frames back, the save still works and says its timing wasn't checked.
+    const p = await open({ init: () => { delete HTMLVideoElement.prototype.requestVideoFrameCallback; } }), r = await p.evaluate(async () => {
+      const { model: m, layers: L, saveVideo, keepFile, url } = window.lab, a = await keepFile(new File([await (await fetch("/dev/beat.wav")).blob()], "beat.wav", { type: "audio/wav" }), "sound");
+      const d = m.createDoc({ videoId: "v", versionIndex: 0, renderId: "x", base: { kind: "render", url, duration: m.ticks(2), fps: 30, label: "t" } }), go = x => saveVideo(x, () => {}, { stop: false }).then(o => o.notes.join(), e => "failed: " + e.message);
+      return [await go(L.addLayer(d, { kind: "music", media: a.id, mediaLen: m.ticks(12), start: 0, end: m.ticks(2), gain: 1 }).doc), await go(d)];
+    });
+    ok("timing: unchecked sound timing is said, and only when there is added sound", r[0].includes("timing of the added sound") && !r[0].startsWith("failed") && r[1] === "", r);
+  },
+  async tap() {
+    // The rule an iPhone applies: a video with sound may only start inside a tap, or later if a tap started it once.
+    const init = [a => { const seen = new WeakSet(), m = HTMLMediaElement.prototype, play = m.play; let tap = false; addEventListener("click", () => { tap = true; setTimeout(() => { tap = false; }, 0); }, true);
+      m.play = function () { if (tap) seen.add(this); return this.muted || seen.has(this) ? play.call(this) : Promise.reject(new DOMException("no tap", "NotAllowedError")); }; (0, eval)(`(${a[2]})`)(a); }, [...short[1], String(short[0])]];
+    const p = await open({ init: init[0], arg: init[1] }); await make(p); ok("tap: a save starts even though loading takes longer than the tap", await saved(p), await toast(p));
   },
   async mic() {
     // The rule an iPhone applies: no microphone while the page is set to playback only.
@@ -126,7 +156,7 @@ const S = {
   },
 };
 const run = async k => { try { await S[k](); } catch (e) { ok(k + ": ran to the end", false, e.message.slice(0, 400)); } }, wipe = async () => { for (const c of b.contexts()) await c.close(); };
-const saves = ["link", "old", "leave"], pick = Object.keys(S).filter(k => !only || k === only), quick = pick.filter(k => !saves.includes(k)), worker = async () => { for (let k; (k = quick.shift());) await run(k); };
+const saves = ["tap", "timing", "link", "old", "leave"], pick = Object.keys(S).filter(k => !only || k === only), quick = pick.filter(k => !saves.includes(k)), worker = async () => { for (let k; (k = quick.shift());) await run(k); };
 await Promise.all([worker(), worker(), worker()]); await wipe();
 for (const k of pick.filter(k => saves.includes(k))) { await run(k); await wipe(); }
 await b.close(); console.log(bad ? bad + " failed" : "all passed"); process.exit(bad ? 1 : 0);

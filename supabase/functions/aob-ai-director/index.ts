@@ -1,8 +1,9 @@
+import { brandFor, brandNotes, clientOf, projectNotes, promptNotes, type Client } from "../_shared/brands.ts";
 import { validPrompt } from "../_shared/performer.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import { applyAsks } from "./revise.ts";
-import { CHOICES, RECIPE_PROMPT, ROLE_NAMES, anyRecipe, assignRoles, cleanAnimations, cleanEdits, structured } from "./recipe.ts";
-import { DecideError, applyDecisions, endOf, putBack, slim, stampOf, withRevision } from "./decide.ts";
+import { CHOICES, RECIPE_PROMPT, ROLE_NAMES, anyRecipe, assignRoles, cleanAnimations, cleanEdits, clientAnimations, clientRecipe, structured } from "./recipe.ts";
+import { DecideError, applyDecisions, endOf, forClient, putBack, saysAob, slim, stampOf, withRevision } from "./decide.ts";
 
 type ScoreKey = "hook" | "retention" | "visual" | "audio" | "cta";
 type ScoreItem = { score: number; evidence: string; next: string };
@@ -263,6 +264,35 @@ async function toolRegistry(): Promise<Map<string, { status: string; notes: stri
   }
 }
 const READY = new Set(["working", "approximate"]);
+// The brand's words and this project's own notes, as data for the first plan, and the client when the project is a client's commercial.
+// Optional: any problem means the plan is made without them. AOB's words never stand in for a client's.
+async function aboutProject(admin: any, contentVideoId: unknown): Promise<{ written: string; client: Client | null }> {
+  try {
+    const id = String(contentVideoId || "");
+    if (!/^[0-9a-f-]{36}$/i.test(id)) return { written: "", client: null };
+    const [{ data: cards, error: noCard }, { data: brands, error: noBrands }] = await Promise.all([
+      admin.from("lab_docs").select("data").eq("collection", "videos").eq("data->upload->>id", id).limit(1),
+      admin.from("lab_docs").select("data").eq("collection", "profile").eq("id", "brands").maybeSingle(),
+    ]);
+    if (noCard) throw noCard;
+    if (noBrands) console.warn("[aob-ai-director] brand notes skipped", String(noBrands.message || noBrands).slice(0, 160));
+    const card = cards?.[0]?.data; if (!card) return { written: "", client: null };
+    const client = clientOf(card, brands?.data), brand = brandNotes(brands?.data, brandFor(card));
+    if (client && !brand && !noBrands) console.warn("[aob-ai-director] the client's brand is gone or has no words, so no brand profile is sent", client.id.slice(0, 60));
+    // The brief keeps the name it was written with. When the brand can be read its own name is used, so a renamed client isn't called two things.
+    const project = projectNotes(card), notes = (project?.notes || []).filter((t) => !client?.name || !t.startsWith("Client: "));
+    return { written: promptNotes(brand, project && notes.length ? { ...project, notes } : null), client };
+  } catch (e) {
+    console.warn("[aob-ai-director] brand and project notes skipped", String((e as Error)?.message || e).slice(0, 160));
+    return { written: "", client: { id: "", name: "" } }; // it could be a client's, so the wording stays neutral
+  }
+}
+/** What a graphic may be picked from: never one that writes AOB's own words when the video is, or may be, a client's. */
+const visualsFor = (client: Client | null, list: any): any[] => (Array.isArray(list) ? list : []).filter((x: any) => !client || !saysAob(x?.id));
+/** Said in every prompt about a client's commercial, so nothing in the style library or the history brings AOB back in. */
+const clientRule = (c: Client) => (c.name ? `This video is a commercial for a client, ${JSON.stringify(c.name)}. It is not for AOB Capital Group.` : "The brand this video is for could not be read. It may be a client's, so keep every brand reference neutral.") +
+  " Never write or suggest AOB's name, call to action, disclaimers, handle, logo or its burgundy, cream and gold look (no gold-sweep animations, no top-box captions), even where the style library, the current treatment or the feedback history does. Use only brand words given here for this project, and invent none.";
+
 function registryFilter(items: any[], prefix: string, reg: Map<string, { status: string; notes: string }> | null) {
   if (!reg) return items;
   const out: any[] = [];
@@ -322,6 +352,9 @@ Deno.serve(async (req: Request) => {
     new Response(JSON.stringify(body), { status, headers: { ...cors(origin), "Content-Type": "application/json" } });
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors(origin) });
   if (req.method !== "POST") return reply({ error: "Method not allowed" }, 405);
+  // Set while the second look asks the AI about a client's commercial. If that fails the worker would render the plan it already
+  // holds, which can still have AOB's graphics from before the client was picked, so it gets the cleaned plan instead of an error.
+  let cleaned: (() => Response) | null = null;
   try {
 
     const body = await req.json();
@@ -356,8 +389,11 @@ Deno.serve(async (req: Request) => {
       const cues = (Array.isArray(body.cues) ? body.cues : []).slice(0, 500).filter((x: any) => x && typeof x.text === "string" && Number.isFinite(Number(x.start)) && Number.isFinite(Number(x.end)) && Number(x.start) >= 0 && Number(x.end) > Number(x.start)).map((x: any) => ({ start: Number(x.start), end: Number(x.end), text: String(x.text).slice(0, 180) }));
       const { data: video, error: videoError } = await admin.from("content_videos").select("id,director_plan").eq("id", job.content_video_id).maybeSingle();
       if (videoError) throw videoError;
-      const current = video?.director_plan;
+      let current = video?.director_plan;
       if (!current || !Array.isArray(current.versions) || current.versions.length !== 3) return reply({ error: "A complete three-treatment plan is required" }, 409);
+      // Every render passes here, so a client picked after the plan was made is respected too. If nobody can say whose it is, it stays neutral.
+      const { client } = await aboutProject(admin, job.content_video_id);
+      if (client) current = { ...current, versions: current.versions.map(forClient) };
       // The second look runs once per video (owner, 2026-12-19). A later render of the same video, such as
       // one he asked for with "Change something", keeps the saved plan so his revision is not overwritten.
       if (current.audio?.analyzedAt && body.refresh !== true) {
@@ -371,18 +407,21 @@ Deno.serve(async (req: Request) => {
         if (error) throw error;
         return reply({ ok: true, transcript: "", signals, versions: current.versions.map((v: any) => ({ ...v, captionCues: cues })) });
       }
+      if (client) cleaned = () => reply({ ok: true, unrefined: true, transcript, signals, versions: current.versions.map((v: any) => ({ ...v, captionCues: cues })) });
       const { data: secret, error: secretError } = await admin.from("app_secrets").select("value").eq("name", "anthropic").single();
       if (secretError || !secret?.value) throw new Error("The server-side AI provider key is not configured.");
       const offered = current.catalog && typeof current.catalog === "object" ? current.catalog : null;
       const effectIdsOk = new Set<string>((Array.isArray(offered?.effects) ? offered.effects : []).map((x: any) => String(x.id)));
-      const visualIdsOk = new Set<string>((Array.isArray(offered?.visuals) ? offered.visuals : []).map((x: any) => String(x.id)));
+      const offeredVisuals = visualsFor(client, offered?.visuals);
+      const visualIdsOk = new Set<string>(offeredVisuals.map((x: any) => String(x.id)));
       const catalogNote = offered
-        ? "You may swap hookFx (one effect ID) and visuals (up to four visual IDs) when the words or footage call for something better, but only from this catalog: " + JSON.stringify({ effects: offered.effects, visuals: offered.visuals })
+        ? "You may swap hookFx (one effect ID) and visuals (up to four visual IDs) when the words or footage call for something better, but only from this catalog: " + JSON.stringify({ effects: offered.effects, visuals: offeredVisuals })
         : "Keep each treatment's hookFx and visuals exactly as they are (no catalog was saved with this plan).";
       const clipEnd = Math.max(0, ...cues.map((c: any) => c.end), Number(signals.speechDurationSeconds) || 0);
       const timedLines = cues.slice(0, 160).map((c: any) => `[${c.start.toFixed(1)}-${c.end.toFixed(1)}] ${c.text}`).join("\n").slice(0, 9000);
       const prompt = [
-        "You are AOB's AI Director taking a second look at three short-form video treatments, now with the real transcript (timed lines), measured audio and measured footage. The first plan was made from six still frames only.",
+        (client ? "You are an AI Director" : "You are AOB's AI Director") + " taking a second look at three short-form video treatments, now with the real transcript (timed lines), measured audio and measured footage. The first plan was made from six still frames only.",
+        ...(client ? [clientRule(client)] : []),
         "Use the Whisper transcript and measured source-waveform signals as evidence. Do not invent words, claims, music, instruments, genre, sound effects, speakers, or emotions. A BPM value is only an approximate repeating-pulse estimate; do not treat it as certain when confidence is low. Use loudness, dynamic range, silence count, and the opening/middle/ending energy profile to shape sound treatment and pacing. If the transcript is empty, do not invent dialogue or a hook word.",
         "Never change styleId, renderFamily, color, cover, archetype, recipe or higgsfield. Refine sound, captionStyle, pacing, transitions, motion, hookWord and audioRationale from the evidence.",
         "EDITS AND ANIMATIONS: each treatment that has an archetype gets its timed edits [{\"at\":seconds,\"until\":seconds,\"type\":\"punch-in|hard-punch|mono\",\"why\":\"the words said then\"}] and animations [{\"at\":seconds,\"until\":seconds,\"type\":\"flash|shake|word-pop|gold-sweep\",\"text\":\"word-pop only: one or two words said at that moment\",\"why\":\"...\"}] placed on the real words, emphasisHits and shotChanges. Never in the first second, edits never overlap. hype: a punch-in or hard-punch every 2 to 4 seconds on stressed words, word-pops on the key words, flashes and shakes on the biggest hits. clean: two to four gentle punch-ins and one or two gold-sweeps on key points. cinematic: at most two slow moments (a mono beat or one punch-in), no flashes. Keep the three treatments clearly different.",
@@ -452,6 +491,7 @@ Deno.serve(async (req: Request) => {
           .map((m: any) => ({ ...m, at: Math.round(m.at * 100) / 100, until: Math.round(m.until * 100) / 100 }));
         return { hookFx, fxName, visuals: visualsOut, moments };
       };
+      const own = (list: any[]) => client?.id ? clientAnimations(list) : list;
       const versions = current.versions.map((original: any) => {
         const candidate = refined.versions.find((x: any) => String(x.styleId || "") === String(original.styleId || ""));
         if (!candidate) throw new Error("Audio refinement changed or omitted a treatment identity.");
@@ -468,7 +508,7 @@ Deno.serve(async (req: Request) => {
           // Re-timed to the real words; a treatment without a role (an older plan) keeps what it had.
           ...(original.archetype ? {
             edits: Array.isArray(candidate.edits) ? cleanEdits(candidate.edits, clipEnd) : (original.edits || []),
-            animations: Array.isArray(candidate.animations) ? cleanAnimations(candidate.animations, clipEnd, transcript) : (original.animations || []),
+            animations: Array.isArray(candidate.animations) ? own(cleanAnimations(candidate.animations, clipEnd, transcript)) : (original.animations || []),
           } : {}),
           audioRationale: String(candidate.audioRationale || "").slice(0, 240) };
       });
@@ -727,6 +767,8 @@ Deno.serve(async (req: Request) => {
         return reply({ error: "The plan was being saved at the same moment. Tap it again." }, 409);
       }
 
+      const { client } = await aboutProject(admin, contentVideoId), own = (v: any) => client?.id ? forClient(v) : v;
+
       // Exact changes to the decisions the Studio showed: no AI call, all of them or none (2026-12-23).
       if (action === "decide") {
         const { data: jobs, error: jobsError } = await admin.from("director_render_jobs").select("id,version_index,status").eq("content_video_id", contentVideoId);
@@ -744,14 +786,14 @@ Deno.serve(async (req: Request) => {
         let done: { version: any; summary: string };
         try {
           done = body.putBack === true ? putBack(original) : applyDecisions(original, body.changes, {
-            effects: list(plan.catalog?.effects), visuals: list(plan.catalog?.visuals), end: endOf(original, plan.audio?.signals),
+            effects: list(plan.catalog?.effects), visuals: list(plan.catalog?.visuals && visualsFor(client, plan.catalog.visuals)), end: endOf(original, plan.audio?.signals),
             said: [...cues.map((c: any) => String(c?.text || "")), String(plan.audio?.transcript || "")].join(" "),
           });
         } catch (e) {
           if (e instanceof DecideError) return reply({ error: e.message }, 400);
           throw e;
         }
-        const next = withRevision(original, done.version, { at: now, note: "", asks: [], summary: done.summary });
+        const next = withRevision(original, own(done.version), { at: now, note: "", asks: [], summary: done.summary });
         if (!await savePlan(admin, contentVideoId, plan, video.director_updated_at ?? null, index, next, now)) return reply({ error: PLAN_CHANGED, conflict: true }, 409);
         // Without a render the saved plan would no longer match the video, so it goes back to what it was.
         const undo = () => savePlan(admin, contentVideoId, plan, now, index, original, new Date().toISOString());
@@ -786,21 +828,23 @@ Deno.serve(async (req: Request) => {
       const original = plan.versions[index];
       const offered = plan.catalog && typeof plan.catalog === "object" ? plan.catalog : null;
       const effectIds = new Set<string>((Array.isArray(offered?.effects) ? offered.effects : []).map((x: any) => String(x.id)));
-      const visualIds = new Set<string>((Array.isArray(offered?.visuals) ? offered.visuals : []).map((x: any) => String(x.id)));
+      const offeredVisuals = visualsFor(client, offered?.visuals);
+      const visualIds = new Set<string>(offeredVisuals.map((x: any) => String(x.id)));
       const cues = Array.isArray(original.captionCues) ? original.captionCues : [];
       const timedLines = cues.slice(0, 160).map((c: any) => `[${Number(c.start).toFixed(1)}-${Number(c.end).toFixed(1)}] ${c.text}`).join("\n").slice(0, 9000);
-      const { captionCues: _omit, ...currentFields } = slim(original);
+      const { captionCues: _omit, ...currentFields } = slim(own(original));
       const { data: secret, error: secretError } = await admin.from("app_secrets").select("value").eq("name", "anthropic").single();
       if (secretError || !secret?.value) throw new Error("The server-side AI provider key is not configured.");
       const prompt = [
-        "You are AOB's AI Director revising ONE short-form video treatment because the creator asked for changes. Change what he asked for and keep everything else.",
+        (client ? "You are an AI Director" : "You are AOB's AI Director") + " revising ONE short-form video treatment because the creator asked for changes. Change what he asked for and keep everything else.",
+        ...(client ? [clientRule(client)] : []),
         "HIS REQUEST:", [...asks.map((k: string) => ASKS[k]), note].filter(Boolean).join(" "),
         "Never change styleId, styleName or renderFamily. Never invent words he did not say; hookWord must come from the transcript or be empty.",
         "THE RENDERER ONLY UNDERSTANDS THESE WORDS, so use them when they match his request:",
         "captionStyle: large / bold / impact / kinetic = bigger captions; small / minimal / subtle = smaller; uppercase or all caps; top / center / bottom = position; box / pill / highlight bar = box behind words; gold / burgundy / cream = caption color; italic or editorial.",
         "pacing, motion, transitions: fast / quick / snappy / rapid / high energy = faster; slow / deliberate / measured / calm / cinematic = slower; monochrome or black and white; grain; transitions fade / soft / cinematic = crossfades; 'keep pauses' keeps natural pauses.",
         "color: exactly \"grade\" or \"original\". sound: voice clarity, noise reduction, warm voice.",
-        offered ? "hookFx: one effect ID or empty; visuals: up to four visual IDs (fewer = fewer effects); moments: [{at,until,visual,why}] placed while the matching words are said, 1.5 to 6 s long, never in the first 1.5 s. Only IDs from this catalog: " + JSON.stringify({ effects: offered.effects, visuals: offered.visuals })
+        offered ? "hookFx: one effect ID or empty; visuals: up to four visual IDs (fewer = fewer effects); moments: [{at,until,visual,why}] placed while the matching words are said, 1.5 to 6 s long, never in the first 1.5 s. Only IDs from this catalog: " + JSON.stringify({ effects: offered.effects, visuals: offeredVisuals })
           : "Keep hookFx, visuals and moments exactly as they are (no catalog was saved with this plan).",
         original.recipe ? "THIS TREATMENT ALSO HAS AN EXACT RECIPE the renderer follows; change only the values his request calls for. Allowed values: " + JSON.stringify(CHOICES) +
           ". Timed edits (punch-in|hard-punch|mono) and animations (flash|shake|word-pop|gold-sweep, word-pop text must be words he said) may be added, moved or removed to match his request; never in the first second." : "",
@@ -819,7 +863,7 @@ Deno.serve(async (req: Request) => {
       } catch { throw new Error("The Director returned an unreadable revision. Try again."); }
       const str = (v: any, fallback: any, max: number) => (typeof v === "string" && v.trim() ? v.trim() : String(fallback || "")).slice(0, max);
       const revised: any = {
-        ...original,
+        ...own(original),
         captionStyle: str(r.captionStyle, original.captionStyle, 220),
         pacing: str(r.pacing, original.pacing, 220),
         transitions: str(r.transitions, original.transitions, 220),
@@ -848,7 +892,7 @@ Deno.serve(async (req: Request) => {
         revised.edits = Array.isArray(r.edits) ? cleanEdits(r.edits, end) : (original.edits || []);
         revised.animations = Array.isArray(r.animations) ? cleanAnimations(r.animations, end, said) : (original.animations || []);
       }
-      applyAsks(original, revised, asks, offered ? effectIds : null);
+      applyAsks(own(original), revised, asks, offered ? effectIds : null);
       if (offered && revised.hookFx !== original.hookFx) revised.fxName = String((offered.effects || []).find((x: any) => String(x.id) === revised.hookFx)?.name || "");
       const summary = str(r.summary, "Revised from your note.", 200);
       const next: any = withRevision(original, revised, { at: now, note, asks, summary });
@@ -919,11 +963,11 @@ Deno.serve(async (req: Request) => {
     for (const r of libRows ?? []) styleMapIn.set(String(r.id), { id: String(r.id), ...(r.data ?? {}) });
     for (const x of (Array.isArray(body.styles) ? body.styles.slice(0, 80) : [])) if (x?.id) styleMapIn.set(String(x.id), { ...(styleMapIn.get(String(x.id)) ?? {}), ...x });
     const styles = [...styleMapIn.values()];
-    const registry = await toolRegistry();
+    const [registry, { written, client }] = await Promise.all([toolRegistry(), aboutProject(admin, body.contentVideoId)]);
     const catalog = {
       layouts: layouts.map((x: any) => ({ id: String(x.id), name: String(x.name || x.id), what: String(x.what || "").slice(0, 180) })),
       effects: registryFilter(effects.map((x: any) => ({ id: String(x.id), name: String(x.name || x.id), what: String(x.what || "").slice(0, 150) })), "hookfx", registry),
-      visuals: registryFilter(visuals.map((x: any) => ({ id: String(x.id), name: String(x.name || x.id), what: String(x.what || "").slice(0, 150) })), "visual", registry),
+      visuals: registryFilter(visualsFor(client, visuals).map((x: any) => ({ id: String(x.id), name: String(x.name || x.id), what: String(x.what || "").slice(0, 150) })), "visual", registry),
       styles: styles.map((x: any) => ({ id: String(x.id), name: String(x.name || x.id), what: String(x.what || "").slice(0, 180), film: Array.isArray(x.film) ? x.film.slice(0, 4) : [], rules: Array.isArray(x.rules) ? x.rules.slice(0, 4) : [] })),
     };
     const { data: feedback, error: feedbackError } = await admin
@@ -947,7 +991,7 @@ Deno.serve(async (req: Request) => {
     const { data: secret, error: secretError } = await admin
       .from("app_secrets").select("value").eq("name", "anthropic").single();
     if (secretError || !secret?.value) throw new Error("The server-side AI provider key is not configured.");
-    const prompt = (extra: string) => `You are AOB's autonomous short-form video creative director for AOB Capital Group. Analyze the supplied ordered still frames from a real uploaded vertical video, the optional script, and creator feedback. Make the creative decisions automatically. The user should not need to choose anything.
+    const prompt = (extra: string) => `${client ? `You are an autonomous short-form video creative director. ${clientRule(client)}` : "You are AOB's autonomous short-form video creative director for AOB Capital Group."} Analyze the supplied ordered still frames from a real uploaded vertical video, the optional script, and creator feedback. Make the creative decisions automatically. The user should not need to choose anything.
 
 VIDEO
 Title: ${title}
@@ -957,7 +1001,7 @@ Audio transcription (from the uploaded source audio; empty means audio has not y
 Audio signals: ${JSON.stringify(audioSignals)}
 Use the transcript only as evidence of what was actually said. Never invent words, claims, music, sound effects, or audience reactions. If audio transcription is unavailable, explicitly avoid making claims about speech, tone, or music.
 
-AVAILABLE CREATIVE CATALOG (use exact IDs only)
+${written}AVAILABLE CREATIVE CATALOG (use exact IDs only)
 ${JSON.stringify(catalog)}
 
 STYLE ROTATION (the creator's rule: be creative and never repeat the same edit)
@@ -978,7 +1022,7 @@ DIRECTOR RULES
 - For each version specify: exact styleId, hook effect ID, up to four visual IDs, color treatment, caption treatment, pacing, transitions, sound design, graphic/animation direction, cover direction, and concise rationale grounded in the footage.
 - Use effects and visuals only from the provided catalog. If an item does not fit, omit it. Do not invent IDs.
 - If footage is a single talking-head angle, do not prescribe fake second-camera footage or B-roll as if it exists. Suggest optional generated overlays only where useful.
-- No fake testimonials, client documents, personal information, guaranteed credit-score results, or unsupported credit/legal claims. Keep AOB's burgundy/cream/gold identity present but do not make all three versions look alike.
+- No fake testimonials, client documents, personal information, guaranteed credit-score results, or unsupported credit/legal claims. ${client ? "Captions are white and there is no cream border, so don't plan for AOB's colors; do" : "Keep AOB's burgundy/cream/gold identity present but do"} not make all three versions look alike.
 - Learn from the feedback history. Prefer choices the creator repeatedly keeps or approves; reduce patterns they repeatedly change or reject. Do not overfit to one isolated correction.
 - Provide a short list of concrete editing instructions that an editor or rendering agent can execute. Be specific about when/where animation appears, not vague adjectives.
 - Include a compact pre-publish assessment. Score hook clarity, retention potential, visual engagement and CTA clarity from 0–100 only where the supplied frames or script support a judgment. For each include one short observation and one actionable edit. Use only the keys hook, retention, visual and cta. Each entry has score, evidence and next. Omit unsupported categories. Use estimates of creative quality, never forecast views. Keep each observation and edit under 14 words.
@@ -1084,7 +1128,7 @@ JSON SHAPE
       for (const id of fill) {
         if (clean.length >= 3 || !famLeft.length) break;
         const st = styleById.get(id) as any;
-        const rules = Array.isArray(st?.rules) ? st.rules.map((x: any) => String(x)) : [];
+        const rules = Array.isArray(st?.rules) ? st.rules.map((x: any) => String(x)).filter((x: string) => !client || !/\baob\b/i.test(x)) : [];
         const family = famLeft.shift()!;
         const styleName = String(st?.name || id);
         const ruleDirection = rules.join(" ").slice(0, 220);
@@ -1097,7 +1141,7 @@ JSON SHAPE
           name: ["Signature Cut", "Alternative Cut", "Experimental Cut"][clean.length], styleId: id, styleName,
           renderFamily: family,
           hookFx: "", fxName: "", visuals: [], color: "original", colorWhy: "Preserve natural source color unless the footage benefits from a restrained grade.", hookWord: "",
-          captionStyle: "Use high-contrast, mobile-readable captions with restrained AOB burgundy, cream, and gold accents; keep text inside vertical safe areas.",
+          captionStyle: client ? "Use high-contrast, mobile-readable white captions; keep text inside vertical safe areas." : "Use high-contrast, mobile-readable captions with restrained AOB burgundy, cream, and gold accents; keep text inside vertical safe areas.",
           pacing: familyPacing,
           transitions: family === "cinematic" ? "Use restrained fades only at natural scene boundaries; otherwise keep clean cuts."
             : family === "impact" ? "Use sharp cuts on real movement or speech emphasis; avoid decorative transitions."
@@ -1116,6 +1160,7 @@ JSON SHAPE
     const roles = assignRoles(clean.map((v: any) => v._raw?.archetype));
     clean = clean.map(({ _raw, ...v }: any, i: number) => {
       const extra = structured(roles[i], _raw || {}, duration, audioTranscript);
+      if (client) { extra.recipe = clientRecipe(extra.recipe); extra.animations = clientAnimations(extra.animations); }
       return { ...v, name: ROLE_NAMES[roles[i]], color: extra.recipe.look === "natural" ? v.color : "grade", ...extra };
     });
     const plan = {
@@ -1189,6 +1234,7 @@ JSON SHAPE
       name: error.name,
       message: String(error.message || "Unknown error").slice(0, 420),
     });
+    if (cleaned) return cleaned();
     return reply({ error: String(error.message || "Unknown error").slice(0, 420) }, 500);
   }
 });

@@ -3,7 +3,7 @@
 import { sb } from "./supabase";
 import { forget } from "./cache";
 import { grabFrames, toDataUrl } from "./upload";
-import { loadCollection, loadDoc, restoreDoc, updateDoc, updateOrSet } from "./studioDocs";
+import { changeDoc, loadCollection, loadDoc, restoreDoc, rowsOf } from "./studioDocs";
 import { appendPatch, filterOut, framesFor, planSave, planUndo, type LearnItem, type LearnResult, type Learned } from "./learnModel";
 
 async function callLearn(input: { url: string; text: string; want: string; files: Blob[]; prep?: unknown }): Promise<LearnResult> {
@@ -48,10 +48,8 @@ export async function saveLessons(r: LearnResult, picked: LearnItem[]): Promise<
   const lid = "lr" + Date.now().toString(36), at = new Date().toISOString();
   const plan = planSave(r, picked, lid, at);
   await Promise.all([
-    ...plan.docs.map(async d => {
-      const cur = await loadDoc(d.collection, d.id);
-      await updateOrSet(d.collection, d.id, appendPatch(cur, d.collection, d.id, d.key, d.rows, at));
-    }),
+    // Several lists can sit in one document: changeDoc takes them one after another, so none is lost.
+    ...plan.docs.map(d => changeDoc(d.collection, d.id, cur => appendPatch(cur, d.collection, d.id, d.key, d.rows, at))),
     ...plan.styles.map(([sid, body]) => restoreDoc("styles", sid, body)),
   ]);
   await restoreDoc("learned", lid, plan.learned);
@@ -71,9 +69,8 @@ export async function removeLearned(e: Learned) {
     }),
     ...plan.docs.map(async d => {
       const [c, id] = d.path.split("/");
-      const cur = await loadDoc(c, id);
-      if (!cur || !Array.isArray(cur[d.key])) return;
-      await updateDoc(c, id, { [d.key]: filterOut(cur[d.key] as unknown[], e.id, d.texts) });
+      if (!Array.isArray((await loadDoc(c, id))?.[d.key])) return;
+      await changeDoc(c, id, cur => ({ [d.key]: filterOut(rowsOf(cur, d.key), e.id, d.texts) }));
     }),
   ]);
   const { error } = await sb.from("lab_docs").delete().eq("collection", "learned").eq("id", e.id);

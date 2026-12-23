@@ -50,6 +50,7 @@ const rows = (doc: Record<string, unknown> | null): unknown[] => {
   return doc.list;
 };
 const idOf = (r: unknown) => str(obj(r).id);
+export const savedIds = (doc: Record<string, unknown> | null): string[] => rows(doc).map(idOf).filter(Boolean);
 /** The two built-in brands first, then Peezy's own, in the order they were added. */
 export function readBrands(doc: Record<string, unknown> | null): Brand[] {
   const list = rows(doc).filter(idOf);

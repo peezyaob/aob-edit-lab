@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { loadVideos, type Video } from "../lib/labDocs";
 import { Carousels } from "./Carousels";
 import { Learn } from "./Learn";
-import { loadCollection, loadDoc, updateDoc, addDoc, deleteDoc, restoreDoc, type Doc } from "../lib/studioDocs";
+import { changeDoc, loadCollection, loadDoc, rowsOf, updateDoc, addDoc, deleteDoc, restoreDoc, type Doc } from "../lib/studioDocs";
 
 // Plan tab, moved from the classic page (index.html renderCC, renderPlan, renderTeam): content calendar
 // (+ add an idea with a planned date), posting calendar, this week's mix, team check-ins, keywords and
@@ -132,18 +132,24 @@ function CheckIns({ health }: { health: Doc[] }) {
 function Keywords({ kws, say, reload }: { kws: Record<string, any> | null; say: (m: string) => void; reload: () => void }) {
   const list: Record<string, any>[] = Array.isArray(kws?.list) ? kws!.list : [];
   const [busy, setBusy] = useState(false);
-  async function tested(i: number) {
+  async function tested(k: Record<string, any>) {
     if (busy) return; setBusy(true);
-    // classic: copy the list, mark this one verified with verifiedAt, update profile/keywords {list}
-    try { const c = list.map(q => ({ ...q })); c[i].verified = true; c[i].verifiedAt = new Date().toISOString(); await updateDoc("profile", "keywords", { list: c }); reload(); }
-    catch { say("That did not save. Check your connection and try again."); }
+    // classic: mark this one verified with verifiedAt, update profile/keywords {list}. On a fresh copy, so new leads and words stay.
+    let gone = false;
+    try {
+      await changeDoc("profile", "keywords", d => {
+        const c = rowsOf<Record<string, any>>(d), i = c.findIndex(q => q?.keyword === k.keyword && !q.verified); gone = i < 0; if (gone) throw new Error("gone");
+        return { list: c.map((q, n) => n === i ? { ...q, verified: true, verifiedAt: new Date().toISOString() } : q) };
+      });
+      reload();
+    } catch { say(gone ? "That keyword changed since this page opened. Here is the newest list." : "That did not save. Check your connection and try again."); if (gone) reload(); }
     setBusy(false);
   }
   return <div className="box-s"><h2>Keywords and freebies</h2><p>A video should only tell people to comment a word when that word really delivers. Test each one yourself, then mark it.</p>
     {!list.length ? <p className="meta">No keywords saved yet.</p> : list.map((k, i) => <div key={i} className="slot">
       <span className="t">{s(k.keyword)}</span>
       <span className="x">{s(k.freebie)}{k.how ? <span className="meta" style={{ display: "block" }}>{s(k.how)}</span> : null}{k.leads != null ? <span style={{ display: "block" }}>{s(k.leads)} leads so far</span> : null}</span>
-      {k.verified ? <span className="pill done">Tested</span> : <button className="btn ghost" disabled={busy} onClick={() => void tested(i)}>I tested it</button>}
+      {k.verified ? <span className="pill done">Tested</span> : <button className="btn ghost" disabled={busy} onClick={() => void tested(k)}>I tested it</button>}
     </div>)}
   </div>;
 }

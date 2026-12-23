@@ -1,6 +1,6 @@
 import { useEffect, useReducer, useRef, useState, type ReactNode } from "react";
 import { activeBrand, loadBrands, logos, setActiveBrand } from "../lib/brandStore";
-import { FONTS, SEEDS, type Brand } from "../lib/brands";
+import { FONTS, SEEDS, blank, type Brand } from "../lib/brands";
 import * as D from "../lib/design";
 import { faint, loadPic, measure, pagePng, picIds, plainError, readyFonts, type Pic, type Pics } from "../lib/designDraw";
 import { dropDesign, keepDesign, savedDesigns } from "../lib/designStore";
@@ -13,6 +13,8 @@ import "./design.css";
 
 // Design studio: covers, thumbnails, carousels, quotes, simple ads and a free canvas. A design stays in this
 // browser until Peezy saves the picture; nothing here writes to the Lab or tells the team anything.
+/** Where to start: one saved design, or the starting points of one kind. */
+export type DesignStart = { open: string } | { kind: D.Kind };
 const lookFor = (b: Brand) => D.lookOf(b, logos()[b.id]);
 
 /** Pictures and fonts a drawing needs. `ver` goes up when something new can be drawn. */
@@ -25,23 +27,26 @@ function useParts(list: D.Design[]) {
   return { ver, pics, fonts, gone: (id: string) => held.current.get(id) === null, add: (id: string, p: Pic) => { held.current.set(id, p); bump(); } };
 }
 
-export function Design({ onBack, videos, ask }: { onBack: () => void; videos?: Video[]; ask?: { kind: "cover" | "quote" | "story"; text: string } }) {
-  const [brands, setBrands] = useState<Brand[]>(SEEDS), [bad, setBad] = useState(false), [active, setActive] = useState(activeBrand), [at, setAt] = useState<{ kind?: D.Kind; open?: D.Design; full?: boolean; brands?: boolean }>({}), [saved, setSaved] = useState(savedDesigns), [gone, setGone] = useState<D.Design[]>([]), [say, setSay] = useState(""), [loading, setLoading] = useState(true);
+/** Opened on a design, a kind or a campaign's words, Back leaves to the screen that asked. Opened plain, Back from a design is this page's own list. */
+export function Design({ onBack, videos, ask, start: first }: { onBack: () => void; start?: DesignStart; videos?: Video[]; ask?: { kind: "cover" | "quote" | "story"; text: string; videoId?: string; brand?: { id: string; name: string } } }) {
+  const [brands, setBrands] = useState<Brand[]>(SEEDS), [bad, setBad] = useState(false), [active, setActive] = useState(activeBrand), [at, setAt] = useState<{ kind?: D.Kind; open?: D.Design; full?: boolean; brands?: boolean }>(() => !first ? {} : "kind" in first ? { kind: first.kind } : { open: savedDesigns().list.find(d => d.id === first.open) }), [saved, setSaved] = useState(savedDesigns), [gone, setGone] = useState<D.Design[]>([]), [say, setSay] = useState(() => first && !at.open && !at.kind ? "That design is no longer in this browser." : ""), [loading, setLoading] = useState(true);
   // Never waits more than 8 seconds; brands that turn up later are still used.
   const load = () => { setLoading(true); const late = setTimeout(() => { setBad(true); setLoading(false); }, 8000); return loadBrands().then(l => { setBrands(l); setBad(false); }, () => setBad(true)).finally(() => { clearTimeout(late); setLoading(false); }); };
   useEffect(() => { void load(); }, []);
   useEffect(() => { if (!gone.length) return; const t = setTimeout(() => setGone([]), 30000); return () => clearTimeout(t); }, [gone]);
   const brand = brands.find(b => b.id === active) || brands[0], home = () => { setAt({}); setSaved(savedDesigns()); setActive(activeBrand()); };
+  const [away] = useState(!!ask || !!at.open || !!at.kind), leave = away ? onBack : home;
   const parts = useParts(saved.list.slice(0, 60).map(d => ({ ...d, pages: d.pages.slice(0, 1) })));
   const start = (d: D.Design) => setAt({ open: d, full: !keepDesign(d) });
-  // Words sent from a campaign open as a design in the active brand, once the brands are in.
+  // Words sent from a campaign open as a design in the active brand, once the brands are in. A commercial uses the brand it is for;
+  // if that one is gone or didn't load, the design starts plain, never in another brand.
   const asked = useRef(false);
-  useEffect(() => { if (!ask || loading || asked.current) return; asked.current = true; const go = () => D.makeWith(ask.kind, ask.text, lookFor(brand), Date.now(), measure, brand); void readyFonts(go()).finally(() => start(go())); }, [ask, loading]); // eslint-disable-line react-hooks/exhaustive-deps
-  if (at.open) return <Studio key={at.open.id} first={at.open} full={!!at.full} sure={!bad && !loading} brands={brands} videos={videos} onBack={home} />;
+  useEffect(() => { if (!ask || loading || asked.current) return; asked.current = true; const to = ask.brand ? brands.find(b => b.id === ask.brand!.id) || blank(ask.brand.id, ask.brand.name || "This client") : brand; const go = (): D.Design => ({ ...D.makeWith(ask.kind, ask.text, lookFor(to), Date.now(), measure, to), ...(ask.videoId ? { from: { video: ask.videoId, kind: ask.kind } } : {}) }); void readyFonts(go()).finally(() => start(go())); }, [ask, loading]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (at.open) return <Studio key={at.open.id} first={at.open} full={!!at.full} sure={!bad && !loading} brands={brands} videos={videos} back={away ? "Back" : "Back to designs"} onBack={leave} />;
   if (at.brands) return <div className="ds-home"><button className="link back" onClick={() => { home(); void load(); }}><Icon n="back" size={20} />Designs</button><Brands /></div>;
   if (ask && !asked.current) return <div className="ds-home"><p className="meta" role="status">Starting your design…</p><div className="skel"><i /><i /></div></div>;
-  if (at.kind && loading) return <div className="ds-home"><button className="link back" onClick={home}><Icon n="back" size={20} />Designs</button><p className="meta" role="status">Loading your brands…</p><div className="skel"><i /><i /></div></div>;
-  if (at.kind) return <New key={JSON.stringify(lookFor(brand))} kind={at.kind} brand={brand} onBack={home} onMake={start} />;
+  if (at.kind && loading) return <div className="ds-home"><button className="link back" onClick={leave}><Icon n="back" size={20} />{away ? "Back" : "Designs"}</button><p className="meta" role="status">Loading your brands…</p><div className="skel"><i /><i /></div></div>;
+  if (at.kind) return <New key={JSON.stringify(lookFor(brand))} kind={at.kind} brand={brand} back={away ? "Back" : "Designs"} onBack={leave} onMake={start} />;
   const drop = (d: D.Design) => { dropDesign(d.id); setSaved(savedDesigns()); setGone(l => [...l, d]); setSay(""); };
   return <div className="ds-home"><button className="link back" onClick={onBack}><Icon n="back" size={20} />Back</button><h2>Design studio</h2>
     <div className="ds-brand"><label>Brand<select value={loading ? active : brand.id} onChange={e => { setActiveBrand(e.target.value); setActive(e.target.value); }}>{loading && brand.id !== active ? <option value={active}>Loading…</option> : null}{brands.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}</select></label><button className="btn ghost" onClick={() => setAt({ brands: true })}>Edit brands</button></div>
@@ -62,11 +67,11 @@ function Card({ d, pics, ver, onOpen, onCopy, onDrop, onName }: { d: D.Design; p
 }
 
 /** Real previews: each starting point is drawn by the same code as the finished picture. */
-function New({ kind, brand, onBack, onMake }: { kind: D.Kind; brand: Brand; onBack: () => void; onMake: (d: D.Design) => void }) {
+function New({ kind, brand, back, onBack, onMake }: { kind: D.Kind; brand: Brand; back: string; onBack: () => void; onMake: (d: D.Design) => void }) {
   const k = D.KINDS.find(x => x.id === kind)!, [w, setW] = useState(String(k.w)), [h, setH] = useState(String(k.h)), wrong = D.sizeProblem(+w, +h), look = lookFor(brand);
   const [list] = useState(() => D.TEMPLATES.filter(t => t.kind === kind).map(t => ({ t, d: D.make(kind, look, 0, { template: t.id, brand }) }))), parts = useParts(list.map(x => x.d));
   const go = (o: { template?: string; w?: number; h?: number }) => onMake(D.make(kind, look, Date.now(), { ...o, brand }));
-  return <div className="ds-home"><button className="link back" onClick={onBack}><Icon n="back" size={20} />Designs</button><h2>{k.name}</h2>
+  return <div className="ds-home"><button className="link back" onClick={onBack}><Icon n="back" size={20} />{back}</button><h2>{k.name}</h2>
     <p className="meta">Made for {brand.name}.{look.plain ? " This brand has no colors yet, so it starts in black and white." : ""}{kind === "free" ? "" : " You can change everything after."}</p>
     {kind === "free" ? <><div className="ds-kinds">{D.FORMATS.map(f => <button key={f.id} onClick={() => go({ w: f.w, h: f.h })}><i className="ds-shape" style={{ aspectRatio: `${f.w} / ${f.h}` }} /><b>{f.name}</b><small>{f.w} x {f.h}</small></button>)}</div>
       <h3>Your own size</h3><div className="ds-size"><label>Width<input inputMode="numeric" value={w} onChange={e => setW(e.target.value.replace(/\D/g, "").slice(0, 5))} /></label><label>Height<input inputMode="numeric" value={h} onChange={e => setH(e.target.value.replace(/\D/g, "").slice(0, 5))} /></label><button className="btn" disabled={!!wrong} onClick={() => go({ w: +w, h: +h })}>Start</button></div>{wrong ? <p className="meta warn">{wrong}</p> : null}</>
@@ -77,7 +82,7 @@ function New({ kind, brand, onBack, onMake }: { kind: D.Kind; brand: Brand; onBa
 
 type Panel = "" | "words" | "style" | "color" | "place" | "crop" | "shapes" | "layers" | "page" | "brand" | "size" | "guides" | "check";
 const TITLES: Record<Panel, string> = { "": "", words: "Words", style: "Text style", color: "Color", place: "Size and order", crop: "Crop", shapes: "Shapes", layers: "Layers", page: "This page", brand: "Brand", size: "Page size", guides: "Guides", check: "Check" };
-function Studio({ first, full, sure, brands, videos, onBack }: { first: D.Design; full: boolean; sure: boolean; brands: Brand[]; videos?: Video[]; onBack: () => void }) {
+function Studio({ first, full, sure, brands, videos, back, onBack }: { back: string; first: D.Design; full: boolean; sure: boolean; brands: Brand[]; videos?: Video[]; onBack: () => void }) {
   const asked = useRef(false), H = useRef({ past: [] as D.Design[], now: first, next: [] as D.Design[], tag: "", t: 0 }), [, draw] = useReducer((n: number) => n + 1, 0), d = H.current.now;
   const [page, setPage] = useState(first.pages[0].id), [sel, setSel] = useState(""), [panel, setPanel] = useState<Panel>(""), [picking, setPicking] = useState<"" | "add" | "swap">(""), [saving, setSaving] = useState(false), [say, setSay] = useState(""), [kept, setKept] = useState<boolean | null>(!full);
   const [guides, setGuides] = useState<Guides>({ safe: true, grid: first.kind === "cover" }), [look, setLook] = useState({ all: false, n: 0 }), [notes, setNotes] = useState<D.Note[]>([]), parts = useParts([d]);
@@ -112,13 +117,13 @@ function Studio({ first, full, sure, brands, videos, onBack }: { first: D.Design
     parts.add(asset, pic); const swap = picking === "swap" ? item : cur.items.find(i => i.kind === "pic" && !i.asset && !i.locked && !i.hidden);
     if (swap) { edit(D.withItem(d, pid, swap.id, i => ({ ...i, asset }))); setSel(swap.id); } else added(D.newPic(d, asset, pic.naturalWidth / pic.naturalHeight)); setPicking("");
   }
-  const logo = () => { if (!d.look.logo) { const id = brand && logos()[brand.id]; if (!id) { setPanel("brand"); setSay(`${d.look.name} has no logo on this phone yet. Add one under Edit brands on the Designs page.`); return; } }
+  const logo = () => { if (!d.look.logo) { const id = brand && logos()[brand.id]; if (!id) { setPanel("brand"); setSay(`${d.look.name} has no logo on this phone yet. Add one under Assets, Brand.`); return; } }
     const l = brand ? lookFor(brand) : d.look, w = Math.min(d.w, d.h) * 0.4, it: D.Item = { id: D.newKey(), kind: "logo", x: d.w / 2, y: d.h * 0.88, w, h: w * 0.5 }; edit(D.addItem({ ...d, look: { ...d.look, logo: d.look.logo || l.logo } }, pid, it)); setSel(it.id); setPanel(""); };
   const mine = notes.filter(q => q.item === sel), tool = (p: Panel, icon: string, label: string, extra?: ReactNode) => <button className="ds-tool" aria-label={extra ? `${label}, ${notes.length} to look at` : label} aria-pressed={panel === p} onClick={() => setPanel(panel === p ? "" : p)}><Icon n={icon} /><span>{label}</span>{extra}</button>;
   const act = (icon: string, label: string, f: () => void, off = false) => <button className="ds-tool" disabled={off} onClick={f}><Icon n={icon} /><span>{label}</span></button>;
 
   return <div className="ds">
-    <header className="ds-bar"><button className="icon-btn" aria-label="Back to designs" onClick={leave}><Icon n="back" /></button>
+    <header className="ds-bar"><button className="icon-btn" aria-label={back} onClick={leave}><Icon n="back" /></button>
       <div className="ds-name"><input aria-label="Design name" maxLength={60} value={d.name} onChange={e => edit({ ...d, name: e.target.value }, "name")} /><small role="status">{kept === false ? "Not saved: this browser is out of room" : kept ? "Kept on this phone" : "Keeping…"}</small></div>
       <button className="icon-btn" aria-label="Undo" disabled={!H.current.past.length} onClick={() => step(true)}><Icon n="undo" /></button><button className="icon-btn" aria-label="Redo" disabled={!H.current.next.length} onClick={() => step(false)}><Icon n="redo" /></button>
       <button className="btn" onClick={() => setSaving(true)}>Save</button></header>
@@ -137,7 +142,7 @@ function Studio({ first, full, sure, brands, videos, onBack }: { first: D.Design
           {item.kind === "text" ? <>{tool("words", "text", "Words")}{tool("style", "captions", "Style")}</> : null}{item.kind === "pic" ? <>{act("image", item.asset ? "Swap" : "Add", () => setPicking("swap"))}{item.asset ? tool("crop", "canvas", "Crop") : null}</> : null}
           {item.kind === "text" || item.kind === "shape" ? tool("color", "color", "Color") : null}{tool("place", "motion", "Place")}
           {act("copy", "Copy", () => { const id = D.newKey(); edit(D.copyItem(d, pid, item.id, id)); setSel(id); })}{act("lock", "Lock", () => set({ locked: true }))}{act(item.hidden ? "eye" : "hide", item.hidden ? "Show" : "Hide", () => { if (!item.hidden) setSay("Hidden. Show it again from Layers."); set({ hidden: !item.hidden }); })}{act("trash", "Delete", remove)}</>}
-      </> : <>{act("text", "Words", () => added(D.newText(d, !cur.items.some(i => i.kind === "text")), "words"))}{act("image", "Picture", () => setPicking("add"))}{tool("shapes", "graphics", "Shape")}{tool("layers", "assets", "Layers")}{tool("check", "check", "Check", notes.length ? <small>{notes.length}</small> : null)}{act("marker", "Logo", logo)}{tool("page", "carousel", "Page")}{tool("brand", "color", "Brand")}{tool("size", "canvas", "Size")}{tool("guides", "guides", "Guides")}</>}</div>
+      </> : <>{act("text", "Words", () => added(D.newText(d, !cur.items.some(i => i.kind === "text"), measure, cur.items), "words"))}{act("image", "Picture", () => setPicking("add"))}{tool("shapes", "graphics", "Shape")}{tool("layers", "assets", "Layers")}{tool("check", "check", "Check", notes.length ? <small>{notes.length}</small> : null)}{act("marker", "Logo", logo)}{tool("page", "carousel", "Page")}{tool("brand", "color", "Brand")}{tool("size", "canvas", "Size")}{tool("guides", "guides", "Guides")}</>}</div>
     </div>
     {picking ? <PicturePicker videos={videos} onPick={picked} onClose={() => setPicking("")} /> : null}
     {saving ? <Save d={d} at={n} notes={notes} onClose={() => setSaving(false)} /> : null}

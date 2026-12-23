@@ -2,7 +2,7 @@
 // differences with a reason. Nothing changes until it is accepted, and Undo takes it back.
 // Proposals never touch locked clips, never change the words, never call a server or spend credits.
 import {
-  TB, clipLen, offAt, withClips, sec, setCapStyle, motionPreset, validate, newId, type Clip, type EditDoc, type Ticks,
+  TB, clipLen, masterOf, offAt, withClips, sec, setCapStyle, motionPreset, validate, newId, type Clip, type EditDoc, type Ticks,
 } from "./editModel.ts";
 
 export const REVISIONS = [
@@ -45,7 +45,7 @@ function cutSilence(d: EditDoc, peaks: number[], onlyEdges: boolean): { clips: C
   const min = Math.round(TB / d.base.fps);
   const clips: Clip[] = [], changes: Change[] = [];
   d.clips.forEach((c, i) => {
-    if (c.locked) { clips.push(c); return; }
+    if (c.locked || c.media) { clips.push(c); return; } // the sound wave belongs to the main file
     let pieces: [Ticks, Ticks][] = [[c.in, c.out]];
     for (const [a, b] of gaps) {
       const next: [Ticks, Ticks][] = [];
@@ -61,7 +61,8 @@ function cutSilence(d: EditDoc, peaks: number[], onlyEdges: boolean): { clips: C
     }
     if (!pieces.length) { clips.push(c); return; } // never remove a whole clip
     // The clip's own fades stay at its two ends, never at the cuts inside it.
-    pieces.forEach(([x, y], k) => clips.push({ ...c, id: k === 0 ? c.id : newId(), in: x, out: y, into: k === 0 ? c.into : "cut",
+    const { dissolve, ...rest } = c;
+    pieces.forEach(([x, y], k) => clips.push({ ...rest, ...(k === 0 && dissolve ? { dissolve } : {}), id: k === 0 ? c.id : newId(), in: x, out: y, into: k === 0 ? c.into : "cut",
       ...(c.fx ? { fx: { ...c.fx, ...(k > 0 ? { fadeIn: 0 } : {}), ...(k < pieces.length - 1 ? { fadeOut: 0 } : {}) } } : {}) }));
   });
   return { clips, changes };
@@ -80,6 +81,7 @@ export function propose(d: EditDoc, id: RevisionId, peaks: number[] | null): Pro
 
   switch (id) {
     case "dead": {
+      if (masterOf(d)) return { id, label, none: "This edit runs on a song, so quiet parts are left in to keep it in time." };
       if (!peaks?.length) return { id, label, none: needPeaks };
       const r = cutSilence(d, peaks, false);
       return done(r.clips, r.changes);
@@ -90,7 +92,7 @@ export function propose(d: EditDoc, id: RevisionId, peaks: number[] | null): Pro
       if (first.locked) return { id, label, none: "The first clip is locked." };
       const changes: Change[] = [];
       let c = first;
-      if (peaks?.length) {
+      if (peaks?.length && !c.media && !masterOf(d)) {
         const lead = silences(peaks, 0.3).find(([a, b]) => a <= c.in + TB * 0.2 && b > c.in);
         if (lead && c.out - lead[1] > TB) { changes.push({ at: 0, text: `Start on the first word: cut ${sec(lead[1] - c.in).toFixed(1)} s of quiet` }); c = { ...c, in: lead[1] }; }
       }
@@ -114,7 +116,7 @@ export function propose(d: EditDoc, id: RevisionId, peaks: number[] | null): Pro
     case "energy": {
       const changes: Change[] = [];
       let base = d.clips;
-      if (peaks?.length) { const r = cutSilence(d, peaks, true); base = r.clips; changes.push(...r.changes); }
+      if (peaks?.length && !masterOf(d)) { const r = cutSilence(d, peaks, true); base = r.clips; changes.push(...r.changes); }
       const st = seqStarts(base);
       let n = 0;
       const clips = base.map((c, i) => {
@@ -133,10 +135,12 @@ export function propose(d: EditDoc, id: RevisionId, peaks: number[] | null): Pro
     case "fewer": {
       const changes: Change[] = [];
       const clips = d.clips.map((c, i) => {
-        if (c.locked || (!c.fx && (!c.into || c.into === "cut"))) return c;
-        changes.push({ at: starts[i], text: "Back to the plain picture and sound, hard cut" });
-        const { fx: _fx, ...rest } = c;
-        return { ...rest, into: "cut" as const };
+        // How loud it is and how it sits in the frame are choices, not effects: they stay.
+        const { mute, gain, fadeIn, fadeOut, fit, focalX, focalY, ...gone } = c.fx || {}, { fx: _fx, dissolve: _d, ...rest } = c;
+        if (c.locked || (!Object.values(gone).some(x => x !== undefined) && !c.dissolve && (!c.into || c.into === "cut"))) return c;
+        changes.push({ at: starts[i], text: "Back to the plain picture, hard cut" });
+        const fx = Object.fromEntries(Object.entries({ mute, gain, fadeIn, fadeOut, fit, focalX, focalY }).filter(([, x]) => x !== undefined));
+        return { ...rest, ...(Object.keys(fx).length ? { fx } : {}), into: "cut" as const };
       });
       return done(clips, changes);
     }

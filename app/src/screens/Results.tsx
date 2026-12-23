@@ -46,7 +46,7 @@ export function Results({ videos, onOpen, onBack }: { videos: Video[]; onOpen: (
     <h2>Results</h2>
     <p className="meta">Observed numbers from your recorded 48-hour debriefs. Personal videos are never included. A dash means not recorded; 0 means zero.</p>
     <Followers list={follow} onSent={n => setMore(m => ({ ...m, notes: [n, ...(m.notes || [])] }))} />
-    {tried ? <Steps steps={steps} videos={videos} onOpen={onOpen} /> : null}
+    {tried ? <Steps steps={steps} videos={videos} onOpen={onOpen} /> : <p className="meta wait">Reading what worked…</p>}
     <h3>Recent posts</h3>
     <div className="seg" role="radiogroup" aria-label="Time window">
       {DAYS.map(d => <button key={d} role="radio" aria-checked={days === d} className={days === d ? "on" : ""} onClick={() => setDays(d)}>{d} days</button>)}

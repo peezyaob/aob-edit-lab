@@ -29,6 +29,8 @@ export type Video = {
   debrief?: Partial<Record<"views" | "saves" | "shares" | "follows" | "comments" | "avgWatch" | "skipRate" | "kept", number | string | null>> &
     { source?: string; at?: string; read?: string; tryNext?: string[] };
   link?: string; cover?: string;
+  /** `brandId` is the row in profile/brands a commercial is for. None means AOB. */
+  projectType?: string; brandId?: string | null;
   updatedAt?: string; createdAt?: string;
 };
 
@@ -92,10 +94,11 @@ export async function loadRenderReview(contentVideoId: string): Promise<{ render
 }
 
 /** The plan as the renders use it, from the older "saved-plan" action (reads only). For servers without `decide`. */
-export async function loadSavedPlan(contentVideoId: string): Promise<LivePlan | null> {
+export async function loadSavedPlan(contentVideoId: string): Promise<LivePlan & { pick?: number; pickedAt?: string } | null> {
   const { data, error } = await sb.functions.invoke("aob-ai-director", { body: { action: "saved-plan", contentVideoId } });
   if (error || !data?.ok) throw new Error("Could not check the newest plan.");
-  return data.directorPlan?.versions?.length ? cardPlan(data.directorPlan as DirectorPlan, false) : null;
+  const p = data.directorPlan as DirectorPlan | null | undefined;
+  return p?.versions?.length ? { ...cardPlan(p, false), ...(p.chosenAt && Number.isInteger(p.recommended) ? { pick: p.recommended, pickedAt: p.chosenAt } : {}) } : null;
 }
 
 /** The plan saved on the card, in the same shape. */
@@ -128,18 +131,22 @@ export async function sendFeedback(videoId: string, before: Record<string, unkno
   if (error) console.warn("Director feedback was not recorded", error);
 }
 
-/** Exactly what the classic page's save() does: re-read the card, merge top-level fields, write it back. */
-export function saveVideo(id: string, patch: Record<string, unknown>): Promise<Video> {
+/** Exactly what the classic page's save() does: re-read the card, merge top-level fields, write it back.
+ *  A patch that changes part of a list is a function of the fresh card, so what the team added since stays. */
+export type Patch = Record<string, unknown> | ((fresh: Record<string, unknown>) => Record<string, unknown>);
+export function saveVideo(id: string, patch: Patch): Promise<Video> {
   // One at a time: each save writes the whole card, so two at once from this page would undo each other.
   const mine = lastSave.then(() => writeVideo(id, patch)); lastSave = mine.catch(() => undefined); return mine;
 }
 let lastSave: Promise<unknown> = Promise.resolve();
-async function writeVideo(id: string, patch: Record<string, unknown>): Promise<Video> {
+// Sorting a card changes nothing about the work on it, so it keeps the date that "waiting 3 days" and the stuck checks count from.
+const SORTING = ["projectType", "archivedAt"];
+async function writeVideo(id: string, what: Patch): Promise<Video> {
   const { data, error } = await sb.from("lab_docs").select("data").eq("collection", "videos").eq("id", id).maybeSingle();
   if (error) throw error;
   if (!data) throw new Error("That record no longer exists.");
-  const before = (data.data || {}) as Record<string, unknown>;
-  const next = { ...before, ...patch, updatedAt: new Date().toISOString() };
+  const before = (data.data || {}) as Record<string, unknown>, patch = typeof what === "function" ? what(before) : what;
+  const next = { ...before, ...patch, ...(before.updatedAt && Object.keys(patch).every(k => SORTING.includes(k)) ? {} : { updatedAt: new Date().toISOString() }) };
   const { error: writeError } = await sb.from("lab_docs").upsert({ collection: "videos", id, data: next }, { onConflict: "collection,id" });
   if (writeError) throw writeError;
   forget();

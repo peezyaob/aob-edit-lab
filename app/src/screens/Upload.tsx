@@ -1,10 +1,14 @@
 import { Icon } from "./icons";
 import { useEffect, useRef, useState } from "react";
+import { typeOf } from "../lib/library.ts";
+import type { Video } from "../lib/labDocs";
+import { keepWords, keptWords, useWords } from "../lib/words";
 import { clipOrder, isClip, isSong, loadScripts, mb, titleFromFile, uploadAndDirect, type Script } from "../lib/upload";
 
 // Upload in the Studio (owner, 2026-12-19): pick clips, the AI edits. Saves exactly what the classic
 // upload panel saves (see lib/upload.ts); script and song are optional, like the classic panel.
-export function Upload({ onBack, onDone, music = false }: { music?: boolean; onBack: () => void; onDone: (videoId: string) => Promise<boolean> }) {
+// `into`: opened from a project that waits for footage. Its own title and script go along, because the upload finds the card by them.
+export function Upload({ onBack, onDone, music = false, into = null }: { music?: boolean; into?: Video | null; onBack: () => void; onDone: (videoId: string) => Promise<boolean> }) {
   const [files, setFiles] = useState<File[]>([]);
   const [preview, setPreview] = useState<File | null>(null);
   const player = useRef<HTMLVideoElement>(null);
@@ -24,7 +28,7 @@ export function Upload({ onBack, onDone, music = false }: { music?: boolean; onB
   function arrange(next: File[]) {
     setFiles(next);
     if (preview && !next.includes(preview)) setPreview(null);
-    if (title === autoTitle) {
+    if (!mine && title === autoTitle) {
       const name = next.length ? titleFromFile(next[0]) : "";
       setTitle(name);
       setAutoTitle(name);
@@ -37,19 +41,21 @@ export function Upload({ onBack, onDone, music = false }: { music?: boolean; onB
     [next[i], next[j]] = [next[j], next[i]];
     arrange(next);
   }
-  const [title, setTitle] = useState("");
+  const card = into as (Video & { scriptId?: string; songTitle?: string; lyrics?: string }) | null, [mine, setMine] = useState(card), key = mine ? "upload." + mine.id : "upload";
+  const [title, setTitle] = useState(() => card ? String(card.title || "") : keptWords("upload.title"));
   const [autoTitle, setAutoTitle] = useState("");
   const [scripts, setScripts] = useState<Script[] | null>(null);
-  const [scriptId, setScriptId] = useState("");
-  const [song, setSong] = useState(music);
-  const [songTitle, setSongTitle] = useState("");
-  const [lyrics, setLyrics] = useState("");
+  const [scriptId, setScriptId] = useState(String(card?.scriptId || ""));
+  const [songTitle, setSongTitle] = useWords(key + ".song", card?.songTitle);
+  const [lyrics, setLyrics] = useWords(key + ".lyrics", card?.lyrics);
+  const [song, setSong] = useState(music || !!songTitle || !!lyrics || (!!card && typeOf(card) === "music"));
+  const [old, setOld] = useState(!card && !!(title || songTitle || lyrics)); // words from last time
   const [songFile, setSongFile] = useState<File | null>(null);
   const songInput = useRef<HTMLInputElement>(null);
   const [say, setSay] = useState("");
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState<{ id: string; title: string; analyzed: boolean } | null>(null);
-  const [opening, setOpening] = useState(false);
+  const [opening, setOpening] = useState(false), [sent, setSent] = useState(false);
   const [openError, setOpenError] = useState(false);
   async function openSaved() {
     if (!saved || opening) return;
@@ -58,6 +64,13 @@ export function Upload({ onBack, onDone, music = false }: { music?: boolean; onB
       if (!await onDone(saved.id)) setOpenError(true);
     } catch { setOpenError(true); }
     finally { setOpening(false); }
+  }
+  /** The project it came from is read again once anything was sent: the copy in hand still waits for footage. */
+  async function back() {
+    if (!into || !sent) { onBack(); return; }
+    setOpening(true); setOpenError(false);
+    if (!await onDone(into.id).catch(() => false)) { setOpenError(true); if (!saved) setSay("The project didn’t load. Check your connection and try again."); }
+    setOpening(false);
   }
   const input = useRef<HTMLInputElement>(null);
 
@@ -76,7 +89,7 @@ export function Upload({ onBack, onDone, music = false }: { music?: boolean; onB
     setPreview(null); setFiles(picked); setSay(""); setSaved(null);
     if (list && list.length > 10) setSay("Up to 10 clips per video. The first 10 you filmed are used.");
     const t = picked[0] ? titleFromFile(picked[0]) : "";
-    if (!title || title === autoTitle) { setTitle(t); setAutoTitle(t); }
+    if (!mine && (!title || title === autoTitle)) { setTitle(t); setAutoTitle(t); }
   }
 
   function append(list: FileList | null) {
@@ -101,6 +114,7 @@ export function Upload({ onBack, onDone, music = false }: { music?: boolean; onB
     try {
       const out = await uploadAndDirect({ files, manualOrder: true, title, scriptId, songTitle: song ? songTitle : "", lyrics: song ? lyrics : "", song: song ? songFile : null }, setSay);
       setSaved({ id: out.videoId, title: title.trim() || files[0].name, analyzed: out.analyzed });
+      setMine(null); setSent(true); setOld(false); keepWords("upload.title", "");
       setFiles([]); setTitle(""); setAutoTitle(""); setScriptId(""); setSongTitle(""); setLyrics(""); setSong(false); setSongFile(null);
       if (input.current) input.current.value = "";
       if (songInput.current) songInput.current.value = "";
@@ -111,7 +125,7 @@ export function Upload({ onBack, onDone, music = false }: { music?: boolean; onB
   }
 
   if (saved) return <section className="upload saved-edit">
-    <button className="link back" disabled={opening} onClick={onBack}><Icon n="left" size={20} />Back</button>
+    <button className="link back" disabled={opening} onClick={back}><Icon n="left" size={20} />Back</button>
     <div className="receipt">
       <span className="tag ok">Upload saved</span>
       <h2>{saved.title}</h2>
@@ -129,7 +143,7 @@ export function Upload({ onBack, onDone, music = false }: { music?: boolean; onB
   const total = files.reduce((t, f) => t + f.size, 0);
   return (
     <section className="upload">
-      <button className="link back" onClick={onBack} disabled={busy}><Icon n="left" size={20} />Back</button>
+      <button className="link back" onClick={back} disabled={busy || opening}><Icon n="left" size={20} />Back</button>
       <h2>{song ? "New music video" : "New edit"}</h2>
       <p className="meta">Choose up to 10 clips. AI Director plans three cuts for review.</p>
       <form onSubmit={go} className={files.length ? "has-clips" : ""}>
@@ -167,15 +181,17 @@ export function Upload({ onBack, onDone, music = false }: { music?: boolean; onB
               <button type="button" onClick={() => arrange(clipOrder(files))}>Restore filming order</button>}
           </div>
         )}
+        {mine ? <p className="say">This footage goes to <b>{mine.title || "this project"}</b>.</p> : <>
+        {old ? <p className="meta">Your words from last time are filled in. <button type="button" className="link" disabled={busy} onClick={() => { setTitle(""); keepWords("upload.title", ""); setSongTitle(""); setLyrics(""); setSong(music); setOld(false); }}>Clear them</button></p> : null}
         <label className="field">What's it about?
-          <input value={title} maxLength={90} disabled={busy} onChange={e => setTitle(e.target.value)} placeholder="Your credit is your street rep" />
+          <input value={title} maxLength={90} disabled={busy} onChange={e => { setTitle(e.target.value); keepWords("upload.title", e.target.value); }} placeholder="Your credit is your street rep" />
         </label>
         <label className="field"><span>Which script is this? <span className="meta">(optional)</span></span>
           <select value={scriptId} disabled={busy || !scripts} onChange={e => pickScript(e.target.value)}>
             <option value="">No script, I freestyled it</option>
             {(scripts || []).map(s => <option key={s.id} value={s.id}>{String(s.title || "Untitled script").slice(0, 60)}</option>)}
           </select>
-        </label>
+        </label></>}
         {!song ? <button type="button" className="link" disabled={busy} onClick={() => setSong(true)}>+ Music video: add the song</button> : (
           <div className="song">
             <label className="pickbox">

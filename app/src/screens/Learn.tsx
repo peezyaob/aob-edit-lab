@@ -80,7 +80,7 @@ export function Learn() {
     <p className="meta">Send a post, Reel, YouTube video or tutorial you want your system to learn from: hook lists, CapCut or editing tips, script and storytelling, marketing and Instagram growth, carousels, filming tips, or a video whose look you want copied. It reads it, sorts every lesson into the right place, and you tap Add.</p>
     <form className="lr-form" onSubmit={read}>
       <label>Link (Instagram, TikTok, YouTube or any page)<input type="url" inputMode="url" placeholder="https://www.instagram.com/reel/..." value={url} onChange={e => setUrl(e.target.value)} /></label>
-      <label>Or a screen recording or screenshots<input ref={fileIn} type="file" accept="video/*,image/*" multiple onChange={e => setFiles(Array.from(e.target.files || []))} /></label>
+      <label>Or a screen recording or screenshots<span className="lr-files"><input ref={fileIn} type="file" accept="video/*,image/*" multiple onChange={e => setFiles(Array.from(e.target.files || []))} /><span className="btn ghost" aria-hidden="true">{files.length > 1 ? `${files.length} files picked` : files[0]?.name || "Choose files"}</span></span></label>
       <label>Paste the caption or text (optional)<textarea rows={3} maxLength={14000} placeholder="Paste the caption, the list or the slide text" value={text} onChange={e => setText(e.target.value)} /></label>
       <label>What do you want from it (optional)<input maxLength={400} placeholder="Copy the editing style, or just the hooks" value={want} onChange={e => setWant(e.target.value)} /></label>
       <button className="btn primary wide" type="submit" disabled={!!busy}>{busy || "Read it"}</button>

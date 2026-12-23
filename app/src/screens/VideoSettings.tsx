@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { forget } from "../lib/cache";
 import { dropStills } from "../lib/stills";
-import { deleteVideoAndFiles, saveVideo, sendFeedback, type Video } from "../lib/labDocs";
+import { deleteVideoAndFiles, saveVideo, sendFeedback, type Patch, type Video } from "../lib/labDocs";
 import { loadCollection, loadDoc, updateDoc, restoreDoc } from "../lib/studioDocs";
 import { sb, SUPABASE_URL } from "../lib/supabase";
 import {
@@ -10,6 +10,10 @@ import {
   snapPrev, sugEdits, sugLive, sugLoose, sugOf, sugState, sugTop, toggleVisual, visInfo, visName,
   type Card, type CoverEdit, type Style,
 } from "../lib/videoCard";
+import { loadBrands } from "../lib/brandStore";
+import type { Brand } from "../lib/brands";
+import { forBrand, putListBack } from "../lib/library";
+import { addNote, dropNote, sameNote, type CutNote } from "../lib/project";
 
 // The classic card's settings, moved into the Studio (index.html card(), colorSection … activitySection).
 // Every button saves exactly what the classic one saves, through saveVideo (fresh read, top-level merge).
@@ -40,8 +44,8 @@ export function VideoSettings({ video, onSaved, onDeleted }: Props) {
   }
 
   /** Classic save(v, patch): update, feedback, then Undo puts the old values back. */
-  async function save(patch: Record<string, unknown>, done?: string, quiet = false): Promise<boolean> {
-    const prev = snapPrev(v, patch);
+  async function save(patch: Patch, done?: string, quiet = false, back?: Patch): Promise<boolean> {
+    const prev = back || snapPrev(v, patch as Record<string, unknown>);
     try {
       const next = await saveVideo(v.id, patch);
       onSaved(next); setSay(done || "");
@@ -51,7 +55,7 @@ export function VideoSettings({ video, onSaved, onDeleted }: Props) {
   }
 
   const personal = v.source === "personal", posted = v.stage === "posted";
-  const notes: { t: number; text: string; done?: boolean }[] = Array.isArray(v.notes) ? v.notes : [];
+  const notes: CutNote[] = Array.isArray(v.notes) ? v.notes : [];
   const you = v.turn === "you" && v.stage !== "posted" && v.stage !== "dropped";
   const drafted = v.stage === "review" && v.draft && typeof v.draft === "object";
   const appliedMsg = drafted ? "Applied. Tap Redo the draft to see it." : "Applied to this video.";
@@ -64,6 +68,7 @@ export function VideoSettings({ video, onSaved, onDeleted }: Props) {
       try { await u.run(); setSay("Put back."); } catch { setSay("Undo did not save. Check your connection and try again."); }
     }}>Undo</button></p> : null}
 
+    {v.projectType === "commercial" && (!personal || !!v.brandId) ? <MadeFor v={v} save={save} /> : null}
     <CutList v={v} setSay={setSay} />
     <SugNotes v={v} sec="cut" />
     <Storyboard v={v} setSay={setSay} />
@@ -83,7 +88,7 @@ export function VideoSettings({ video, onSaved, onDeleted }: Props) {
     {!personal && !posted ? <Field id={"sec-date-" + v.id} label="Planned post date">
       <input type="date" aria-label="Planned post date" value={okDate(v.postDate) ? v.postDate : ""}
         onChange={e => { const d = e.target.value; if (d === "" || okDate(d)) void save({ postDate: d }); }} />
-      <p className="meta">Shows on your content calendar in the Plan tab. It is your plan, not a schedule: nothing posts from this date.</p>
+      <p className="meta">Shows on your content calendar under Projects, Calendar. It is your plan, not a schedule: nothing posts from this date.</p>
     </Field> : null}
     {!personal && !posted ? <HookField v={v} styles={styles} save={save} applied={appliedMsg} /> : null}
     {!personal && !posted ? <Visuals v={v} styles={styles} save={save} applied={appliedMsg} setSay={setSay} /> : null}
@@ -113,7 +118,8 @@ export function VideoSettings({ video, onSaved, onDeleted }: Props) {
   </details></Media.Provider>;
 }
 
-type Save = (patch: Record<string, unknown>, done?: string, quiet?: boolean) => Promise<boolean>;
+/** `back` is what Undo saves, for a patch that is a function of the fresh card. */
+type Save = (patch: Patch, done?: string, quiet?: boolean, back?: Patch) => Promise<boolean>;
 
 function Field({ id, label, children }: { id?: string; label: string; children: ReactNode }) {
   return <div className="field" id={id}><span className="label">{label}</span>{children}</div>;
@@ -125,6 +131,27 @@ function Seg({ label, value, options, onPick }: { label?: string; value: string;
   return label ? <div className="field"><span className="label">{label}</span>{row}</div> : row;
 }
 function jump(id: string) { document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" }); }
+
+/** Who a commercial is for (`brandId`). None saved means AOB, as before. */
+function MadeFor({ v, save }: { v: Card; save: Save }) {
+  const [brands, setBrands] = useState<Brand[] | "bad" | null>(null), [tries, setTries] = useState(0), [busy, setBusy] = useState(false);
+  useEffect(() => { let live = true; setBrands(null); loadBrands().then(l => { if (live) setBrands(l); }, () => { if (live) setBrands("bad"); }); return () => { live = false; }; }, [tries]);
+  const id = typeof v.brandId === "string" ? v.brandId : "", list = Array.isArray(brands) ? brands : [], here = list.some(b => b.id === (id || "aob"));
+  async function pick(to: Brand) {
+    let was: Record<string, unknown> = {}, now: Record<string, unknown> = {}, kept: string[] = []; setBusy(true);
+    const change = (card: Record<string, unknown>) => { const r = forBrand(card, to, list); was = card; now = r.patch; kept = r.kept; return r.patch; };
+    const back = (card: Record<string, unknown>) => ({ brandId: was.brandId ?? null, references: putListBack(card.references, was.references, now.references), notes: putListBack(card.notes, was.notes, now.notes) });
+    forBrand(v, to, list).kept.forEach(k => kept.push(k));
+    await save(change, `This commercial is for ${to.name} now.` + (kept.length ? ` You typed ${kept.length > 1 ? "these" : "this"} yourself, so ${kept.length > 1 ? "they" : "it"} stayed under References: ${kept.join(", ")}. Check ${kept.length > 1 ? "they fit" : "it fits"} ${to.name}.` : ""), false, back);
+    setBusy(false);
+  }
+  return <Field id={"sec-client-" + v.id} label="Made for">
+    {brands === "bad" ? <p className="warn" role="alert">Your brands didn't load, so this can't be changed right now. <button className="link" onClick={() => setTries(n => n + 1)}>Try again</button></p> : !brands ? <p className="meta" role="status">Loading your brands…</p> : <>
+      <select aria-label="Who this commercial is made for" disabled={busy} value={here ? id || "aob" : ""} onChange={e => { const to = list.find(b => b.id === e.target.value); if (to) void pick(to); }}>
+        {here ? null : <option value="">A brand that was removed</option>}{list.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}</select>
+      <p className="meta">{here ? "The AI Director uses this brand's words, and the brief under References follows it." : "That brand is no longer saved, so the AI Director gets no brand words for this video. Pick who it is for."} Versions already made stay as they are.</p></>}
+  </Field>;
+}
 
 function Checklist({ v, styles }: { v: Card; styles: Style[] }) {
   const c = checklist(v, styles);
@@ -246,7 +273,7 @@ function Visuals({ v, styles, save, applied, setSay }: { v: Card; styles: Style[
       })}</div>
     </div>)}
     <p className="meta">{info ? info[1] + ": " + info[2] : cur.length ? "The Editor uses the ones you picked where your words call for them." : "Pick up to six, or leave it empty and the Editor chooses up to four that fit."}</p>
-    <p className="meta">Comment thread and the three Delivered visuals only show once your keyword is marked Tested in the Plan tab.</p>
+    <p className="meta">Comment thread and the three Delivered visuals only show once your keyword is marked Tested under Assets, Library.</p>
     <p className="meta">Marked "not in renders yet": you can still pick it, but the rendered video skips it for now.</p>
     <SugBox v={v} sec="visuals" styles={styles} save={save} apply={() => {
       const c = cur.slice(); for (const x of (tp?.visuals || [])) if (typeof x === "string" && !c.includes(x)) c.push(x);
@@ -376,8 +403,11 @@ function CoverStudio({ v, save, setSay }: { v: Card; save: Save; setSay: (s: str
   const set = (p: Partial<CoverEdit>) => setEdits(e => ({ ...e, [k]: { ...cur, ...p } }));
   const fr: string[] = (Array.isArray(v.coverFrames) ? v.coverFrames : []).filter(okId), fid = fr[Number(v.coverFrame) || 0] || fr[0];
   async function send(all: boolean) {
-    const c = coverPatch(vs, k, cur, edits, all);
-    if (await save({ variants: c, coverRequested: new Date().toISOString() }, "", true))
+    if (await save(card => {
+      const now = Array.isArray(card.variants) ? card.variants : [], same = (a: any, b: any) => String(a?.label || a?.name || "") === String(b?.label || b?.name || "");
+      if (!same(now[k], vs[k]) || !now[k]) throw new Error("The versions changed.");
+      return { variants: coverPatch(now, k, cur, edits, all), coverRequested: new Date().toISOString() };
+    }, "", true))
       setSay(all ? "Sent. The Editor rebuilds all three covers on its next run." : "Sent. The Editor rebuilds this cover on its next run.");
   }
   const sw = (list: [string, string, string][], key: "color" | "bg", label: string) => <div className="sw" role="group" aria-label={label}>
@@ -467,18 +497,18 @@ function AudioCheck({ v }: { v: Card }) {
   </details>;
 }
 
-function Notes({ v, notes, save, setSay }: { v: Card; notes: { t: number; text: string; done?: boolean }[]; save: Save; setSay: (s: string) => void }) {
+function Notes({ v, notes, save, setSay }: { v: Card; notes: CutNote[]; save: Save; setSay: (s: string) => void }) {
   const [t, setT] = useState(""), [x, setX] = useState("");
   return <Field label="Notes at the exact second">
     <ul className="notes">{notes.length ? notes.map((n, i) => <li key={i}>
       <span className="t">{mmss(n.t)}</span><span className={n.done ? "fixed" : ""}>{String(n.text || "")}</span>
-      <button type="button" className="link" onClick={() => { const c = notes.slice(); c.splice(i, 1); void save({ notes: c }); }}>Remove</button>
+      <button type="button" className="link" onClick={() => { let gone = n; void save(card => { gone = (Array.isArray(card.notes) ? card.notes : []).find((q: any) => sameNote(q, n)) || n; return { notes: dropNote(card.notes, n) }; }, "", false, card => ({ notes: addNote(card.notes, gone) })); }}>Remove</button>
     </li>) : <li className="meta">No notes yet.</li>}</ul>
     <form className="addnote" onSubmit={e => {
       e.preventDefault(); const s = parseTime(t), text = x.trim();
       if (s === null) { setSay("Write the time like 0:07 or 7."); return; } if (!text) return;
-      const c = notes.concat([{ t: s, text }]).sort((a, b) => a.t - b.t);
-      void save({ notes: c }).then(ok => { if (ok) { setT(""); setX(""); } });
+      const n = { t: s, text };
+      void save(card => ({ notes: addNote(card.notes, n) }), "", false, card => ({ notes: dropNote(card.notes, n) })).then(ok => { if (ok) { setT(""); setX(""); } });
     }}>
       <input className="time" inputMode="numeric" placeholder="0:07" aria-label="Time in the video" value={t} onChange={e => setT(e.target.value)} />
       <input className="text" maxLength={200} placeholder="What should change here?" aria-label="Note" value={x} onChange={e => setX(e.target.value)} />
