@@ -3,17 +3,16 @@ import { stageOf } from "../lib/stage";
 import { decisionsOf } from "../lib/decide";
 import { isArchived } from "../lib/library.ts";
 import { Icon } from "./icons";
-import { forget } from "../lib/cache";
 import { HowItWorks } from "./HowItWorks";
 import { useEffect, useState } from "react";
 import { loadVideos, type Video } from "../lib/labDocs";
-import { loadCollection, loadDoc, addDoc, type Doc } from "../lib/studioDocs";
-import { sb } from "../lib/supabase";
+import { changeDoc, loadCollection, loadDoc, addDoc, rowsOf, type Doc } from "../lib/studioDocs";
+import { useWords } from "../lib/words";
 
 // Today, moved from the classic page (index.html renderToday, quick idea, to-dos and goal).
 // Reads the same records and builds the same list of things that need Peezy. Writes, the same as classic:
-// quick idea → ideas add {text, link: "", status: "new", at, createdAt}; to-dos → profile/todos set
-// {list, updatedAt}; goal → profile/goal set {label, days, postsPerWeek, startDate, updatedAt}.
+// quick idea → ideas add {text, link: "", status: "new", at, createdAt}; to-dos → profile/todos
+// {list, updatedAt}, each change on a fresh copy; goal → profile/goal {label, days, postsPerWeek, startDate, updatedAt}.
 
 export type Go = (tab: "videos" | "scripts" | "plan" | "calendar" | "inbox" | "team" | "studio", video?: Video, carouselId?: string) => void;
 type Todo = { text?: string; p?: number; done?: boolean; at?: string };
@@ -25,17 +24,14 @@ const fmtDay = (d: Date) => { try { return new Intl.DateTimeFormat("en-US", { ti
 const setupOf = (sc: Doc) => { if (sc.setup) return String(sc.setup); const m = /^\s*([A-Za-z][A-Za-z ]{1,18}?)\s+SETUP/i.exec(String(sc.filming || "")); if (!m) return "Any spot"; const w = m[1].trim().toLowerCase(); return w[0].toUpperCase() + w.slice(1); };
 const isHttps = (x: unknown) => typeof x === "string" && x.startsWith("https://");
 
-async function setDoc(collection: string, id: string, data: Record<string, unknown>) {
-  const { error } = await sb.from("lab_docs").upsert({ collection, id, data }, { onConflict: "collection,id" });
-  forget();
-  if (error) throw error;
-}
+const sameTodo = (a: Todo, b: Todo) => !!a && a.text === b.text && a.at === b.at;
 
 export function Today({ go, onFlag, onUpload, waiting }: { waiting: number; onUpload: () => void; go: Go; onFlag: (id: string) => void }) {
   const [d, setD] = useState<{ videos: Video[]; cars: Doc[]; scripts: Doc[]; inbox: Doc[]; health: Doc[]; cal: Record<string, any> | null; goal: Record<string, any> | null } | null>(null);
-  const [todos, setTodos] = useState<Todo[]>([]);
+  // To-dos show at once: the saved list with the changes still on their way. One that fails is taken back off.
+  const [kept, setKept] = useState<Todo[]>([]), [sending, setSending] = useState<((l: Todo[]) => Todo[])[]>([]), todos = sending.reduce((l, f) => f(l), kept);
   const [err, setErr] = useState(""), [say, setSay] = useState(""), [all, setAll] = useState(false);
-  const [idea, setIdea] = useState(""), [td, setTd] = useState(""), [tp, setTp] = useState("2");
+  const [idea, setIdea] = useWords("idea.home"), [td, setTd] = useState(""), [tp, setTp] = useState("2");
   useEffect(() => {
     let live = true;
     (async () => {
@@ -43,14 +39,15 @@ export function Today({ go, onFlag, onUpload, waiting }: { waiting: number; onUp
         loadCollection("inbox"), loadCollection("health"), loadDoc("calendar", "current"), loadDoc("profile", "goal"), loadDoc("profile", "todos")]);
       if (!live) return;
       setD({ videos, cars, scripts, inbox, health, cal, goal });
-      setTodos(Array.isArray(todo?.list) ? todo!.list as Todo[] : []);
+      setKept(rowsOf(todo));
     })().catch(e => { if (live) setErr(String(e?.message || e)); });
     return () => { live = false; };
   }, []);
 
-  function saveTodos(list: Todo[]) {
-    setTodos(list);
-    setDoc("profile", "todos", { list, updatedAt: new Date().toISOString() }).catch(() => setSay("Your to-do did not save. Check your connection and try again."));
+  function saveTodos(change: (l: Todo[]) => Todo[], failed?: () => void) {
+    const over = () => setSending(l => l.filter(f => f !== change)); setSending(l => [...l, change]);
+    changeDoc("profile", "todos", d => ({ list: change(rowsOf(d)), updatedAt: new Date().toISOString() })).then(d => { setKept(rowsOf(d)); over(); },
+      () => { over(); failed?.(); setSay("Your to-do did not save. Check your connection and try again."); });
   }
   async function quickIdea() {
     const tx = idea.trim(); if (!tx) return;
@@ -82,8 +79,9 @@ export function Today({ go, onFlag, onUpload, waiting }: { waiting: number; onUp
 
   const unr = d.inbox.filter(m => !m.read).length;
   vids.forEach(v => { if (!v.engineId && v.stage === "dropped" && v.code && v.upload?.done && hoursSince((v.upload as any).at) > 20) add("A clip never arrived", v.title || "", 1, () => go("videos", v), true); });
-  const g: Record<string, number> = {}; live.forEach(x => { const k = setupOf(x); g[k] = (g[k] || 0) + 1; });
+  const g: Record<string, number> = {}; live.filter(x => x.approved).forEach(x => { const k = setupOf(x); g[k] = (g[k] || 0) + 1; });
   Object.keys(g).sort((a, b) => g[b] - g[a]).slice(0, 3).forEach(k => add(`Film ${g[k]} ${g[k] === 1 ? "script" : "scripts"}: ${k}`, "One setup, back to back with the teleprompter", g[k] * 6, () => go("scripts")));
+  const unread = live.filter(x => !x.approved).length; if (unread) add(`Read ${unread} ${unread === 1 ? "script" : "scripts"} to approve`, "Approve the ones you want to film", unread, () => go("scripts"));
   const up = Array.isArray(d.cal?.upcoming) ? d.cal!.upcoming : [], mains = up.filter((x: any) => x.role !== "drip" && new Date(x.at).getTime() > Date.now());
   if (d.cal && !mains.length) add("Nothing new is scheduled to post", "Pick a version or drop a clip so the queue doesn't run dry", 0, () => go("calendar"), true);
   TEAM.forEach(([id, name]) => { const h = d.health.find(x => x.id === id); if (h && (h.ok === false || hoursSince(h.at) > STALE[id])) add("Check on " + name, h.ok === false ? String(h.note || "The last run reported a problem") : "No check-in since " + fmtDay(new Date(String(h.at))), 0, () => go("team"), true); });
@@ -100,7 +98,7 @@ export function Today({ go, onFlag, onUpload, waiting }: { waiting: number; onUp
   const here = vids.filter(v => !isArchived(v) || statusOf(v).group === "needs" || decisionsOf([v], [], []).length > 0);
   const lead = next || here.find(v => v.id === lastId) || here[0];
   const making = vids.filter(v => statusOf(v).group === "working"), recent = here.filter(v => v !== lead).slice(0, 8);
-  const film = d.scripts.filter(x => x.status !== "filmed" && x.status !== "skipped").length;
+  const film = d.scripts.filter(x => x.status !== "filmed" && x.status !== "skipped" && x.approved).length;
   const hour = new Date().getHours(), hello = hour < 5 ? "Late night" : hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
   return <section className="today">
     <div className="hello"><p>{dayN ? `Day ${dayN} of ${Number(goal!.days)}${goal!.label ? ", " + String(goal!.label) : ""}` : fmtDay(new Date())}</p><h2>{hello}, Peezy</h2></div>
@@ -129,21 +127,21 @@ export function Today({ go, onFlag, onUpload, waiting }: { waiting: number; onUp
     </details> : null}
     <ul className="list">{shown.map((it, k) => it.todo !== undefined ? <li key={"t" + k} className="todo mine">
       <button className={"ck" + (todos[it.todo].done ? " on" : "")} aria-label={todos[it.todo].done ? "Mark not done" : "Mark done"}
-        onClick={() => saveTodos(todos.map((x, j) => j === it.todo ? { ...x, done: !x.done } : x))}>{todos[it.todo].done ? <Icon n="check" size={18} /> : null}</button>
+        onClick={() => { const one = todos[it.todo!], done = !one.done; saveTodos(l => l.map(x => sameTodo(x, one) ? { ...x, done } : x)); }}>{todos[it.todo].done ? <Icon n="check" size={18} /> : null}</button>
       <span className={"pb p" + (Number(todos[it.todo].p) || 2)}>P{Number(todos[it.todo].p) || 2}</span>
       <b className={todos[it.todo].done ? "x done" : "x"}>{it.title}</b>
-      <button className="link" onClick={() => saveTodos(todos.filter((_, j) => j !== it.todo))}>Remove</button>
+      <button className="link" onClick={() => { const one = todos[it.todo!]; saveTodos(l => l.filter(x => !sameTodo(x, one))); }}>Remove</button>
     </li> : <li key={k}><button className={"todo" + (it.alert ? " alert" : "")} onClick={it.go}>
       <span className={"pb p" + it.p}>P{it.p}</span><span className="x"><b>{it.title}</b>{it.sub ? <span className="meta">{it.sub}</span> : null}</span>
       {it.mins ? <span className="m">{it.mins} min</span> : null}</button></li>)}</ul>
     {items.length > 3 ? <button className="btn ghost wide" onClick={() => setAll(a => !a)}>{all ? "Show less" : `Show ${items.length - 3} more`}</button> : null}
-    {todos.some(x => x && x.done) ? <button className="btn ghost wide" onClick={() => saveTodos(todos.filter(x => x && !x.done))}>Clear done</button> : null}
+    {todos.some(x => x && x.done) ? <button className="btn ghost wide" onClick={() => saveTodos(l => l.filter(x => x && !x.done))}>Clear done</button> : null}
     <form className="qi" onSubmit={e => { e.preventDefault(); void quickIdea(); }}>
       <label className="sr-only" htmlFor="qi-in">New idea</label>
       <input id="qi-in" maxLength={600} value={idea} placeholder="Catch an idea before it's gone" autoComplete="off" onChange={e => setIdea(e.target.value)} />
       <button className="btn" type="submit" disabled={!idea.trim()}>Save</button>
     </form>
-    <form className="qi" onSubmit={e => { e.preventDefault(); const tx = td.trim(); if (!tx) return; saveTodos([...todos, { text: tx.slice(0, 140), p: Number(tp) || 2, done: false, at: new Date().toISOString() }]); setTd(""); }}>
+    <form className="qi" onSubmit={e => { e.preventDefault(); const tx = td.trim(); if (!tx) return; const one = { text: tx.slice(0, 140), p: Number(tp) || 2, done: false, at: new Date().toISOString() }; saveTodos(l => [...l, one], () => setTd(t => t || tx)); setTd(""); }}>
       <label className="sr-only" htmlFor="td-in">New to-do</label>
       <input id="td-in" maxLength={140} value={td} placeholder="Add a to-do" autoComplete="off" onChange={e => setTd(e.target.value)} />
       <select aria-label="Priority" value={tp} onChange={e => setTp(e.target.value)}><option value="1">P1</option><option value="2">P2</option><option value="3">P3</option></select>
@@ -160,7 +158,7 @@ function Goal({ goal, say }: { goal: Record<string, any> | null; say: (m: string
     const dd = parseInt(days, 10), w = parseInt(ppw, 10);
     const g = { label: label.trim().slice(0, 40), days: dd > 0 ? Math.min(dd, 3650) : 90, postsPerWeek: w > 0 ? Math.min(w, 30) : 0,
       startDate: goal?.startDate || new Date().toLocaleDateString("en-CA"), updatedAt: new Date().toISOString() };
-    try { await setDoc("profile", "goal", g); say("Goal saved."); } catch { say("Your goal did not save. Check your connection and try again."); }
+    try { await changeDoc("profile", "goal", () => g); say("Goal saved."); } catch { say("Your goal did not save. Check your connection and try again."); }
   }
   return <details className="box-s"><summary>Your goal and day count</summary>
     <form className="stack" onSubmit={e => { e.preventDefault(); void save(); }}>

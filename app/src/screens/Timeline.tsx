@@ -33,8 +33,8 @@ function sampleFilm(url: string, duration: number, most: number, setFilm: (f: Fi
     v.style.cssText = "position:fixed;left:0;top:0;width:2px;height:2px;opacity:.01;pointer-events:none;z-index:-1"; v.setAttribute("aria-hidden", "true");
     document.body.append(v);
     v.onerror = () => { if (cors && live) { cors = false; v.removeAttribute("crossorigin"); v.src = url; } else over?.(); };
-    v.onloadeddata = async () => {
-      v.onloadeddata = null;
+    v.onloadedmetadata = async () => { // not loadeddata: an iPhone loads no picture until the file is moved
+      v.onloadedmetadata = null;
       const n = Math.max(1, Math.min(most, Math.ceil(duration * 2))), every = duration / n, h = 96, w = Math.max(24, Math.round((h * v.videoWidth) / v.videoHeight)), cols = 20;
       const sheet = document.createElement("canvas"); sheet.width = w * cols; sheet.height = h * Math.ceil(n / cols);
       const c = sheet.getContext("2d")!, have: boolean[] = Array(n).fill(false);

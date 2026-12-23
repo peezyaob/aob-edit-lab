@@ -105,7 +105,7 @@ export function Scripts({ focus, write = 0, onWritten }: { focus?: { id: string;
   }
 
   if (err) return <section><p className="warn">Could not load your scripts: {err}</p><button className="btn ghost" onClick={() => { setErr(""); void reload(); }}>Retry</button></section>;
-  if (!list) return <section><p className="meta">Loading your scripts…</p></section>;
+  if (!list) return <section><p className="meta wait">Loading your scripts…</p></section>;
   const live = list.filter(x => x.status !== "skipped");
   const todo = live.filter(x => x.status !== "filmed").sort(newest);
   const query = find.trim().toLowerCase();
@@ -153,7 +153,7 @@ function ScriptRow({ s, open, onToggle, onTp, children }: { s: Script; open: boo
     <article className={"msg script" + (filmed ? "" : " unread")}>
       <button className="script-head" aria-expanded={open} onClick={onToggle}>
         <span className="chips">
-          <span className={"tag stamp st-" + scriptStage(filmed, !!s.approved)}>{filmed ? "Filmed" : s.approved ? "Approved to film" : "Ready to film"}</span>
+          <span className={"tag stamp st-" + scriptStage(filmed, !!s.approved)}>{filmed ? "Filmed" : s.approved ? "Approved to film" : "Not approved yet"}</span>
           <span className="tag idle">{KIND[String(s.kind)] || "Script"}</span>
           {s.topic ? <span className="tag idle">{String(s.topic)}</span> : null}
           {s.gate?.verdict === "FIX" ? <span className="tag warn">Needs a look</span> : null}

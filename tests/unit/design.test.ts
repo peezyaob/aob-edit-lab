@@ -75,3 +75,9 @@ test("a line brought from a campaign replaces the starter words and never covers
 test("AOB designs start with no Instagram handle, because Peezy asked for it off", () => {
   assert.equal(SEEDS[0].handle, ""); for (const t of D.TEMPLATES) assert.ok(!JSON.stringify(D.make(t.kind, D.lookOf(SEEDS[0]), 0, { template: t.id, brand: SEEDS[0] }).pages).includes("@peezy"), t.id);
 });
+test("new words land in clear space, not on top of the words already there", () => {
+  for (const [w, h] of [[1000, 1000], [1080, 1920]]) {
+    const d = page1(free(w, h), []), it = D.newText(d, true, m, []); assert.equal(it.y, h / 2, "an empty page keeps the middle");
+    const on = [it]; for (let i = 0; i < 3; i++) { const n = D.newText(d, false, m, on), b = D.layText(m, n, d.look, w, h); for (const o of on) { const l = D.layText(m, o, d.look, w, h); assert.ok(Math.abs(l.y - b.y) >= (l.h + b.h) / 2, `${n.y} is on ${o.y}`); } on.push(n); }
+  }
+});

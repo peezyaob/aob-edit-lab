@@ -25,13 +25,6 @@ export function ColorLab({ doc, fx, target, none, e, pro, colorOk, eye }: { doc:
   const grade = tool("color", "grade"), copied = copiedColor();
   return <div className="ctl lab">
     {!colorOk ? <p className="warn" role="alert">This browser can't apply color to the picture, so it won't show here and the video can't be saved with it.</p> : null}
-    {pro && eye ? <Scopes eye={eye} /> : null}
-    <div className="lab-acts">
-      <button className="chip" aria-pressed={held} disabled={!hasColor(fx)} onPointerDown={() => hold(true)} onPointerUp={() => hold(false)} onPointerCancel={() => hold(false)} onPointerLeave={() => hold(false)}
-        onKeyDown={ev => { if (!ev.repeat && (ev.key === " " || ev.key === "Enter")) hold(true); }} onKeyUp={() => hold(false)} onBlur={() => hold(false)} onContextMenu={ev => ev.preventDefault()}>Hold to see before</button>
-      {pro ? <><button className="chip" disabled={!hasColor(fx)} onClick={() => setSay(copyColor(fx) ? "Color copied. Pick another clip and paste." : "This phone's storage is full, so the color wasn't copied.")}>Copy color</button>
-        <button className="chip" disabled={none || !copied} onClick={() => { const c = copiedColor(); if (c) wear(c, "Color pasted"); }}>Paste color</button></> : null}
-    </div>
     {say ? <p className="meta" role="status">{say}</p> : null}
     {pro ? <Seg<Part> label="Color tool" value={part} onPick={setPart} options={PARTS} /> : null}
 
@@ -45,6 +38,13 @@ export function ColorLab({ doc, fx, target, none, e, pro, colorOk, eye }: { doc:
     {show === "curve" ? <Curve value={fx.curve} none={none} e={e} on={c => e.live(set({ curve: c }))} reset={() => e.apply(set({ curve: undefined }), "Curve reset.")} /> : null}
     {show === "tone" ? <Balance value={fx.tone} none={none} e={e} on={t => e.live(set({ tone: t }))} reset={() => e.apply(set({ tone: undefined }), "Balance reset.")} /> : null}
     {show === "lut" ? <Lut doc={doc} fx={fx} none={none} e={e} set={set} have={eye?.hasLut} /> : null}
+    <div className="lab-acts">
+      <button className="chip" aria-pressed={held} disabled={!hasColor(fx)} onPointerDown={() => hold(true)} onPointerUp={() => hold(false)} onPointerCancel={() => hold(false)} onPointerLeave={() => hold(false)}
+        onKeyDown={ev => { if (!ev.repeat && (ev.key === " " || ev.key === "Enter")) hold(true); }} onKeyUp={() => hold(false)} onBlur={() => hold(false)} onContextMenu={ev => ev.preventDefault()}>Hold to see before</button>
+      {pro ? <><button className="chip" disabled={!hasColor(fx)} onClick={() => setSay(copyColor(fx) ? "Color copied. Pick another clip and paste." : "This phone's storage is full, so the color wasn't copied.")}>Copy color</button>
+        <button className="chip" disabled={none || !copied} onClick={() => { const c = copiedColor(); if (c) wear(c, "Color pasted"); }}>Paste color</button></> : null}
+    </div>
+    {pro && eye ? <Scopes eye={eye} /> : null}
   </div>;
 }
 

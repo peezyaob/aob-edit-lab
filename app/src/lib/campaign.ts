@@ -66,7 +66,7 @@ export function statusOf(id: PieceId, d: Data): Status {
       const k = vs.filter(x => okId(x.cover) || https(x.cover) || s(x.coverPath)).length;
       if (k) return have(`${n(k, "cover")} made.` + (v.coverRequested ? " A new one was asked for on " + showDay(dayOf(v.coverRequested)) + "." : ""));
       if (v.coverRequested) return wait("Asked for on " + showDay(dayOf(v.coverRequested)) + ". Not here yet.");
-      return none("None made yet.");
+      return none("None sent to the Lab yet.");
     }
     case "carousel": {
       if (!d.cars) return unknown("Couldn't check your carousels.");
@@ -76,7 +76,7 @@ export function statusOf(id: PieceId, d: Data): Status {
       return left ? wait(`${n(d.cars.length, "carousel")}: ${t}.`) : have(`${n(d.cars.length, "carousel")}: ${t}.`);
     }
     case "quote": return unknown((d.lines.length ? n(d.lines.length, "line") + " to choose from." : "No lines found in the saved transcript.") + " The Lab keeps no record of finished quote posts.");
-    case "story": { const k = arr(v.stories).filter(x => okId(x.id) || https(x.url)).length; return k ? have(`${n(k, "frame")} made. You post Stories yourself.`) : none("None made yet."); }
+    case "story": { const k = arr(v.stories).filter(x => okId(x.id) || https(x.url)).length; return k ? have(`${n(k, "frame")} made. You post Stories yourself.`) : none("None sent to the Lab yet."); }
     case "caption": { const k = captionsFor(v, d.script).length; return k ? have(`${n(k, "caption")} written.`) : none("None written yet."); }
     case "cutdown": {
       const r = v.retest && typeof v.retest === "object" ? v.retest : null;

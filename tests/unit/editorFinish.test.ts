@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  CAP_DEFAULT, RAMPS, TB, adjoins, clipLen, clipStart, createDoc, crossing, cutOut, keepOnly, dissolveAt, dissolveFor, duplicate, exportList, locate, mapCues, momentIn, move, offAt, parseDoc, rampPoints,
+  CAP_DEFAULT, RAMPS, TB, adjoins, clipLen, clipStart, createDoc, crossing, cutOut, keepOnly, dissolveAt, dissolveFor, duplicate, exportList, lengthOf, locate, mapCues, momentIn, move, offAt, parseDoc, rampPoints, relink,
   serialize, setDissolve, setFx, setRamp, setSpeed, speedAt, split, srcAt, stretchIn, ticks, totalLen, trim, validate, type Clip, type EditDoc, type Result,
 } from "../../app/src/lib/editModel.ts";
 import { crossGain, gainAt, rampGain } from "../../app/src/lib/renderDraft.ts";
@@ -188,4 +188,18 @@ test("keep only this leaves the stretch, its captions and nothing else", () => {
   const e = ok(keepOnly(d, T(2), T(4.5))); close(totalLen(e), T(2.5)); assert.deepEqual(e.clips.map(c => [c.in, c.out]), [[T(2), T(3)], [T(5), T(8)]]); assert.deepEqual(mapCues(e).map(c => c.text), ["mid"]);
   assert.ok("error" in keepOnly(d, 0, totalLen(d))); assert.ok("error" in keepOnly({ ...d, clips: d.clips.map(c => ({ ...c, locked: true })) }, T(1), T(2)));
   const song = ok(addLayer(d, { kind: "music", media: "s", start: 0, end: T(6) } as never)); assert.match((keepOnly({ ...song, layers: song.layers!.map(l => ({ ...l, master: true })) }, T(1), T(2)) as { error: string }).error, /song/);
+});
+// --- things that went missing or were taken too far
+test("two dissolves in one clip leave time between them", () => {
+  let d = doc([{ in: T(1), out: T(3) }, { in: T(5), out: T(6) }, { in: T(8), out: T(10) }]); d = ok(setDissolve(d, "c1", T(2))); d = ok(setDissolve(d, "c2", T(2)));
+  const a = dissolveFor(d, 1, d.clips[1].dissolve!), b = dissolveFor(d, 2, d.clips[2].dissolve!); assert.ok(a.after > 0 && b.before > 0); assert.ok(clipLen(d.clips[1]) - a.after - b.before >= TB / 4);
+});
+test("Fewer effects keeps how loud a clip is and how it sits in the frame", () => {
+  const fx = { mute: true, gain: 0.5, fadeIn: T(0.2), fit: "fill", focalX: 0.3 } as Clip["fx"], d = doc([{ out: T(4), fx: { ...fx, look: "film" } as Clip["fx"] }, { in: T(4), out: T(8), fx }]), p = propose(d, "fewer", null);
+  assert.ok("doc" in p); assert.deepEqual(p.doc.clips[0].fx, fx); assert.equal(p.changes.length, 1, "a clip with no effect is not touched"); assert.deepEqual(p.doc.clips[1], d.clips[1]);
+});
+test("a lost file is found again everywhere it was used", () => {
+  let d = doc([{ out: T(4), media: "old", mediaLen: T(9) }, { out: T(3) }]); d = { ...ok(addLayer(d, { kind: "broll", media: "old", mediaLen: T(9), start: 0, end: T(2) } as Parameters<typeof addLayer>[1])), sync: { old: 5 } };
+  assert.equal(lengthOf(d, "old"), 9); assert.equal(lengthOf(d, "never"), null);
+  const e = relink(d, "old", "new"); assert.ok(!JSON.stringify(e).includes('"old"')); assert.deepEqual([e.clips[0].media, e.layers![0].media, e.sync], ["new", "new", { new: 5 }]); assert.equal(e.clips[0].out, d.clips[0].out);
 });

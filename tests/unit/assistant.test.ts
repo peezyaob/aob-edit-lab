@@ -98,3 +98,8 @@ test("nothing is said that the records don't show", () => {
   assert.match(one({ stage: "review", turn: "editor", link: "https://x.test/a" }).options[0].detail, /with the Editor/);
   assert.match(one({ stage: "review", turn: "you", link: "https://x.test/a" }, 8).say, /^Nothing found in what could be checked/);
 });
+test("everything the Create button offers can be asked for by name", () => {
+  for (const [q, to] of [["podcast", "start"], ["new podcast", "start"], ["start a commercial", "start"], ["storyboard", "scenes"], ["make a storyboard", "scenes"], ["thumbnail", "thumbnail"], ["make a thumbnail", "thumbnail"], ["make a carousel", "design"], ["drafts", "videos"], ["archive", "videos"], ["show my drafts", "videos"], ["brand profile", "brand"], ["brand colors", "brand"]] as const)
+    assert.deepEqual(first(q), { go: "place", to }, q);
+  assert.deepEqual(first("ready to post"), first("what is ready to post?"));
+});

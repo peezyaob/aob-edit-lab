@@ -42,6 +42,13 @@ export async function keepFile(file: File, want: Want): Promise<Asset> {
   if (!image && !(seconds > 0)) throw new Error("This phone can't read that file. Try an MP3, M4A, MP4 or MOV.");
   return keep({ id: crypto.randomUUID(), name: file.name, type: file.type, blob: file, seconds, at: Date.now() });
 }
+/** Finds a file that went missing: keeps the picked one if it is as long as the edit says (`seconds`, null when it doesn't). */
+export async function findAgain(file: File, kind: Want | "lut", seconds: number | null): Promise<Asset> {
+  if (kind === "lut") return keepCube(file);
+  const a = await keepFile(file, kind);
+  if (seconds !== null && Math.abs(a.seconds - seconds) > 0.5) { await dropAsset(a.id).catch(() => {}); throw new Error(`That isn't the same file: it is ${a.seconds.toFixed(1)} s, and the edit used one of ${seconds.toFixed(1)} s.`); }
+  return a;
+}
 function length(file: Blob, sound: boolean): Promise<number> {
   return new Promise(ok => {
     const el = document.createElement(sound ? "audio" : "video"), url = URL.createObjectURL(file);

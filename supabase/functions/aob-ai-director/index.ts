@@ -269,10 +269,12 @@ async function writtenNotes(admin: any, contentVideoId: unknown): Promise<string
   try {
     const id = String(contentVideoId || "");
     if (!/^[0-9a-f-]{36}$/i.test(id)) return "";
-    const [{ data: cards }, { data: brands }] = await Promise.all([
+    const [{ data: cards, error: noCard }, { data: brands, error: noBrands }] = await Promise.all([
       admin.from("lab_docs").select("data").eq("collection", "videos").eq("data->upload->>id", id).limit(1),
       admin.from("lab_docs").select("data").eq("collection", "profile").eq("id", "brands").maybeSingle(),
     ]);
+    if (noCard) throw noCard;
+    if (noBrands) console.warn("[aob-ai-director] brand notes skipped", String(noBrands.message || noBrands).slice(0, 160));
     const card = cards?.[0]?.data;
     return card ? promptNotes(brandNotes(brands?.data, brandFor(card)), projectNotes(card)) : "";
   } catch (e) { console.warn("[aob-ai-director] brand and project notes skipped", String((e as Error)?.message || e).slice(0, 160)); return ""; }

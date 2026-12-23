@@ -9,25 +9,38 @@ export function plain(x: unknown, max: number): string {
   const t = x.slice(0, max * 8).replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Co}\p{Cn}]+/gu, " ").replace(/[`<>{}\[\]\\]+/g, " ").replace(/\s+/g, " ").trim();
   return [...t].slice(0, max).join("").trim();
 }
-export type BrandNotes = { name: string; tone?: string; wordsToUse?: string; wordsToAvoid?: string; audience?: string; callToAction?: string; disclaimers?: string };
-const FIELDS = [["tone", "tone", 300], ["use", "wordsToUse", 300], ["avoid", "wordsToAvoid", 300], ["audience", "audience", 300], ["cta", "callToAction", 200], ["disclaimers", "disclaimers", 500]] as const;
+export type BrandNotes = { name: string; tone?: string; wordsToUse?: string; wordsToAvoid?: string; audience?: string; callToAction?: string; disclaimers?: string[] };
+const FIELDS = [["tone", "tone"], ["use", "wordsToUse"], ["avoid", "wordsToAvoid"], ["audience", "audience"], ["cta", "callToAction"]] as const;
+const MAX = 1200; // what each box in the brand form holds
+/** A disclaimer is one per line, word for word: a line goes in whole or not at all. */
+function lines(x: unknown): string[] {
+  const out: string[] = []; let room = MAX;
+  for (const row of typeof x === "string" ? x.slice(0, MAX * 8).split(/\r?\n/) : []) { const t = plain(row, MAX + 1); if (!t || t.length > room) continue; out.push(t); room -= t.length; }
+  return out;
+}
 /** The words of one saved brand, or null when there are none. Colors, fonts, logo and handle are left out: they are for designs. */
 export function brandNotes(doc: unknown, id: string): BrandNotes | null {
   const row = list(obj(doc).list).find((b) => b.id === id); if (!row) return null;
-  const words = Object.fromEntries(FIELDS.flatMap(([from, to, max]) => { const t = plain(row[from], max); return t ? [[to, t]] : []; }));
+  const must = lines(row.disclaimers), words = { ...Object.fromEntries(FIELDS.flatMap(([from, to]) => { const t = plain(row[from], MAX); return t ? [[to, t]] : []; })), ...(must.length ? { disclaimers: must } : {}) };
   return Object.keys(words).length ? { name: plain(row.name, 60) || (id === "aob" ? "AOB Capital Group" : "This brand"), ...words } : null;
 }
-/** A song makes it Born Peezy's, personal footage has no brand, everything else the Lab makes is AOB's. */
+/** The kind Peezy picked decides: a song video is Born Peezy's. With no kind picked, a song title or lyrics make it one. Personal footage has no brand, everything else the Lab makes is AOB's. */
 export function brandFor(card: unknown): string {
   const v = obj(card); if (v.source === "personal") return "";
-  return v.songTitle || v.lyrics || v.projectType === "music" ? "born-peezy" : "aob";
+  return (["music", "video", "podcast", "commercial"].includes(String(v.projectType)) ? v.projectType === "music" : v.songTitle || v.lyrics) ? "born-peezy" : "aob";
 }
 export type ProjectNotes = { kind?: "podcast" | "commercial"; notes: string[] };
-/** The references under Plan and the podcast or commercial answers on the card. Links are left out, typed ones too: nothing here opens them. */
+const LINK = /\b(?:https?:\/\/|www\.)\S+|\b(?:[a-z0-9-]+\.)+[a-z]{2,}\/\S*/gi;
+/** What must be said goes first, then the offer, then everything else with the newest first. */
+const FIRST = ["Disclaimer: ", "Call to action: ", "Offer: "], rank = (t: string) => { const i = FIRST.findIndex((f) => t.startsWith(f)); return i < 0 ? FIRST.length : i; };
+/** The references under Plan and the podcast or commercial answers on the card. Links are left out, typed ones too: nothing here opens them.
+ *  A note goes in whole or not at all, and the log says how many were left out. */
 export function projectNotes(card: unknown): ProjectNotes | null {
-  const v = obj(card), out: string[] = []; let room = 1800;
-  const said = [...list(v.references).map((r) => r.note), ...list(v.notes).map((n) => n.text).filter((t) => typeof t === "string" && /^(Podcast|Commercial) brief\. /.test(t)).map((t) => (t as string).replace(/^\w+ brief\. /, ""))];
-  for (const s of said) { const t = plain(typeof s === "string" ? s.slice(0, 2000).replace(/\b(?:https?:\/\/|www\.)\S+/gi, " ") : s, 240); if (!t || out.some((o) => o === t || o.startsWith(t)) || t.length > room || out.length >= 14) continue; out.push(t); room -= t.length; }
+  const v = obj(card), out: string[] = []; let room = 1800, left = 0;
+  const said = [...list(v.references).map((r) => r.note).reverse(), ...list(v.notes).map((n) => n.text).filter((t) => typeof t === "string" && /^(Podcast|Commercial) brief\. /.test(t)).map((t) => (t as string).replace(/^\w+ brief\. /, ""))];
+  const clean = said.map((s) => typeof s === "string" ? plain(s.slice(0, 5000).replace(LINK, " "), 601) : "").filter(Boolean), all = clean.filter((t, i) => !clean.some((o, k) => k !== i && o.startsWith(t) && (o !== t || k < i)));
+  for (const t of all.sort((a, b) => rank(a) - rank(b))) { if (t.length > 600 || t.length > room || out.length >= 14) { left++; continue; } out.push(t); room -= t.length; }
+  if (left) console.warn(`[brands] ${left} project ${left === 1 ? "note was" : "notes were"} too long to pass on`);
   const kind = v.projectType === "podcast" || v.projectType === "commercial" ? v.projectType : undefined;
   return out.length ? { ...(kind ? { kind } : {}), notes: out } : null;
 }

@@ -3,8 +3,8 @@
 const SHEETS = "dialog.make-sheet", FAR = 110, FAST = .55, BACK = "transform .22s cubic-bezier(.2,.85,.25,1)";
 const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-/** Words not saved yet: the sheet springs back, so a slip of the thumb can't lose them. */
-const typed = (d: HTMLElement) => [...d.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("textarea,input:not([type]),input[type=text],input[type=url]")].some(x => !!x.value.trim());
+/** Words not saved yet: the sheet springs back, and a tap beside it does nothing, so a slip of the thumb can't lose them. */
+export const typed = (d: HTMLElement) => [...d.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("textarea,input:not([type]),input[type=text],input[type=url]")].some(x => !!x.value.trim());
 
 function pull(d: HTMLDialogElement) {
   let x = 0, y = 0, t = 0, by = 0, on = false, live = false;

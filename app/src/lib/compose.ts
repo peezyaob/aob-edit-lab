@@ -107,6 +107,8 @@ export class Grader {
     const made = { tex, cols, w, h }; this.cubes.set(c, made); return made;
   }
   /** Phones can take the graphics context back. Drawing then gives black, with no error. */
+  /** Phones allow only a few of these at once, so one is handed back as soon as it is done with. */
+  close() { this.gl.getExtension("WEBGL_lose_context")?.loseContext(); this.canvas.width = this.canvas.height = 0; }
   get lost() { return this.gl.isContextLost(); }
   /** Throws when the file's server doesn't allow reading its pixels, or the context is gone; the caller says so. */
   run(p: Pic, set: { fx?: ClipFx; lut?: Cube; mono: number; grade: number; glitch: number }, t: Ticks, max: number): HTMLCanvasElement {

@@ -1,10 +1,12 @@
-import { mergeBrand, readBrands, withBrandBack, withoutBrand, type Brand, type Patch, type Taken } from "./brands";
+import { mergeBrand, readBrands, savedIds, withBrandBack, withoutBrand, type Brand, type Patch, type Taken } from "./brands";
 import { loadDoc, updateOrSet } from "./studioDocs";
 
 // Reads and saves profile/brands. Every save reads the document again first, changes one brand and keeps
 // the rest, through the same helper House style uses (it also clears the shared cache). No other document
 // is touched.
 const doc = () => loadDoc("profile", "brands");
+/** Ids that have a row in the Lab. The two built-in brands show their starting words before that, and the AI team can't read those. */
+export const brandRows = async (): Promise<string[]> => savedIds(await doc());
 export const loadBrands = async (): Promise<Brand[]> => readBrands(await doc());
 async function put(list: unknown[]) { await updateOrSet("profile", "brands", { list, updatedAt: new Date().toISOString() }); return readBrands({ list }); }
 // One at a time: a second save that read the list before the first one landed would undo it.

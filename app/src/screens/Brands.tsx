@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { activeBrand, loadBrands, logos, removeBrand, restoreBrand, saveBrand, setActiveBrand, setLogo } from "../lib/brandStore";
+import { activeBrand, brandRows, loadBrands, logos, removeBrand, restoreBrand, saveBrand, setActiveBrand, setLogo } from "../lib/brandStore";
 import { COLORS, FONTS, applied, blank, changed, cleanHex, contrast, isBuiltIn, paletteOf, problems, type Brand, type ColorKey, type Taken } from "../lib/brands";
 import { keepPicture, loadPic, plainError } from "../lib/designDraw";
 import { newId } from "../lib/studioDocs";
@@ -14,8 +14,8 @@ const odd = (e: unknown) => e instanceof Error && e.message.startsWith("The save
 const same = (a: Brand, b: Brand) => !Object.keys(changed(a, b)).length;
 
 export function Brands() {
-  const [list, setList] = useState<Brand[] | null>(null), [err, setErr] = useState(""), [say, setSay] = useState(""), [on, setOn] = useState(activeBrand), [open, setOpen] = useState(""), [gone, setGone] = useState<{ name: string; taken: Taken } | null>(null);
-  const load = () => { setErr(""); loadBrands().then(setList, e => setErr(odd(e) || "Your brands didn't load. Check your connection and try again.")); };
+  const [list, setList] = useState<Brand[] | null>(null), [kept, setKept] = useState<string[]>([]), [err, setErr] = useState(""), [say, setSay] = useState(""), [on, setOn] = useState(activeBrand), [open, setOpen] = useState(""), [gone, setGone] = useState<{ name: string; taken: Taken } | null>(null);
+  const load = () => { setErr(""); Promise.all([loadBrands(), brandRows()]).then(([l, ids]) => { setKept(ids); setList(l); }, e => setErr(odd(e) || "Your brands didn't load. Check your connection and try again.")); };
   useEffect(load, []);
   useEffect(() => { if (!gone) return; const t = setTimeout(() => setGone(null), 30000); return () => clearTimeout(t); }, [gone]);
   const fresh = [...typed.values()].map(x => x.now).filter(b => list && !list.some(x => x.id === b.id)), all = [...(list || []), ...fresh];
@@ -32,15 +32,15 @@ export function Brands() {
           <span className="brand-dots" aria-hidden="true">{COLORS.map(([k]) => <i key={k} style={{ background: cleanHex(b.colors[k]) || "transparent" }} />)}</span>
           <span><b>{b.name || "New brand"}</b><small>{b.handle || (typed.has(b.id) && !list.includes(b) ? "Not saved yet" : "Tap to fill in")}</small></span></button>
           <button className={"chip" + (on === b.id ? " on" : "")} aria-pressed={on === b.id} disabled={!list.includes(b)} onClick={() => use(b)}>{on === b.id ? "In use" : "Use"}</button></div>
-        {open === b.id ? <Form key={b.id} saved={b} isNew={!list.includes(b)} done={(l, m) => { setList(l); setSay(m); }} removed={(l, taken) => { setList(l); setOpen(""); setGone(taken && { name: b.name, taken }); setSay(taken ? "" : `${b.name} was already removed.`); if (on === b.id) { setActiveBrand("aob"); setOn("aob"); } }} drop={() => { typed.delete(b.id); setOpen(""); setSay(""); }} /> : null}
+        {open === b.id ? <Form key={b.id} saved={b} isNew={!list.includes(b)} kept={kept.includes(b.id)} done={(l, m) => { setKept(k => [...k, b.id]); setList(l); setSay(m); }} removed={(l, taken) => { setList(l); setOpen(""); setGone(taken && { name: b.name, taken }); setSay(taken ? "" : `${b.name} was already removed.`); if (on === b.id) { setActiveBrand("aob"); setOn("aob"); } }} drop={() => { typed.delete(b.id); setOpen(""); setSay(""); }} /> : null}
       </li>)}</ul>
       <button className="btn ghost wide" onClick={add}><Icon n="plus" size={20} />Add a client brand</button></>}
   </section>;
 }
 
-function Form({ saved, isNew, done, removed, drop }: { saved: Brand; isNew: boolean; done: (l: Brand[], m: string) => void; removed: (l: Brand[], taken: Taken | null) => void; drop: () => void }) {
+function Form({ saved, isNew, kept, done, removed, drop }: { saved: Brand; isNew: boolean; /** Has a row in the Lab. */ kept: boolean; done: (l: Brand[], m: string) => void; removed: (l: Brand[], taken: Taken | null) => void; drop: () => void }) {
   const [b, setB] = useState(() => typed.get(saved.id)?.now || saved), [busy, setBusy] = useState(false), [bad, setBad] = useState(""), [arm, setArm] = useState(false);
-  const base = useRef(typed.get(saved.id)?.was || saved), dirty = isNew || !same(base.current, b), title = (k: string) => `${saved.id}-${k}`;
+  const base = useRef(typed.get(saved.id)?.was || saved), dirty = isNew || !kept || !same(base.current, b), title = (k: string) => `${saved.id}-${k}`;
   const set = (p: Partial<Brand>) => { const n = { ...b, ...p }; setB(n); if (!isNew && same(base.current, n)) typed.delete(b.id); else typed.set(b.id, { was: base.current, now: n }); setBad(""); };
   async function save() {
     const wrong = problems(b); if (wrong.length) { setBad(wrong.join(" ")); return; } if (busy) return; setBusy(true); setBad("");
@@ -68,6 +68,7 @@ function Form({ saved, isNew, done, removed, drop }: { saved: Brand; isNew: bool
     {area("tone", "Tone", "How this brand talks")}{area("use", "Words to use", "Separate them with commas")}{area("avoid", "Words to avoid", "Separate them with commas")}
     {area("audience", "Audience", "Who this is for")}{area("cta", "Usual call to action", "What you ask people to do")}{area("disclaimers", "Required disclaimers", "One per line, word for word")}
     <p className="meta">Everything here but the logo is saved to the Lab, so your other devices see it too. Designs warn you about words to avoid and missing disclaimers.</p>
+    {!isNew && !kept ? <p className="meta">Not saved to the Lab yet. Tap Save so the AI team can read these words too.</p> : null}
     {bad ? <p className="say bad" role="alert">{bad}</p> : null}
     <div className="duo"><button className="btn" disabled={busy || !dirty} onClick={() => void save()}>{busy ? "Saving…" : dirty ? "Save" : "Saved"}</button>
       {isNew ? <button className="btn ghost" onClick={drop}>Cancel</button> : isBuiltIn(b.id) ? null : <button className="btn ghost" disabled={busy} onClick={() => void remove()}>{arm ? "Tap again to remove" : "Remove"}</button>}</div>

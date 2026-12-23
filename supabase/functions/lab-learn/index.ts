@@ -191,8 +191,9 @@ Deno.serve(async (req: Request) => {
     const userClient = createClient(URL, ANON, { global: { headers: { Authorization: auth } }, auth: { persistSession: false, autoRefreshToken: false } });
     const { data: u, error: ue } = await userClient.auth.getUser(token);
     if (ue || !u?.user?.id) return reply({ error: "Session is not valid" }, 401);
-    const { error: gateError } = await userClient.from("lab_docs").select("id").limit(1);
-    if (gateError) return reply({ error: "This account is not authorized for AOB Edit Lab" }, 403);
+    // The same gate as the AI Director: a read that row security leaves empty is not a refusal, and this function spends credits.
+    const { data: isLabAdmin, error: gateError } = await userClient.rpc("is_lab_admin");
+    if (gateError || isLabAdmin !== true) return reply({ error: "This account is not authorized for AOB Edit Lab" }, 403);
 
     const admin = createClient(URL, SERVICE, { auth: { persistSession: false, autoRefreshToken: false } });
     const body = await req.json();

@@ -46,7 +46,7 @@ input{min-height:48px;border-radius:12px;border:1px solid var(--line);background
 .extras a.btn{display:inline-flex;align-items:center;justify-content:center;padding:0 16px;text-decoration:none}
 .version-select,.transcript-review label{display:grid;gap:6px;margin:12px 0}
 .version-select select,.transcript-review input{min-height:44px;max-width:100%;font:inherit}
-.transcript-review{margin:16px 0;border-block:1px solid var(--line2);padding:4px 0}
+.transcript-review{margin:16px 0 0;border-top:1px solid var(--line2);padding:4px 0}
 .transcript-review summary{padding:12px 0;cursor:pointer}
 .transcript-review video{display:block;width:100%;max-height:50vh;background:#191919}
 .transcript-review ol{list-style:none;padding:0;max-height:42vh;overflow:auto}
@@ -364,10 +364,10 @@ a.btn{display:flex;align-items:center;justify-content:center;text-decoration:non
 .tp-scroll .tp-break.first{border-top:0;margin-top:0;padding-top:0}
 .tp-count{position:absolute;inset:0 0 130px 0;display:flex;align-items:center;justify-content:center;font:800 160px/1 var(--display);color:#F2CE7A;background:rgba(0,0,0,.72);pointer-events:none;z-index:1}
 .tp-line{position:absolute;left:0;right:0;top:230px;height:2px;background:#8A2F49;pointer-events:none;z-index:1}
-.tp-bar{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;padding:10px 12px calc(14px + env(safe-area-inset-bottom));background:#151413;border-top:1px solid #35312C}
-.tp-bar button{border:1px solid #35312C;background:#1F1D1B;color:#F3EBDD;border-radius:10px;min-height:46px;padding:8px;font-weight:700;font-size:15px}
-.tp-bar .tp-go{background:#8A2F49;border-color:#8A2F49}
-.tp-bar .rd{font-size:12px;font-weight:500;color:#A79E90;text-align:center;grid-column:1/-1;font-variant-numeric:tabular-nums}
+.tp-bar{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;padding:10px 12px calc(14px + env(safe-area-inset-bottom));background:var(--carbon);border-top:1px solid var(--line)}
+.tp-bar button{border:0;background:#ffffff14;box-shadow:var(--rim);color:var(--ivory);border-radius:14px;min-height:46px;padding:8px;font:700 15px var(--body)}
+.tp-bar .tp-go{background:linear-gradient(180deg,#cc1a54,var(--ruby));color:#fff}
+.tp-bar .rd{font-size:12px;font-weight:500;color:var(--silver);text-align:center;grid-column:1/-1;font-variant-numeric:tabular-nums}
 .scripts .modes .cut b{display:inline;margin-left:6px}
 /* Edit settings and notes: the classic card's per-video settings (VideoSettings.tsx) */
 .vset{display:block}
@@ -428,7 +428,8 @@ a.btn{display:flex;align-items:center;justify-content:center;text-decoration:non
 .learn .lr-form{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;margin:8px 0}
 .learn .lr-form label{display:grid;gap:4px;font-weight:600}
 .learn .lr-form input:not([type=file]),.learn .lr-form textarea{min-height:44px;width:100%;box-sizing:border-box;border:1px solid var(--line2);border-radius:10px;background:var(--field);color:var(--ink);font:400 1rem var(--body);padding:8px 12px}
-.learn .lr-form input[type=file]{font:400 .95rem var(--body);min-height:44px;width:100%;max-width:100%;box-sizing:border-box}
+.learn .lr-files{position:relative;display:block}.learn .lr-files input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}.learn .lr-files:focus-within{outline:2px solid var(--champ);outline-offset:2px;border-radius:15px}
+.learn .lr-files .btn{display:flex;align-items:center;justify-content:center;pointer-events:none;overflow-wrap:anywhere;text-align:center}
 .learn .lr-out{display:grid;gap:10px;margin-top:10px}
 .learn .lr-group{display:grid;gap:4px;padding:12px;border:1px solid var(--line);border-radius:12px;margin-top:8px}
 .learn .lr-item{display:flex;gap:12px;align-items:flex-start;padding:10px 0;border-top:1px solid var(--line);font-weight:400}
@@ -551,11 +552,11 @@ body:has(.screening.expanded){overflow:hidden}
 .scripts .quick-read{width:100%;min-height:44px;color:var(--gold);background:none;border:none;border-top:1px solid var(--line);font:700 .9rem var(--body);cursor:pointer}
 body:has(.tp){overflow:hidden}
 .tp{height:100dvh;padding-inline:env(safe-area-inset-left) env(safe-area-inset-right)}
-.tp-nav{display:flex;align-items:center;gap:6px;padding:calc(5px + env(safe-area-inset-top)) 10px 5px;background:#171316}
+.tp-nav{display:flex;align-items:center;gap:6px;padding:calc(5px + env(safe-area-inset-top)) 10px 5px;background:var(--carbon)}
 .tp-nav div{min-width:0;flex:1}
 .tp-nav strong,.tp-nav small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .tp-nav small{color:var(--gold)}
-.tp-nav button{min-height:44px;min-width:44px;background:var(--field);border:1px solid var(--line);color:var(--gold);border-radius:10px;font-weight:700}
+.tp-nav button{min-height:44px;min-width:44px;background:#ffffff14;border:0;box-shadow:var(--rim);color:var(--ivory);border-radius:14px;font:700 15px var(--body)}
 .tp-nav button[aria-label]{font-size:24px}
 .tp-nav button:disabled{opacity:.4}
 .tp-stage{position:relative;flex:1;min-height:0}
@@ -657,7 +658,7 @@ body:has(.tp){overflow:hidden}
 /* Stage colors (12 features #6, 2026-12-22). One look per stage, always with its written label.
    The Studio is always dark (see :root color-scheme:dark above), so one palette. Each stage also
    differs in lightness, not hue alone; every pair passes 4.5:1 on --paper and --card. */
-.stamp{display:inline-block;align-self:flex-start;width:fit-content;font:700 .75rem/1.2 ui-monospace,"SF Mono",Menlo,monospace;letter-spacing:.08em;text-transform:uppercase;
+.stamp{display:inline-block;align-self:flex-start;width:fit-content;font:700 .75rem/1.2 var(--body);
   padding:4px 7px;border:1.5px solid currentColor;border-radius:2px;white-space:normal;overflow-wrap:anywhere;background:transparent}
 .stamp.st-script{color:#F3EBDD;border-color:#D8CFC0}
 .stamp.st-film{color:#D8CFC0;border-color:#B9AE9B}
@@ -671,7 +672,7 @@ body:has(.tp){overflow:hidden}
 /* One home per video (12 features #1, 2026-12-22): next step card and section jumps. */
 .review .next-step{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:4px 12px;margin:8px 0 10px;padding:12px 14px;
   border:1px solid var(--gold);border-radius:4px;background:linear-gradient(90deg,rgba(201,170,98,.12),transparent)}
-.review .next-step .eyebrow{grid-column:1/-1;font:700 .75rem/1.2 ui-monospace,"SF Mono",Menlo,monospace;letter-spacing:.1em;text-transform:uppercase;color:var(--gold)}
+.review .next-step .eyebrow{grid-column:1/-1;font:700 .75rem/1.2 var(--body);color:var(--gold)}
 .review .next-step p{margin:0;font-weight:700;overflow-wrap:anywhere}
 .review .next-step .btn{min-height:44px;min-width:72px;padding-inline:18px}
 .review .next-step.quiet{border-color:var(--line);background:none}
@@ -685,7 +686,7 @@ body:has(.tp){overflow:hidden}
 
 /* Decide (12 features #5, 2026-12-22): one card per decision, gold edge = your turn. */
 .decide .decision{display:grid;gap:4px;padding:12px 14px;border:1px solid var(--line);border-left:3px solid var(--gold);border-radius:4px;background:var(--card)}
-.decide .decision .eyebrow{font:700 .75rem/1.2 ui-monospace,"SF Mono",Menlo,monospace;letter-spacing:.1em;text-transform:uppercase;color:var(--gold)}
+.decide .decision .eyebrow{font:700 .75rem/1.2 var(--body);color:var(--gold)}
 .decide .decision b{font-size:1.02rem;overflow-wrap:anywhere}
 .decide .decision .meta{overflow-wrap:anywhere}
 .decide .decision .msg-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:6px}

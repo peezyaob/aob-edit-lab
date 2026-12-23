@@ -101,7 +101,7 @@ function AccountWorkspace() {
   const [projects, setProjects] = useState<ProjectsPart>(first.projects || "videos"), [assets, setAssets] = useState<AssetsPart>(first.assets || "brand"), [mind, setMind] = useState<MindPart>(first.mind || "decide");
   const [open, setOpenRaw] = useState<Video | null>(null);
   const [results, setResults] = useState<Video[] | null>(null);
-  const [uploading, setUploading] = useState<"" | "clip" | "music">(() => location.hash === "#upload" ? "clip" : "");
+  const [uploading, setUploading] = useState<"" | "clip" | "music">(() => location.hash === "#upload" ? "clip" : ""), [into, setInto] = useState<Video | null>(null); // into: the project this upload is for
   const [designing, setDesigning] = useState<{ ask?: DesignAsk; start?: DesignStart } | null>(null);
   const [phone, setPhone] = useState<PhoneClip | null>(null);
   const [creating, setCreating] = useState(false), [starting, setStarting] = useState<"" | "project" | "scenes">(""), [finding, setFinding] = useState(false), [asked, setAsked] = useState(""); // asked: the search to come back to
@@ -145,17 +145,18 @@ function AccountWorkspace() {
   const toCarousel = (id?: string) => { toProjects("carousels"); if (id) setCarFocus(f => ({ id, n: (f?.n || 0) + 1 })); };
   const toScript = (id: string, filmed = false, part?: Part) => { setWrite(0); toProjects("scripts"); setFocus(f => ({ id, filmed, part, n: (f?.n || 0) + 1 })); };
   const toScenes = (id: string, filmed: boolean) => { setOpenRaw(null); toScript(id, filmed, "scenes"); };
-  const upload = (kind: "clip" | "music") => { window.scrollTo(0, 0); setOpenRaw(null); setUploading(kind); };
+  const upload = (kind: "clip" | "music", to?: Video) => { window.scrollTo(0, 0); setInto(to || null); setOpenRaw(null); setUploading(kind); };
   const under = useRef(0), endDesign = () => { setDesigning(null); requestAnimationFrame(() => requestAnimationFrame(() => window.scrollTo(0, under.current))); };
   const design = (ask?: DesignAsk, start?: DesignStart) => { under.current = window.scrollY; window.scrollTo(0, 0); setWish(""); setUploading(""); setDesigning({ ask, start }); }, designAt = (start?: DesignStart) => design(undefined, start);
   const go: Go = (t, v, c) => { if (t === "plan") toCarousel(c); else if (t === "calendar") toProjects("calendar"); else if (t === "scripts") toProjects("scripts"); else if (t === "inbox") { setPlace("mind"); setMind("decide"); } else if (t === "studio" || t === "team") { setPlace("mind"); setMind("team"); } else toProjects("videos"); if (v) setOpen(v); };
+  const sending = useRef(false); // a note or idea on its way from the search: closing it now would lose the words if it fails
   const endFind = () => { setAsked(""); setFinding(false); findBtn.current?.focus(); };
   function goTo(to: Where) {
     setAsked(""); setFinding(false);
     if (to === "home") setPlace("home");
     else if (to === "upload" || to === "music") upload(to === "music" ? "music" : "clip");
     else if (to === "script") { toProjects("scripts"); setWrite(n => n + 1); }
-    else if (to === "design") design(); else if (to === "start") setStarting("project"); else if (to === "create") setCreating(true);
+    else if (to === "design") design(); else if (to === "start") setStarting("project"); else if (to === "scenes") setStarting("scenes"); else if (to === "thumbnail") designAt({ kind: "thumbnail" }); else if (to === "create") setCreating(true);
     else if (PARTS.projects.some(x => x[0] === to)) { if (to === "scripts") setWrite(0); toProjects(to as ProjectsPart); }
     else if (PARTS.assets.some(x => x[0] === to)) { setPlace("assets"); setAssets(to as AssetsPart); }
     else { setPlace("mind"); setMind(to as MindPart); }
@@ -175,19 +176,19 @@ function AccountWorkspace() {
     <main className={"shell at-" + (shell ? place : "work")}>
       {shell ? <header className="bar">
         <button className="brand" aria-label="Home" onClick={() => setPlace("home")}><Mark /><span>AOB <b>Edit Lab</b></span></button>
-        <button ref={findBtn} className="icon-btn" aria-label="Search your Lab" aria-expanded={finding} onClick={() => { setAsked(""); setFinding(!finding); }}><Icon n={finding ? "close" : "search"} /></button>
+        <button ref={findBtn} className="icon-btn" aria-label="Search your Lab" aria-expanded={finding} onClick={() => { if (finding && sending.current) return; setAsked(""); setFinding(!finding); }}><Icon n={finding ? "close" : "search"} /></button>
       </header> : null}
       <Offline />
-      {shell && finding ? <Assistant words={asked} onClose={endFind} onGo={goTo} onDesign={(id, q) => { setAsked(q); designAt({ open: id }); }} onVideo={(v, words) => { setFinding(false); toProjects("videos"); setOpen(v); setWish(words || ""); }}
+      {shell && finding ? <Assistant sending={sending} words={asked} onClose={endFind} onGo={goTo} onDesign={(id, q) => { setAsked(q); designAt({ open: id }); }} onVideo={(v, words) => { setFinding(false); toProjects("videos"); setOpen(v); setWish(words || ""); }}
         onScript={(id, filmed) => { setFinding(false); toScript(id, filmed); }} onCarousel={id => { setFinding(false); toCarousel(id); }} /> : null}
       {shell && place !== "home" ? <nav className="parts" aria-label={DOCK.find(d => d[0] === place)![1]}>{PARTS[place].map(([id, label]) =>
         <button key={id} aria-current={part === id ? "page" : undefined} onClick={() => setPart(id)} ref={el => { if (el && part === id) el.parentElement!.scrollTo({ left: el.offsetLeft - 60 }); }}>{label}{id === "decide" && unread ? <small aria-label={unread + " waiting"}>{unread > 99 ? "99+" : unread}</small> : null}</button>)}</nav> : null}
       <Suspense fallback={<Loading />}>
         <div className="screen" key={spot} ref={screen} tabIndex={-1}>
         <h1 className="sr-only">{uploading ? "Upload" : designing ? "Design" : open ? open.title || "Project" : place === "home" ? "Home" : (PARTS[place] as readonly (readonly [string, string])[]).find(x => x[0] === part)?.[1]}</h1>
-        {uploading ? <Upload music={uploading === "music"} onBack={() => setUploading("")} onDone={openById} />
+        {uploading ? <Upload music={uploading === "music"} into={into} onBack={() => { setUploading(""); if (into) setOpen(into); }} onDone={openById} />
           : designing ? <Design ask={designing.ask} start={designing.start} onBack={endDesign} />
-          : open ? <Project video={open} words={wish} campaign={campaign} onBack={() => setOpen(null)} onUpload={() => upload("clip")} onDesign={(ask, now) => { setOpenRaw(now); setCampaign(true); design(ask); }} onCarousel={id => { setOpenRaw(null); toCarousel(id); }} onScript={(id, filmed) => { setOpenRaw(null); toScript(id, filmed); }} />
+          : open ? <Project video={open} words={wish} campaign={campaign} onBack={() => setOpen(null)} onUpload={v => upload("clip", v)} onHealth={() => { setOpenRaw(null); setPlace("mind"); setMind("health"); }} onDesign={(ask, now) => { setOpenRaw(now); setCampaign(true); if (ask.open) designAt({ open: ask.open }); else design(ask); }} onCarousel={id => { setOpenRaw(null); toCarousel(id); }} onScript={(id, filmed) => { setOpenRaw(null); toScript(id, filmed); }} />
           : place === "home" ? <Today waiting={unread} onUpload={() => upload("clip")} onFlag={id => toScript(id)} go={go} />
           : place === "projects" ? projects === "videos" ? <Projects onScript={id => id ? toScript(id) : toProjects("scripts")} onOpen={setOpen} onUpload={() => upload("clip")} filter={filter} onFilter={setFilter} onResults={() => { setPlace("mind"); setMind("results"); }} />
             : projects === "scripts" ? <><Scripts focus={focus} write={write} onWritten={() => setWrite(0)} /><Ideas /></>

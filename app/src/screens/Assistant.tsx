@@ -1,5 +1,5 @@
 import "./assistant.css";
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type MutableRefObject } from "react";
 import { Icon } from "./icons";
 import { statusOf } from "./Projects";
 import { loadInbox } from "../lib/inbox";
@@ -14,7 +14,7 @@ type Form = { kind: "note" | "idea"; to: string; text: string };
 const LIMIT = { note: 800, idea: 600 };
 const later = () => { try { return JSON.parse(localStorage.getItem("aob.decide.later") || "{}") as Record<string, number>; } catch { return {}; } };
 
-export function Assistant({ words = "", onVideo, onScript, onCarousel, onDesign, onGo, onClose }: { words?: string; onDesign: (id: string, asked: string) => void; onVideo: (v: Video, words?: string) => void; onScript: (id: string, filmed: boolean) => void; onCarousel: (id: string) => void; onGo: (to: Where) => void; onClose: () => void }) {
+export function Assistant({ words = "", sending, onVideo, onScript, onCarousel, onDesign, onGo, onClose }: { words?: string; /** True while a note or idea is on its way. */ sending: MutableRefObject<boolean>; onDesign: (id: string, asked: string) => void; onVideo: (v: Video, words?: string) => void; onScript: (id: string, filmed: boolean) => void; onCarousel: (id: string) => void; onGo: (to: Where) => void; onClose: () => void }) {
   const [rules, setRules] = useState<typeof import("../lib/assistant") | null>(null), [data, setData] = useState<LabData | null>(null), [err, setErr] = useState(false);
   const [q, setQ] = useState(words), [at, setAt] = useState(0), [live, setLive] = useState<Live | null>(null), [form, setForm] = useState<Form | null>(null), [busy, setBusy] = useState(false), [say, setSay] = useState("");
   const box = useRef<HTMLInputElement>(null), list = useRef<HTMLDivElement>(null), who = useRef<Record<string, string>>({}), gone = useRef(false);
@@ -70,13 +70,13 @@ export function Assistant({ words = "", onVideo, onScript, onCarousel, onDesign,
   }
   async function send() {
     if (!form || busy || !form.text.trim()) return;
-    setBusy(true); setSay("");
+    setBusy(true); setSay(""); sending.current = true;
     try {
       if (form.kind === "note") { await (await import("../lib/notes")).sendNote(form.to, form.text.trim()); setSay("Sent. They read it at the start of their next run."); }
       else { const now = new Date().toISOString(); await addDoc("ideas", { text: form.text.trim().slice(0, 600), link: "", status: "new", at: now, createdAt: now }); setSay("Idea saved. Don turns it into a script on his next run."); }
       setForm(null); setQ(""); box.current?.focus();
     } catch { setSay("That did not save. Your words are still here. Check your connection and try again."); }
-    setBusy(false);
+    setBusy(false); sending.current = false;
   }
   const row = (o: Option, i: number) => <button key={o.key} id={"ask-" + i} type="button" role="option" tabIndex={-1} aria-selected={i === on} onClick={() => act(o.act)}>
     <Icon n={o.icon} size={20} /><span><b>{o.title}</b><small>{o.detail}</small></span></button>;

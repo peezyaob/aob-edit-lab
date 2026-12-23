@@ -34,22 +34,29 @@ export async function loadDoc(collection: string, id: string): Promise<Record<st
   return data ? (data.data || {}) as Record<string, unknown> : null;
 }
 
+/** Change one document from what is saved right now, one change at a time per document, so a list that also changed on
+ *  another screen or was changed by the team is never put back to an older copy. `change` gets the fresh document (null when
+ *  there isn't one) and returns the fields to save. Whatever it throws stops the save. Returns the document as saved. */
+const turns = new Map<string, Promise<unknown>>();
+export function changeDoc(collection: string, id: string, change: (fresh: Record<string, unknown> | null) => Record<string, unknown>): Promise<Record<string, unknown>> {
+  const key = collection + "/" + id, mine = (turns.get(key) || Promise.resolve()).then(async () => {
+    const before = await loadDoc(collection, id), data = { ...before, ...change(before) };
+    const { error } = await sb.from("lab_docs").upsert({ collection, id, data }, { onConflict: "collection,id" });
+    if (error) throw error;
+    forget(); return data;
+  });
+  turns.set(key, mine.catch(() => undefined)); return mine;
+}
+/** The rows of a saved list. */
+export const rowsOf = <T,>(d: Record<string, unknown> | null, key = "list"): T[] => Array.isArray(d?.[key]) ? d![key] as T[] : [];
+
 /** classic doc().update(): the document must exist; top-level fields are merged. */
 export async function updateDoc(collection: string, id: string, patch: Record<string, unknown>) {
-  const before = await loadDoc(collection, id);
-  if (!before) throw new Error("That record no longer exists.");
-  const { error } = await sb.from("lab_docs").upsert({ collection, id, data: { ...before, ...patch } }, { onConflict: "collection,id" });
-  if (error) throw error;
-  forget();
+  await changeDoc(collection, id, before => { if (!before) throw new Error("That record no longer exists."); return patch; });
 }
 
 /** classic stSave(): update when the document exists, set it when it doesn't. */
-export async function updateOrSet(collection: string, id: string, body: Record<string, unknown>) {
-  const before = await loadDoc(collection, id);
-  const { error } = await sb.from("lab_docs").upsert({ collection, id, data: before ? { ...before, ...body } : body }, { onConflict: "collection,id" });
-  if (error) throw error;
-  forget();
-}
+export async function updateOrSet(collection: string, id: string, body: Record<string, unknown>) { await changeDoc(collection, id, () => body); }
 
 export function newId() {
   const a = "abcdefghijklmnopqrstuvwxyz0123456789", r = crypto.getRandomValues(new Uint8Array(16));
@@ -64,13 +71,13 @@ export async function addDoc(collection: string, data: Record<string, unknown>):
   return id;
 }
 
-/** Deletes one document and returns it as saved, so Undo can put it back exactly. */
+/** Deletes one document and returns it as it was saved, not as this screen last read it, so Undo can put it back exactly. */
 export async function deleteDoc(collection: string, doc: Doc): Promise<Record<string, unknown>> {
   const { id, ...copy } = doc;
-  const { error } = await sb.from("lab_docs").delete().eq("collection", collection).eq("id", id);
+  const { data, error } = await sb.from("lab_docs").delete().eq("collection", collection).eq("id", id).select("data");
   if (error) throw error;
   forget();
-  return copy;
+  return (data?.[0]?.data as Record<string, unknown> | undefined) || copy;
 }
 export async function restoreDoc(collection: string, id: string, data: Record<string, unknown>) {
   const { error } = await sb.from("lab_docs").upsert({ collection, id, data }, { onConflict: "collection,id" });

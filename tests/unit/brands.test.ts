@@ -1,7 +1,7 @@
 // Brand profiles. Run with: npm test
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { PLAIN, SEEDS, blank, changed, cleanHex, contrast, mergeBrand, paletteOf, problems, readBrands, withBrandBack, withoutBrand, wordList } from "../../app/src/lib/brands.ts";
+import { PLAIN, SEEDS, blank, changed, cleanHex, contrast, mergeBrand, paletteOf, problems, readBrands, savedIds, withBrandBack, withoutBrand, wordList } from "../../app/src/lib/brands.ts";
 
 const T = "2026-12-23T10:00:00.000Z";
 test("an empty Lab shows the two built-in brands, and Born Peezy holds nothing but the name", () => {
@@ -38,4 +38,7 @@ test("a save never shortens or rewrites what it didn't change, even words this p
 test("Undo puts a removed brand's whole row back in its place, and never twice", () => {
   const row = { id: "c1", name: "One", owner: { a: 1 } }, doc = { list: [row, { id: "c2" }] }, { list, taken } = withoutBrand(doc, "c1"); assert.deepEqual(list, [{ id: "c2" }]);
   assert.deepEqual(withBrandBack({ list }, taken!), doc.list); assert.equal(withBrandBack(doc, taken!), doc.list); assert.equal(withoutBrand(doc, "nope").taken, null);
+});
+test("a brand counts as saved only once the Lab has its row", () => {
+  assert.deepEqual(savedIds(null), []); assert.deepEqual(savedIds({ list: [{ id: "aob" }, null, { name: "x" }] }), ["aob"]);
 });

@@ -39,6 +39,7 @@ export const songGap = (d: EditDoc): Ticks => masterOf(d) ? totalLen(d) - footLe
 /** Cut off the footage that runs on after the song has ended. */
 export function fitToSong(d: EditDoc): Result {
   const total = totalLen(d), min = frameTicks(d.base.fps), clips: Clip[] = []; let s = 0;
+  if (d.clips.some(c => c.locked && clipStart(d, c.id)! + clipLen(c) > total)) return { error: "A clip that runs past the song is locked. Unlock it first: this cuts it." };
   for (const c of d.clips) { const len = clipLen(c); if (total - s >= min) clips.push(s + len <= total ? c : { ...c, out: Math.max(c.in + min, srcAt(c, total - s)) }); s += len; }
   return done(d, { clips });
 }

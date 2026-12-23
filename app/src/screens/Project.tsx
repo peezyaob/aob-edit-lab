@@ -16,6 +16,7 @@ import { recoverPlan } from "../lib/recover";
 import { addDoc, loadDoc } from "../lib/studioDocs";
 import { ROLE_LABEL, clipRequest, recipeRows, timeline, clock } from "../lib/recipeView";
 import { keepPending, savedPending, type Pending } from "../lib/decisions";
+import { keepWords, keptWords } from "../lib/words";
 import { DirectorDecisions } from "./DirectorDecisions";
 import { CutNotes } from "./CutNotes";
 import { ProjectDebrief } from "./ProjectDebrief";
@@ -50,11 +51,11 @@ const SHORT: Record<string, string> = { "Signature Cut": "Signature", "Alternati
 const busy = (r?: RenderRow) => !!r && (r.status === "queued" || r.status === "rendering");
 
 type OnScript = (id: string, filmed: boolean) => void;
-export function Project({ video, onBack, onScript, onUpload, onDesign, onCarousel, words, campaign }: { video: Video; campaign?: boolean; words?: string; onBack: () => void; onScript?: OnScript; onUpload?: () => void; onDesign?: (ask: DesignAsk, now: Video) => void; onCarousel?: (id: string) => void }) {
-  return <ProjectDetail key={video.id + "/" + (video.upload?.id || "")} video={video} onBack={onBack} onScript={onScript} onUpload={onUpload} onDesign={onDesign} onCarousel={onCarousel} words={words} campaign={campaign} />;
+export function Project({ video, onBack, onScript, onUpload, onHealth, onDesign, onCarousel, words, campaign }: { video: Video; campaign?: boolean; words?: string; onBack: () => void; onScript?: OnScript; onUpload?: (to: Video) => void; onHealth?: () => void; onDesign?: (ask: DesignAsk, now: Video) => void; onCarousel?: (id: string) => void }) {
+  return <ProjectDetail key={video.id + "/" + (video.upload?.id || "")} video={video} onBack={onBack} onScript={onScript} onUpload={onUpload} onHealth={onHealth} onDesign={onDesign} onCarousel={onCarousel} words={words} campaign={campaign} />;
 }
 
-function ProjectDetail({ video: initial, onBack, onScript, onUpload, onDesign, onCarousel, words = "", campaign: onCampaign }: { video: Video; campaign?: boolean; words?: string; onBack: () => void; onScript?: OnScript; onUpload?: () => void; onDesign?: (ask: DesignAsk, now: Video) => void; onCarousel?: (id: string) => void }) {
+function ProjectDetail({ video: initial, onBack, onScript, onUpload, onHealth, onDesign, onCarousel, words = "", campaign: onCampaign }: { video: Video; campaign?: boolean; words?: string; onBack: () => void; onScript?: OnScript; onUpload?: (to: Video) => void; onHealth?: () => void; onDesign?: (ask: DesignAsk, now: Video) => void; onCarousel?: (id: string) => void }) {
   const [video, setVideo] = useState(initial);
   const plan = video.directorPlan;
   // The card keeps the first plan; the server's copy has the second look and every change since. Show that one when it's here.
@@ -62,7 +63,7 @@ function ProjectDetail({ video: initial, onBack, onScript, onUpload, onDesign, o
   const versions = (plan?.versions || []).map((v, i) => live?.versions[i] ? { captionCues: v.captionCues, ...live.versions[i].version } : v);
   const uploadId = video.upload?.id;
   const [chosen, setChosen] = useState<number>(Number.isInteger(plan?.recommended) ? Number(plan?.recommended) : 0);
-  const [picked, setPicked] = useState(!!plan?.chosenAt);
+  const [picked, setPicked] = useState(!!plan?.chosenAt), pickedHere = useRef(false);
   const [tab, setTab] = useState(chosen);
   const [renders, setRenders] = useState<RenderRow[] | null>(null);
   const [pending, setPending] = useState<Record<number, Pending>>(() => savedPending(uploadId));
@@ -72,8 +73,8 @@ function ProjectDetail({ video: initial, onBack, onScript, onUpload, onDesign, o
   const [assessment, setAssessment] = useState<Assessment>();
   const [rErr, setRErr] = useState("");
   const [refresh, setRefresh] = useState(0);
-  const [asks, setAsks] = useState<string[]>([]);
-  const [note, setNote] = useState(words.slice(0, 600)); // words typed in the Lab search arrive here; sending them is still the button below
+  const [asks, setAsks] = useState<string[]>(() => savedAsk(uploadId, tab).asks);
+  const [note, setNote] = useState(() => { const was = savedAsk(uploadId, tab).note; return (words && was && !was.includes(words) ? was + "\n" + words : words || was).slice(0, 600); }); // words typed in the Lab search arrive here; sending them is still the button below
   const [working, setWorking] = useState("");
   const [say, setSay] = useState(""), [good, setGood] = useState(""), was = useRef<RenderRow[]>([]); // good: the message that is good news
   const [liked, setLiked] = useState<Record<string, boolean>>({});
@@ -114,7 +115,17 @@ function ProjectDetail({ video: initial, onBack, onScript, onUpload, onDesign, o
     return () => { current = false; clearTimeout(timer); };
   }, [uploadId, plan, refresh]);
 
-  const s = statusOf(video);
+  // The pick is kept with the plan on the server, not on the card, so it is asked for once each time the project opens.
+  const open = useRef(""); open.current = working || asks.length || note ? "busy" : String(tab);
+  useEffect(() => {
+    if (!uploadId || !plan || picked) return; let live = true; const first = String(tab);
+    loadSavedPlan(uploadId).then(x => { if (!live || pickedHere.current || x?.pick === undefined || !versions[x.pick]) return; setChosen(x.pick); setPicked(true); if (open.current === first) selectTab(x.pick); }, () => {});
+    return () => { live = false; };
+  }, [uploadId, !!plan]); // eslint-disable-line react-hooks/exhaustive-deps
+  // A change being written stays on this phone, for each version, until it is sent.
+  useEffect(() => { if (uploadId) keepAsk(uploadId, tab, asks, note); }, [uploadId, tab, asks, note]);
+
+  const now = picked && plan && !plan.chosenAt ? { ...video, directorPlan: { ...plan, chosenAt: "picked" } } : video, s = statusOf(now);
   const t = versions[tab];
   const r = (renders || []).find(x => x.version_index === tab);
   const ready = r?.status === "completed" && r.output_url;
@@ -146,8 +157,8 @@ function ProjectDetail({ video: initial, onBack, onScript, onUpload, onDesign, o
     if (working || i === tab || !versions[i]) return;
     drafts.current.set(tab, { asks, note, liked });
     player.current?.pause();
-    const saved = drafts.current.get(i);
-    setTab(i); setAsks(saved?.asks || []); setNote(saved?.note || ""); setSay(""); setLiked(saved?.liked || {});
+    const saved = drafts.current.get(i) || { ...savedAsk(uploadId, i), liked: {} };
+    setTab(i); setAsks(saved.asks); setNote(saved.note); setSay(""); setLiked(saved.liked);
   }
   function toggleAsk(id: string) {
     const tap = CHANGE_TAPS.find(x => x.id === id);
@@ -180,7 +191,7 @@ function ProjectDetail({ video: initial, onBack, onScript, onUpload, onDesign, o
     setWorking("choose"); setSay("");
     try {
       await chooseCut(uploadId, tab);
-      setChosen(tab); setPicked(true);
+      pickedHere.current = true; setChosen(tab); setPicked(true);
       void sendFeedback(video.id, {}, { layout: t.styleId || "" }, "accepted_version");
       const m = `${t.name || "This cut"} is your pick. The Editor uses it for this video.`; setSay(m); setGood(m);
     } catch (e) { setSay(e instanceof Error ? e.message : "That didn't save."); }
@@ -230,8 +241,7 @@ function ProjectDetail({ video: initial, onBack, onScript, onUpload, onDesign, o
   const saved = (next: Video, keys: string[]) => setVideo(v => ({ ...v, updatedAt: next.updatedAt, ...Object.fromEntries(keys.map(k => [k, (next as Record<string, unknown>)[k]])) }));
   /** The card's `notes`, the same list as under Settings, changed on a fresh copy. */
   async function changeNotes(change: (notes: unknown) => unknown[]) {
-    const doc = await loadDoc("videos", video.id); if (!doc) throw new Error("gone");
-    saved(await saveVideo(video.id, { notes: change(doc.notes) }), ["notes"]);
+    saved(await saveVideo(video.id, card => ({ notes: change(card.notes) })), ["notes"]);
   }
 
   async function post(key: string) {
@@ -273,10 +283,10 @@ function ProjectDetail({ video: initial, onBack, onScript, onUpload, onDesign, o
         <h2>{video.title || "Untitled video"}</h2>
         <span className={`state ${s.tone} stamp st-${stageOf(s)}`}>{s.label}</span>
       </div>
-      <NextStep text={nextOf(video)} target={canRetry ? "retry" : canPost ? "post" : versions.length ? "watch" : ""} />
-      <PhaseTrack video={video} onScript={onScript} acts={{
+      <NextStep text={nextOf(now)} target={canRetry ? "retry" : canPost ? "post" : versions.length ? "watch" : ""} />
+      <PhaseTrack video={now} onScript={onScript} acts={{
         capture: { note: video.upload?.done ? `Footage is in${video.upload.name ? ": " + video.upload.name : ""}.` : noFootage, acts: [
-          { label: "Plan and checklist", go: () => jumpTo("plan") }, ...(!video.upload?.done && lands && onUpload ? [{ label: "Upload footage", go: onUpload }] : [])] },
+          { label: "Plan and checklist", go: () => jumpTo("plan") }, ...(!video.upload?.done && lands && onUpload ? [{ label: "Upload footage", go: () => onUpload(video) }] : [])] },
         create: { note: video.directorStatus === "analyzing" ? "The AI Director is planning the cuts." : versions.length ? `${versions.length} version${versions.length === 1 ? "" : "s"} planned.` : "Not edited yet.", acts: [
           ...(ready ? [{ label: "Edit timeline", go: editHere }] : []),
           ...(versions.length ? [{ label: "Request changes", go: () => jumpTo("change") }] : []), { label: "Settings", go: () => jumpTo("vset-" + video.id) }] },
@@ -318,6 +328,7 @@ function ProjectDetail({ video: initial, onBack, onScript, onUpload, onDesign, o
             <p className="meta">{rErr ? "Can't reach the renders right now." : renders === null ? "Checking the renders…" :
               r?.status === "failed" ? "This version didn't render: " + (r.error || "unknown error") :
               busy(r) ? renderLine(r) + "…" : "Not rendered yet."}</p>}
+          {r?.status === "failed" && onHealth ? <button className="btn ghost" onClick={onHealth}>See it in Health</button> : null}
         </div>
 
         <button ref={focusButton} className="focus-toggle" aria-pressed={expanded} onClick={() => setExpanded(x => !x)}>
@@ -375,6 +386,7 @@ function ProjectDetail({ video: initial, onBack, onScript, onUpload, onDesign, o
           {words && note === words.slice(0, 600) ? <p className="meta">Your words are filled in for {t?.name || "this version"}. Nothing is sent until you press Redo this version.</p> : null}
           <button className="btn ghost wide" disabled={!!working || busy(r) || !ready} onClick={redo}>
             {working === "revise" ? "Revising…" : busy(r) ? "Rendering — change it when it's done" : "Redo this version"}</button>
+          {r?.status === "failed" ? <p className="meta">Redo works on a version that has rendered. This one failed: Health says why, and offers to render it again when that can help. Your words stay here.</p> : null}
         </details>
 
         {ready ? <div className="liked">
@@ -403,6 +415,13 @@ function ProjectDetail({ video: initial, onBack, onScript, onUpload, onDesign, o
     </section>
   );
 }
+
+/** A change request not sent yet, kept on this phone like the Decisions list keeps its own. */
+const askKey = (id: string, i: number) => `ask.${id}.${i}`;
+function savedAsk(id: string | undefined, i: number): { asks: string[]; note: string } {
+  try { const x = JSON.parse(id ? keptWords(askKey(id, i)) : ""); return { asks: (Array.isArray(x.asks) ? x.asks : []).filter((a: unknown) => CHANGE_TAPS.some(t => t.id === a)), note: String(x.note || "").slice(0, 600) }; } catch { return { asks: [], note: "" }; }
+}
+const keepAsk = (id: string, i: number, asks: string[], note: string) => keepWords(askKey(id, i), asks.length || note ? JSON.stringify({ asks, note }) : "");
 
 /** Scroll to a section of the video page; opens it if it's a closed drop-down. */
 function jumpTo(id: string) {

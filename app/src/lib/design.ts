@@ -14,7 +14,7 @@ export type Item = {
 export type Page = { id: string; bg: Ink; items: Item[] };
 export type Look = { brand: string; name: string; handle: string; palette: Palette; title: FontId; body: FontId; logo?: string; plain?: boolean };
 export type Kind = "thumbnail" | "cover" | "carousel" | "quote" | "ad" | "free";
-export type Design = { v: 1; id: string; name: string; kind: Kind; w: number; h: number; look: Look; pages: Page[]; made: number; at: number };
+export type Design = { v: 1; id: string; name: string; kind: Kind; w: number; h: number; look: Look; pages: Page[]; made: number; at: number; from?: { video: string; kind: "cover" | "quote" | "story" } }; // from: the campaign piece it was started for
 
 export const FORMATS: { id: string; name: string; w: number; h: number }[] = [
   { id: "9:16", name: "Reel or Story", w: 1080, h: 1920 }, { id: "4:5", name: "Post, tall", w: 1080, h: 1350 }, { id: "3:4", name: "Post, 3:4", w: 1080, h: 1440 },
@@ -160,7 +160,17 @@ export function makeWith(kind: "cover" | "quote" | "story", text: string, look: 
   }
   return kind === "story" ? { ...d, name: "Story" } : d;
 }
-export const newText = (d: Design, big: boolean): Item => words(d.w, d.h, big ? "Your headline" : "Your words", 0.5, 0.5, 0.8, Math.min(big ? 0.13 : 0.055, ((d.h / d.w) * (big ? 0.2 : 0.09))), { ...(big ? {} : BODY), ...S });
+/** New words go in the first clear space under what is on the page, else above it, else in the middle. */
+export function newText(d: Design, big: boolean, m?: Measure, on: Item[] = []): Item {
+  const it = starter(d, big); if (!m) return it;
+  const gap = d.h * 0.02, h = layText(m, it, d.look, d.w, d.h).h / 2, edge = marginOf(d.w, d.h), top = tall(d.w, d.h) ? d.h * 0.11 : edge, low = tall(d.w, d.h) ? d.h * 0.8 : d.h - edge, rows = taken(d, m, on).filter(b => Math.abs(b.x - it.x) < (b.w + it.w) / 2);
+  const free = (y: number) => y - h >= top && y + h <= low && !rows.some(b => Math.abs(b.y - y) < b.h / 2 + h);
+  const under = rows.map(b => b.y + b.h / 2 + gap + h).sort((a, b) => a - b), over = rows.map(b => b.y - b.h / 2 - gap - h).sort((a, b) => b - a);
+  return { ...it, y: [it.y, ...under, ...over].find(free) ?? it.y };
+}
+/** Where the words and the logo on a page sit. */
+const taken = (d: Design, m: Measure, on: Item[]) => on.filter(i => !i.hidden && (i.kind === "logo" || (i.kind === "text" && i.text?.trim()))).map(i => { const l = i.kind === "text" ? seen(m, i, d) : i, [w, h] = spread(l.w, l.h, i.rot); return { x: l.x, y: l.y, w, h }; });
+const starter = (d: Design, big: boolean): Item => words(d.w, d.h, big ? "Your headline" : "Your words", 0.5, 0.5, 0.8, Math.min(big ? 0.13 : 0.055, ((d.h / d.w) * (big ? 0.2 : 0.09))), { ...(big ? {} : BODY), ...S });
 export const newShape = (d: Design, s: ShapeKind): Item => { const u = Math.min(d.w, d.h); return { id: newKey(), kind: "shape", shape: s, x: d.w / 2, y: s === "fade" ? d.h * 0.7 : d.h / 2, w: s === "fade" ? d.w : u * 0.5, h: s === "fade" ? d.h * 0.6 : s === "line" ? u * 0.012 : s === "arrow" ? u * 0.2 : u * 0.5, color: s === "fade" ? "@bg" : "@accent" }; };
 /** A picture dropped in the middle at its own shape. */
 export const newPic = (d: Design, asset: string, ratio: number): Item => { const w = Math.min(d.w * 0.7, d.h * 0.7 * ratio); return { id: newKey(), kind: "pic", asset, x: d.w / 2, y: d.h / 2, w, h: w / ratio }; };
@@ -210,7 +220,7 @@ export function review(d: Design, m: Measure, b?: Brand, gone: (asset: string) =
 /** A required line near the bottom, moved up until it isn't on top of other words. */
 export function disclaimer(d: Design, text: string, m: Measure, on: Item[] = []): Item {
   const it = words(d.w, d.h, text, 0.5, tall(d.w, d.h) ? 0.77 : 0.965, tall(d.w, d.h) ? 0.7 : 0.9, Math.min(0.026, (d.h / d.w) * 0.034), BODY), gap = d.h * 0.006;
-  const boxes = on.filter(i => !i.hidden && (i.kind === "logo" || (i.kind === "text" && i.text?.trim()))).map(i => { const l = i.kind === "text" ? seen(m, i, d) : i, [w, h] = spread(l.w, l.h, i.rot); return { x: l.x, y: l.y, w, h }; });
+  const boxes = taken(d, m, on);
   for (let y = it.y, n = 0; n < 60; n++) { const l = layText(m, { ...it, y }, d.look, d.w, d.h), hit = boxes.find(b => Math.abs(b.x - l.x) < (b.w + l.w) / 2 && Math.abs(b.y - l.y) < (b.h + l.h) / 2); if (!hit) return { ...it, y: l.y }; y = hit.y - hit.h / 2 - l.h / 2 - gap; if (y < l.h / 2) break; }
   return it;
 }

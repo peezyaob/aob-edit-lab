@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { addDoc } from "../lib/studioDocs";
+import { typed } from "../lib/swipe";
 import { Icon } from "./icons";
 import { usePickClip, type PhoneClip } from "./PhoneEdits";
 
@@ -19,7 +20,7 @@ export function CreateSheet({ onClose, onUpload, onPhone, onScript, onRead, onCl
     catch { setSay("That idea did not save. Check your connection and try again."); }
     setBusy(false);
   }
-  return <dialog ref={box} className="make-sheet" aria-labelledby="make-h" onClose={onClose} onClick={e => { if (e.target === box.current) box.current?.close(); }}>
+  return <dialog ref={box} className="make-sheet" aria-labelledby="make-h" onClose={onClose} onClick={e => { if (e.target === box.current && !typed(box.current)) box.current.close(); }}>
     <div className="make-in">
       <header><h2 id="make-h">Create</h2><button className="icon-btn" aria-label="Close" onClick={() => box.current?.close()}><Icon n="close" /></button></header>
       <button className="make-main" onClick={pick(() => onUpload("clip"))}><Icon n="effects" size={30} /><span><b>Upload and auto edit</b><small>The AI Director cuts three versions</small></span></button>

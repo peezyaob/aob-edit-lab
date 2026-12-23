@@ -161,6 +161,7 @@ export function Health({ onOpen }: { onOpen: (videoId: string) => void }) {
     {videos?.length && !checking && at && !failed.length && !stuck.length && !unsure.length && !missed.length ? <p className="hl-none">{checked < videos.length ? `Nothing failed or stuck in the ${checked} checked so far.` : `Nothing failed or stuck in ${checked === 1 ? "the 1 video" : `the ${checked} videos`} checked.`}</p> : null}
     {removed.length ? <p className="meta">{removed.length} {removed.length === 1 ? "version was" : "versions were"} removed on purpose. Nothing to fix.</p> : null}
 
+    {checking && !at ? <p className="meta wait">Team check-ins and AI clips show once this is done.</p> : null}
     <section className="hl-group"><h3>Team check-ins</h3>
       {team === "err" ? <p className="warn">Couldn't load the check-ins.</p> : !team ? <p className="meta">Loading…</p> : <ul className="hl-list">{checkIns(team, now).map(t => <li key={t.id}><span><b>{t.name}</b>{t.note ? <small>{t.note}</small> : null}</span><i className={"hl-tag " + t.tone}>{t.word}</i></li>)}</ul>}
     </section>

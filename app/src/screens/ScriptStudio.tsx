@@ -308,7 +308,7 @@ function PostDate({ s, onSet }: { s: Script; onSet: OnSet }) {
   return <div className="field">
     <label className="label" htmlFor={id}>Planned post date</label>
     <input id={id} type="date" value={v} onChange={e => { const d = e.target.value; setV(d); if (d === "" || okDate(d)) void onSet({ postDate: d }); }} />
-    <p className="meta">Shows on your content calendar in the Plan tab. It is your plan, not a schedule: nothing posts from this date.</p>
+    <p className="meta">Shows on your content calendar under Projects, Calendar. It is your plan, not a schedule: nothing posts from this date.</p>
   </div>;
 }
 

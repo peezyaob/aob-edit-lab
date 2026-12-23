@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   TB, CAP_DEFAULT, setFx, setSpeed, sampleKeys, keyAt, setCapStyle, motionPreset, sec, clipLen, clipStart, ticks,
   DISSOLVE, NO_DISSOLVE, RAMP_MOST, dissolveFor, rampPoints, rampPreset, setDissolve, setRamp, speedAt, type Pace, type RampKind, type Clip, type ClipFx, type Into, type EditDoc, type Key, type Ticks,
@@ -195,8 +195,10 @@ function applyEach(doc: EditDoc, k: Parameters<typeof motionPreset>[1]) {
 
 export function RevisionPanel(p: { doc: EditDoc; peaks: number[] | null; onTrial: (d: EditDoc | null) => void;
   onAccept: (d: EditDoc, label: string) => void; onSeek: (t: Ticks) => void; onClose: () => void }) {
-  const [prop, setProp] = useState<Proposal | null>(null);
-  function pick(id: RevisionId) { const r = propose(p.doc, id, p.peaks); setProp(r); p.onTrial("doc" in r ? r.doc : null); }
+  const [prop, setProp] = useState<Proposal | null>(null), [moved, setMoved] = useState(false), from = useRef(p.doc);
+  // The edit changed under the preview (a clip finished copying, say). Accepting the old one would take that back out.
+  useEffect(() => { if (from.current === p.doc) return; from.current = p.doc; if (prop) { setProp(null); p.onTrial(null); setMoved(true); } }, [p.doc]); // eslint-disable-line react-hooks/exhaustive-deps
+  function pick(id: RevisionId) { const r = propose(p.doc, id, p.peaks); setMoved(false); setProp(r); p.onTrial("doc" in r ? r.doc : null); }
   const clock = (t: Ticks) => `${Math.floor(sec(t) / 60)}:${(sec(t) % 60).toFixed(1).padStart(4, "0")}`;
   return <div className="sheet" role="dialog" aria-label="One-tap revisions">
     <div className="sheet-head"><strong>One-tap revisions</strong>
@@ -209,6 +211,6 @@ export function RevisionPanel(p: { doc: EditDoc; peaks: number[] | null; onTrial
         <button className="btn ghost" onClick={() => { setProp(null); p.onTrial(null); }}>Reject</button>
         <button className="btn" onClick={() => { p.onAccept(prop.doc, prop.label); setProp(null); }}>Accept</button>
       </div>
-    </>) : <p className="meta">Pick one to see exactly what it would change. Undo takes back an accepted one.</p>}
+    </>) : moved ? <p className="warn" role="alert">Your edit changed, so that preview was closed. Pick it again to see it on the new edit.</p> : <p className="meta">Pick one to see exactly what it would change. Undo takes back an accepted one.</p>}
   </div>;
 }

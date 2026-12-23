@@ -4,6 +4,7 @@ import { loadCollection, loadDoc, type Doc } from "../lib/studioDocs";
 import { sendNote, WHO } from "../lib/notes";
 import { SUPABASE_URL } from "../lib/supabase";
 import { blobUrl, isHttps, mediaMap, okId, type Card } from "../lib/videoCard";
+import { savedDesigns } from "../lib/designStore";
 import { scriptFormats, type Script } from "../lib/scriptModel";
 import { PIECES, RULES, askedFor, captionsFor, carouselsFor, chosen, cutdowns, draftNote, noteHead, noteRoom, outline, part2, quoteLines, sentences, span, statusOf, withTaps, type Data, type Piece, type PieceId } from "../lib/campaign";
 import { dayOf, showDay } from "../lib/growth";
@@ -17,7 +18,7 @@ import "./campaign.css";
 
 /** Seconds of the ORIGINAL footage, not of a finished version. */
 export type EditAsk = { start: number; end: number; text: string };
-export type DesignAsk = { kind: "cover" | "quote" | "story"; videoId: string; text: string; start?: number; end?: number };
+export type DesignAsk = { kind: "cover" | "quote" | "story"; videoId: string; text: string; start?: number; end?: number; /** A design already on this phone, to open instead. */ open?: string };
 type Props = {
   video: Video; onBack: () => void; onEdit?: () => void; onEditPart?: (part: EditAsk) => Promise<void> | void; onDesign?: (ask: DesignAsk) => void;
   onScript?: (id: string) => void; onCarousel?: (id: string) => void;
@@ -117,6 +118,10 @@ function Inside({ id, data, onBack, onEdit, onEditPart, onDesign, onScript, onCa
   const line = data.lines.find(x => !x.check), named = String(v.title || "").trim(), top = line || (named ? { text: named } : null);
   const design = (kind: DesignAsk["kind"], x: { text: string; start?: number | null; end?: number | null }) => onDesign
     ? <button className="btn ghost" onClick={() => onDesign({ kind, videoId: v.id, text: x.text, ...(x.start != null && x.end != null ? { start: x.start, end: x.end } : {}) })}>{kind === "quote" ? "Design this" : line ? "Design from the first line" : "Design from the title"}</button> : null;
+  // Designs started from this video. They live in this browser, so the Lab can't count them.
+  const [here] = useState(() => id === "cover" || id === "quote" || id === "story" ? savedDesigns().list.filter(d => d.from?.video === v.id && d.from?.kind === id) : []);
+  const mine = here.length && onDesign ? <><p className="meta">{here.length === 1 ? "A design" : `${here.length} designs`} started from this video {here.length === 1 ? "is" : "are"} on this phone. Save the picture from there to use it.</p>
+    <Row>{here.slice(0, 4).map(d => <button key={d.id} className="btn ghost" onClick={() => onDesign({ kind: id as DesignAsk["kind"], videoId: v.id, text: "", open: d.id })}>Open {d.name}</button>)}</Row></> : null;
   switch (id) {
     case "reel": {
       const done = (data.renders || []).find(r => r.status === "completed" && isHttps(r.output_url)), file = isHttps(v.link) ? v.link : done?.output_url;
@@ -128,7 +133,7 @@ function Inside({ id, data, onBack, onEdit, onEditPart, onDesign, onScript, onCa
       const covers = (Array.isArray(v.variants) ? v.variants : []).filter((x: any) => x && (okId(x.cover) || isHttps(x.cover) || (typeof x.coverPath === "string" && x.coverPath)))
         .map((x: any) => ({ name: String(x.label || x.name || "Cover"), src: x.coverPath ? PUB + x.coverPath : url(x.cover) }));
       return <>{covers.length ? <ul className="cp-shots" aria-label="Covers">{covers.map((c: { name: string; src: string }, i: number) => <li key={i}><a href={c.src} target="_blank" rel="noopener"><img src={c.src} alt={"Cover for " + c.name} loading="lazy" /><span>{c.name}</span></a></li>)}</ul> : null}
-        <Row>{covers.length ? <button className="btn ghost" onClick={onBack}>Change it on the video page</button> : null}{top ? design("cover", top) : null}</Row></>;
+        <Row>{covers.length ? <button className="btn ghost" onClick={onBack}>Change it on the video page</button> : null}{top ? design("cover", top) : null}</Row>{mine}</>;
     }
     case "carousel": {
       const out = outline(script);
@@ -138,16 +143,16 @@ function Inside({ id, data, onBack, onEdit, onEditPart, onDesign, onScript, onCa
           {onCarousel ? <button className="btn ghost" onClick={() => onCarousel(c.id)}>Open it</button> : null}{cap ? <Copy text={cap} label="Copy caption" /> : null}</Row></div>;
       })}{out ? <Fold title="Outline from your script"><p className="cp-text">{out}</p><Copy text={out} label="Copy outline" /></Fold> : null}</>;
     }
-    case "quote": return data.lines.length ? <Fold title={`Lines from this video · ${data.lines.length}`}>
+    case "quote": return <>{mine}{data.lines.length ? <Fold title={`Lines from this video · ${data.lines.length}`}>
       <p className="meta">Picked by simple rules, not by AI. {RULES.line} The words come from the saved transcript, so check them against the video.</p>
       {data.lines.map((x, i) => <div key={i} className="cp-item"><p className="cp-quote">{x.text}</p>
         <p className="meta">{x.start !== null && x.end !== null ? <span className="cp-time">{span(x.start, x.end)}</span> : null} {x.why}</p>
         {x.check ? <p className="cp-warn"><Icon n="eye" size={16} />This could read as a promise. Check it before you use it.</p> : null}
-        <Row><Copy text={x.text} label="Copy" />{design("quote", x)}{x.start !== null && x.end !== null ? <OpenPart go={onEditPart} part={{ start: x.start, end: x.end, text: x.text }} /> : null}</Row></div>)}</Fold> : null;
+        <Row><Copy text={x.text} label="Copy" />{design("quote", x)}{x.start !== null && x.end !== null ? <OpenPart go={onEditPart} part={{ start: x.start, end: x.end, text: x.text }} /> : null}</Row></div>)}</Fold> : null}</>;
     case "story": {
       const ss = (Array.isArray(v.stories) ? v.stories : []).filter((q: any) => q && (okId(q.id) || isHttps(q.url)));
       return <>{ss.length ? <Row>{ss.map((q: any, i: number) => <a key={i} className="btn ghost" href={isHttps(q.url) ? q.url : url(q.id)} target="_blank" rel="noopener">Open frame {i + 1}</a>)}</Row> : null}
-        {top ? <Row>{design("story", top)}</Row> : null}</>;
+        {top ? <Row>{design("story", top)}</Row> : null}{mine}</>;
     }
     case "caption": {
       const list = captionsFor(v, script), from = script ? scriptFormats(script).filter(f => f[0].startsWith("Post caption")) : [];

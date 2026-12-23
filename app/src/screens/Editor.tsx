@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from "react";
 import {
-  CAP_DEFAULT, createDoc, split, trim, move, remove, duplicate, setFx, history, commit, undo, redo, settle, locate, phrases, exportList, parseDoc, serialize,
+  CAP_DEFAULT, createDoc, split, trim, move, remove, duplicate, setFx, history, commit, undo, redo, settle, locate, phrases, exportList, lengthOf, parseDoc, relink, serialize,
   totalLen, masterOf, clipLen, clipStart, cutOut, keepOnly, momentIn, stretchIn, frameTicks, sec, srcAt, ticks, type EditDoc, type History, type Layer, type Ticks,
 } from "../lib/editModel";
 import { addLayer, copyLayer, detectBeats, dropLayer, isAudio, isVisual, patchLayer, placeAt, placeLayer, planLayers, setBeats, splitLayer, toggleMarker, type Result } from "../lib/layers";
 import { directorMarks } from "../lib/directorMarks";
 import type { Timed } from "../lib/recipeView";
 import { pickMime } from "../lib/renderDraft";
-import { NO_PICTURE, Player, saveVideo, type Saved } from "../lib/player";
+import { NO_PICTURE, Player, saveVideo, type Lost, type Saved } from "../lib/player";
+import { accepts, findAgain } from "../lib/media";
 import type { Box } from "../lib/compose";
 import { loadRenderReview, loadSourceUrl } from "../lib/labDocs";
 import { DirectorRail } from "./DirectorRail";
@@ -79,7 +80,7 @@ function Workspace(p: Space) {
   // Every change goes through here, so work that finishes late (a recording, a copied file) lands on the latest draft.
   const put = (n: History) => { now.current = n; setH(n); };
   const [link, setLink] = useState(p.url);
-  const [colorOk, setColorOk] = useState(true), [missing, setMissing] = useState<string[]>([]), [sounds, setSounds] = useState(0);
+  const [colorOk, setColorOk] = useState(true), [missing, setMissing] = useState<Lost[]>([]), [sounds, setSounds] = useState(0);
   const canvas = useRef<HTMLCanvasElement>(null), player = useRef<Player | null>(null), boxes = useRef<Box[]>([]), frame = useRef<HTMLDivElement>(null);
   const [box, setBox] = useState<Box | null>(null), [lines, setLines] = useState<"" | "x" | "y" | "xy">("");
   const [mark, setMark] = useState<[Ticks, Ticks] | null>(null), [given, setGiven] = useState(() => givenClip(p.clip)); // the marked stretch, in the main file's own time
@@ -135,7 +136,7 @@ function Workspace(p: Space) {
     pl.load(p.url);
     return () => { pl.close(); if (player.current === pl) player.current = null; };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { const pl = player.current; if (!pl || !doc) return; pl.setDoc(doc); void pl.gather().then(() => { setMissing(pl.missing); setSounds(n => n + 1); }); }, [doc]);
+  useEffect(() => { const pl = player.current; if (!pl || !doc) return; pl.setDoc(doc); void pl.gather().then(() => { setMissing(pl.lost); setSounds(n => n + 1); }); }, [doc]);
   useEffect(() => { player.current?.setQuality(quality); }, [quality]);
   useEffect(() => { if (player.current) { player.current.original = compare; player.current.draw(); } }, [compare]);
   useEffect(() => { setBox(boxes.current.find(x => x.id === sel) || null); }, [sel, doc]);
@@ -187,6 +188,12 @@ function Workspace(p: Space) {
     return true;
   }
   const drop = () => { setGiven(null); p.onUsed?.(); };
+  const [finding, setFinding] = useState("");
+  async function find(l: Lost, f: File) {
+    setFinding(l.id);
+    try { const was = now.current?.present; if (!was) return; const a = await findAgain(f, l.kind, l.kind === "lut" ? null : lengthOf(was, l.id)), d = now.current?.present; if (d) apply({ doc: relink(d, l.id, a.id) }, `${l.name} is back.`); }
+    catch (x) { setSay(x instanceof Error ? x.message : "That file couldn't be read."); } finally { setFinding(""); }
+  }
   const clips = useAddClips(() => now.current?.present, edit);
   useEffect(() => { if (clips.err) setSay(clips.err); }, [clips.err]);
   const eye = useMemo<Eye>(() => ({ sample: () => player.current?.sample() || null, painted: () => player.current?.painted || 0, flat: on => { const pl = player.current; if (pl && pl.flat !== on) { pl.flat = on; pl.draw(); } }, hasLut: id => !!player.current?.hasLut(id) }), []);
@@ -308,7 +315,8 @@ function Workspace(p: Space) {
     {problem || unsaved || missing.length ? <div className="ws-alerts">
       {problem ? <p className="warn" role="alert">{problem}</p> : null}
       {unsaved ? <p className="warn" role="alert">This phone's storage is full, so this draft isn't being saved. Export before you leave.</p> : null}
-      {missing.length ? <p className="warn" role="alert">Missing from this phone: {missing.join(", ")}. Add the file again, or remove it from the edit, before you export.</p> : null}
+      {missing.length ? <><p className="warn" role="alert">Missing from this phone: {missing.map(l => l.name).join(", ")}. Find the file again, or remove it from the edit, before you export.</p>
+        <div className="mv-row">{missing.map(l => <label key={l.id} className="chip find">{finding === l.id ? "Checking…" : `Find ${l.name}`}<input type="file" disabled={!!finding} accept={l.kind === "lut" ? ".cube" : accepts(l.kind)} onChange={e => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void find(l, f); }} /></label>)}</div></> : null}
     </div> : null}
 
     <div className="ws-stage">

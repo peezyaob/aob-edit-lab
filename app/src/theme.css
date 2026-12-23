@@ -82,7 +82,7 @@ body{background:radial-gradient(130% 420px at 78% -60px,#5b0c2b 0,#2b0a18 38%,tr
 .poster{position:relative;isolation:isolate;display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-end;gap:3px;width:100%;aspect-ratio:9/14;padding:11px;border:0;border-radius:20px;overflow:hidden;text-align:left;color:var(--ivory);background:var(--carbon);box-shadow:inset 0 0 0 1px #ffffff14;font:inherit;transition:transform .2s var(--ease)}
 .poster b{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;font-size:.92rem;line-height:1.2;overflow-wrap:anywhere;text-shadow:0 1px 8px #000}.poster small{font-size:.76rem;line-height:1.25;color:#d5d5df}
 .poster .stamp{position:absolute;left:9px;top:9px}
-.gallery{display:grid;grid-template-columns:repeat(auto-fill,minmax(148px,1fr));gap:11px;margin:0;padding:0;list-style:none}
+.gallery{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:11px;margin:0;padding:0;list-style:none}
 .making{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;margin:0;padding:0;list-style:none}
 .making button{display:flex;align-items:center;gap:12px;width:100%;padding:9px 14px 9px 9px;border:0;border-radius:18px;background:linear-gradient(100deg,#3a1022,#1b1b22 70%);box-shadow:var(--rim);color:var(--ivory);text-align:left;font:inherit}
 .making span:nth-child(2){flex:1;min-width:0}.making b{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere;line-height:1.25}.making small{color:var(--silver);font-size:.85rem}
@@ -90,6 +90,18 @@ body{background:radial-gradient(130% 420px at 78% -60px,#5b0c2b 0,#2b0a18 38%,tr
 .thumb,.video-library .thumb,.video-library .row .thumb{position:relative;flex:none;display:grid;place-items:center;width:46px;height:62px;border-radius:12px;overflow:hidden;background:linear-gradient(150deg,#5a1230,#17171d);color:#ffffffb0;font:800 1.3rem var(--display)}
 
 /* shared parts */
+/* Boxes to type or pick in look the same everywhere, unless a screen says otherwise. */
+:where(.shell) :is(textarea,select){box-sizing:border-box;min-width:0;max-width:100%;min-height:48px;padding:10px 12px;border:1px solid var(--line);border-radius:15px;background:var(--field);color:var(--ink);font:16px/1.4 var(--body)}
+:where(.shell) textarea{display:block;width:100%;min-height:76px;resize:vertical}
+/* Everything that folds: one look, and an arrow that says which way it goes. */
+:where(.shell details:not(.cp-fold))>summary{display:flex;align-items:center;gap:10px;min-height:44px;list-style:none;cursor:pointer}
+:where(.shell details:not(.cp-fold))>summary::-webkit-details-marker{display:none}
+:where(.shell details:not(.cp-fold))>summary::after{content:"";flex:none;width:8px;height:8px;margin:-4px 5px 0 auto;border:solid var(--silver);border-width:0 2px 2px 0;transform:rotate(45deg)}
+:where(.shell details:not(.cp-fold)[open])>summary::after{margin-top:4px;transform:rotate(225deg)}
+.shell :is(.more,.box-s,.opt,.howto,.st-grp,.gd-sec,.receipt details)>summary{font:700 1rem/1.3 var(--body);color:var(--ivory);text-transform:none}
+.video-library .row .row-text{flex:1}
+/* While the top of a screen loads, what comes below it waits, so nothing jumps under a finger. */
+.wait~*,.screen>:has(>.wait)~*{display:none}
 .shell .btn:not(.ghost,.danger,:disabled),.make-sheet .btn:not(:disabled){background:linear-gradient(180deg,#cc1a54,var(--ruby));box-shadow:inset 0 1px #ffffff38,0 6px 18px #a30d4040;color:#fff}
 .shell .btn,.make-sheet .btn{border-radius:15px;padding-inline:16px}.shell .btn.ghost{border:0;background:#ffffff0f;box-shadow:var(--rim);color:var(--ivory)}
 .shell .btn:disabled,.make-sheet .btn:disabled{background:#2a2a33;color:#9b9baa;opacity:1;box-shadow:none}

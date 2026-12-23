@@ -23,10 +23,17 @@ const heard = (el: HTMLElement, ev: string, ms: number) => new Promise<boolean>(
   const end = (v: boolean) => { clearTimeout(t); el.removeEventListener(ev, yes); r(v); }, yes = () => end(true), t = setTimeout(() => end(false), ms);
   el.addEventListener(ev, yes);
 });
+/** Shows a file's picture at `at` seconds. An iPhone loads no picture until a file is moved or played, so it is moved as soon as its length is known. */
+async function firstFrame(v: HTMLVideoElement, at: number, ms: number) {
+  if (v.readyState < 1 && !await heard(v, "loadedmetadata", ms)) return;
+  const there = heard(v, "seeked", ms); v.currentTime = at; await there;
+}
 
+/** An added file the edit uses that isn't in this browser any more. */
+export type Lost = { id: string; name: string; kind: "sound" | "picture" | "lut" };
 export class Player {
   t: Ticks = 0; playing = false; original = false; flat = false; painted = 0; colorOk = true;
-  missing: string[] = [];
+  missing: string[] = []; lost: Lost[] = [];
   size: [number, number] = [0, 0];
   onTick: (t: Ticks, boxes: Box[]) => void = () => {};
   onState: (s: "playing" | "paused" | "waiting") => void = () => {};
@@ -47,7 +54,7 @@ export class Player {
   private cors = true; private blessed = false; private dead = false;
   private grader: Grader | null = null; private remade = 0; private opens = 0;
   private pics = new Map<string, HTMLImageElement>(); private clips = new Map<string, HTMLVideoElement>();
-  private sounds = new Map<string, AudioBuffer>(); private urls: string[] = [];
+  private sounds = new Map<string, AudioBuffer>(); private urls = new Map<string, string>(); // one link for each file
   private live: { src: AudioBufferSourceNode; g: GainNode }[] = [];
   restarts = 0;
 
@@ -88,7 +95,7 @@ export class Player {
     set();
   }
   /** Swap in a file already on the phone, keeping the elements the tap unlocked. */
-  async swap(url: string) { this.els.slice(0, ADDED[0]).forEach(e => { e.onerror = null; e.src = url; }); await heard(this.els[0], "loadeddata", 20000); this.fit(); }
+  async swap(url: string) { this.els.slice(0, ADDED[0]).forEach(e => { e.onerror = null; e.src = url; }); await firstFrame(this.els[0], 0, 20000); this.fit(); }
   get readable() { return this.cors; }
   get sourceSize(): [number, number] { return this.shape; }
   private fit() {
@@ -109,11 +116,24 @@ export class Player {
 
   // --- added files ---------------------------------------------------------------------------
   private getting = new Map<string, Promise<void>>();
-  private link(b: Blob) { const u = URL.createObjectURL(b); this.urls.push(u); return u; }
+  private link(id: string, b: Blob) { let u = this.urls.get(id); if (!u) this.urls.set(id, u = URL.createObjectURL(b)); return u; }
+  /** Let go of files the edit no longer uses. Undo loads them again. A file an element still holds waits for the next time. */
+  private free(d: EditDoc) {
+    if (this.playing) return;
+    const layers = new Set((d.layers || []).map(l => l.id)), used = new Set([...(d.layers || []).map(l => l.media), ...d.clips.flatMap(c => [c.media, c.fx?.lut?.id])]);
+    for (const [id, v] of this.clips) if (!layers.has(id)) { this.clips.delete(id); this.getting.delete("v:" + id); v.removeAttribute("src"); v.load(); v.remove(); }
+    for (const id of new Set([...this.urls.keys(), ...this.sounds.keys(), ...this.cubes.keys()])) {
+      if (used.has(id) || this.holds[this.on] === id || (this.side >= 0 && this.holds[this.side] === id)) continue;
+      this.holds.forEach((h, i) => { if (h === id) { this.holds[i] = ""; this.els[i].removeAttribute("src"); this.els[i].load(); } });
+      const u = this.urls.get(id); if (u) URL.revokeObjectURL(u);
+      for (const m of [this.urls, this.sounds, this.cubes, this.pics, this.files]) m.delete(id);
+      this.getting.delete(id); this.getting.delete("f:" + id);
+    }
+  }
   /** Load every file the edit uses. Resolves once all are ready; `missing` names the ones that aren't. */
   async gather(): Promise<void> {
     const d = this.doc; if (!d) return;
-    const missing: string[] = [];
+    const lost = new Map<string, Lost>();
     await Promise.all((d.layers || []).filter(l => l.media).map(async l => {
       const id = l.media!, key = l.kind === "broll" && !l.still ? "v:" + l.id : id;
       if (!this.getting.has(key)) this.getting.set(key, (async () => {
@@ -122,27 +142,27 @@ export class Player {
           const ac = this.audio(); if (!ac) throw new Error("no sound");
           this.sounds.set(id, await ac.decodeAudioData(await a.blob.arrayBuffer()));
         } else if (a.type.startsWith("image/")) {
-          const im = new Image(); im.src = this.link(a.blob); await im.decode(); this.pics.set(id, im);
+          const im = new Image(); im.src = this.link(id, a.blob); await im.decode(); this.pics.set(id, im);
         } else {
-          const v = this.make(true); v.src = this.link(a.blob); this.clips.set(l.id, v);
+          const v = this.make(true); v.src = this.link(id, a.blob); this.clips.set(l.id, v);
           v.addEventListener("seeked", () => { if (!this.playing) this.draw(); });
-          await heard(v, "loadeddata", 15000);
+          await firstFrame(v, sec(l.mediaIn || 0), 15000);
         }
       })());
-      try { await this.getting.get(key); } catch { this.getting.delete(key); missing.push(l.name || "a file"); }
+      try { await this.getting.get(key); } catch { this.getting.delete(key); lost.set(id, { id, name: l.name || "a file", kind: isAudio(l) ? "sound" : "picture" }); }
     }));
     const named = new Map<string, string>(); for (const c of d.clips) if (c.media) named.set(c.media, c.name || "a clip");
     const luts = new Map<string, string>(); for (const c of d.clips) if (hasLut(c.fx)) luts.set(c.fx!.lut!.id, c.fx!.lut!.name);
     await Promise.all([...named, ...luts].map(async ([id, name]) => {
       const key = "f:" + id; if (!this.getting.has(key)) this.getting.set(key, (async () => {
         const a = await getAsset(id); if (!a) throw new Error("gone");
-        if (a.type !== CUBE) { this.files.set(id, this.link(a.blob)); return; }
+        if (a.type !== CUBE) { this.files.set(id, this.link(id, a.blob)); return; }
         const c = parseCube(await a.blob.text()); if ("error" in c) throw new Error(c.error); this.cubes.set(id, c);
       })());
-      try { await this.getting.get(key); } catch { this.getting.delete(key); missing.push(name); }
+      try { await this.getting.get(key); } catch { this.getting.delete(key); lost.set(id, { id, name, kind: luts.has(id) ? "lut" : "picture" }); }
     }));
     if (this.dead || d !== this.doc) return;
-    this.missing = missing;
+    this.missing = [...lost.values()].map(l => l.name); this.lost = [...lost.values()]; this.free(d);
     if (!this.playing) { if (named.size) this.seek(this.t); else { this.roll(false); this.draw(); } }
   }
   hasLut(id: string) { return this.cubes.has(id); }
@@ -241,6 +261,8 @@ export class Player {
     const d = this.doc; if (!d) return;
     this.unlock();
     await this.gather();
+    // The first sound of a visit takes a moment to wake up. Starting before it has would jump the clock, and leave a song silent.
+    if (this.ac && this.ac.state !== "running") await Promise.race([this.ac.resume().catch(() => {}), wait(800)]);
     if (this.dead) return;
     const gone = d.clips.find(c => c.media && !this.files.has(c.media)); if (gone) throw new Error(`Missing from this phone: ${gone.name || "a clip"}. Remove that clip or add the file again.`);
     await this.start(this.t >= totalLen(d) - TB / 30 ? 0 : this.t);
@@ -253,7 +275,13 @@ export class Player {
     this.ahead = []; this.tail = null; this.side = -1; this.want = null; // a scrub still settling must not pull the playhead back later
   }
   private hush() { const now = this.ac?.currentTime || 0; for (const { src, g } of this.live) { g.gain.cancelScheduledValues(now); g.gain.setTargetAtTime(0, now, 0.005); try { src.stop(now + 0.03); } catch { /* not started */ } } this.live = []; }
-  private time() { return this.ac && this.ac.state === "running" ? this.ac.currentTime : performance.now() / 1000; }
+  /** The sound clock, or the page's while sound is off. When it changes over, `t0` moves with it, so the playhead stays where it is. */
+  private time() {
+    const page = performance.now() / 1000, sound = this.ac?.currentTime || 0, on = this.ac?.state === "running";
+    if (on !== this.bySound) { this.t0 += on ? sound - page : page - sound; this.bySound = on; this.relay = on; }
+    return on ? sound : page;
+  }
+  private bySound = false; private relay = false; // relay: sound woke up mid-play, so the added sounds have to be laid again
   private clock(): Ticks { return Math.round((this.time() - this.t0) * TB); }
   private level(i: number, g: number) {
     if (this.gains[i]) this.gains[i].gain.setTargetAtTime(g, this.ac!.currentTime, 0.006);
@@ -276,15 +304,15 @@ export class Player {
       if (t >= totalLen(d)) { this.pause(); return; }
       this.index = d.clips.length; this.els.forEach((_, i) => this.level(i, 0));
       if (this.rec) { await this.onRoll(); if (run !== this.run) return; }
-      this.t0 = this.time() - sec(t); this.onState("playing"); this.lay(d, t); this.frame(); return;
+      this.t0 = this.time() - sec(t); this.relay = false; this.onState("playing"); this.lay(d, t); this.frame(); return;
     }
     const slot = this.slotFor(l.clip, []); this.on = slot; this.index = l.index; const v = this.els[slot];
     if (!this.hold(slot, l.clip)) { this.pause(); return; }
     const x = crossing(d, l), w = this.second(x), at = sec(srcAt(l.clip, l.offset)), from = [[v, at, speedAt(l.clip, srcAt(l.clip, l.offset))] as const, ...(w ? [[w, sec(srcFree(x!.clip, x!.off)), speedAt(x!.clip, srcFree(x!.clip, x!.off))] as const] : [])];
     if (w && x!.leaving) this.tail = { index: x!.index, slot: this.side }; else if (w) this.ahead = [{ index: x!.index, slot: this.side, set: true, rolling: true }];
     await Promise.all(from.map(async ([e, to, r]) => {
-      if (e.readyState < 1) { await heard(e, "loadeddata", 10000); if (run !== this.run) return; }
-      this.rate(e, r); if (Math.abs(e.currentTime - to) > 0.004 || e.seeking) { e.currentTime = to; await heard(e, "seeked", 10000); }
+      if (e.readyState < 1) { await heard(e, "loadedmetadata", 10000); if (run !== this.run) return; }
+      this.rate(e, r); if (Math.abs(e.currentTime - to) > 0.004 || e.seeking || e.readyState < 2) { const there = heard(e, "seeked", 10000); e.currentTime = to; await there; }
     }));
     if (run !== this.run) return;
     this.els.forEach((_, i) => this.level(i, 0));
@@ -293,7 +321,7 @@ export class Player {
     for (let i = 0; i < 100 && from.some(([e, to]) => e.currentTime <= to && !e.ended); i++) await wait(10);
     if (run !== this.run) return;
     const seq = Math.max(t, l.seqStart + offAt(l.clip, Math.round(v.currentTime * TB)));
-    this.t0 = this.time() - sec(seq);
+    this.t0 = this.time() - sec(seq); this.relay = false;
     this.onState("playing"); this.lay(d, seq); this.t = seq; this.frame();
   }
   private lay(doc: EditDoc, from: Ticks) {
@@ -312,6 +340,7 @@ export class Player {
   private frame = () => {
     const d = this.doc; if (!this.playing || !d || this.dead) return;
     const now = this.clock(), total = totalLen(d);
+    if (this.relay) { this.relay = false; this.hush(); this.lay(d, Math.max(0, now)); }
     // A recording ends on its last frame: one drawn at the end would show footage from past the cut.
     if (now >= total) { this.t = total; if (this.rec) this.onTick(total, []); else this.draw(); this.halt(); this.onState("paused"); this.onEnd(); return; }
     const l = locate(d, Math.max(0, now)); this.t = Math.max(0, now);
@@ -361,7 +390,7 @@ export class Player {
   close() {
     this.halt(); this.dead = true;
     this.els.forEach(e => { e.onerror = null; e.removeAttribute("src"); e.load(); }); this.clips.forEach(e => { e.removeAttribute("src"); e.load(); });
-    this.host.remove(); this.urls.forEach(u => URL.revokeObjectURL(u));
+    this.host.remove(); this.urls.forEach(u => URL.revokeObjectURL(u)); this.grader?.close(); this.grader = null;
     if (this.ac) void this.ac.close();
   }
 }
@@ -399,13 +428,26 @@ async function lateBy(canvas: HTMLCanvasElement, ac: AudioContext, sound: MediaS
   finally { on = false; const r = R as MediaRecorder | null; if (r && r.state !== "inactive") r.stop(); v.pause(); v.removeAttribute("src"); v.load(); v.remove(); if (url) URL.revokeObjectURL(url); }
 }
 
+/** A full copy of a file under 300 MB, or null. Gives up when saving is stopped, or when nothing has arrived for 20 seconds. */
+async function wholeFile(link: string, signal: { stop: boolean }): Promise<Blob | null> {
+  const off = new AbortController(); let moved = performance.now();
+  const watch = setInterval(() => { if (signal.stop || performance.now() - moved > 20000) off.abort(); }, 250);
+  try {
+    const r = await fetch(link, { signal: off.signal }), size = Number(r.headers.get("content-length"));
+    if (!r.ok || !r.body || !(size > 0 && size < 300e6)) { off.abort(); return null; }
+    const parts: Uint8Array<ArrayBuffer>[] = [], from = r.body.getReader();
+    for (;;) { const { done, value } = await from.read(); if (done) break; parts.push(value); moved = performance.now(); }
+    return new Blob(parts, { type: r.headers.get("content-type") || "video/mp4" });
+  } finally { clearInterval(watch); }
+}
+
 /** Plays the edit once and records it. Start this inside a tap. Nothing is uploaded.
  *  `fresh` gives a new link to the same footage: links from the Lab stop working after a while. */
 export async function saveVideo(d: EditDoc, onProgress: (p: number) => void, signal: { stop: boolean }, fresh?: () => Promise<string>): Promise<Saved> {
   const mime = pickMime(); if (!mime) throw new Error("This browser can't record video. Try Safari or Chrome on a newer phone.");
   const canvas = document.createElement("canvas"), rec: { stream: MediaStreamAudioDestinationNode | null } = { stream: null };
   const pl = new Player(canvas, 1080, rec), total = totalLen(d);
-  let blobUrl = "", recorder: MediaRecorder | null = null, link = d.base.url;
+  let blobUrl = "", film: MediaStreamTrack[] = [], recorder: MediaRecorder | null = null, link = d.base.url;
   const quit = () => { if (signal.stop) throw new Error("Saving stopped."); };
   try {
     pl.load(link); pl.unlock(); // in the tap, before anything waits
@@ -417,8 +459,7 @@ export async function saveVideo(d: EditDoc, onProgress: (p: number) => void, sig
     if (!pl.readable) throw new Error("This file's server doesn't allow saving an edited copy from the browser.");
     // Work from a full copy when it's a sensible size, so a slow connection can't stall the recording.
     try {
-      const r = await fetch(link), size = Number(r.headers.get("content-length"));
-      if (r.ok && size > 0 && size < 300e6) { blobUrl = URL.createObjectURL(await r.blob()); await pl.swap(blobUrl); } else void r.body?.cancel();
+      const copy = await wholeFile(link, signal); if (copy) { blobUrl = URL.createObjectURL(copy); await pl.swap(blobUrl); }
     } catch { /* keep streaming it */ }
     quit(); pl.setDoc(d); await pl.gather(); quit();
     if (pl.missing.length) throw new Error(`Missing from this phone: ${pl.missing.join(", ")}. Add the file again, or remove it from the edit.`);
@@ -429,7 +470,7 @@ export async function saveVideo(d: EditDoc, onProgress: (p: number) => void, sig
     // Added sound runs on its own clock, so it's held back until it meets the picture in the file.
     const late = added && ac && rec.stream ? await lateBy(canvas, ac, rec.stream, d.base.fps, options, () => pl.draw()) : 0, shift = late === null ? 0 : Math.max(0, Math.min(0.4, late)); quit();
     if (shift) pl.holdSound(shift); if (added) { pl.draw(); await wait(100); }
-    const stream = new MediaStream([...canvas.captureStream(d.base.fps).getVideoTracks(), ...(rec.stream?.stream.getAudioTracks() || [])]);
+    const stream = new MediaStream([...(film = canvas.captureStream(d.base.fps).getVideoTracks()), ...(rec.stream?.stream.getAudioTracks() || [])]);
     recorder = new MediaRecorder(stream, options);
     const parts: Blob[] = []; recorder.ondataavailable = e => { if (e.data.size) parts.push(e.data); };
     const R = recorder;
@@ -465,7 +506,7 @@ export async function saveVideo(d: EditDoc, onProgress: (p: number) => void, sig
       ...(late === null ? ["This browser didn't let the timing of the added sound be checked, so it may land a little early. Watch it against the picture before posting."] : [])] };
   } finally {
     if (recorder && recorder.state !== "inactive") recorder.stop();
-    pl.close(); if (blobUrl) URL.revokeObjectURL(blobUrl);
+    film.forEach(t => t.stop()); pl.close(); if (blobUrl) URL.revokeObjectURL(blobUrl);
   }
 }
 /** Open the saved file and make sure it is whole before calling it done. */

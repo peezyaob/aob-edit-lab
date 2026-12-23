@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { loadCollection, updateDoc, deleteDoc, restoreDoc, type Doc } from "../lib/studioDocs";
+import { changeDoc, loadCollection, deleteDoc, restoreDoc, type Doc } from "../lib/studioDocs";
 
 // Carousels, moved from the classic page (index.html renderCars). Same reads and the same writes:
 // "Post this one" opens the version's pickUrl and saves {pickedVersion: label, updatedAt};
@@ -28,7 +28,8 @@ export function Carousels({ focus }: { focus?: { id: string; n: number } | null 
     el.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
     el.classList.add("focus"); const t = setTimeout(() => el.classList.remove("focus"), 2500); return () => clearTimeout(t);
   }, [cars, focus?.id, focus?.n]);
-  const save = (id: string, patch: Record<string, unknown>) => updateDoc("carousels", id, { ...patch, updatedAt: new Date().toISOString() }).then(reload, () => {});
+  const [bad, setBad] = useState("");
+  const save = (id: string, patch: (now: Record<string, unknown>) => Record<string, unknown>) => { setBad(""); return changeDoc("carousels", id, now => { if (!now) throw new Error("gone"); return { ...patch(now), updatedAt: new Date().toISOString() }; }).then(reload, () => { setBad(id); reload(); }); };
   async function del(c: Doc) {
     if (arm !== c.id) { setArm(c.id); setTimeout(() => setArm(a => a === c.id ? "" : a), 6000); return; }
     setArm("");
@@ -66,12 +67,13 @@ export function Carousels({ focus }: { focus?: { id: string; n: number } | null 
           {reel.caption ? <p className="cap">{s(reel.caption)}</p> : null}
           <p className="meta">{reel.approved ? "Approved. It goes out as a Trial Reel at the next open slot." : "It only goes out if you approve it, and then as a Trial Reel."}</p>
           {!reel.approved && isHttps(reel.approveUrl) ? <a className="btn" href={reel.approveUrl} rel="noopener"
-            onClick={() => void save(c.id, { reel: { ...reel, approved: new Date().toISOString() } })}>Approve this Reel</a> : null}
+            onClick={() => void save(c.id, now => ({ reel: { ...(now.reel as object || reel), approved: new Date().toISOString() } }))}>Approve this Reel</a> : null}
         </div> : null}
+        {bad === c.id ? <p className="warn" role="alert">That did not save. Check your connection and try again.</p> : null}
         <div className="st-row">
           {cap ? <button className="btn ghost" onClick={() => void copy(cap)}>Copy caption</button> : null}
           {isHttps(c.link) ? <a className="btn ghost" href={c.link} rel="noopener">Open the review page</a> : null}
-          {!picked && isHttps(cur.pickUrl) ? <a className="btn" href={cur.pickUrl} rel="noopener" onClick={() => void save(c.id, { pickedVersion: key })}>Post this one</a> : null}
+          {!picked && isHttps(cur.pickUrl) ? <a className="btn" href={cur.pickUrl} rel="noopener" onClick={() => void save(c.id, () => ({ pickedVersion: key }))}>Post this one</a> : null}
           <button className={arm === c.id ? "btn" : "btn ghost"} onClick={() => void del(c)}>{arm === c.id ? "Tap again to delete" : "Delete carousel"}</button>
         </div>
       </article>;

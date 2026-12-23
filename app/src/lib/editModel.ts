@@ -313,13 +313,26 @@ export function clipStart(d: EditDoc, id: string): Ticks | null {
   return null;
 }
 
+/** Puts a file back that went missing: everything that used `old` uses `to`, in one step. */
+export function relink(d: EditDoc, old: string, to: string): EditDoc {
+  const { [old]: at, ...sync } = d.sync || {};
+  return { ...d, clips: d.clips.map(c => { const n = c.media === old ? { ...c, media: to } : c; return n.fx?.lut?.id === old ? { ...n, fx: { ...n.fx, lut: { ...n.fx.lut, id: to } } } : n; }),
+    ...(d.layers ? { layers: d.layers.map(l => l.media === old ? { ...l, media: to } : l) } : {}), ...(at !== undefined ? { sync: { ...sync, [to]: at } } : {}), updatedAt: new Date().toISOString() };
+}
+/** How long the edit says an added file is, in seconds. 0 for a photo, null when nothing says. */
+export function lengthOf(d: EditDoc, media: string): number | null {
+  const c = d.clips.find(x => x.media === media), l = d.layers?.find(x => x.media === media), len = c?.mediaLen || l?.mediaLen;
+  return len ? sec(len) : l?.still ? 0 : null;
+}
+
 // --- dissolves -----------------------------------------------------------------------------
 // The cut stays exactly where it is. Around it both clips play at once: the one before runs on past its end and the
 // one after starts early, each on footage that was trimmed off. So nothing in the edit moves and it stays as long as
 // it was. It sits half on each side of the cut, and leans to one side when the other has no footage to spare. A clip
-// gives at most half of itself, so two dissolves never meet inside it. When both come from one file with a piece cut out
+// gives at most half of itself, and a little less when it has one on each side, so the phone can get the next clip ready in between. When both come from one file with a piece cut out
 // between them, each plays only that piece: running on into the other clip would show, and say, the same thing twice.
 export const DISSOLVE = { least: TB / 10, usual: TB / 2, most: TB * 2 } as const;
+const APART = TB / 4; // the least time between two dissolves in one clip
 const SPARE = TB / 15; // the last two frames of a file are left alone: some phones never show them
 export type Dissolve = { before: Ticks; after: Ticks; want: Ticks; why?: "first" | "same" | "none" | "short"; short?: boolean }; // short: it is a short clip that holds it back, not the footage
 /** What a dissolve of `want` into clip i would really get: its time before and after the cut. */
@@ -331,7 +344,8 @@ export function dissolveFor(d: Pick<EditDoc, "clips" | "base">, i: number, want:
   const early = Math.max(0, -offAt(b, Math.max(0, b.in - hole))); // spare footage before the second clip
   const late = Math.max(0, offAt(a, Math.min(fileLen(d, a) - SPARE, a.out + hole)) - clipLen(a)); // and after the first
   const share = (e: Ticks, l: Ticks): [Ticks, Ticks] => { const half = Math.min(e, Math.floor(want / 2)), after = Math.min(l, want - half); return [Math.min(e, want - after), after]; };
-  const [before, after] = share(Math.min(early, Math.floor(clipLen(a) / 2)), Math.min(late, Math.floor(clipLen(b) / 2))), [x, y] = share(early, late);
+  const most = (c: Clip, other: unknown) => Math.max(0, Math.floor((clipLen(c) - (other ? APART : 0)) / 2));
+  const [before, after] = share(Math.min(early, most(a, i > 1 && a.dissolve)), Math.min(late, most(b, d.clips[i + 1]?.dissolve))), [x, y] = share(early, late);
   if (before + after < DISSOLVE.least) return none(x + y < DISSOLVE.least ? "none" : "short");
   return { before, after, want, ...(x + y > before + after ? { short: true } : {}) };
 }

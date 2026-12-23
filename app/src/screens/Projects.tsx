@@ -23,6 +23,7 @@ export function statusOf(v: Video): { label: string; tone: Tone; group: Group } 
   if (!personal && v.stage === "variants") return { label: "Ready to post", tone: "ok", group: "needs" };
   if (v.directorStatus === "analyzing") return { label: "AI Director planning", tone: "busy", group: "working" };
   if (!v.upload?.done) return { label: "Waiting for footage", tone: "idle", group: "footage" };
+  if (v.directorStatus === "ready" && v.directorPlan?.chosenAt) return { label: "Picked · with the Editor", tone: "busy", group: "working" };
   if (v.directorStatus === "ready") return { label: "Review the cuts", tone: "ok", group: "needs" };
   return { label: v.stage ? v.stage[0].toUpperCase() + v.stage.slice(1) : "Uploaded", tone: "busy", group: "working" };
 }
@@ -34,6 +35,7 @@ export function nextOf(v: Video): string {
   if (s.label === "Ready to post") return "Pick the version to post";
   if (s.label === "Needs attention") return "Try the AI Director again";
   if (s.group === "footage") return "Upload the clips";
+  if (s.group === "working" && v.directorStatus === "ready") return "Nothing to do: you picked a cut, and the Editor is finishing it";
   if (s.group === "working") return "Nothing to do: it's being edited";
   return "";
 }

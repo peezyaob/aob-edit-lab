@@ -6,7 +6,7 @@ import { candidates, checkIns, readClip, readPlan, readRender, type Row } from "
 type Card = Parameters<typeof readPlan>[0];
 type AnyDoc = Record<string, any> & { id: string };
 export type Where = "home" | "videos" | "scripts" | "carousels" | "designs" | "calendar" | "brand" | "library" | "effects" | "favorites" | "templates" | "presets" | "fonts" | "phone" | "decide" | "results" | "team" | "spend" | "health"
-  | "upload" | "music" | "script" | "design" | "start" | "create";
+  | "upload" | "music" | "script" | "design" | "start" | "scenes" | "thumbnail" | "create";
 export type Act = { go: "place"; to: Where } | { go: "video"; id: string } | { go: "change"; id: string; words: string } | { go: "script"; id: string; filmed: boolean }
   | { go: "carousel"; id: string } | { go: "design"; id: string } | { go: "idea"; text: string } | { go: "note"; to: string; text: string };
 export type Option = { key: string; icon: string; title: string; detail: string; act: Act };
@@ -60,9 +60,9 @@ export function videosNamed(name: string, videos: AnyDoc[]): AnyDoc[] {
 
 // ---- places ----
 const PLACES: [Where, string, string, string[]][] = [
-  ["home", "Home", "home", ["home", "today"]], ["videos", "Videos", "projects", ["videos", "projects", "video library", "pipeline", "clips"]], ["scripts", "Scripts", "script", ["scripts", "ideas", "film day", "teleprompter"]],
+  ["home", "Home", "home", ["home", "today"]], ["videos", "Videos", "projects", ["videos", "projects", "video library", "pipeline", "clips", "drafts", "archive", "archived", "archived videos", "archived projects"]], ["scripts", "Scripts", "script", ["scripts", "ideas", "film day", "teleprompter"]],
   ["carousels", "Carousels", "carousel", ["carousels"]], ["calendar", "Calendar", "calendar", ["calendar", "content calendar", "posting calendar", "schedule"]],
-  ["brand", "Brand", "assets", ["brand", "brands", "house style", "style rotation", "creator profile", "story bank", "playbook", "guides"]], ["library", "Library", "assets", ["library", "b-roll", "broll", "b roll", "keywords", "freebies", "vault", "old videos"]],
+  ["brand", "Brand", "assets", ["brand", "brands", "brand profile", "brand profiles", "brand color", "brand colors", "brand colours", "logo", "house style", "style rotation", "creator profile", "story bank", "playbook", "guides"]], ["library", "Library", "assets", ["library", "b-roll", "broll", "b roll", "keywords", "freebies", "vault", "old videos"]],
   ["effects", "Effects", "effects", ["effects"]], ["phone", "This phone", "video", ["this phone", "phone videos"]], ["decide", "Decisions", "check", ["decisions", "decide", "inbox", "messages", "intelligence"]],
   ["results", "Results", "chart", ["results", "scoreboard", "analytics", "stats", "numbers"]], ["team", "Team", "team", ["team", "check-ins", "weekly report", "learn from this"]], ["spend", "AI clips", "video", ["ai clips", "ai clip"]],
   ["health", "Health", "chart", ["health", "render health"]], ["design", "Design studio", "image", ["design studio"]], ["designs", "Designs", "image", ["designs", "my designs", "saved designs"]],
@@ -70,12 +70,14 @@ const PLACES: [Where, string, string, string[]][] = [
 ];
 const MAKES: [Where, string, string, string[]][] = [
   ["script", "Write a script", "script", ["script"]], ["music", "Start a music video", "music", ["music video"]], ["upload", "Upload a video", "upload", ["video", "edit", "reel", "clip", "clips", "footage"]],
-  ["start", "Start a project", "plus", ["project"]], ["design", "Open the design studio", "image", ["design", "cover", "thumbnail", "quote", "carousel"]], ["spend", "Ask for an AI clip", "video", ["ai clip"]], ["create", "Catch an idea", "idea", ["idea"]],
+  ["start", "Start a project", "plus", ["project", "podcast", "podcast episode", "commercial", "ad"]], ["design", "Open the design studio", "image", ["design", "cover", "quote", "carousel"]], ["spend", "Ask for an AI clip", "video", ["ai clip"]], ["create", "Catch an idea", "idea", ["idea"]],
+  ["scenes", "Plan scenes for a video", "image", ["storyboard", "scenes", "shot list"]], ["thumbnail", "Design a thumbnail", "image", ["thumbnail"]],
 ];
 const place = ([to, label, icon]: [Where, string, string, string[]], title = "Open " + label): Option => ({ key: "p-" + to + title, icon, title, detail: "Go there", act: { go: "place", to } });
 function placeFor(low: string): Option | null {
   const make = /^(?:new|start|make|create|write|begin|add|upload)(?: me)?(?: an?| my| the| some)?(?: new)? (.+)$/.exec(low);
   if (make) for (const m of MAKES) if (m[3].some(a => make[1] === a || new RegExp(`^${a} (?:about|for|on|from|with)\\b`).test(make[1]))) return place(m, m[1]);
+  const alone = !make && MAKES.find(m => ["start", "scenes", "thumbnail"].includes(m[0]) && m[3].includes(low.replace(/^(?:my|the|an?) /, "")) && low !== "project"); if (alone) return place(alone, alone[1]);
   if (low === "upload" || low === "create") return low === "upload" ? place(MAKES[2], MAKES[2][1]) : { ...place(MAKES[6], "Open Create") };
   const open = low.replace(/^(?:open|go to|go|show me|show|take me to|take me|see|view|check|bring up) /, "").replace(/^(?:my|the|your) /, "");
   const hit = PLACES.find(p => p[3].includes(open)); return hit ? place(hit) : null;
@@ -83,7 +85,7 @@ function placeFor(low: string): Option | null {
 
 // ---- a change to a video ----
 const VERB = /^(make|change|use|add|remove|take out|cut|drop|turn|put|swap|replace|shorten|trim|speed up|slow down|fix|lower|raise|tighten|redo|less|more|fewer|no|bigger|smaller|louder|quieter|brighter|darker)\b/i;
-const NEW_THING = /^(make|add|start|create)( me)?( an?)?( new)? (carousel|campaign|script|cover|thumbnail|design|video|project|music video|idea|to-?do|quote|post|reel)\b/i;
+const NEW_THING = /^(make|add|start|create)( me)?( an?)?( new)? (carousel|campaign|script|cover|thumbnail|design|video|project|music video|idea|to-?do|quote|post|reel|podcast|commercial|ad|storyboard|shot list)\b/i;
 const EDITS = /caption|text|hook|zoom|\bcuts?\b|pace|pacing|fast|slow|music|sound|colou?r|grade|effect|intro|opening|ending|b-?roll|font|transition|loud|volume|bigger|smaller|shorter|longer|brighter|darker/i;
 export const canChange = (v: AnyDoc) => !!v.upload?.id && !!v.directorPlan?.versions?.length;
 /** Splits "make the captions bigger on street rep" into what to change and which video. */
@@ -147,7 +149,7 @@ function read(input: string, d: LabData, now: number, exact: Hit[]): Answer {
     const l = d.scripts.filter(s => s.status === "new" && s.approved);
     return { say: l.length ? `${count(l.length, "approved script")} ready to film.` : "No approved script is waiting to be filmed.", options: l.slice(0, 14).map(s => ({ key: "s" + s.id, icon: "script", title: titleOf(s, "Untitled script"), detail: "Script approved to film", act: { go: "script", id: s.id, filmed: false } })) };
   }
-  if (asks && /ready to post|can i post/.test(low)) {
+  if ((asks && /ready to post|can i post/.test(low)) || (!exact.length && /^(?:videos? |clips? )?ready to post$/.test(low))) {
     const l = d.videos.filter(v => d.status(v).label === "Ready to post");
     return { say: l.length ? `${count(l.length, "video")} ready to post.` : "No video is ready to post.", options: l.slice(0, 14).map(v => ({ key: "v" + v.id, icon: "video", title: titleOf(v), detail: "Pick the version to post", act: { go: "video", id: v.id } })) };
   }

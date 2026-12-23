@@ -64,3 +64,7 @@ test("matching by sound finds a noisy, echoing take, and says it isn't sure abou
   const s = tune(40), a = findInSong(s, room(s, 12.3, 10)), b = findInSong(s, room(s, -3, 12)); assert.ok(a.sure && Math.abs(a.at - 12.3) < 0.005); assert.ok(b.sure && Math.abs(b.at + 3) < 0.005);
   const l = tune(40, 2); assert.equal(findInSong(l, room(l, 10.5, 8)).sure, false); assert.equal(findInSong(s, room(tune(40), 5, 10)).sure, false); assert.equal(findInSong(s, new Float32Array(RATE * 8)).sure, false);
 });
+test("cutting to the song never cuts a locked clip", () => {
+  const d = set(fresh(), { mediaLen: T(8), end: T(8) }), held = { ...d, clips: d.clips.map(c => ({ ...c, locked: true })) };
+  const r = fitToSong(held); assert.ok("error" in r && /locked/.test(r.error)); assert.equal(footLen(ok(fitToSong(d))), T(8));
+});

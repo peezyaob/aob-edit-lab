@@ -6,6 +6,7 @@ import { activeBrand, loadBrands } from "../lib/brandStore.ts";
 import { lineList, SEEDS, type Brand } from "../lib/brands.ts";
 import { briefLines, isArchived, typeName, typeOf, withBrief, type Answers } from "../lib/library.ts";
 import { addReference, makeReference, newCard, videoFor, waitingCard, type Reference } from "../lib/project.ts";
+import { typed } from "../lib/swipe";
 import { Icon } from "./icons";
 import "./production.css";
 import "./library.css";
@@ -93,7 +94,7 @@ export function StartProject({ onOpen, onScript, onUpload, onClose, onScenes }: 
     : way === "idea" ? (data?.ideas || []).filter(i => i.scriptId && hit(i.text, i.link)).sort(newest).flatMap(i => { const s = scripts.find(x => x.id === String(i.scriptId)); return s ? [row(i.id, i.text || i.link, s)] : []; }) : [];
   const waiting = (data?.ideas || []).filter(i => i.status !== "done" && !i.scriptId).length;
 
-  return <dialog ref={box} className="make-sheet sp" aria-labelledby="sp-h" onClose={onClose} onClick={e => { if (e.target === box.current && !busy) close(); }}>
+  return <dialog ref={box} className="make-sheet sp" aria-labelledby="sp-h" onClose={onClose} onClick={e => { if (e.target === box.current && !busy && !typed(box.current)) close(); }}>
     <div className="make-in">
       <header>{way && !onScenes ? <button className="icon-btn" aria-label="Back" disabled={busy} onClick={() => go("")}><Icon n="left" /></button> : null}
         <h2 id="sp-h" ref={head} tabIndex={-1}>{TITLE[way]}</h2><button className="icon-btn" aria-label="Close" onClick={close}><Icon n="close" /></button></header>

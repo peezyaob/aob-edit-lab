@@ -4,7 +4,7 @@
 .dr-bar button:not(.dr-toggle){font-size:1.55rem;color:#ffce8e;background:#ffffff06}
 .dr button:disabled{opacity:.38;cursor:default}
 .dr .dr-toggle{text-align:left;position:relative;padding:8px 28px 8px 12px;min-width:0}
-.dr-toggle span,.dr-row span{color:#ffcf89;font:600 .72rem ui-monospace,monospace;text-transform:uppercase;letter-spacing:.04em}
+.dr-toggle span,.dr-row span{color:#ffcf89;font:600 .75rem var(--body)}
 .dr-toggle b{display:block;text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
 .dr-toggle:after{content:"";position:absolute;right:12px;top:42%;width:7px;height:7px;border-right:2px solid #efc988;border-bottom:2px solid #efc988;transform:rotate(45deg)}
 .dr-toggle[aria-expanded=true]:after{transform:rotate(225deg)}
@@ -24,7 +24,7 @@
 .editor .ed-clip{background:linear-gradient(135deg,#37313e,#282132);border-color:#6b5567}
 .editor .ed-clip.on{background:linear-gradient(115deg,#9e204e,#501b39);border-color:var(--gold)}
 .editor .ed-head{box-shadow:0 0 6px #ffbb5780}
-.editor .ed-time{font:600 .82rem ui-monospace,monospace;color:var(--gold)}
+.editor .ed-time{font:600 .82rem var(--mono);color:var(--gold)}
 .editor .ed-transport{gap:4px}
 .editor .ed-bar{min-width:0}
 .editor .ed-viewer{box-shadow:0 12px 38px #0006}

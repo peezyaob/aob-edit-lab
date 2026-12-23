@@ -135,10 +135,12 @@ export function propose(d: EditDoc, id: RevisionId, peaks: number[] | null): Pro
     case "fewer": {
       const changes: Change[] = [];
       const clips = d.clips.map((c, i) => {
-        if (c.locked || (!c.fx && !c.dissolve && (!c.into || c.into === "cut"))) return c;
-        changes.push({ at: starts[i], text: "Back to the plain picture and sound, hard cut" });
-        const { fx: _fx, dissolve: _d, ...rest } = c;
-        return { ...rest, into: "cut" as const };
+        // How loud it is and how it sits in the frame are choices, not effects: they stay.
+        const { mute, gain, fadeIn, fadeOut, fit, focalX, focalY, ...gone } = c.fx || {}, { fx: _fx, dissolve: _d, ...rest } = c;
+        if (c.locked || (!Object.values(gone).some(x => x !== undefined) && !c.dissolve && (!c.into || c.into === "cut"))) return c;
+        changes.push({ at: starts[i], text: "Back to the plain picture, hard cut" });
+        const fx = Object.fromEntries(Object.entries({ mute, gain, fadeIn, fadeOut, fit, focalX, focalY }).filter(([, x]) => x !== undefined));
+        return { ...rest, ...(Object.keys(fx).length ? { fx } : {}), into: "cut" as const };
       });
       return done(clips, changes);
     }
