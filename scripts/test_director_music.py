@@ -61,6 +61,32 @@ def make_clip(path, wav, seconds, color):
     subprocess.run(cmd, check=True)
 
 
+def check_cuts():
+    """Cuts come straight from the upload: right frame, right count and right way up, also for a phone clip
+    stored sideways, with far-apart keyframes, at 29.97 or 60 fps, or with a clip that runs out."""
+    with tempfile.TemporaryDirectory() as td:
+        for fps in ("30", "30000/1001", "60"):
+            flat, clip, out = (os.path.join(td, n) for n in ("flat.mp4", "clip.mp4", "cut.mp4"))
+            # Every frame says when it was shown: one half is the whole seconds, the other the part of a second.
+            subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i",
+                            f"color=black:s=128x72:r={fps}:d=8,format=gray,geq=lum='if(lt(X,64),20+25*floor(T),20+200*mod(T,1)+0.5)',format=yuv420p", "-f", "lavfi", "-i", "sine=d=8.3",
+                            "-c:v", "libx264", "-crf", "4", "-g", "240", "-bf", "3", "-c:a", "aac", flat], check=True)
+            subprocess.run(["ffmpeg", "-v", "error", "-y", "-display_rotation", "90", "-i", flat, "-c", "copy", clip], check=True)
+            width, height = music.display_size(clip)
+            assert (width, height) == (72, 128), (width, height)
+            assert abs(music.picture_seconds(clip) - 8) < 0.05, music.picture_seconds(clip)
+            for start, frames, loop in ((0.0, 45, False), (2.417, 61, False), (5.033, 33, False), (7.5, 60, False), (6.0, 120, True)):
+                music._cut(clip, start, frames, out, loop, music._picture(width, height, None), music.work_rate(clip))
+                raw = subprocess.run(["ffmpeg", "-v", "error", "-i", out, "-f", "rawvideo", "-pix_fmt", "gray", "-"], capture_output=True, check=True).stdout
+                shown = np.frombuffer(raw, np.uint8).reshape(-1, height, width).astype(float)
+                assert len(shown) == frames, (fps, start, len(shown), frames)
+                whole, part = shown[:, 80:120].mean(axis=(1, 2)), shown[:, 8:48].mean(axis=(1, 2))  # the right way up
+                seconds = (np.round((whole - 20) / 25) + (part - 20) / 200)[: int(min(frames, (7.9 - start) * 30))]
+                late = seconds - (start + np.arange(len(seconds)) / 30)
+                assert np.abs(late).max() < 0.034, (fps, start, late.mean(), np.abs(late).max())
+    print("cuts from the upload OK: frame, count and rotation")
+
+
 def main():
     with tempfile.TemporaryDirectory() as td:
         song = make_song()
@@ -123,4 +149,5 @@ def main():
 
 
 if __name__ == "__main__":
+    check_cuts()
     main()

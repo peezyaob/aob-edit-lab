@@ -19,7 +19,7 @@ import subprocess
 
 import numpy as np
 
-from director_join import display_size
+from director_join import display_size, work_rate
 
 FPS = 30
 SR = 11025            # analysis sample rate
@@ -240,32 +240,31 @@ WORK_CRF = "12"
 WORK_PRESET = "superfast"
 
 
-def _normalize_picture(path: str, out: str, width: int, height: int, lut: str | None = None) -> None:
+def _picture(width: int, height: int, lut: str | None) -> str:
     from director_grade import lut_filter
-    picture = (f"{lut_filter(lut)}scale={width}:{height}:force_original_aspect_ratio=decrease:flags=lanczos,"
-               f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1,fps={FPS},format=yuv420p")
-    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", path, "-map", "0:v:0", "-an", "-vf", picture,
-                    "-c:v", "libx264", "-preset", WORK_PRESET, "-crf", WORK_CRF, "-g", str(FPS),
-                    "-video_track_timescale", "15360", out],
-                   check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=1800)
+    return (f"{lut_filter(lut)}scale={width}:{height}:force_original_aspect_ratio=decrease:flags=lanczos,"
+            f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1,fps={FPS}:start_time=0,format=yuv420p")
 
 
-def video_seconds(path: str) -> float:
+def picture_seconds(path: str) -> float:
     """Length of the picture alone (the sound in a phone clip can run a little longer)."""
-    out = subprocess.check_output(["ffprobe", "-v", "error", "-select_streams", "v:0", "-count_packets",
-                                   "-show_entries", "stream=nb_read_packets", "-of", "csv=p=0", path], text=True, timeout=300).strip()
-    return int(out or 0) / FPS
+    out = subprocess.check_output(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=duration",
+                                   "-of", "csv=p=0", path], text=True, timeout=60).strip().strip(",")
+    try:
+        return float(out)
+    except ValueError:
+        return duration_of(path)
 
 
-def _cut(src: str, start: float, frames: int, out: str, loop: bool) -> None:
-    """Exactly `frames` frames from `start`. If the clip runs out, its last frame holds, so every
-    later cut stays on the song's beat."""
+def _cut(src: str, start: float, frames: int, out: str, loop: bool, picture: str, rate: list[str]) -> None:
+    """Exactly `frames` frames from `start` of the uploaded clip. If the clip runs out, its last frame holds,
+    so every later cut stays on the song's beat."""
     cmd = ["ffmpeg", "-v", "error", "-y"]
     if loop:
         cmd += ["-stream_loop", "-1"]
-    cmd += ["-ss", f"{max(0.0, start):.3f}", "-i", src, "-vf", "tpad=stop_mode=clone:stop_duration=2",
-            "-frames:v", str(frames), "-an",
-            "-c:v", "libx264", "-preset", WORK_PRESET, "-crf", WORK_CRF, "-r", str(FPS),
+    cmd += ["-threads", "2", "-ss", f"{max(0.0, start):.3f}", "-i", src, "-map", "0:v:0",
+            "-vf", picture + ",tpad=stop_mode=clone:stop_duration=2", "-frames:v", str(frames), "-an",
+            "-c:v", "libx264", "-preset", WORK_PRESET, "-crf", WORK_CRF, *rate, "-threads", "2", "-r", str(FPS),
             "-video_track_timescale", "15360", out]
     subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=600)
 
@@ -291,15 +290,11 @@ def build_music_video(parts: list[str], song_path: str, out: str, workdir: str,
     width, height = display_size(parts[0])
 
     takes, broll, report = [], [], []
-    normalized = []
     for i, part in enumerate(parts):
-        dur = duration_of(part)
-        fixed = os.path.join(workdir, f"music-clip-{i + 1:02d}.mp4")
-        _normalize_picture(part, fixed, width, height, (luts or [None] * len(parts))[i] if luts else None)
-        normalized.append(fixed)
-        print(f"Music video: clip {i + 1} of {len(parts)} prepared.", flush=True)
-        dur = min(dur, max(0.0, video_seconds(fixed) - 1.0 / FPS))
-        sharp = sharpness(fixed, dur)
+        # Nothing is converted whole: only the seconds that are used get encoded, straight from the upload.
+        # Full-length copies of every clip stopped the cloud machine partway, twice (2026-12-23).
+        dur = max(0.0, min(duration_of(part), picture_seconds(part)) - 1.0 / FPS)
+        sharp = sharpness(part, dur)
         clip = _audio(part)
         offset, score, ratio = match_offset(song_env, _envelope(clip))
         # A repeated chorus can match two places equally well; either one keeps the lips in sync.
@@ -314,26 +309,24 @@ def build_music_video(parts: list[str], song_path: str, out: str, workdir: str,
     cuts = plan_cuts(length, takes, broll, bar_lines(song, length))
     listing = os.path.join(workdir, "music-cuts.txt")
     pieces = []
+    looks = [_picture(width, height, luts[i] if luts and i < len(luts) else None) for i in range(len(parts))]
+    rates = [work_rate(part) for part in parts]
     for k, c in enumerate(cuts):
         frames = int(round(c["end"] * FPS)) - int(round(c["start"] * FPS))
         if frames <= 0:
             continue
         piece = os.path.join(workdir, f"music-cut-{k:03d}.mp4")
-        _cut(normalized[c["clip"]], c["from"], frames, piece, bool(c.get("loop")))
+        _cut(parts[c["clip"]], c["from"], frames, piece, bool(c.get("loop")), looks[c["clip"]], rates[c["clip"]])
         pieces.append(piece)
-    _drop(normalized)  # these files are large and the cloud machine's disk is small, so each goes once it is used
     with open(listing, "w", encoding="utf-8") as handle:
         for piece in pieces:
             handle.write("file '" + piece.replace("'", "'\\''") + "'\n")
-    picture = os.path.join(workdir, "music-picture.mp4")
-    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", listing, "-c", "copy", picture],
+    print(f"Music video: {len(pieces)} cuts, {sum(os.path.getsize(p) for p in pieces) // 10**6} MB.", flush=True)
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", listing, "-i", song_path,
+                    "-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy", "-c:a", "aac", "-b:a", "256k", "-ar", "48000",
+                    "-ac", "2", "-t", f"{length:.3f}", "-movflags", "+faststart", out],
                    check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=900)
-    _drop(pieces)
-    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", picture, "-i", song_path, "-map", "0:v:0", "-map", "1:a:0",
-                    "-c:v", "copy", "-c:a", "aac", "-b:a", "256k", "-ar", "48000", "-ac", "2", "-t", f"{length:.3f}",
-                    "-movflags", "+faststart", out],
-                   check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=900)
-    _drop([picture, listing])
+    _drop(pieces + [listing])
     synced = sum(1 for c in cuts if c["synced"])
     timeline = [{"start": round(c["start"], 2), "end": round(c["end"], 2), "clip": c["clip"] + 1, "synced": c["synced"]} for c in cuts]
     return {"clips": report, "cuts": len(cuts), "syncedCuts": synced, "seconds": round(length, 2), "timeline": timeline}

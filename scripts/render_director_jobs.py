@@ -908,7 +908,10 @@ def get_source(job, source, joined, join_dir):
     if not joined.get(video_id + ":saved"):
         upload(join["uploadUrl"], joined[video_id])
         joined[video_id + ":saved"] = True
-    shutil.copyfile(joined[video_id], source)
+    try:
+        os.link(joined[video_id], source)  # the same file under a second name: no second copy on a small disk
+    except OSError:
+        shutil.copyfile(joined[video_id], source)
 
 
 def _render_jobs(jobs, audio_refined, analyses, joined, join_dir):

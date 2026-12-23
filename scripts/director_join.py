@@ -60,6 +60,19 @@ def has_audio(path: str) -> bool:
     return bool(raw)
 
 
+def work_rate(path: str) -> list[str]:
+    """A ceiling for a working copy: three times the clip's own data rate, 16 to 50 Mbit/s. At CRF 12 grain in
+    night footage could otherwise make a copy many times larger than the clip and fill the cloud machine."""
+    try:
+        seconds = float(subprocess.check_output(["ffprobe", "-v", "error", "-show_entries", "format=duration",
+                                                 "-of", "csv=p=0", path], text=True, timeout=60).strip())
+        mbit = os.path.getsize(path) * 8 / 1e6 / seconds
+    except (ValueError, ZeroDivisionError, OSError, subprocess.SubprocessError):
+        mbit = 50.0
+    rate = int(min(50, max(16, round(mbit * 3))))
+    return ["-maxrate", f"{rate}M", "-bufsize", f"{rate * 2}M"]
+
+
 def normalize(path: str, out: str, width: int, height: int, lut: str | None = None) -> None:
     """One clip at the shared size, 30 fps, H.264 + stereo AAC 48 kHz (near-lossless working copy)."""
     grade = ""
@@ -73,7 +86,7 @@ def normalize(path: str, out: str, width: int, height: int, lut: str | None = No
         cmd += ["-map", "0:v:0", "-map", "0:a:0"]
     else:
         cmd += ["-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo", "-map", "0:v:0", "-map", "1:a:0", "-shortest"]
-    cmd += ["-vf", picture, "-c:v", "libx264", "-preset", "superfast", "-crf", "12",
+    cmd += ["-vf", picture, "-c:v", "libx264", "-preset", "superfast", "-crf", "12", *work_rate(path),
             "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2",
             "-video_track_timescale", "15360", "-movflags", "+faststart", out]
     subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=1800)
