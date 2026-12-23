@@ -12,7 +12,7 @@ export async function loadDecisions(): Promise<Decision[]> {
   return decisionsOf(videos as never, cars, scripts);
 }
 
-/** Decide (12 features #5): every decision waiting on you, with what it holds up. Open goes to it; Later hides it on this phone until tomorrow. */
+/** Decide (12 features #5): every decision waiting on you, with what it holds up. Open goes to it; Later hides it on this device until tomorrow. */
 function Decide({ onOpen, onDecisions }: { onOpen: (d: Decision) => void; onDecisions: (n: number) => void }) {
   const [all, setAll] = useState<Decision[] | null>(null);
   const [err, setErr] = useState(false);

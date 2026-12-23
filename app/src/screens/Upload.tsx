@@ -92,6 +92,22 @@ export function Upload({ onBack, onDone, music = false, into = null }: { music?:
     if (!mine && (!title || title === autoTitle)) { setTitle(t); setAutoTitle(t); }
   }
 
+  // On a computer, clips can be dropped anywhere on this screen. A file dropped while busy is ignored, never opened by the browser.
+  const [over, setOver] = useState(false), drop = useRef<(l: FileList) => void>(() => {}), refuse = useRef(() => {});
+  refuse.current = () => { if (!busy && !opening && !saved) setSay("Drop video files only, not folders. Your selection is unchanged."); };
+  drop.current = l => { if (busy || opening || saved) return; if (files.length) append(l); else pick(l); };
+  useEffect(() => {
+    const has = (e: DragEvent) => !!e.dataTransfer?.types.includes("Files");
+    const move = (e: DragEvent) => { if (has(e)) { e.preventDefault(); setOver(true); } };
+    const out = (e: DragEvent) => { if (!e.relatedTarget) setOver(false); };
+    const land = (e: DragEvent) => { if (!has(e)) return; e.preventDefault(); setOver(false); const d = e.dataTransfer!; if (!d.files.length) return;
+      // Unlike the picker, a drop can hold folders and any kind of file.
+      const odd = [...d.items].some(i => i.webkitGetAsEntry?.()?.isDirectory) || [...d.files].some(f => !/^video\//.test(f.type) && !/\.(mov|mp4|m4v)$/i.test(f.name));
+      if (odd) refuse.current(); else drop.current(d.files); };
+    addEventListener("dragover", move); addEventListener("dragleave", out); addEventListener("drop", land);
+    return () => { removeEventListener("dragover", move); removeEventListener("dragleave", out); removeEventListener("drop", land); };
+  }, []);
+
   function append(list: FileList | null) {
     if (!list?.length) return;
     if (files.length + list.length > 10) { setSay("Choose up to " + (10 - files.length) + " more clips. Your selection is unchanged."); return; }
@@ -142,14 +158,15 @@ export function Upload({ onBack, onDone, music = false, into = null }: { music?:
   const percent = busy ? say.match(/^Uploading .*?(\d+)% of /)?.[1] : undefined;
   const total = files.reduce((t, f) => t + f.size, 0);
   return (
-    <section className="upload">
+    <section className={over ? "upload over" : "upload"}>
       <button className="link back" onClick={back} disabled={busy || opening}><Icon n="left" size={20} />Back</button>
       <h2>{song ? "New music video" : "New edit"}</h2>
       <p className="meta">Choose up to 10 clips. AI Director plans three cuts for review.</p>
       <form onSubmit={go} className={files.length ? "has-clips" : ""}>
         <label className="pickbox">
           <input ref={input} type="file" accept="video/*,.mov,.mp4,.m4v" multiple disabled={busy} onChange={e => pick(e.target.files)} />
-          <span className="btn wide">{files.length ? "Replace clips" : "Pick clips from your camera roll"}</span>
+          <span className="btn wide">{files.length ? "Replace clips" : "Pick clips from your device"}</span>
+          {busy ? null : <span className="drop-hint" aria-hidden="true">{over ? "Let go to add them" : "or drop them anywhere on this page"}</span>}
         </label>
         {files.length > 0 && files.length < 10 && !busy ? <label className="pickbox append">
           <input type="file" aria-label="Add clips" accept="video/*,.mov,.mp4,.m4v" multiple onChange={e => { append(e.target.files); e.target.value = ""; }} />

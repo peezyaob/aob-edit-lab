@@ -7,13 +7,13 @@ import { Icon } from "./icons";
 export type PhoneClip = { id: string; name: string; url: string };
 export const plainName = (s: string) => s.replace(/\.[a-z0-9]{2,5}$/i, "").replace(/[_-]+/g, " ").trim().slice(0, 60) || "Video";
 export async function openClip(id: string): Promise<PhoneClip> {
-  const a = await getAsset(id); if (!a) throw new Error("That file is no longer on this phone.");
+  const a = await getAsset(id); if (!a) throw new Error("That file is no longer on this device.");
   return { id, name: plainName(a.name), url: URL.createObjectURL(a.blob) };
 }
 /** Pick a video and open it in the editor. */
 export function usePickClip(open: (c: PhoneClip) => void) {
   const here = useRef(true), box = useRef<HTMLInputElement>(null), [busy, setBusy] = useState(false), [err, setErr] = useState("");
-  // A big copy can finish after the person has moved on. Then it stays in This phone and nothing jumps open.
+  // A big copy can finish after the person has moved on. Then it stays in This device and nothing jumps open.
   useEffect(() => { here.current = true; return () => { here.current = false; }; }, []);
   const input = <input ref={box} type="file" hidden accept="video/*,.mov,.mp4,.m4v" onChange={async e => {
     const f = e.target.files?.[0]; e.target.value = ""; if (!f) return; setBusy(true); setErr("");
@@ -31,9 +31,9 @@ export function PhoneFiles({ onEdit }: { onEdit: (c: PhoneClip) => void }) {
   useEffect(() => { void load(); }, []);
   async function drop(a: Asset) {
     if (arm !== a.id) { setArm(a.id); return; }
-    setArm(""); await dropAsset(a.id); setSay("Removed from this phone. Edits that used it will say it's missing."); void load();
+    setArm(""); await dropAsset(a.id); setSay("Removed from this device. Edits that used it will say it's missing."); void load();
   }
-  return <section className="phone-files"><h2>On this phone</h2>
+  return <section className="phone-files"><h2>On this device</h2>
     <p className="meta">Clips, songs, photos and LUTs you added in the editor. They stay in this browser and are not backed up.</p>
     {clip.input}
     <div className="duo"><button className="btn" disabled={clip.busy} onClick={clip.pick}>{clip.busy ? "Opening…" : "Edit a video"}</button>

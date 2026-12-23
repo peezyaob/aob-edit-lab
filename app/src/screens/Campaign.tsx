@@ -19,7 +19,7 @@ import "./campaign.css";
 
 /** Seconds of the ORIGINAL footage, not of a finished version. */
 export type EditAsk = { start: number; end: number; text: string };
-export type DesignAsk = { kind: "cover" | "quote" | "story"; videoId: string; text: string; start?: number; end?: number; /** The brand a commercial is for. */ brand?: { id: string; name: string }; /** A design already on this phone, to open instead. */ open?: string };
+export type DesignAsk = { kind: "cover" | "quote" | "story"; videoId: string; text: string; start?: number; end?: number; /** The brand a commercial is for. */ brand?: { id: string; name: string }; /** A design already on this device, to open instead. */ open?: string };
 type Props = {
   video: Video; onBack: () => void; onEdit?: () => void; onEditPart?: (part: EditAsk) => Promise<void> | void; onDesign?: (ask: DesignAsk) => void;
   onScript?: (id: string) => void; onCarousel?: (id: string) => void;
@@ -121,7 +121,7 @@ function Inside({ id, data, onBack, onEdit, onEditPart, onDesign, onScript, onCa
     ? <button className="btn ghost" onClick={() => onDesign({ kind, videoId: v.id, text: x.text, ...(v.projectType === "commercial" && v.brandId ? { brand: clientCard(v) || { id: v.brandId, name: "" } } : {}), ...(x.start != null && x.end != null ? { start: x.start, end: x.end } : {}) })}>{kind === "quote" ? "Design this" : line ? "Design from the first line" : "Design from the title"}</button> : null;
   // Designs started from this video. They live in this browser, so the Lab can't count them.
   const [here] = useState(() => id === "cover" || id === "quote" || id === "story" ? savedDesigns().list.filter(d => d.from?.video === v.id && d.from?.kind === id) : []);
-  const mine = here.length && onDesign ? <><p className="meta">{here.length === 1 ? "A design" : `${here.length} designs`} started from this video {here.length === 1 ? "is" : "are"} on this phone. Save the picture from there to use it.</p>
+  const mine = here.length && onDesign ? <><p className="meta">{here.length === 1 ? "A design" : `${here.length} designs`} started from this video {here.length === 1 ? "is" : "are"} on this device. Save the picture from there to use it.</p>
     <Row>{here.slice(0, 4).map(d => <button key={d.id} className="btn ghost" onClick={() => onDesign({ kind: id as DesignAsk["kind"], videoId: v.id, text: "", open: d.id })}>Open {d.name}</button>)}</Row></> : null;
   switch (id) {
     case "reel": {

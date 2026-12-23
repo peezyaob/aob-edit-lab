@@ -1,0 +1,65 @@
+/* Computers: a mouse or trackpad and a wide window. Loaded last. Phones never see these rules, except the first block. */
+.watch-col{display:contents}
+.make>span,.drop-hint,.dockbar.beside{display:none}
+
+@media(min-width:1024px) and (min-height:501px){
+  :root{--side:92px}
+  html:has(.dockbar){scroll-padding:16px 0}
+  body:has(.dockbar){padding-left:var(--side)}
+  .shell,.shell:has(>.dockbar){max-width:1440px;padding:14px 32px 56px}
+  .shell:has(>.dockbar)>.bar>.brand>span{white-space:nowrap}
+
+  /* the menu: down the side, so it never covers anything */
+  .dockbar,.dockbar.beside{display:flex;flex-direction:column;align-items:stretch;gap:6px;left:0;top:0;bottom:0;transform:none;width:var(--side);padding:18px 10px;border-radius:0;box-shadow:inset -1px 0 #ffffff14;background:linear-gradient(180deg,#1b1119,#101015 45%)}
+  .dockbar>button:not(.make){min-height:62px;border-radius:16px}
+  .dockbar .on{background:#ffffff12}
+  .dockbar .make{align-self:center;margin:0 0 12px;width:58px;height:58px}
+
+  body:has(.ws) .dockbar{visibility:hidden}
+
+  /* lists use the width */
+  .lead{min-height:clamp(300px,42dvh,460px)}
+  .gallery{grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:16px}
+  .rail{flex-wrap:wrap;overflow:visible}.rail li{flex:0 1 178px}
+  .decide .list,.inbox>.list,.scripts .list,.today>.list,.making{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,420px),1fr));gap:12px;align-items:start}
+  .scripts li:has(.script-head[aria-expanded=true]){grid-column:1/-1}
+  .video-library .library-filters{flex-wrap:wrap;overflow:visible}
+  .board{grid-auto-columns:minmax(166px,1fr);margin:0;padding-inline:0}.board-card.has-still{align-items:start}.board-card.has-still .thumb{width:34px;height:46px}
+  .hl-group ul:not(.hl-list){grid-template-columns:repeat(auto-fill,minmax(400px,1fr))}
+  .shell .btn.wide:not(.watch-col *,.ws *,.pickbox *,dialog *){width:auto;min-width:240px;max-width:100%;justify-self:start}
+  /* long lines are hard to read */
+  .shell p:not(.ws *,.say,.warn,.empty,.banner){max-width:78ch}
+
+  /* one task at a time stays narrow */
+  .shell:has(.upload){max-width:820px}
+  .drop-hint{display:block;margin-top:10px;color:var(--silver);font-size:.92rem;text-align:center}
+  .pickbox{border-radius:20px;transition:box-shadow .16s}
+  .upload.over .pickbox{box-shadow:0 0 0 2px var(--champ),0 0 50px #e3266140}
+}
+@media(min-width:1280px) and (min-height:501px){
+  :root{--side:208px}
+  .dockbar>button:not(.make),.dockbar.beside>button:not(.make){display:flex;align-items:center;justify-content:flex-start;gap:14px;min-height:50px;padding:0 14px;font-size:.95rem}
+  .dockbar small{position:static;margin-left:auto}
+  .dockbar .make{display:flex;align-items:center;justify-content:center;gap:8px;align-self:stretch;width:auto;height:52px;border-radius:16px;font:700 1rem var(--body);background:linear-gradient(180deg,#d61f58,var(--ruby));box-shadow:inset 0 1px #ffffff47,0 8px 24px #a30d4055}
+  .dockbar .make:active{transform:scale(.97)}
+  .make>span{display:inline}
+}
+
+/* a project: the video stays in view at the right while you work down the left */
+@media(min-width:1100px) and (min-height:501px){
+  .review:has(>.watch-col):not(:has(.expanded.screening)){display:grid;grid-template-columns:minmax(0,1fr) clamp(340px,30vw,430px);column-gap:32px;align-items:start}
+  .review:has(>.watch-col)>*{grid-column:1;min-width:0}
+  .review:not(:has(.expanded.screening))>.watch-col{display:block;grid-column:2;grid-row:1/span 60;position:sticky;top:16px;max-height:calc(100dvh - 32px);overflow-y:auto;scrollbar-width:thin}
+  .review .watch-col .screening:has(video):not(.expanded){position:relative;top:auto}
+  .review .watch-col .screening:not(.expanded) .stage-player video{max-height:calc(100dvh - 330px);min-height:240px}
+  .review:has(.screening video) :is(button,input,textarea,summary,#change,#more,#post,.vset){scroll-margin-top:20px}
+}
+
+/* a mouse shows what can be pressed */
+@media(hover:hover) and (pointer:fine){
+  :is(.shell,.make-sheet,.rt,.sp) :is(button,summary,select,a):not(:disabled){cursor:pointer}
+  .shell :is(.btn,.chip,.icon-btn,.seg button,.library-filters button,.view-switch button):hover:not(:disabled),.dockbar .make:hover{filter:brightness(1.18)}
+  .icon-btn:hover,.dockbar>button:not(.make):hover{background:#ffffff12}
+  .parts button:hover,.back:hover{color:var(--ivory)}.shell .link:hover{text-decoration:underline;text-underline-offset:3px}
+  .lead:hover:after,.poster:hover{box-shadow:inset 0 0 0 1.5px #e8c58199}
+}

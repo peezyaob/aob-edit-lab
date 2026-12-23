@@ -40,7 +40,7 @@ export function nextOf(v: Video): string {
   return "";
 }
 
-/** A still from the real video (finished file, or the original upload), drawn once and kept on this phone. */
+/** A still from the real video (finished file, or the original upload), drawn once and kept on this device. */
 export function Thumb({ v, cover = false }: { v: Video; cover?: boolean }) {
   const box = useRef<HTMLSpanElement>(null);
   const [img, setImg] = useState("");

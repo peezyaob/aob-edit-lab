@@ -59,24 +59,24 @@ export async function readyFonts(d: Design): Promise<boolean> {
 export async function decode(b: Blob): Promise<Pic> {
   const im = new Image(), url = URL.createObjectURL(b);
   try { im.src = url; await im.decode(); if (!im.naturalWidth) throw 0; return im; }
-  catch { throw new Error("This phone can't read that picture. Try a JPG or PNG."); }
+  catch { throw new Error("This device can't read that picture. Try a JPG or PNG."); }
   finally { setTimeout(() => URL.revokeObjectURL(url), 0); }
 }
 const loaded = new Map<string, Pic>();
-/** null means the picture is no longer on this phone. When storage doesn't answer (iPhones do this) it throws instead, so nobody is told a picture is gone when it isn't. */
+/** null means the picture is no longer on this device. When storage doesn't answer (iPhones do this) it throws instead, so nobody is told a picture is gone when it isn't. */
 export async function loadPic(id: string): Promise<Pic | null> {
   if (loaded.has(id)) return loaded.get(id)!;
-  let a: Asset | undefined; try { a = await getAsset(id); } catch { throw new Error("This phone's picture storage didn't answer, so nothing was made. Close this and try again."); }
+  let a: Asset | undefined; try { a = await getAsset(id); } catch { throw new Error("This device's picture storage didn't answer, so nothing was made. Close this and try again."); }
   let p: Pic | null = null; if (a) try { p = await decode(a.blob); } catch { /* unreadable */ } if (!p) return null;
   if (loaded.size > 40) loaded.delete(loaded.keys().next().value!);
   loaded.set(id, p); return p;
 }
 export const picIds = (d: Design) => [...new Set([...d.pages.flatMap(p => p.items.map(i => i.asset)), d.look.logo].filter((x): x is string => !!x))];
-const png = (c: HTMLCanvasElement, type = "image/png", q?: number) => new Promise<Blob>((ok, no) => { try { c.toBlob(b => b ? ok(b) : no(new Error("This phone ran out of memory for that picture. Try a smaller page.")), type, q); } catch (e) { no(e); } });
+const png = (c: HTMLCanvasElement, type = "image/png", q?: number) => new Promise<Blob>((ok, no) => { try { c.toBlob(b => b ? ok(b) : no(new Error("This device ran out of memory for that picture. Try a smaller page.")), type, q); } catch (e) { no(e); } });
 /** The Studio may only save pixels it is allowed to read. Browsers lock a canvas that held anyone else's. */
 export const plainError = (e: unknown) => e instanceof DOMException && e.name === "SecurityError" ? "Part of this picture comes from a site that doesn't allow copies, so it can't be saved. Save it to your phone first, then add it from there." : e instanceof Error && e.message ? e.message : "That didn't work. Try again.";
 
-/** Keeps a picture in this phone's own storage (studio-media). Very large photos are made smaller first. */
+/** Keeps a picture in this device's own storage (studio-media). Very large photos are made smaller first. */
 export async function keepPicture(f: File): Promise<{ asset: Asset; pic: Pic }> {
   if (!f.type.startsWith("image/")) throw new Error("Pick a photo.");
   let p = await decode(f), file = f; const big = Math.max(p.naturalWidth, p.naturalHeight);
@@ -98,7 +98,7 @@ export async function frameOf(v: HTMLVideoElement, name: string): Promise<File> 
 /** One page as a PNG at its full size. */
 export async function pagePng(d: Design, i: number): Promise<Blob> {
   const held = new Map<string, Pic | null>(); for (const id of picIds({ ...d, pages: [{ ...d.pages[i], items: d.pages[i].items.filter(x => !x.hidden) }] })) held.set(id, await loadPic(id));
-  const c = document.createElement("canvas"); c.width = d.w; c.height = d.h; const x = c.getContext("2d"); if (!x) throw new Error("This phone ran out of memory for that picture. Try a smaller page.");
+  const c = document.createElement("canvas"); c.width = d.w; c.height = d.h; const x = c.getContext("2d"); if (!x) throw new Error("This device ran out of memory for that picture. Try a smaller page.");
   drawPage(x, d, i, id => held.get(id) || null);
   try { return await png(c); } finally { c.width = c.height = 0; }
 }

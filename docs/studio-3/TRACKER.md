@@ -147,7 +147,7 @@ Later releases need a new go-ahead from Peezy.
 Peezy's go-ahead: "Clients and do everything for me then publish".
 - Functions deployed first; the files sent match the repo exactly: `aob-ai-director` v44 (sign-in check on), `lab-coach` v13 and `lab-learn` v12 (they check sign-in themselves). No database change. To go back, redeploy the files from `86aab6c`, but keep `lab-learn` v12: the older one has the security hole.
 - PR #92 merged (`61ae3d1`), one Netlify build. Peezy published deploy `6b2bdabf5664eae071de9987` on 2026-12-23. Checked after: every file on lab.aobcg.com matches a build of `61ae3d1`, the sign-in page loads without errors at phone and desktop width, old links redirect, and the deploy is still locked. Not checked: anything behind sign-in. To go back, publish `6b2af19084cb669d012e8936`.
-- The render worker's code is the same as in the first release, so the DigitalOcean step above still stands.
+- The DigitalOcean step above was done by Peezy on 2026-12-23, 18:03 UTC.
 
 ## Client colors in finished videos, 2026-12-23
 Peezy's go-ahead: "Do all for me".
@@ -155,7 +155,18 @@ Peezy's go-ahead: "Do all for me".
 - AOB's own videos: 23 plans covering every opening effect, graphic, style family and caption color give exactly the same drawing instructions as before.
 - `aob-director-render` sends the colors with each render, read fresh from the card and its brand. If the card can't be read twice in a row, AOB's colors are used and the log says so. An older worker ignores the colors.
 - Labels in What the Director decided no longer say gold, cream or burgundy. They show on the site after the next publish; `aob-ai-director` is redeployed then too. Nothing else waits on that.
-- Needs the DigitalOcean worker deployed from `main`. Not tried yet on a real client video.
+- Live: `aob-director-render` v16, and Peezy deployed the DigitalOcean worker on 2026-12-23 (a new machine took over at 18:03 UTC; its exact commit wasn't checked). Not tried yet on a real client video.
+
+## Computer layout, 2026-12-23
+Built and checked in desktop Chromium with pretend data, not yet on a real computer or in Safari. Not published.
+- From 1024 px wide the menu runs down the left side and covers nothing (icons only below 1280). It stays while a project is open. Phones keep the menu at the bottom.
+- Lists, decisions, scripts and the pipeline use the width; all six pipeline columns fit from 1440.
+- From 1100 px a project keeps its video, versions and main buttons in view on the right while the rest scrolls.
+- Clips can be dropped anywhere on the Upload screen. Dropping sends nothing.
+- Editor keys: Space, arrows, Shift + arrows, Home, End, S, Delete, M, + and -, undo, redo, Escape, and ? for the list. `/` opens the search.
+- Words say "this device" where they said "this phone".
+- Fixed on phones too: Full screen on a project hid the video instead of enlarging it.
+- Test: `tests/browser/desktop.mjs` at 1024, 1440 and 1920, plus a 390 phone check.
 
 ## Final review, 2026-12-23 (PR #92)
 Five reviews (data, editor, server, everyday steps, design) gave 52 findings. Almost all were fixed, then rechecked by someone else. After client branding: 316 unit tests, 25 server tests, the build and every browser suite pass in desktop Chromium with pretend data. The saved-video suite had timing failures in full runs on the final code (length up to 0.26 s over, cuts or color marks off by up to 0.07 s). The version before client branding, which passed earlier, failed the same way when rerun, so it is not from that change; the affected sections pass twice each when run alone. Likely the test machine's speed, not proven.

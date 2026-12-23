@@ -123,7 +123,7 @@ const page = (bg: Ink, items: (Item | null)[]): Page => ({ id: newKey(), bg, ite
 export type Template = { id: string; name: string; kind: Kind; make: (W: number, H: number, l: Look, b?: Brand) => Page[] };
 // "starter" words are there to be replaced; the check list names any that are still on the page.
 const S = { starter: true }, BODY = { font: "@body" as const }, CAPS = { caps: true }, LEFT = { align: "left" as const };
-/** The brand's logo when this phone has one, else its handle, else nothing. */
+/** The brand's logo when this device has one, else its handle, else nothing. */
 const sign = (W: number, H: number, l: Look, x: number, y: number, w: number, more: Partial<Item> = {}): Item | null => l.logo ? { id: newKey(), kind: "logo", x: W * x, y: H * y, w: W * w, h: W * w * 0.4 } : l.handle ? words(W, H, l.handle, x, y, Math.max(0.5, w), Math.min(0.034, (H / W) * 0.04), { ...BODY, ...more }) : null;
 const ask = (b?: Brand): [string, Partial<Item>] => b?.cta.trim() ? [b.cta.trim(), {}] : ["Your call to action", S];
 export const TEMPLATES: Template[] = [
@@ -203,8 +203,8 @@ export function review(d: Design, m: Measure, b?: Brand, gone: (asset: string) =
   d.pages.forEach((p, i) => p.items.forEach(it => {
     if (it.hidden) return; const at = { page: i, item: it.id };
     if (it.kind === "pic" && !it.asset) out.push({ ...at, text: "A picture spot is empty. It saves as nothing." });
-    if ((it.kind === "pic" && it.asset && gone(it.asset)) || (it.kind === "logo" && d.look.logo && gone(d.look.logo))) out.push({ ...at, text: "A picture is no longer on this phone. It saves as nothing." });
-    if (it.kind === "logo" && !d.look.logo) out.push({ ...at, text: `${d.look.name} has no logo on this phone, so that layer is empty.` });
+    if ((it.kind === "pic" && it.asset && gone(it.asset)) || (it.kind === "logo" && d.look.logo && gone(d.look.logo))) out.push({ ...at, text: "A picture is no longer on this device. It saves as nothing." });
+    if (it.kind === "logo" && !d.look.logo) out.push({ ...at, text: `${d.look.name} has no logo on this device, so that layer is empty.` });
     if (it.kind !== "text" || !it.text?.trim()) return;
     const t = plain(it.text), l = seen(m, it, d), [bw, bh] = spread(l.w, l.h, it.rot), name = `\u201C${short(it.text)}\u201D`; all.push(t);
     if (it.starter) out.push({ ...at, text: `${name} is still the starter text.` });

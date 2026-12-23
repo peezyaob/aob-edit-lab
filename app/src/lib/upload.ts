@@ -248,7 +248,7 @@ export type UploadInput = { manualOrder?: boolean; files: File[]; title: string;
 export async function uploadAndDirect(input: UploadInput, tell: Progress): Promise<{ videoId: string; analyzed: boolean }> {
   const files = uploadOrder(input.files, input);
   if (!files.length) throw new Error("Pick your clip first.");
-  if (files.some((f) => !isClip(f))) throw new Error(files.length > 1 ? "One of those is not a video file. Pick clips from your camera roll." : "That is not a video file. Pick a clip from your camera roll.");
+  if (files.some((f) => !isClip(f))) throw new Error(files.length > 1 ? "One of those is not a video file. Pick clips from your device." : "That is not a video file. Pick a clip from your device.");
   const scripts = input.scriptId ? await loadScripts() : [];
   const sc = scripts.find((x) => x.id === input.scriptId) || null;
   let title = input.title.trim() || String(sc?.title || "");
@@ -305,7 +305,7 @@ export async function uploadAndDirect(input: UploadInput, tell: Progress): Promi
 async function direct(videoId: string, v: Doc, source: File[] | string, sc: Script | null, contentVideoId: string, title: string, tell: Progress, songLength = 0): Promise<boolean> {
   try {
     const shots = await grabClipFrames(source, 6);
-    if (!shots.frames.length) throw new Error("This phone could not read pictures from the clip.");
+    if (!shots.frames.length) throw new Error("This device could not read pictures from the clip.");
     const styles = await listDocs("styles");
     const layWhat = (id: string) => catalog.base.find((b) => b.id === id)?.what || String(styles.find((s) => s.id === id)?.what || "");
     const layouts = catalog.base.map((b) => [b.id, b.name]).concat(styles.map((x) => [x.id, String(x.name || "Saved style")]));

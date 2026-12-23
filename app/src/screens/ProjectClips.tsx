@@ -7,7 +7,7 @@ import { clock } from "../lib/recipeView";
 import { CompareEffect } from "./CompareEffect";
 
 type Found = "yes" | "no" | "slow";
-/** Can this phone play it, and read its picture? The editor needs both, and a saved link can also be a web page. */
+/** Can this device play it, and read its picture? The editor needs both, and a saved link can also be a web page. */
 const probe = (url: string) => new Promise<Found>(done => {
   const v = document.createElement("video"), end = (x: Found) => { clearTimeout(late); v.onloadedmetadata = v.onerror = null; v.removeAttribute("src"); v.load(); done(x); }, late = setTimeout(() => end("slow"), 15000);
   v.crossOrigin = "anonymous"; v.muted = true; v.playsInline = true; v.preload = "metadata"; v.onloadedmetadata = () => end(v.videoWidth > 0 && v.duration > 0 ? "yes" : "no"); v.onerror = () => end("no"); v.src = url;

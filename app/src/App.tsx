@@ -70,7 +70,7 @@ function Offline() {
     addEventListener("online", on); addEventListener("offline", down);
     return () => { removeEventListener("online", on); removeEventListener("offline", down); };
   }, []);
-  return off ? <p className="banner" role="alert">You're offline. Your drafts are kept on this phone; anything that needs the Lab waits until you're back online.</p> : null;
+  return off ? <p className="banner" role="alert">You're offline. Your drafts are kept on this device; anything that needs the Lab waits until you're back online.</p> : null;
 }
 
 type Place = "home" | "projects" | "assets" | "mind";
@@ -79,7 +79,7 @@ type AssetsPart = "brand" | "library" | "effects" | "favorites" | "templates" | 
 type MindPart = "decide" | "results" | "team" | "spend" | "health";
 const PARTS = {
   projects: [["videos", "Videos"], ["scripts", "Scripts"], ["carousels", "Carousels"], ["designs", "Designs"], ["calendar", "Calendar"]],
-  assets: [["brand", "Brand"], ["library", "Library"], ["effects", "Effects"], ["favorites", "Favorites"], ["templates", "Templates"], ["presets", "Presets"], ["fonts", "Fonts"], ["phone", "This phone"]],
+  assets: [["brand", "Brand"], ["library", "Library"], ["effects", "Effects"], ["favorites", "Favorites"], ["templates", "Templates"], ["presets", "Presets"], ["fonts", "Fonts"], ["phone", "This device"]],
   mind: [["decide", "Decisions"], ["results", "Results"], ["team", "Team"], ["spend", "AI clips"], ["health", "Health"]],
 } as const;
 const DOCK: [Place, string, string][] = [["home", "Home", "home"], ["projects", "Projects", "projects"], ["assets", "Assets", "assets"], ["mind", "Intelligence", "mind"]];
@@ -116,11 +116,12 @@ function AccountWorkspace() {
     if (!v) requestAnimationFrame(() => requestAnimationFrame(() => window.scrollTo(0, scroll.current)));
   };
   const toProjects = (p: ProjectsPart) => { setPlace("projects"); setProjects(p); };
+  const [again, setAgain] = useState(0); // opening the project that is already open shows its newest copy
   async function openById(id: string) {
     forget();
     const v = (await loadVideos().catch(() => [])).find(x => x.id === id);
     if (!v) return false;
-    setUploading(""); setDesigning(null); toProjects("videos"); setOpen(v);
+    setUploading(""); setDesigning(null); toProjects("videos"); setOpen(v); setAgain(n => n + 1);
     return true;
   }
   const [filter, setFilter] = useState<LibraryFilter>({ query: "", status: "" });
@@ -139,6 +140,17 @@ function AccountWorkspace() {
     return () => { live = false; };
   }, [place, mind, tries]);
   const shell = !uploading && !open && !designing;
+  // On a computer the menu sits at the side, so it can stay while a project is open.
+  const wide = useWide(), menu = shell || (wide && !!open && !uploading && !designing);
+  const visit = (p: Place) => { if (open) { setOpen(null); scroll.current = 0; } setPlace(p); };
+  useEffect(() => {
+    if (!shell || phone) return;
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey || (e.target as Element).closest?.("input,textarea,select,[contenteditable]") || document.querySelector("dialog[open],[aria-modal=true]")) return;
+      e.preventDefault(); setFinding(true);
+    };
+    addEventListener("keydown", key); return () => removeEventListener("keydown", key);
+  }, [shell, phone]);
   const [focus, setFocus] = useState<{ id: string; filmed: boolean; n: number; part?: Part } | null>(null);
   const [write, setWrite] = useState(0);
   const [carFocus, setCarFocus] = useState<{ id: string; n: number } | null>(null);
@@ -166,9 +178,11 @@ function AccountWorkspace() {
   useEffect(() => { if (lastSpot.current === spot) return; lastSpot.current = spot; if (document.activeElement === document.body) screen.current?.focus({ preventScroll: true }); }, [spot]);
   // Create can hand over to Start a project; when both are closed, focus goes back to the button that opened them.
   const sheets = creating || !!starting, had = useRef(false);
-  useEffect(() => { if (had.current && !sheets && shell && document.activeElement === document.body) makeBtn.current?.focus(); had.current = sheets; }, [sheets, shell]);
+  useEffect(() => { if (had.current && !sheets && menu && document.activeElement === document.body) makeBtn.current?.focus(); had.current = sheets; }, [sheets, menu]);
   const part = place === "projects" ? projects : place === "assets" ? assets : mind;
   const setPart = (id: string) => { if (place === "projects") setProjects(id as ProjectsPart); else if (place === "assets") setAssets(id as AssetsPart); else setMind(id as MindPart); };
+
+  const make = <button ref={makeBtn} className="make" aria-label="Create" aria-haspopup="dialog" onClick={() => setCreating(true)}><Icon n="plus" size={28} /><span aria-hidden="true">Create</span></button>;
 
   if (phone) return <Suspense fallback={<Loading />}><Editor local videoId={"phone-" + phone.id} versionIndex={0} versionName={phone.name} renderId={"phone-" + phone.id} url={phone.url}
     onBack={() => { URL.revokeObjectURL(phone.url); setPhone(null); }} /></Suspense>;
@@ -176,7 +190,7 @@ function AccountWorkspace() {
     <main className={"shell at-" + (shell ? place : "work")}>
       {shell ? <header className="bar">
         <button className="brand" aria-label="Home" onClick={() => setPlace("home")}><Mark /><span>AOB <b>Edit Lab</b></span></button>
-        <button ref={findBtn} className="icon-btn" aria-label="Search your Lab" aria-expanded={finding} onClick={() => { if (finding && sending.current) return; setAsked(""); setFinding(!finding); }}><Icon n={finding ? "close" : "search"} /></button>
+        <button ref={findBtn} className="icon-btn" aria-label="Search your Lab" title="Search your Lab ( / )" aria-expanded={finding} onClick={() => { if (finding && sending.current) return; setAsked(""); setFinding(!finding); }}><Icon n={finding ? "close" : "search"} /></button>
       </header> : null}
       <Offline />
       {shell && finding ? <Assistant sending={sending} words={asked} onClose={endFind} onGo={goTo} onDesign={(id, q) => { setAsked(q); designAt({ open: id }); }} onVideo={(v, words) => { setFinding(false); toProjects("videos"); setOpen(v); setWish(words || ""); }}
@@ -188,7 +202,7 @@ function AccountWorkspace() {
         <h1 className="sr-only">{uploading ? "Upload" : designing ? "Design" : open ? open.title || "Project" : place === "home" ? "Home" : (PARTS[place] as readonly (readonly [string, string])[]).find(x => x[0] === part)?.[1]}</h1>
         {uploading ? <Upload music={uploading === "music"} into={into} onBack={() => { setUploading(""); if (into) setOpen(into); }} onDone={openById} />
           : designing ? <Design ask={designing.ask} start={designing.start} onBack={endDesign} />
-          : open ? <Project video={open} words={wish} campaign={campaign} onBack={() => setOpen(null)} onUpload={v => upload("clip", v)} onHealth={() => { setOpenRaw(null); setPlace("mind"); setMind("health"); }} onDesign={(ask, now) => { setOpenRaw(now); setCampaign(true); if (ask.open) designAt({ open: ask.open }); else design(ask); }} onCarousel={id => { setOpenRaw(null); toCarousel(id); }} onScript={(id, filmed) => { setOpenRaw(null); toScript(id, filmed); }} />
+          : open ? <Project key={again} video={open} words={wish} campaign={campaign} onBack={() => setOpen(null)} onUpload={v => upload("clip", v)} onHealth={() => { setOpenRaw(null); setPlace("mind"); setMind("health"); }} onDesign={(ask, now) => { setOpenRaw(now); setCampaign(true); if (ask.open) designAt({ open: ask.open }); else design(ask); }} onCarousel={id => { setOpenRaw(null); toCarousel(id); }} onScript={(id, filmed) => { setOpenRaw(null); toScript(id, filmed); }} />
           : place === "home" ? <Today waiting={unread} onUpload={() => upload("clip")} onFlag={id => toScript(id)} go={go} />
           : place === "projects" ? projects === "videos" ? <Projects onScript={id => id ? toScript(id) : toProjects("scripts")} onOpen={setOpen} onUpload={() => upload("clip")} filter={filter} onFilter={setFilter} onResults={() => { setPlace("mind"); setMind("results"); }} />
             : projects === "scripts" ? <><Scripts focus={focus} write={write} onWritten={() => setWrite(0)} /><Ideas /></>
@@ -205,17 +219,24 @@ function AccountWorkspace() {
           : <YourStudio only={["ai"]} title="AI clips" note="Nothing is made or charged until you approve its price." />}
         </div>
       </Suspense>
-      {shell ? <nav className="dockbar" aria-label="Sections">
-        {DOCK.slice(0, 2).map(d => <DockTab key={d[0]} d={d} on={place === d[0]} go={setPlace} />)}
-        <button ref={makeBtn} className="make" aria-label="Create" aria-haspopup="dialog" onClick={() => setCreating(true)}><Icon n="plus" size={28} /></button>
-        {DOCK.slice(2).map(d => <DockTab key={d[0]} d={d} on={place === d[0]} go={setPlace} badge={d[0] === "mind" ? unread : 0} />)}
+      {menu ? <nav className={shell ? "dockbar" : "dockbar beside"} aria-label="Sections">
+        {wide ? make : null}
+        {DOCK.slice(0, 2).map(d => <DockTab key={d[0]} d={d} on={place === d[0]} go={visit} />)}
+        {wide ? null : make}
+        {DOCK.slice(2).map(d => <DockTab key={d[0]} d={d} on={place === d[0]} go={visit} badge={d[0] === "mind" ? unread : 0} />)}
       </nav> : null}
       {creating ? <CreateSheet onClose={() => setCreating(false)} onUpload={upload} onPhone={setPhone}
-        onScript={() => { toProjects("scripts"); setWrite(n => n + 1); }} onRead={() => { setWrite(0); toProjects("scripts"); }} onClip={() => { setPlace("mind"); setMind("spend"); }} onDesign={() => { setOpenRaw(null); design(); }}
+        onScript={() => { setOpenRaw(null); toProjects("scripts"); setWrite(n => n + 1); }} onRead={() => { setOpenRaw(null); setWrite(0); toProjects("scripts"); }} onClip={() => { setOpenRaw(null); setPlace("mind"); setMind("spend"); }} onDesign={() => { setOpenRaw(null); design(); }}
         onThumbnail={() => { setOpenRaw(null); designAt({ kind: "thumbnail" }); }} onStoryboard={() => setStarting("scenes")} onStart={() => setStarting("project")} /> : null}
       {starting ? <Suspense fallback={null}><StartProject key={starting} onScenes={starting === "scenes" ? toScenes : undefined} onClose={() => setStarting("")} onOpen={openById} onUpload={upload} onScript={() => { setOpenRaw(null); toProjects("scripts"); setWrite(n => n + 1); }} /></Suspense> : null}
     </main>
   );
+}
+const WIDE = "(min-width:1024px) and (min-height:501px)";
+function useWide() {
+  const [on, setOn] = useState(() => matchMedia(WIDE).matches);
+  useEffect(() => { const m = matchMedia(WIDE), see = () => setOn(m.matches); see(); m.addEventListener("change", see); return () => m.removeEventListener("change", see); }, []);
+  return on;
 }
 const Loading = () => <div className="skel" role="status"><span className="sr-only">Loading</span><i /><i /><i /></div>;
 function DockTab({ d, on, go, badge = 0 }: { d: [Place, string, string]; on: boolean; go: (p: Place) => void; badge?: number }) {

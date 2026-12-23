@@ -62,7 +62,7 @@ export function GraphicSheet({ add, onClose }: { add: Add; onClose: () => void }
     <div className="ed-tools two"><button className="btn" disabled={f.busy} onClick={() => f.pick("picture", "broll")}><Icon n="video" size={20} /> {f.busy ? "Adding…" : "B-roll"}</button><button className="btn ghost" disabled={f.busy} onClick={() => f.pick("picture", "image")}><Icon n="image" size={20} /> Photo or logo</button></div>
     {f.err ? <p className="warn" role="alert">{f.err}</p> : null}
     <div className="tiles">{SHAPES.filter(s => s !== "image").map(s => <button key={s} className={"tile s-" + s} onClick={() => add({ kind: "graphic", shape: s, x: 0.5, y: s === "progress" ? 0.95 : 0.5, color: "#E32661", animIn: s === "progress" ? "none" : "pop", animOut: s === "progress" ? "none" : "fade" }, s === "progress" ? 1e6 : 2.5, s === "progress" ? 0 : undefined)}><i aria-hidden="true" /><b>{SHAPE_NAME[s]}</b></button>)}</div>
-    <p className="meta">Files stay on this phone. They aren't uploaded.</p></Sheet>;
+    <p className="meta">Files stay on this device. They aren't uploaded.</p></Sheet>;
 }
 const NO_MIC: Record<string, string> = {
   NotAllowedError: "The microphone is off for this site. Turn it on in your browser settings, then try again.",

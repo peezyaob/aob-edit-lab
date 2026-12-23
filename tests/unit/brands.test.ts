@@ -10,7 +10,7 @@ test("an empty Lab shows the two built-in brands, and Born Peezy holds nothing b
   assert.equal(l[0].colors.main, "#6B2438"); assert.equal(l[0].disclaimers, "", "no disclaimer is in the repo, so none is made up"); assert.equal(l[0].cta, "");
 });
 test("a save keeps other brands, unknown fields and what another phone changed", () => {
-  const seen = readBrands(null)[0], now = { ...seen, tone: "Calm" };                                   // this phone typed a tone
+  const seen = readBrands(null)[0], now = { ...seen, tone: "Calm" };                                   // this device typed a tone
   const lab = { note: "x", list: [{ id: "aob", name: "AOB Capital Group", handle: "@new", extra: 7, colors: { main: "#111111", odd: "y" } }, { id: "c1", name: "Client", weird: [1] }] }; // meanwhile, another phone
   const out = mergeBrand(lab, now, changed(seen, now), T) as any[];
   assert.equal(out[0].tone, "Calm"); assert.equal(out[0].handle, "@new"); assert.equal(out[0].extra, 7); assert.equal(out[0].colors.main, "#111111"); assert.equal(out[0].colors.odd, "y"); assert.equal(out[0].updatedAt, T);

@@ -7,7 +7,7 @@ import { Icon } from "./icons";
 import "./design.css";
 
 // Brand profiles: AOB Capital Group, Born Peezy and Peezy's clients. Saved in one Lab document
-// (profile/brands); the logo and which brand is in use stay on this phone.
+// (profile/brands); the logo and which brand is in use stay on this device.
 // What was typed but not saved yet, and what it was typed over. Kept while the app is open.
 const typed = new Map<string, { was: Brand; now: Brand }>();
 const odd = (e: unknown) => e instanceof Error && e.message.startsWith("The saved brands") ? e.message : "";
@@ -19,11 +19,11 @@ export function Brands() {
   useEffect(load, []);
   useEffect(() => { if (!gone) return; const t = setTimeout(() => setGone(null), 30000); return () => clearTimeout(t); }, [gone]);
   const fresh = [...typed.values()].map(x => x.now).filter(b => list && !list.some(x => x.id === b.id)), all = [...(list || []), ...fresh];
-  const use = (b: Brand) => { const kept = setActiveBrand(b.id); setOn(b.id); setSay(kept ? `New designs on this phone use ${b.name || "this brand"}.` : "This browser can't remember that choice."); };
+  const use = (b: Brand) => { const kept = setActiveBrand(b.id); setOn(b.id); setSay(kept ? `New designs on this device use ${b.name || "this brand"}.` : "This browser can't remember that choice."); };
   const add = () => { const id = "brand-" + newId().slice(0, 10); typed.set(id, { was: blank(id), now: blank(id) }); setOpen(id); setSay(""); };
   const back = async () => { const b = gone; if (!b) return; try { setList(await restoreBrand(b.taken)); setGone(null); setSay(`${b.name} is back.`); } catch { setSay("That did not save. Check your connection and tap Undo again."); } };
   return <section className="brands"><h2>Brands</h2>
-    <p className="meta">Who each design is for. Pick one to use on this phone. Its colors, fonts, logo and handle go into new designs.</p>
+    <p className="meta">Who each design is for. Pick one to use on this device. Its colors, fonts, logo and handle go into new designs.</p>
     {err ? <div className="say" role="alert"><p>{err}</p><button className="btn ghost" onClick={load}>Try again</button></div> : null}
     {say || gone ? <p className="say undo-row" role="status"><span>{gone ? `${gone.name} was removed.` : say}{gone && say.startsWith("That did not") ? " " + say : ""}</span>{gone ? <button className="btn ghost" onClick={() => void back()}>Undo</button> : null}</p> : null}
     {!list ? err ? null : <div className="skel" aria-label="Loading"><i /><i /></div> : <>
@@ -79,13 +79,13 @@ function Logo({ brand, name }: { brand: string; name: string }) {
   const [id, setId] = useState(() => logos()[brand] || ""), [src, setSrc] = useState(""), [say, setSay] = useState(""), box = useRef<HTMLInputElement>(null);
   useEffect(() => {
     let live = true; setSrc(""); if (!id) return;
-    void loadPic(id).then(p => { if (!live) return; if (!p) { setSay("The logo is no longer on this phone. Add it again."); return; }
+    void loadPic(id).then(p => { if (!live) return; if (!p) { setSay("The logo is no longer on this device. Add it again."); return; }
       const c = document.createElement("canvas"), k = Math.min(1, 320 / Math.max(p.naturalWidth, p.naturalHeight)); c.width = Math.max(1, p.naturalWidth * k); c.height = Math.max(1, p.naturalHeight * k); c.getContext("2d")!.drawImage(p, 0, 0, c.width, c.height); setSrc(c.toDataURL()); }).catch(e => { if (live) setSay(plainError(e)); });
     return () => { live = false; };
   }, [id]);
   const pick = async (f?: File) => { if (!f) return; setSay(""); try { const { asset } = await keepPicture(f); setLogo(brand, asset.id); setId(asset.id); } catch (e) { setSay(plainError(e)); } };
   return <div className="brand-logo"><span className="brand-logo-pic">{src ? <img src={src} alt={`Logo for ${name}`} /> : <Icon n="image" />}</span>
-    <div><b>Logo</b><p className="meta">Stays on this phone and is not backed up. Add it again on your other devices.</p>
+    <div><b>Logo</b><p className="meta">Stays on this device and is not backed up. Add it again on your other devices.</p>
       <div className="st-row"><button className="btn ghost" onClick={() => box.current?.click()}>{id ? "Change" : "Add a logo"}</button>{id ? <button className="btn ghost" onClick={() => { try { setLogo(brand, null); setId(""); setSay(""); } catch (e) { setSay(plainError(e)); } }}>Take off</button> : null}</div>
       {say ? <p className="warn" role="alert">{say}</p> : null}</div>
     <input ref={box} type="file" hidden accept="image/*" aria-label={`Logo file for ${name}`} onChange={e => { const f = e.target.files?.[0]; e.target.value = ""; void pick(f); }} /></div>;

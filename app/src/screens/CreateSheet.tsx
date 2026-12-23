@@ -26,7 +26,7 @@ export function CreateSheet({ onClose, onUpload, onPhone, onScript, onRead, onCl
       <button className="make-main" onClick={pick(() => onUpload("clip"))}><Icon n="effects" size={30} /><span><b>Upload and auto edit</b><small>The AI Director cuts three versions</small></span></button>
       <button className="make-main quiet" onClick={pick(onStart)}><Icon n="plus" size={26} /><span><b>Start a project</b><small>A video, podcast, commercial or song</small></span></button>
       <div className="make-grid">
-        <button disabled={clip.busy} onClick={clip.pick}><Icon n="edit" /><b>{clip.busy ? "Opening…" : "Edit it myself"}</b><small>From this phone, no upload</small></button>
+        <button disabled={clip.busy} onClick={clip.pick}><Icon n="edit" /><b>{clip.busy ? "Opening…" : "Edit it myself"}</b><small>From this device, no upload</small></button>
         <button onClick={pick(() => onUpload("music"))}><Icon n="music" /><b>Music video</b><small>Clips matched to the song</small></button>
         <button onClick={pick(onScript)}><Icon n="script" /><b>Script</b><small>From your idea</small></button>
         <button onClick={pick(onRead)}><Icon n="record" /><b>Teleprompter</b><small>Read a script to film</small></button>
