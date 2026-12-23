@@ -1,3 +1,5 @@
+import { SourceCheck } from "./SourceCheck";
+import { looks as performerLooks, performerPrompt } from "../../../supabase/functions/_shared/performer.ts";
 import { useEffect, useState } from "react";
 import { sb } from "../lib/supabase";
 
@@ -46,6 +48,8 @@ export function CinematicEffects({ uploadId }: { uploadId: string }) {
   }, [items]);
 
   const opt = opts?.[pick];
+  const [checkedQuote, setCheckedQuote] = useState("");
+  const needsReview = opt?.provider === "higgsfield" && checkedQuote !== quote?.quoteId;
   const estimate = opt ? Math.max(opt.min, opt.perSec * secs) : 0;
 
   const looks = [
@@ -64,7 +68,7 @@ export function CinematicEffects({ uploadId }: { uploadId: string }) {
     } catch (e: any) { setErr(e.message); } finally { setBusy(false); }
   }
   async function confirm() {
-    if (!quote?.fitsBudget || busy) return;
+    if (!quote?.fitsBudget || busy || needsReview) return;
     setBusy(true); setErr("");
     try {
       await director({ action: "fx-confirm", quoteId: quote.quoteId, usd: quote.usd });
@@ -86,18 +90,23 @@ export function CinematicEffects({ uploadId }: { uploadId: string }) {
         <>
           <fieldset className="effect-inputs" disabled={busy}>
           <label>Effect
-            <select value={pick} onChange={(e) => { setPick(Number(e.target.value)); setQuote(null); }}>
+            <select value={pick} onChange={(e) => { setPick(Number(e.target.value)); setPrompt(""); setQuote(null); }}>
               {opts.map((o, i) => <option key={o.provider + o.model} value={i}>{o.label}</option>)}
             </select>
           </label>
-          <div className="chips" role="group" aria-label="Add to effect description">
+          {opt?.provider === "higgsfield" ? <label>Keep the original performer on screen
+            <select value={prompt} onChange={e => { setPrompt(e.target.value); setQuote(null); }}>
+              <option value="">Choose a camera or lighting effect</option>
+              {performerLooks.map(name => <option key={name} value={performerPrompt(name)}>{name}</option>)}
+            </select>
+          </label> : <><div className="chips" role="group" aria-label="Add to effect description">
             {looks.map(([label, text]) => <button className="chip" key={label} type="button"
               disabled={prompt.includes(text) || prompt.length + text.length + 1 > 1000}
               onClick={() => { setPrompt([prompt.trim(),text].filter(Boolean).join(" ")); setQuote(null); }}>+ {label}</button>)}
           </div>
           <label>What should it look like?
             <textarea rows={2} value={prompt} maxLength={1000} placeholder="e.g. night city with gold neon behind me" onChange={(e) => { setPrompt(e.target.value); setQuote(null); }} />
-          </label>
+          </label></>}
           <div className="two">
             <label>Start at (sec)<input type="number" min={0} step={0.5} value={start} onChange={(e) => { setStart(Math.max(0, Number(e.target.value))); setQuote(null); }} /></label>
             <label>How long (sec)<input type="number" min={1} max={30} value={secs} onChange={(e) => { setSecs(Math.min(30, Math.max(1, Math.round(Number(e.target.value))))); setQuote(null); }} /></label>
@@ -107,9 +116,10 @@ export function CinematicEffects({ uploadId }: { uploadId: string }) {
             <button className="btn ghost" disabled={busy || prompt.trim().length < 3} onClick={getPrice}>Get the price (about {money(estimate)})</button>
           ) : (
             <div className="quote">
+              {opt?.provider === "higgsfield" && <SourceCheck key={quote.quoteId} id={uploadId} checked={!needsReview} confirm={ok => setCheckedQuote(ok ? quote.quoteId : "")} />}
               <p><b>{money(quote.usd)}</b> for {secs} seconds starting at {start}s · {opt?.label}. {quote.fitsBudget ? "" : "This would go over your monthly budget."}</p>
               <div className="two">
-                <button className="btn" disabled={busy || !quote.fitsBudget} onClick={confirm}>Run it for {money(quote.usd)}</button>
+                <button className="btn" disabled={busy || !quote.fitsBudget || needsReview} onClick={confirm}>Run it for {money(quote.usd)}</button>
                 <button className="btn ghost" disabled={busy} onClick={cancel}>Cancel</button>
               </div>
             </div>
