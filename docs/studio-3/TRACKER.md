@@ -165,7 +165,9 @@ Peezy's go-ahead: "Do all for me".
 - Changed: a combined file is kept when saving it fails, so the next version saves it instead of building it again.
 - The worker then stopped at about 19:34 UTC, 72 minutes in, without handing version 1 back, and started the combining again for version 2. A normal stop hands the job back, so this looks like a hard kill for memory or disk. Not confirmed: that needs the DigitalOcean log.
 - Changed: each large working file is deleted as soon as it is used. One 4K encode here peaked at 1.3 GB with `superfast` and 2.0 GB with `fast`; the worker has 4 GB.
-- Not live until the render worker is deployed from `main`.
+- Deployed 19:52 UTC. The worker stopped again at the same step, after 19 minutes instead of 72. The step is faster, but something at that point still kills the worker. rain-ju passed it with smaller working files, so their size is the likely cause (inferred: no worker log).
+- Changed: no full-length copy of every clip is made any more. Each cut is encoded straight from the uploaded clip, with a data-rate ceiling, and the combined file is not copied again for the render. On two generated 8-second 4K clips: 8 s instead of 16, encoder memory 281 MB instead of 456, disk 46 MB instead of 75. Frame timing matches the old way or is closer.
+- The second change is not live until the render worker is deployed again from `main`.
 
 ## Computer layout, 2026-12-23
 Built and checked in desktop Chromium with pretend data, not yet on a real computer or in Safari. Not published.
