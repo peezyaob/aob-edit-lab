@@ -87,3 +87,15 @@ export async function loadStyleHistory(): Promise<{ video_ref: string; style_id:
 }
 
 export const today = () => new Date().toISOString().slice(0, 10);
+
+// A price or approval belongs to exactly the request displayed on this device.
+export async function saveClipSnapshot(snapshot: Doc, patch: Record<string, unknown>) {
+  const { id, ...before } = snapshot;
+  const { data, error } = await sb.from("lab_docs")
+    .update({ data: { ...before, ...patch, updatedAt: new Date().toISOString() } })
+    .eq("collection", "higgsfield").eq("id", id).eq("data", JSON.stringify(before))
+    .select("id").maybeSingle();
+  forget();
+  if (error) throw error;
+  return !!data;
+}
