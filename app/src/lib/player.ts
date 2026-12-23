@@ -462,7 +462,7 @@ export async function saveVideo(d: EditDoc, onProgress: (p: number) => void, sig
       const copy = await wholeFile(link, signal); if (copy) { blobUrl = URL.createObjectURL(copy); await pl.swap(blobUrl); }
     } catch { /* keep streaming it */ }
     quit(); pl.setDoc(d); await pl.gather(); quit();
-    if (pl.missing.length) throw new Error(`Missing from this phone: ${pl.missing.join(", ")}. Add the file again, or remove it from the edit.`);
+    if (pl.missing.length) throw new Error(`Missing from this phone: ${pl.missing.join(", ")}. Find the file again, or remove it from the edit.`);
     if (usesColor(d) && !pl.colorOk) throw new Error("This browser can't apply color or glitch to a saved video. Remove them, or save from another device.");
     await Promise.all(FONTS_USED.map(f => document.fonts.load(f).catch(() => null)));
     const options = { mimeType: mime, videoBitsPerSecond: 12_000_000, audioBitsPerSecond: 192_000 }, ac = pl.audio(), added = (d.layers || []).some(l => isAudio(l) && !l.hidden);

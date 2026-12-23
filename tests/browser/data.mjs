@@ -11,6 +11,7 @@ async function lab(o = {}) {
   const docs = base(); docs.find(d => d.id === "video-ffff").data.stage = "dropped"; const net = { down: false, no: "" }, x = await open(390, 844, { docs, ...o }); x.p.setDefaultTimeout(8000);
   await x.p.route(u => u.pathname.endsWith("/lab_docs"), async r => {
     const q = r.request(), u = new URL(q.url()); if (net.down || (net.no && u.href.includes("id=eq." + net.no))) return r.abort();
+    if (q.method() === "DELETE") { const i = docs.findIndex(y => "eq." + y.id === u.searchParams.get("id") && "eq." + y.collection === u.searchParams.get("collection")), gone = i < 0 ? [] : docs.splice(i, 1); return r.fulfill({ status: 200, headers: { "access-control-allow-origin": "*" }, contentType: "application/json", body: JSON.stringify(gone.map(d => ({ data: d.data }))) }); }
     if (q.method() === "POST") { const d = q.postDataJSON(), old = docs.find(y => y.collection === d.collection && y.id === d.id); if (old) old.data = d.data; else docs.push(d); }
     return r.fallback();
   });
@@ -61,6 +62,37 @@ async function calm() { // what loads late never pushes down what is already the
   const x = await lab(), { p } = x; let let1; const gate = new Promise(z => let1 = z); await p.route(u => u.pathname.endsWith("/lab_docs") && u.search.includes("scripts"), async r => { await gate; return r.fallback(); });
   await p.evaluate(() => 0); await p.reload(); await p.waitForSelector(".dockbar"); await go(p, "Projects", "Scripts"); await p.getByText("Loading your scripts").waitFor(); ok("what sits under a loading list waits for it", !await p.getByText("Send Don an idea").isVisible()); let1(); ok("and shows once it is there", await wait(p.getByText("Send Don an idea"))); await x.c.close();
 }
+async function learn() { // several lessons go into one record; none may push another out
+  const items = [["script", "Open on the price"], ["edit", "Cut on the breath"], ["film", "Film by a window"], ["hook", "Nobody tells you"]].map(([target, x]) => ({ target, data: target === "hook" ? { name: x, template: x } : { rule: x, why: "Test" } }));
+  const x = await lab({ answer: (a, u) => u.pathname.endsWith("lab-learn") ? { ok: true, kind: "Post", summary: "Four lessons", source: "Test post", items } : undefined }), { p } = x; x.docs.push({ collection: "profile", id: "playbook", data: { don: [{ rule: "Old one" }], editor: [], film: [], run: 4 } });
+  await go(p, "Intelligence", "Team"); await p.getByLabel("Paste the caption or text (optional)").fill("Words"); await p.getByRole("button", { name: "Read it" }).click(); await p.getByRole("button", { name: "Add to my Lab" }).click(); await p.getByText("Added 4 lessons").waitFor();
+  const all = () => ["don", "editor", "film"].map(k => x.doc("playbook")[k].map(r => r.rule).join("+")).join("|"); ok("four lessons from one post are all saved", all() === "Old one+Open on the price|Cut on the breath|Film by a window" && x.doc("hooks2027").list.length === 1 && x.doc("playbook").run === 4, x.doc("playbook"));
+  await p.locator("summary", { hasText: "What your Lab has learned" }).click(); await p.getByRole("button", { name: "Remove what this added" }).click(); await p.getByRole("button", { name: "Tap again to remove it" }).click(); await p.getByText("Removed.", { exact: true }).waitFor(); ok("and taking them back out leaves the older ones", all() === "Old one||" && !x.doc("hooks2027").list.length, x.doc("playbook")); await x.c.close();
+}
+async function back() { // what comes back after a mistake, and what says so when it doesn't save
+  const x = await lab(), { p } = x; x.docs.find(d => d.collection === "carousels").data.versions[0].pickUrl = "https://pick.test/a"; await go(p, "Projects", "Scripts"); await p.getByText("Why landlords check your score").waitFor(); Object.assign(x.doc("idea-1"), { status: "working", scriptId: "script-9" });
+  await p.locator("li,div,article", { hasText: "Why landlords check your score" }).last().locator("xpath=ancestor-or-self::*[.//button[normalize-space()='Remove']][1]").getByRole("button", { name: "Remove" }).first().click(); await p.getByRole("button", { name: "Undo" }).first().click(); await p.waitForTimeout(500); ok("Undo puts an idea back as it was deleted, script and all", x.doc("idea-1")?.scriptId === "script-9" && x.doc("idea-1").status === "working", x.doc("idea-1"));
+  await part(p, "Carousels"); const post = p.getByRole("link", { name: "Post this one" }).first(); await post.waitFor(); await post.evaluate(e => e.addEventListener("click", v => v.preventDefault())); x.net.down = true; await post.click(); ok("a pick that didn't save says so", await wait(p.getByText("That did not save. Check your connection"), { timeout: 15000 }) && !x.doc("car-aaaa").pickedVersion); x.net.down = false; await x.c.close();
+}
+async function sort() { // sorting a stuck video doesn't make it look fresh
+  const x = await lab(), { p } = x, was = x.doc("video-bbbb").updatedAt = ago(200); await dock(p, "Projects"); await p.getByRole("button", { name: "Organize" }).click(); await p.getByLabel("Type of Stop paying collections first").selectOption("podcast"); await p.waitForTimeout(500);
+  ok("picking a type keeps the date the stuck checks count from", x.doc("video-bbbb").projectType === "podcast" && x.doc("video-bbbb").updatedAt === was, x.doc("video-bbbb")); await x.c.close();
+}
+async function search() { // closing the search while an idea is on its way would lose the words
+  const x = await lab(), { p } = x, find = p.getByRole("button", { name: "Search your Lab" }); await p.route(u => u.pathname.endsWith("/lab_docs"), async r => { if (r.request().method() !== "POST") return r.fallback(); await new Promise(z => setTimeout(z, 1200)); return r.abort(); });
+  await find.click(); await p.locator("#lab-q").fill("idea: why banks say no"); await p.getByRole("option").filter({ hasText: /idea/i }).first().click(); const words = p.locator("textarea").first(); await words.waitFor(); await p.getByRole("button", { name: /^(Save|Send)/ }).first().click(); await find.click(); ok("the search stays open and keeps the words when an idea fails to save", await wait(p.getByText("Your words are still here"), { timeout: 15000 }) && /banks say no/.test(await words.inputValue())); await x.c.close();
+}
+async function empty() { // a Lab with no house rules yet
+  const x = await lab(), { p } = x; x.docs.splice(x.docs.findIndex(d => d.id === "style"), 1); await go(p, "Assets", "Brand"); ok("Brand opens when no house rules were ever saved", await wait(p.locator("summary", { hasText: "Add a rule" })) && await wait(p.locator("summary", { hasText: "Your creator profile" }))); await x.c.close();
+}
+async function landed() { // the upload itself is played by the test; what happens around it is real
+  const x = await lab(), { p } = x; await p.route("**/src/lib/upload.ts*", async r => { const f = await r.fetch(); return r.fulfill({ response: f, body: (await f.text()).replace("export async function uploadAndDirect(", "export async function uploadAndDirect(i) { return window.landed(i.title); }\nasync function _real(") }); });
+  await p.exposeFunction("landed", t => { const v = x.docs.find(d => d.collection === "videos" && d.data.title === t); Object.assign(v.data, { upload: { id: "up-f", done: true, name: "clip.webm" }, directorStatus: "analyzing" }); return { videoId: v.id, analyzed: true }; }); await p.reload(); await p.waitForSelector(".dockbar");
+  await dock(p, "Projects"); await p.locator(".poster", { hasText: "Business credit from zero" }).click(); await p.locator(".ph", { hasText: "Capture" }).click(); await p.getByRole("button", { name: "Upload footage" }).first().click(); await p.locator(".upload input[type=file]").first().setInputFiles("app/dev/clip.webm"); await p.locator(".upload button.primary").last().click(); await p.getByText("Upload saved").waitFor();
+  await p.getByRole("button", { name: /^Back/ }).click(); ok("Back after an upload shows the project with its footage in", await wait(p.locator(".review").getByText("AI Director planning").first())); 
+  await p.locator(".ph", { hasText: "Capture" }).click(); ok("and doesn't ask for the same footage again", !await p.getByRole("button", { name: "Upload footage" }).count()); await x.c.close();
+}
 const run = async (n, f) => { try { await f(); } catch (e) { ok(n + " ran to the end", false, e.message.slice(0, 600)); } };
 await Promise.all([run("lists", lists), run("unread", unread), run("notes", notes)]); await Promise.all([run("words", words), run("pick", pick), run("calm", calm)]);
+await Promise.all([run("learn", learn), run("back", back), run("sort", sort)]); await Promise.all([run("search", search), run("empty", empty), run("landed", landed)]);
 await b.close(); console.log(failed() ? failed() + " failed" : "all passed"); process.exit(failed() ? 1 : 0);

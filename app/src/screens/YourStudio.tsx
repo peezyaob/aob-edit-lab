@@ -47,7 +47,7 @@ function useLoad<T>(fn: () => Promise<T>, deps: unknown[] = []) {
 const Loading = ({ err }: { err: string }) => err ? <p className="warn">Couldn't load this: {err}</p> : <p className="meta wait">Loading…</p>;
 
 function House({ say }: { say: (m: string) => void }) {
-  const style = useLoad(() => loadDoc("profile", "style"));
+  const style = useLoad(() => loadDoc("profile", "style").then(d => d || {}));
   const learned = useLoad(() => loadCollection("learned"));
   const [edit, setEdit] = useState<Rule | null>(null);
   const [busy, setBusy] = useState(false);
@@ -189,10 +189,10 @@ function Group({ title, note, children }: { title: string; note?: string; childr
   return <div className="st-grp"><h3>{title}</h3>{note ? <p className="meta">{note}</p> : null}{children}</div>;
 }
 function Learned() {
-  const data = useLoad(() => loadDoc("profile", "playbook"));
-  if (data.v === null && !data.err) return <Loading err="" />;
+  const data = useLoad(() => loadDoc("profile", "playbook").then(d => d || {}));
+  if (!data.v) return <Loading err={data.err} />;
   const pb = data.v;
-  if (!pb) return <p className="meta">Nothing yet. The Coach studies your edits, picks and results every night at 10:13pm and writes what it learns here.</p>;
+  if (!Object.keys(pb).length) return <p className="meta">Nothing yet. The Coach studies your edits, picks and results every night at 10:13pm and writes what it learns here.</p>;
   const log = arr(pb.log), last = log[log.length - 1];
   const rules = (list: unknown) => arr(list).map((r, i) => <div key={i} className="st-learn-item"><span>{s(r.rule)}<Level l={r.level} /></span>
     {r.why ? <span className="meta">Why: {s(r.why)}</span> : null}{r.evidence ? <span className="meta">Based on: {s(r.evidence)}</span> : null}</div>);

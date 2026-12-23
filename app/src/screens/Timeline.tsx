@@ -35,6 +35,7 @@ function sampleFilm(url: string, duration: number, most: number, setFilm: (f: Fi
     v.onerror = () => { if (cors && live) { cors = false; v.removeAttribute("crossorigin"); v.src = url; } else over?.(); };
     v.onloadedmetadata = async () => { // not loadeddata: an iPhone loads no picture until the file is moved
       v.onloadedmetadata = null;
+      if (!v.videoWidth) { await new Promise<void>(r => { const t = setTimeout(r, 1500); v.onresize = () => { clearTimeout(t); r(); }; }); if (!live || !v.videoWidth) { if (live) over?.(); return; } } // its size can come a moment after its length
       const n = Math.max(1, Math.min(most, Math.ceil(duration * 2))), every = duration / n, h = 96, w = Math.max(24, Math.round((h * v.videoWidth) / v.videoHeight)), cols = 20;
       const sheet = document.createElement("canvas"); sheet.width = w * cols; sheet.height = h * Math.ceil(n / cols);
       const c = sheet.getContext("2d")!, have: boolean[] = Array(n).fill(false);
