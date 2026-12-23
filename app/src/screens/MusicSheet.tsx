@@ -3,7 +3,7 @@ import { fileOf, masterOf, sec, setFx, speedOf, ticks, type EditDoc, type Layer,
 import { SPACING, addClips, allMuted, beatCuts, clearMaster, cutOnBeats, fitToSong, nudge, offBy, reline, setMaster, setSync, songGap, sources, trimSong } from "../lib/song";
 import { addLayer, type Result } from "../lib/layers";
 import { accepts, getAsset, keepFile } from "../lib/media";
-import { findInSong, soundOf } from "../lib/align";
+import { TOO_BIG, findInSong, soundOf } from "../lib/align";
 import { Seg, type Edit } from "./Controls";
 import { Sheet } from "./LayerSheets";
 import { Icon } from "./icons";
@@ -15,6 +15,13 @@ const MS = [-500, -33, -10, 10, 33, 500], EVERY: Record<number, string> = { 1: "
 const s1 = (t: Ticks) => sec(t).toFixed(1) + " s", msg = (x: unknown, or: string) => x instanceof Error ? x.message : or;
 const missed = (n?: number) => n ? ` ${n} piece${n === 1 ? "" : "s"} couldn't move: locked, at another speed, or no footage there.` : "";
 
+/** The main file. A link from the Lab stops working after a while, so a refused one is asked for again. */
+async function mainFile(url: string, fresh?: () => Promise<string>): Promise<Blob> {
+  const get = (u: string) => fetch(u).then(r => r.ok ? r : null, () => null), r = await get(url) || (fresh ? await fresh().then(get, () => null) : null);
+  if (!r) throw new Error("The main video couldn't be loaded to listen to it. Check your connection and try again.");
+  if (Number(r.headers.get("content-length")) > TOO_BIG) { void r.body?.cancel(); throw new Error("That clip is too big to listen to on a phone. Line it up by hand."); }
+  return r.blob();
+}
 /** Pick several videos and add each as its own clip after the last one. */
 export function useAddClips(latest: () => EditDoc | undefined, e: Edit) {
   const ref = useRef<HTMLInputElement>(null), [busy, setBusy] = useState(""), [err, setErr] = useState("");
@@ -27,7 +34,7 @@ export function useAddClips(latest: () => EditDoc | undefined, e: Edit) {
   return { input, busy, err, pick: () => ref.current?.click() };
 }
 
-export function MusicSheet({ doc, e, latest, findBeats, sel, onClose }: { doc: EditDoc; e: Edit; latest: () => EditDoc | undefined; findBeats: () => void; sel: string; onClose: () => void }) {
+export function MusicSheet({ doc, e, latest, findBeats, sel, fresh, onClose }: { doc: EditDoc; e: Edit; latest: () => EditDoc | undefined; findBeats: () => void; sel: string; fresh?: () => Promise<string>; onClose: () => void }) {
   const song = masterOf(doc), files = useMemo(() => sources(doc), [doc]), gap = songGap(doc), beats = (doc.markers || []).filter(m => m.beat).length;
   const add = useAddClips(latest, e), pick = useRef<HTMLInputElement>(null), [busy, setBusy] = useState(""), [err, setErr] = useState("");
   const [off, setOff] = useState<string[]>([]), [every, setEvery] = useState<string>("4"), [first, setFirst] = useState("0"), [open, setOpen] = useState<string | null>(null);
@@ -42,9 +49,9 @@ export function MusicSheet({ doc, e, latest, findBeats, sel, onClose }: { doc: E
     setBusy("");
   }
   async function listen(key: string, clip: { media?: string }) {
-    setBusy(key); setErr("");
+    setBusy("hear:" + key); setErr("");
     try {
-      const l = masterOf(latest()!)!, [a, b] = await Promise.all([getAsset(l.media!).then(x => x?.blob), clip.media ? getAsset(clip.media).then(x => x?.blob) : fetch(doc.base.url).then(r => r.ok ? r.blob() : undefined)]);
+      const l = masterOf(latest()!)!, [a, b] = await Promise.all([getAsset(l.media!).then(x => x?.blob), clip.media ? getAsset(clip.media).then(x => x?.blob) : mainFile(doc.base.url, fresh)]);
       if (!a || !b) throw new Error("One of the files isn't on this phone any more. Add it again.");
       const sa = await soundOf(a), sb = await soundOf(b); await new Promise(r => setTimeout(r, 30)); const f = findInSong(sa, sb), d = latest(), now = d && masterOf(d); if (!d || !now || now.media !== l.media) return;
       if (!f.sure) { setErr("Not sure where this one goes: its sound doesn't match one place in the song clearly. Nothing was changed. Line it up by hand, or leave it as B-roll."); return; }
@@ -72,7 +79,7 @@ export function MusicSheet({ doc, e, latest, findBeats, sel, onClose }: { doc: E
         {song ? <div className="mv-row"><button className="chip" aria-expanded={open === f.key} onClick={() => setOpen(open === f.key ? null : f.key)}>Line up with the song</button>
           {away ? <button className="chip" onClick={() => { const r = reline(doc, f.key); e.apply(r, `Back in line.${missed(r.missed)}`); }}>Put back in line</button> : null}</div> : null}
         {song && open === f.key ? <>
-          <button className="btn ghost" disabled={!!busy} onClick={() => void listen(f.key, f.clip)}>{busy === f.key ? "Listening to both…" : "Line it up by its sound"}</button>
+          <button className="btn ghost" disabled={!!busy} onClick={() => void listen(f.key, f.clip)}>{busy === "hear:" + f.key ? "Listening to both…" : "Line it up by its sound"}</button>
           <div className="mv-nudge" role="group" aria-label="Move the picture against the song, in milliseconds">{MS.map(m => <button key={m} className="chip" aria-label={`Show the picture ${Math.abs(m)} milliseconds ${m < 0 ? "earlier" : "later"}`} onClick={() => { const r = nudge(doc, here.id, ticks(m / 1000)); e.apply(r, `Picture ${Math.abs(m)} ms ${m < 0 ? "earlier" : "later"}.${missed(r.missed)}`); }}>{m > 0 ? "+" : "−"}{Math.abs(m)}</button>)}</div>
           <p className="meta">Milliseconds. Minus shows the picture earlier, plus later. The song never moves. {speedOf(here) !== 1 ? "This clip isn't at normal speed, so it can't stay in time." : ""}</p>
           {synced ? <button className="chip" onClick={() => e.apply(setSync(doc, f.key, null), "Treated as B-roll now. Its pieces stay where they are.")}>Treat as B-roll</button> : null}</> : null}

@@ -11,7 +11,7 @@ import { ColorLab, type Eye } from "./ColorLab";
 // Every change goes through the edit model, so Undo, Reset and the export all see it.
 
 type Result = ReturnType<typeof setFx>;
-export type Edit = { live: (r: Result) => void; begin: () => void; end: () => void; apply: (r: Result, say?: string) => void };
+export type Edit = { live: (r: Result) => void; begin: () => void; end: () => void; apply: (r: Result, say?: string) => void; latest?: () => EditDoc | undefined };
 const TABS = ["Frame", "Motion", "Captions", "Audio", "Color", "Speed", "Transitions"] as const;
 export type Tab = typeof TABS[number];
 

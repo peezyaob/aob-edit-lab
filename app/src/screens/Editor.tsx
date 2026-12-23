@@ -159,7 +159,7 @@ function Workspace(p: Space) {
     begin: () => { if (!now.current) return; put(closed()); liveBase.current = now.current.present; },
     live: (r: Result) => { if ("error" in r) { setSay(r.error); return; } const x = now.current; if (!x) return; liveBase.current ??= x.present; put({ ...x, present: r.doc }); },
     end: () => { if (now.current) put(closed()); },
-    apply,
+    apply, latest: () => now.current?.present,
   };
   const open = !!liveBase.current && liveBase.current !== real; // typed words not yet counted as a step
   const goBack = () => { if (now.current) put(undo(closed())); }, goOn = () => { if (now.current) put(redo(closed())); };
@@ -273,7 +273,7 @@ function Workspace(p: Space) {
   const onCue = useCallback((id: string) => { setCue(id); setPanelRaw("cue"); }, []);
   // Drags call the freshest edit functions without redrawing the timeline on every frame.
   const live = useRef(edit); live.current = edit;
-  const steady = useMemo(() => ({ begin: () => live.current.begin(), live: (r: Result) => live.current.live(r), end: () => live.current.end(), apply: (r: Result, s?: string) => live.current.apply(r, s) }), []);
+  const steady = useMemo(() => ({ latest: () => now.current?.present, begin: () => live.current.begin(), live: (r: Result) => live.current.live(r), end: () => live.current.end(), apply: (r: Result, s?: string) => live.current.apply(r, s) }), []);
   const size = player.current?.size[0] ? player.current.size : [1080, 1920], ratio = size[0] / size[1];
   const nowSrc = at ? srcAt(at.clip, at.offset) : 0;
 
@@ -371,7 +371,7 @@ function Workspace(p: Space) {
       {panel === "ctl" ? <ControlSheet key={tab} start={tab} doc={real} sel={clip} peaks={peaks?.peaks || null} e={edit} onClose={() => setPanel("")} at={clip && at?.clip.id === clip.id ? nowSrc : undefined} burned={burned} colorOk={colorOk} pro={pro} eye={eye} /> : null}
       {panel === "captions" ? <ControlSheet key="cap" start="Captions" doc={real} sel={clip} peaks={peaks?.peaks || null} e={edit} onClose={() => setPanel("")} burned={burned} colorOk={colorOk} /> : null}
       {panel === "rev" ? <RevisionPanel doc={real} peaks={peaks?.peaks || null} onTrial={setTrial} onSeek={seek} onClose={() => setPanel("")} onAccept={(d, label) => { setTrial(null); apply({ doc: d }, `${label}: accepted. Undo takes it back.`); }} /> : null}
-      {panel === "music" ? <MusicSheet doc={real} e={edit} latest={() => now.current?.present} findBeats={findBeats} sel={sel} onClose={() => setPanel("")} /> : null}
+      {panel === "music" ? <MusicSheet doc={real} e={edit} latest={() => now.current?.present} findBeats={findBeats} sel={sel} fresh={p.fresh} onClose={() => setPanel("")} /> : null}
       {panel === "text" ? <TextSheet add={add} onClose={() => setPanel("")} /> : null}
       {panel === "effects" ? <EffectSheet add={add} colorOk={colorOk} onClose={() => setPanel("")} /> : null}
       {panel === "graphics" ? <GraphicSheet add={add} onClose={() => setPanel("")} /> : null}

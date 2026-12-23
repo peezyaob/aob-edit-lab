@@ -13,18 +13,21 @@ const songLen = (l: Layer) => l.mediaLen || l.end - l.start + (l.mediaIn || 0);
 
 // --- the song --------------------------------------------------------------------------------
 /** Make a music layer the clock. It moves to the start and plays to its own end; its marked beats go with it. */
+const LOCKED = "The song is locked. Unlock it to change it.";
 export function setMaster(d: EditDoc, id: string): Result {
   const l = d.layers?.find(x => x.id === id && x.kind === "music"); if (!l) return { error: "That song is no longer on the timeline." };
+  if (l.locked || masterOf(d)?.locked) return { error: LOCKED };
   const end = songLen(l) - (l.mediaIn || 0);
   return done(d, { layers: d.layers!.map(x => x.id === id ? { ...l, start: 0, end, master: true, duck: 0, hidden: false } : x.master ? { ...x, master: undefined } : x), markers: shift(d, -l.start, end) });
 }
 export function clearMaster(d: EditDoc): Result {
+  if (masterOf(d)?.locked) return { error: LOCKED };
   return done(d, { layers: (d.layers || []).map(l => l.master ? { ...l, master: undefined } : l) });
 }
 const shift = (d: EditDoc, by: Ticks, end: Ticks) => d.markers?.map(m => m.beat ? { ...m, t: m.t + by } : m).filter(m => !m.beat || (m.t >= 0 && m.t < end));
 /** Use only part of the song. The one thing that changes it, and only when asked. Lined-up takes follow it. */
 export function trimSong(d: EditDoc, from: Ticks, to: Ticks): Told {
-  const l = masterOf(d); if (!l) return { error: NONE };
+  const l = masterOf(d); if (!l) return { error: NONE }; if (l.locked) return { error: LOCKED };
   const a = Math.max(0, Math.round(from)), b = Math.min(songLen(l), Math.round(to)); if (b - a < TB) return { error: "Keep at least 1 second of the song." };
   const by = a - (l.mediaIn || 0);
   const r = done(d, { layers: d.layers!.map(x => x === l ? { ...l, mediaIn: a, end: b - a } : x), markers: shift(d, -by, b - a),

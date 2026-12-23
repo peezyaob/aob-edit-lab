@@ -1,6 +1,6 @@
 // Finds where a take's own sound sits in the song, by comparing the two recordings. It says how sure it is,
 // and "not sure" is an answer: a quiet take, or a loop that sounds the same every bar, can't be placed.
-export const RATE = 4000;
+export const RATE = 4000, TOO_BIG = 200e6;
 function fft(re: Float64Array, im: Float64Array, back = false) {
   const n = re.length;
   for (let i = 1, j = 0; i < n; i++) { let bit = n >> 1; for (; j & bit; bit >>= 1) j ^= bit; j ^= bit; if (i < j) { let t = re[i]; re[i] = re[j]; re[j] = t; t = im[i]; im[i] = im[j]; im[j] = t; } }
@@ -31,7 +31,7 @@ export function findInSong(song: Float32Array, take: Float32Array): Found {
 }
 /** A file's sound, one channel at RATE. Browser only. */
 export async function soundOf(blob: Blob): Promise<Float32Array> {
-  if (blob.size > 200e6) throw new Error("That clip is too big to listen to on a phone. Line it up by hand.");
+  if (blob.size > TOO_BIG) throw new Error("That clip is too big to listen to on a phone. Line it up by hand.");
   let b: AudioBuffer; try { b = await new OfflineAudioContext(1, 1, 24000).decodeAudioData(await blob.arrayBuffer()); } catch { throw new Error("That clip has no sound this browser can read. Line it up by hand."); }
   const step = b.sampleRate / RATE, out = new Float32Array(Math.floor(b.length / step)), ch = Array.from({ length: b.numberOfChannels }, (_, i) => b.getChannelData(i));
   for (let i = 0; i < out.length; i++) { let s = 0, k = 0; for (let j = Math.floor(i * step); j < (i + 1) * step && j < b.length; j++) for (const c of ch) { s += c[j]; k++; } out[i] = k ? s / k : 0; }

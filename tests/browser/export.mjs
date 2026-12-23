@@ -45,7 +45,7 @@ const CASES = {
     ok("sound: muted footage is silent, music plays on", level(pcm(f, 1, 2), 300) < 0.004 && level(pcm(f, 0.4, 3), 110) > 0.01, [level(pcm(f, 1, 2), 300), level(pcm(f, 0.4, 3), 110)]);
     const quiet = pcm(f, 3, 1), loud = pcm(f, 0.5, 1), top = s => s.reduce((m, v) => Math.max(m, Math.abs(v)), 0); ok("sound: music dips under speech", top(quiet) < top(loud) * 0.5, [top(quiet), top(loud)]);
     const s = pcm(f, 0, 6), hits = []; for (let i = 0; i < s.length - 80; i += 40) { let e = 0; for (let j = i; j < i + 80; j++) e = Math.max(e, Math.abs(s[j])); if (e > 0.02 && (!hits.length || i / 8000 - hits[hits.length - 1] > 0.3)) hits.push(i / 8000); }
-    ok("sound: the very start isn't clipped (first beat in the first 0.12 s, second half a second later)", hits[0] < 0.12 && Math.abs(hits[1] - hits[0] - 0.5) < 0.04, hits.slice(0, 3));
+    ok("sound: the very start isn't clipped (first beat within the 0.2 s still lead-in, like the picture, second half a second later)", hits[0] < 0.2 && Math.abs(hits[1] - hits[0] - 0.5) < 0.04, hits.slice(0, 3));
     const gaps = hits.slice(1).map((h, i) => h - hits[i]); ok("sound: beat stays steady across cuts", gaps.length >= 9 && gaps.every(g => Math.abs(g - 0.5) < 0.03), gaps);
   },
   async fade(f) { const top = (a, d) => pcm(f, a, d).reduce((m, v) => Math.max(m, Math.abs(v)), 0), mid = top(1.4, 0.4), end = top(2.4, 0.4); ok("fade: music added before a trim still fades out at the end", mid > 0.1 && end < mid * 0.65, [mid, end]);
@@ -69,10 +69,11 @@ const CASES = {
     ok("beats: the clips are silent", level(pcm(f, 0.2, 5.5), 300) < 0.004 && level(pcm(f, 0.2, 5.5), 1200) < 0.004 && level(pcm(f, 0.2, 5.5), 600) < 0.004);
     const s = pcm(f, 0, 6), hits = []; for (let i = 0; i < s.length - 80; i += 40) { let e = 0; for (let j = i; j < i + 80; j++) e = Math.max(e, Math.abs(s[j])); if (e > 0.02 && (!hits.length || i / 8000 - hits[hits.length - 1] > 0.3)) hits.push(i / 8000); }
     const gaps = hits.slice(1).map((h, i) => h - hits[i]); ok("beats: the song never skips across the cuts", hits.length >= 11 && gaps.every(g => Math.abs(g - 0.5) < 0.03), gaps);
-    // Chromium's recorder puts scheduled music about 100 ms ahead of the canvas, before and after this feature. What must hold here is that every cut keeps the same distance.
+    // Chromium's recorder writes scheduled music about 100 ms ahead of the canvas. The save measures that first and holds the music back by as much.
     const v = execFileSync("ffmpeg", ["-v", "error", "-i", f, "-vf", "fps=100,crop=8:8:iw/2:ih/5,scale=1:1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"]), late = []; for (let k = 1; k < v.length / 3; k++) if ([0, 1, 2].reduce((n, c) => n + Math.abs(v[k * 3 + c] - v[k * 3 - 3 + c]), 0) > 60) late.push(k / 100 - hits.reduce((n, h) => Math.abs(h - k / 100) < Math.abs(n - k / 100) ? h : n, 9));
     console.log(`note beats: the picture lands ${Math.round(late.reduce((n, x) => n + x, 0) / late.length * 1000)} ms after the beat in this recording`);
-    ok("beats: every cut sits the same distance from its beat (within 60 ms, never past 150 ms)", late.length >= 3 && Math.max(...late) - Math.min(...late) < 0.06 && Math.max(...late.map(Math.abs)) < 0.15, late);
+    const end = v.subarray(v.length - v.length % 3 - 3); ok("beats: the file ends on its last piece, not on footage past the cut", near([...end], want[want.length - 1].color), [...end]);
+    ok("beats: every cut sits the same distance from its beat and lands on it (within 60 ms)", late.length >= 3 && Math.max(...late) - Math.min(...late) < 0.06 && Math.max(...late.map(Math.abs)) < 0.06, late);
   },
   async captions(f) { ok("captions: unstyled captions are not drawn twice", near(px(f, 1, 0.5, 0.72), RED), px(f, 1, 0.5, 0.72)); },
   async styled(f) { const c = px(f, 1, 0.12, 0.72); ok("captions: styled captions are in the file", !near(c, RED), c); },

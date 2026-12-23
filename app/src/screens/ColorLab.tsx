@@ -18,7 +18,7 @@ const PARTS: { v: Part; label: string }[] = [{ v: "looks", label: "Looks" }, { v
 
 export function ColorLab({ doc, fx, target, none, e, pro, colorOk, eye }: { doc: EditDoc; fx: ClipFx; target: string[] | "all"; none: boolean; e: Edit; pro: boolean; colorOk: boolean; eye?: Eye }) {
   const [part, setPart] = useState<Part>("basic"), [say, setSay] = useState(""), [held, setHeld] = useState(false);
-  const set = (patch: Partial<ClipFx>) => setFx(doc, target, patch), show = pro ? part : "";
+  const set = (patch: Partial<ClipFx>, on = doc) => setFx(on, target, patch), show = pro ? part : "";
   const wear = (c: ColorFx, name: string) => { const bad = fxProblems(c)[0]; if (bad) { setSay(bad); return; } e.apply(set({ ...colorOf(), ...structuredClone(c) }), `${name} on ${target === "all" ? "every clip" : "this clip"}.`); };
   const hold = (on: boolean) => { setHeld(on); eye?.flat(on); };
   useEffect(() => () => eye?.flat(false), []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -122,7 +122,7 @@ function Balance({ value, none, e, on, reset }: { value: ClipFx["tone"]; none: b
 
 // --- .cube files -------------------------------------------------------------------------------------
 const plain = (s: string) => s.replace(/\.cube$/i, "");
-function Lut({ doc, fx, none, e, set, have }: { doc: EditDoc; fx: ClipFx; none: boolean; e: Edit; set: (p: Partial<ClipFx>) => ReturnType<typeof setFx>; have?: (id: string) => boolean }) {
+function Lut({ doc, fx, none, e, set, have }: { doc: EditDoc; fx: ClipFx; none: boolean; e: Edit; set: (p: Partial<ClipFx>, on?: EditDoc) => ReturnType<typeof setFx>; have?: (id: string) => boolean }) {
   const pick = useRef<HTMLInputElement>(null), [list, setList] = useState<Asset[]>([]), [ready, setReady] = useState(false), [err, setErr] = useState(""), [busy, setBusy] = useState(false);
   const load = () => listAssets().then(l => { setList(l.filter(a => a.type === CUBE)); setReady(true); }, () => setErr("This browser doesn't allow saved files, so a LUT can't be kept."));
   useEffect(() => { void load(); }, []);
@@ -130,10 +130,10 @@ function Lut({ doc, fx, none, e, set, have }: { doc: EditDoc; fx: ClipFx; none: 
   async function add(f: File) {
     setBusy(true); setErr("");
     try {
-      const a = await keepCube(f), old = fx.lut?.id;
+      const a = await keepCube(f), old = fx.lut?.id, now = e.latest?.() ?? doc; // the draft may have moved on while the file was copied
       // The same file brought back takes the place of the missing one everywhere it was used.
-      if (gone && a.name === fx.lut!.name) { const ids = doc.clips.filter(c => c.fx?.lut?.id === old).map(c => c.id); e.apply(setFx(doc, ids, { lut: { id: a.id, name: a.name } }), `${plain(a.name)} is back.`); }
-      else e.apply(set({ lut: { id: a.id, name: a.name }, lutAmount: fx.lutAmount ?? 1 }), `${plain(a.name)} added.`);
+      if (gone && a.name === fx.lut!.name) { const ids = now.clips.filter(c => c.fx?.lut?.id === old).map(c => c.id); e.apply(setFx(now, ids, { lut: { id: a.id, name: a.name } }), `${plain(a.name)} is back.`); }
+      else e.apply(set({ lut: { id: a.id, name: a.name }, lutAmount: fx.lutAmount ?? 1 }, now), `${plain(a.name)} added.`);
       await load();
     } catch (x) { setErr(x instanceof Error ? x.message : "That file couldn't be read."); }
     setBusy(false);

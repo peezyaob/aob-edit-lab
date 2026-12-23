@@ -18,7 +18,8 @@ test("the edit is as long as the master song, and footage tools never touch the 
   let d = set(fresh(), { start: T(2) }); const l = () => masterOf(d)!; assert.deepEqual([l().start, l().end, l().duck, totalLen(d), songGap(d)], [0, T(20), 0, T(20), T(8)]);
   d = ok(split(d, T(4))); d = ok(trim(d, d.clips[0].id, "out", T(3))); d = ok(setSpeed(d, "all", 2)); d = ok(remove(d, d.clips[0].id)); assert.deepEqual([l().start, l().end, l().mediaIn, totalLen(d)], [0, T(20), undefined, T(20)]);
   assert.equal(locate(d, T(15)), null); for (const r of [slideLayer(d, l().id, T(1)), trimLayer(d, l().id, "out", T(3)), splitLayer(d, l().id, T(3)), patchLayer(d, l().id, { end: T(4) })]) assert.ok(bad(r));
-  assert.equal(exportList(d).frames, 600); assert.equal(ok(copyLayer(d, l().id)).layers!.filter(x => x.master).length, 1);
+  assert.equal(exportList(d).frames, 600); assert.ok(bad(copyLayer(d, l().id))); // a copy would double the song
+  const held = ok(patchLayer(d, l().id, { locked: true })); for (const r of [trimSong(held, T(2), T(5)), clearMaster(held), setMaster(held, l().id), dropLayer(held, l().id)]) assert.ok(bad(r));
   assert.equal(totalLen(ok(clearMaster(d))), footLen(d)); assert.equal(totalLen(ok(dropLayer(d, l().id))), footLen(d));
 });
 test("pauses are never cut out of an edit that runs on a song", () => {

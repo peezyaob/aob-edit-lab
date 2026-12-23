@@ -66,8 +66,9 @@ export function splitLayer(d: EditDoc, id: string, at: Ticks): Result {
 }
 export function copyLayer(d: EditDoc, id: string): Result & { id?: string } {
   const l = find(d, id); if (!l) return { error: "That layer is no longer on the timeline." };
+  if (l.master) return { error: "The master song already fills the edit. A copy would only play on top of it." };
   const len = l.end - l.start, start = Math.max(0, Math.min(l.end, totalLen(d) - len));
-  return addLayer(d, { ...l, start, end: start + len, locked: false, master: undefined });
+  return addLayer(d, { ...l, start, end: start + len, locked: false });
 }
 export function dropLayer(d: EditDoc, id: string): Result {
   const l = open(d, id); if (typeof l === "string") return { error: l };

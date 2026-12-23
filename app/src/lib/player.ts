@@ -41,7 +41,7 @@ export class Player {
   private on = 0; private index = 0;
   private files = new Map<string, string>(); private holds: string[] = ["", "", "", "", ""]; private used = [0, 0, 0, 0, 0]; private uses = 0; private shape: [number, number] = [0, 0]; // added files, and which one each element holds
   private ahead: { index: number; slot: number; set: boolean; rolling: boolean }[] = []; private cubes = new Map<string, Cube>(); private small: HTMLCanvasElement | null = null;
-  private ac: AudioContext | null = null; private bus: AudioNode | null = null;
+  private ac: AudioContext | null = null; private bus: AudioNode | null = null; private late: DelayNode | null = null;
   private t0 = 0; private raf = 0; private run = 0; private want: Ticks | null = null;
   private cors = true; private blessed = false; private dead = false;
   private grader: Grader | null = null; private remade = 0; private opens = 0;
@@ -210,8 +210,11 @@ export class Player {
     if (this.ac || typeof AudioContext === "undefined") return this.ac;
     this.ac = new AudioContext();
     this.bus = this.rec ? (this.rec.stream = this.ac.createMediaStreamDestination()) : this.ac.destination;
+    if (this.rec) { this.late = this.ac.createDelay(1); this.late.connect(this.bus); }
     return this.ac;
   }
+  /** Hold added sound back while recording, by as much as the recorder writes the picture late. */
+  holdSound(s: number) { if (this.late) this.late.delayTime.value = s; }
   /** Call inside a tap. Phones only let sound start from one. */
   unlock() {
     soundMode();
@@ -219,7 +222,7 @@ export class Player {
     if (this.blessed) return; this.blessed = true;
     if (ac && this.cors) this.gains = this.els.map(e => { const g = ac.createGain(); g.gain.value = 0; ac.createMediaElementSource(e).connect(g).connect(this.bus!); return g; });
     this.els.forEach((e, i) => {
-      if (i === this.on) return;
+      if (i === this.on && !this.rec) return; // the viewer plays this one right away; a save loads first, long after the tap
       if (!e.src) { void e.play().catch(() => {}); e.pause(); return; } // nothing in it yet; the tap still counts
       void e.play().then(() => { if (!(this.playing && i === this.on) && !this.ahead.some(a => a.slot === i && a.rolling)) e.pause(); }).catch(() => {});
     });
@@ -281,7 +284,7 @@ export class Player {
     for (const l of d.layers || []) {
       const buf = isAudio(l) && !l.hidden ? this.sounds.get(l.media!) : null; if (!buf) continue;
       const a = Math.max(from, l.start), b = Math.min(l.end, total, l.start + Math.round(buf.duration * TB) - (l.mediaIn || 0)); if (b <= a) continue;
-      const src = ac.createBufferSource(), g = ac.createGain(); src.buffer = buf; src.connect(g).connect(this.bus);
+      const src = ac.createBufferSource(), g = ac.createGain(); src.buffer = buf; src.connect(g).connect(this.late || this.bus);
       const when = (x: Ticks) => Math.max(ac.currentTime, this.t0 + sec(x));
       g.gain.setValueAtTime(layerGain(l, a, talk), when(a));
       if (l.fadeIn || l.fadeOut || l.duck) for (let x = a + 6000; x < b; x += 6000) g.gain.linearRampToValueAtTime(layerGain(l, x, talk), when(x));
@@ -291,7 +294,8 @@ export class Player {
   private frame = () => {
     const d = this.doc; if (!this.playing || !d || this.dead) return;
     const now = this.clock(), total = totalLen(d);
-    if (now >= total) { this.t = total; this.draw(); this.halt(); this.onState("paused"); this.onEnd(); return; }
+    // A recording ends on its last frame: one drawn at the end would show footage from past the cut.
+    if (now >= total) { this.t = total; if (this.rec) this.onTick(total, []); else this.draw(); this.halt(); this.onState("paused"); this.onEnd(); return; }
     const l = locate(d, Math.max(0, now)); this.t = Math.max(0, now);
     if (!l) {
       if (this.index < d.clips.length) { this.index = d.clips.length; this.ahead = []; this.els.forEach((e, i) => { this.level(i, 0); e.pause(); }); }
@@ -339,6 +343,34 @@ export type Saved = { blob: Blob; mime: string; seconds: number; width: number; 
 /** Does this edit use anything that needs the pixels of the footage? */
 export const usesColor = (d: EditDoc) => d.clips.some(c => needsGrade(c.fx, { ...mixAt({ ...d, layers: [] }, 0), mono: 0, glitch: 0 })) || (d.layers || []).some(l => !l.hidden && l.kind === "effect" && (l.effect === "mono" || l.effect === "glitch"));
 
+/** How many seconds late the picture lands against added sound in a file this browser records. Recorders start their
+ *  sound and picture tracks at different moments, about a tenth of a second apart in some. Records a moment of
+ *  flashes and beeps with the real canvas and settings, then reads it back. Null when it can't be measured. */
+async function lateBy(canvas: HTMLCanvasElement, ac: AudioContext, sound: MediaStreamAudioDestinationNode, fps: number, options: MediaRecorderOptions, draw: () => void): Promise<number | null> {
+  const c = canvas.getContext("2d")!, v = document.createElement("video"), GAP = 0.3, N = 3; let url = "", R: MediaRecorder | null = null, on = true;
+  const work = async () => {
+    if (ac.state !== "running" || !("requestVideoFrameCallback" in v)) return null;
+    const parts: Blob[] = [], fill = (w: boolean) => { draw(); c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.globalAlpha = 1; c.filter = "none"; c.globalCompositeOperation = "source-over"; c.fillStyle = w ? "#fff" : "#000"; c.fillRect(0, 0, canvas.width, canvas.height); c.restore(); };
+    fill(false); await wait(100);
+    const track = canvas.captureStream(fps).getVideoTracks()[0]; R = new MediaRecorder(new MediaStream([track, ...sound.stream.getAudioTracks()]), options); R.ondataavailable = e => { if (e.data.size) parts.push(e.data); };
+    R.start(1000); for (let i = 0; i < 3; i++) { fill(false); await wait(30); } R.pause(); await wait(30); R.resume(); // the same start as the real one
+    const t0 = ac.currentTime + 0.1;
+    for (let i = 0; i < N; i++) { const o = ac.createOscillator(); o.frequency.value = 1000; o.connect(sound); o.start(t0 + i * GAP); o.stop(t0 + i * GAP + GAP / 2); }
+    await new Promise<void>(done => { const f = () => { const t = ac.currentTime - t0; if (!on || t > N * GAP) { done(); return; } fill(t >= 0 && t % GAP < GAP / 2); requestAnimationFrame(f); }; f(); });
+    await wait(150); const stopped = heard(R as unknown as HTMLElement, "stop", 3000); R.stop(); track.stop(); if (!await stopped) return null;
+    const blob = new Blob(parts, { type: options.mimeType!.split(";")[0] }), b = await ac.decodeAudioData(await blob.arrayBuffer()), ch = b.getChannelData(0), beeps: number[] = [], flashes: number[] = [];
+    for (let i = 0; i < ch.length; i++) if (Math.abs(ch[i]) > 0.2 && (!beeps.length || i / b.sampleRate - beeps[beeps.length - 1] > GAP * 0.75)) beeps.push(i / b.sampleRate);
+    const dot = document.createElement("canvas"); dot.width = dot.height = 1; const d = dot.getContext("2d", { willReadFrequently: true })!; let was = false;
+    v.muted = true; v.playsInline = true; v.style.cssText = "position:fixed;left:0;top:0;width:2px;height:2px;opacity:.01;pointer-events:none;z-index:-1"; document.body.append(v); url = URL.createObjectURL(blob);
+    const see = (_: number, m: { mediaTime: number }) => { d.drawImage(v, 0, 0, 1, 1); const lit = d.getImageData(0, 0, 1, 1).data[0] > 128; if (lit && !was) flashes.push(m.mediaTime); was = lit; if (on) v.requestVideoFrameCallback(see); };
+    v.requestVideoFrameCallback(see); const over = heard(v, "ended", 4000); v.src = url; await v.play(); await over;
+    if (beeps.length !== N || flashes.length !== N) return null;
+    return flashes.map((x, i) => x - beeps[i]).sort((x, y) => x - y)[N >> 1];
+  };
+  try { return await Promise.race([work(), wait(9000).then(() => null)]); } catch { return null; }
+  finally { on = false; const r = R as MediaRecorder | null; if (r && r.state !== "inactive") r.stop(); v.pause(); v.removeAttribute("src"); v.load(); v.remove(); if (url) URL.revokeObjectURL(url); }
+}
+
 /** Plays the edit once and records it. Start this inside a tap. Nothing is uploaded.
  *  `fresh` gives a new link to the same footage: links from the Lab stop working after a while. */
 export async function saveVideo(d: EditDoc, onProgress: (p: number) => void, signal: { stop: boolean }, fresh?: () => Promise<string>): Promise<Saved> {
@@ -364,9 +396,13 @@ export async function saveVideo(d: EditDoc, onProgress: (p: number) => void, sig
     if (pl.missing.length) throw new Error(`Missing from this phone: ${pl.missing.join(", ")}. Add the file again, or remove it from the edit.`);
     if (usesColor(d) && !pl.colorOk) throw new Error("This browser can't apply color or glitch to a saved video. Remove them, or save from another device.");
     await Promise.all(FONTS_USED.map(f => document.fonts.load(f).catch(() => null)));
+    const options = { mimeType: mime, videoBitsPerSecond: 12_000_000, audioBitsPerSecond: 192_000 }, ac = pl.audio(), added = (d.layers || []).some(l => isAudio(l) && !l.hidden);
     pl.seek(0); await wait(150);
+    // Added sound runs on its own clock, so it's held back until it meets the picture in the file.
+    const late = added && ac && rec.stream ? await lateBy(canvas, ac, rec.stream, d.base.fps, options, () => pl.draw()) : 0, shift = late === null ? 0 : Math.max(0, Math.min(0.4, late)); quit();
+    if (shift) pl.holdSound(shift); if (added) { pl.draw(); await wait(100); }
     const stream = new MediaStream([...canvas.captureStream(d.base.fps).getVideoTracks(), ...(rec.stream?.stream.getAudioTracks() || [])]);
-    recorder = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 12_000_000, audioBitsPerSecond: 192_000 });
+    recorder = new MediaRecorder(stream, options);
     const parts: Blob[] = []; recorder.ondataavailable = e => { if (e.data.size) parts.push(e.data); };
     const R = recorder;
     await new Promise<void>((ok, no) => {
@@ -391,12 +427,14 @@ export async function saveVideo(d: EditDoc, onProgress: (p: number) => void, sig
       pl.onEnd = () => end();
       pl.play().catch(e => end(e));
     });
-    await wait(60);
+    await wait(60 + shift * 1000);
     if (R.state === "paused") R.resume();
     const stopped = heard(R as unknown as HTMLElement, "stop", 15000); R.stop();
     if (!await stopped) throw new Error("The recording never finished writing. Try again.");
     const blob = new Blob(parts, { type: mime.split(";")[0] });
-    return { blob, mime, ...await check(blob, sec(total), canvas.width, canvas.height), notes: pl.restarts ? [`Playback paused ${pl.restarts} time${pl.restarts > 1 ? "s" : ""} while saving. Listen through before posting.`] : [] };
+    return { blob, mime, ...await check(blob, sec(total), canvas.width, canvas.height), notes: [
+      ...(pl.restarts ? [`Playback paused ${pl.restarts} time${pl.restarts > 1 ? "s" : ""} while saving. Listen through before posting.`] : []),
+      ...(late === null ? ["This browser didn't let the timing of the added sound be checked, so it may land a little early. Watch it against the picture before posting."] : [])] };
   } finally {
     if (recorder && recorder.state !== "inactive") recorder.stop();
     pl.close(); if (blobUrl) URL.revokeObjectURL(blobUrl);
