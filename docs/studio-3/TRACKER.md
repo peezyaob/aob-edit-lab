@@ -12,7 +12,7 @@ Last updated 2026-12-23. Peezy approved the first release on 2026-12-23 with Hig
 | 2 Editor | Verified in desktop Chromium; needs a real iPhone |
 | 3 Interface | Built and checked in desktop Chromium against pretend data; needs a real iPhone |
 | 4 Production workflow | Built and checked in desktop Chromium against pretend data: start from an idea, script, footage, song or reference; shoot plan and filmed checklist; full-screen review; campaign from one video |
-| 5 AI Director | Built and checked in desktop Chromium against pretend data: every decision can be changed on its own. Exact changes need a server deploy; until then they go to the Director as a note |
+| 5 AI Director | Built and checked in desktop Chromium against pretend data: every decision can be changed on its own. The server part went live 2026-12-23; not yet tried on a real video |
 | 6 Higgsfield | Blocked: the edit endpoint is not verified (see Blockers) |
 | 7 Advanced tools | Partial: color sliders, effects, beat marks |
 | 8 Finalization | Not started |
@@ -94,7 +94,7 @@ Not in the Create menu because nothing real is behind them yet: podcast, commerc
 - Peezy still needs to give: an AOB logo, the usual call to action, any required disclaimers, the Born Peezy brand details.
 - Quote posts and follow-up scripts have no record in the Lab, so Campaign says "Not known" for them. Leads per video are not recorded either.
 - The AI Director does not read references or filmed ticks. The filmed checklist is what Peezy ticks; nothing checks the footage.
-- Health: "Render again" stays hidden until `aob-director-render` is deployed. Paid effects are not on that screen.
+- Health: "Render again" needs `aob-director-render` v15, deployed 2026-12-23. Not yet tried on a real failed render. Paid effects are not on that screen.
 - A paid effect whose worker is killed outright stays "running". It is never retried, because it may have been charged.
 - When the worker cuts pauses, zooms and flashes are not re-timed, so they can land off their word in steady and fast versions.
 - Footage whose sound covers less than half the video now fails with a reason instead of delivering a short file.
@@ -114,20 +114,21 @@ Not in the Create menu because nothing real is behind them yet: podcast, commerc
 - The beat finder is tested on a synthetic beat, not on a real song.
 
 ## Audit
-- Production branch `live` is at PR #88. `main` is ahead with PRs #89 and #90. Auto-publish is off.
+- `main` and `live` are both at PR #91 (`86aab6c`). Auto-publish is off, so the site changes only when Peezy publishes that deploy.
 - Render jobs: 9 completed, 3 failed as "Removed by owner", none stuck. `director_fx_jobs` is empty.
 - Edge function `video-script` runs in Supabase but its code isn't in this repo.
-
-## Until the backend is deployed
-The live server still has the old effects budget check: effects approved while others wait can add up to more than the monthly cap. Approve one paid effect at a time until then.
 
 ## Blockers
 - **Higgsfield footage editing.** Text-to-video endpoints are documented, but the field names for editing an existing clip aren't confirmed, nor are price, retention or whether the subscription covers API use. `HF_VIDEO_EDIT_MODEL` stays unset, so paid Higgsfield editing stays off. Runway effects are separate: they are still offered and run after a price is approved. Whether `HF_KEY` and `FX_HIGGSFIELD_PRICES` are set was not checked.
 
-## To deploy later (needs Peezy's go-ahead)
-1. Merge PR #91 into `main` (builds nothing on Netlify).
-2. Review and deploy PR #91's changes to the Supabase functions and the render worker. The editor needs neither, and no database migration. This also turns on exact Director changes, "Render again", the corrected monthly effects cap and the worker's recovery fixes:
-   - `supabase functions deploy aob-ai-director` (keep the sign-in check on)
-   - `aob-director-render`, sign-in check off as today (it checks its own keys and the owner)
-   - the render worker. Any order works.
-3. Fast-forward `live` to `main`, then publish that deploy in Netlify. One production build, about 15 credits.
+## First release, 2026-12-23
+Done:
+- PR #91 merged into `main`, and `live` fast-forwarded to it. That starts one Netlify production build.
+- `aob-ai-director` v43 (sign-in check on) and `aob-director-render` v15 (sign-in check off, as before) deployed. The files sent match the repo exactly. No database change. To go back, redeploy the files from `a1299b6`.
+- The corrected monthly effects cap is live with v43.
+
+Waiting on Peezy:
+1. Netlify: open the newest `live` deploy, check it says `86aab6c`, tap Publish deploy.
+2. DigitalOcean: deploy `aob-render-worker` from `main`. Until then the worker's recovery fixes are not live; the old worker keeps rendering.
+
+Later releases need a new go-ahead from Peezy.
