@@ -42,8 +42,11 @@
   .ss-cols{grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:30px}.ss-grid{grid-template-columns:1fr 1fr;gap:22px 28px}.ss-grid .ss-wide{grid-column:1/-1}
   .ss-scenes{grid-template-columns:repeat(auto-fill,minmax(300px,1fr))}.shell .ss{padding:0 24px 22px}.ss-shotlist li{grid-template-columns:minmax(0,2fr) minmax(0,1fr) 44px}.ss-shotlist textarea{grid-column:auto}
 }
+/* While the Undo note is showing, the part tabs stop below it instead of under it. */
+.ss-note:not(:empty)+div .ss-tabs{top:76px}
 /* Keep a focused control clear of the part tabs and the save bar. */
 .ss :is(button,input,textarea,select,summary){scroll-margin:70px 0 270px}.ss-save :is(button,summary),.ss-tabs button{scroll-margin:0}
+.ss-note:not(:empty)+div .ss :is(input,textarea,select,summary){scroll-margin-top:142px}
 @media(max-height:500px){.ss-tabs{position:static}.ss :is(button,input,textarea,select,summary){scroll-margin:10px 0 200px}}
 @media(max-width:380px){.ss-tabs button{font-size:.88rem;padding:0}.shell .ss{padding-inline:13px}.ss-save .btn{padding:0 12px;font-size:.92rem}.ss-row{gap:0 12px}.ss-row button{font-size:.86rem;gap:5px}}
 @media(max-height:500px) and (min-width:560px){.tp-bar .tp-from{grid-column:span 4;min-height:44px;padding:0 10px}.tp-bar .rd{grid-column:span 2;align-self:center}}

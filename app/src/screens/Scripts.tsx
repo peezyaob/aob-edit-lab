@@ -30,14 +30,14 @@ export function Scripts({ focus, write = 0 }: { focus?: { id: string; filmed: bo
   const [favs, setFavs] = useState(false);
   const [say, setSay] = useState("");
   const [undo, setUndo] = useState<Undo | null>(null);
-  const timer = useRef<number>();
+  const timer = useRef<number>(), here = useRef(open), back = useRef(0); here.current = open;
   const reload = () => loadScripts().then(setList, e => setErr(String(e?.message || e)));
   useEffect(() => { void reload(); return () => window.clearTimeout(timer.current); }, []);
   // Opened from the Lab search: show that script open, in the right list, and scroll to it.
   useEffect(() => {
     if (!focus || !list || shown === focus.n) return;
     shown = focus.n;
-    setMode(focus.filmed ? "lib" : "film"); setQ(""); setFind(""); setOpen(focus.id);
+    setMode(focus.filmed ? "lib" : "film"); setQ(""); setFind(""); back.current = 0; setOpen(focus.id);
     requestAnimationFrame(() => requestAnimationFrame(() => document.getElementById("script-card-" + focus.id)?.scrollIntoView({ block: "start" })));
   }, [focus?.n, !!list]); // eslint-disable-line react-hooks/exhaustive-deps
   // The Create button wants the writer, which lives on the list.
@@ -72,7 +72,9 @@ export function Scripts({ focus, write = 0 }: { focus?: { id: string; filmed: bo
       swap(await patchScript(s.id, p, fresh => { const keys = clashes(p, base, s, fresh); if (keys.length) throw new Clash(keys, fresh); })); setSay("");
       offerUndo({ id: s.id, label: spoken ? "Your edit is saved." : "Saved.", prev });
       return "ok";
-    } catch (e) { if (e instanceof Clash) { swap(e.fresh); return { clash: e.keys }; } return "fail"; }
+    } catch (e) { if (e instanceof Clash) { swap(e.fresh); return { clash: e.keys }; }
+      if (here.current !== s.id) setSay("\"" + String(s.title || "Untitled script") + "\" did not save. Your text is still on this device. Open it to try again.");
+      return "fail"; }
   }
   async function copy(s: Script) {
     const data = duplicateOf(s);
@@ -80,7 +82,6 @@ export function Scripts({ focus, write = 0 }: { focus?: { id: string; filmed: bo
     catch { setSay("The copy did not save. Check your connection and try again."); }
   }
   // Opening a script hides the list and closing it comes back to the same place.
-  const back = useRef(0);
   function show(id: string | null) {
     if (id && !open) back.current = window.scrollY;
     setSay(""); setOpen(id);
@@ -157,7 +158,7 @@ function ScriptRow({ s, open, onToggle, onTp, children }: { s: Script; open: boo
           {s.topic ? <span className="tag idle">{String(s.topic)}</span> : null}
           {s.gate?.verdict === "FIX" ? <span className="tag warn">Needs a look</span> : null}
           {s.favorite ? <span className="tag idle">Favorite</span> : null}
-          {!open && hasDraft(s.id) ? <span className="tag warn">Unsaved text</span> : null}
+          {!open && hasDraft(s) ? <span className="tag warn">Unsaved text</span> : null}
           {hasScore ? <span className="tag idle">{Math.round(score)}/10</span> : null}
         </span>
         <b>{String(s.title || "Untitled script")}</b>

@@ -59,6 +59,19 @@ async function scenes() {
   await p.getByText("Make it more personal").click(); await card(p).getByLabel("Did this happen to you?").fill("Yes, in 2019."); await btn(p, "Save my answers").click(); await p.getByText("Saved. Don uses these").waitFor(); ok("answers save as before", last().data.answers["0"] === "Yes, in 2019." && !!last().data.answeredAt);
   const total = writes.length; await p.getByRole("button", { name: "All scripts" }).click(); ok("closing writes nothing and shows the list", writes.length === total && await p.locator(".script-find").isVisible()); await c.close();
 }
+async function hostile() {
+  const { p, c, writes, down, list } = await live(390, 844); await enter(p); await btn(p, "Edit").click(); const t = await box(p, "Title").inputValue(); await box(p, "Title").fill(t + "x"); await box(p, "Title").fill(t); await p.getByRole("button", { name: "All scripts" }).click(); ok("typing undone by hand leaves no Unsaved tag", !await card(p).getByText("Unsaved text").count());
+  await enter(p); await tab(p, "Shoot"); await box(p, "Wardrobe").fill("Tee"); let lose = true; await p.route("**/rest/v1/lab_docs*", async r => { const q = r.request(); if (q.method() !== "POST" || !lose) return r.fallback(); lose = false; const d = JSON.parse(q.postData()); list[list.findIndex(x => x.id === d.id)] = d; return r.abort(); });
+  await btn(p, "Save").click(); await p.getByText("That did not save").waitFor(); await btn(p, "Save").evaluate(e => { e.click(); e.click(); e.click(); }); await said(p, "Saved."); await p.waitForTimeout(200); ok("a retry after a lost answer saves once, with no false clash", writes.length === 1 && !await p.getByText("Someone changed this").count(), writes.length);
+  await p.evaluate(() => scrollTo(0, 900)); await p.waitForTimeout(100); ok("the part tabs stay clear of the Undo note", await p.evaluate(() => { const r = document.querySelector(".ss-tabs button").getBoundingClientRect(); return !!document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2).closest(".ss-tabs"); }));
+  await btn(p, "Duplicate").evaluate(e => { e.click(); e.click(); }); await said(p, "Copy made"); await p.waitForTimeout(200); ok("two taps make one copy", writes.length === 2, writes.length); await p.getByRole("button", { name: "All scripts" }).click();
+  await enter(p); await tab(p, "Shoot"); await box(p, "Wardrobe").fill("Hat"); down(true); await btn(p, "Save").evaluate(e => { e.click(); document.querySelector(".scripts .back").click(); }); await p.getByText("Your text is still on this device").waitFor(); ok("a save that fails after leaving says so and keeps the text", await card(p).getByText("Unsaved text").count() === 1); await c.close();
+}
+async function malformed() {
+  const odd = script({ title: "Averyveryverylongtitlewithoutanyspacesatallthatgoesonandon ".repeat(3), shots: [null, "x", { what: 5 }], hooks: [null, { text: 5 }], hookPick: "7", body: "str", gate: { verdict: "FIX", fixes: "x" }, closer: "x", plan: null, sceneNotes: "x", questions: {}, answers: null, stressWords: "a, b", targetSec: "abc", hook3: null, prevText: {}, check: "x", grade: "x" });
+  const { p, c } = await live(320, 568, { docs: [...DOCS.filter(d => d.collection !== "scripts"), { collection: "scripts", id: "script-main", data: odd }] }); await enter(p); let over = 0;
+  for (const t of ["Scenes", "Shoot", "Post", "Words"]) { await tab(p, t); await p.waitForTimeout(40); over += await p.evaluate(() => document.documentElement.scrollWidth > innerWidth ? 1 : 0); } await btn(p, "Edit").click(); await box(p, "Main script").fill("One."); ok("broken fields and a long title still open, fit 320 and can be edited", !over && !await btn(p, "Save my edit").isDisabled(), over); await c.close();
+}
 async function fits(w, h) {
   const { p, c } = await live(w, h), wrong = []; if (out) await p.screenshot({ path: `${out}/list-${w}.png` }); await enter(p);
   for (const t of ["Words", "Edit", "Scenes", "Shoot", "Post"]) { if (t === "Edit") { await btn(p, "Edit").click(); await box(p, "Hook 1").fill("Changed."); await p.evaluate(() => document.querySelectorAll(".ss details").forEach(d => { d.open = true; })); } else await tab(p, t); if (t === "Scenes") await btn(p, "Add notes to Part 1").click(); await p.waitForTimeout(40);
@@ -68,6 +81,6 @@ async function fits(w, h) {
   ok(`${w}x${h}: every part fits with 44px controls`, !wrong.length, wrong); await c.close();
 }
 const run = async (n, f) => { try { await f(); } catch (e) { ok(n + " ran to the end", false, e.message.slice(0, 500)); } };
-await Promise.all([run("buttons", buttons), run("words", words), run("scenes", scenes)]);
+await Promise.all([run("buttons", buttons), run("words", words), run("scenes", scenes)]); await Promise.all([run("hostile", hostile), run("malformed", malformed)]);
 const sizes = [[320, 568], [375, 667], [390, 844], [768, 1024], [844, 390], [1024, 768], [1440, 900]]; while (sizes.length) await Promise.all(sizes.splice(0, 3).map(x => run("fits " + x, () => fits(...x))));
 await b.close(); console.log(failed() ? failed() + " failed" : "all passed"); process.exit(failed() ? 1 : 0);

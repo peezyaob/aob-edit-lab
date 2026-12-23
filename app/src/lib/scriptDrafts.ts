@@ -1,4 +1,5 @@
-import type { Base, Edits } from "./scriptForm.ts";
+import { formPatch, type Base, type Edits } from "./scriptForm.ts";
+import type { Script } from "./scriptModel.ts";
 
 // Text typed into a script but not saved yet. Kept in this browser on every keystroke, so a failed save,
 // a tab switch or a closed page never loses it. Nothing here is sent anywhere.
@@ -15,4 +16,10 @@ export function putDraft(id: string, d: Draft): boolean {
   mem.set(id, empty ? null : d);
   try { if (empty) localStorage.removeItem(KEY + id); else localStorage.setItem(KEY + id, JSON.stringify(d)); return true; } catch { return empty; }
 }
-export const hasDraft = (id: string) => { const d = getDraft(id); return !!Object.keys(d.edits).length || !!d.answers; };
+/** True only when something typed really differs from what is saved. */
+export function hasDraft(s: Script) {
+  const d = getDraft(s.id), had = (s.answers && typeof s.answers === "object" ? s.answers : {}) as Record<string, unknown>;
+  if (d.answers?.some((a, i) => a.trim() !== String(had[i] || ""))) return true;
+  if (!Object.keys(d.edits).length) return false;
+  const { patch, error } = formPatch(s, d.edits); return !!error || Object.keys(patch).length > 0;
+}

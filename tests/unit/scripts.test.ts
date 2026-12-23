@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { editPatch, scriptText, type Script } from "../../app/src/lib/scriptModel.ts";
-import { askText, baseFor, clashes, duplicateOf, formPatch, NEEDS, wordsStart } from "../../app/src/lib/scriptForm.ts";
+import { askText, baseFor, clashes, duplicateOf, formPatch, linesOfNotes, NEEDS, typed, wordsStart } from "../../app/src/lib/scriptForm.ts";
 import { allLines, attach, estimate, moveNote, placeShots, scenesOf, setNote, settle, stressParts, totalSecs, type Shot } from "../../app/src/lib/scenes.ts";
 
 const S = (x: Partial<Script> = {}): Script => ({ id: "s1", title: "The date", hook: "Your score is stuck.", hooks: [{ text: "Your score is stuck.", type: "Warning" }, { text: "Stop paying on the due date.", type: "Mistake" }, { text: "Nobody told you about this date.", type: "Truth" }],
@@ -89,4 +89,20 @@ test("stressed words are whole words and the text is untouched", () => {
 });
 test("the note to Don says which script and what is wanted", () => {
   const t = askText(S(), "Shorten", "Under 30 seconds."); assert.ok(t.includes('"The date" (s1)') && t.includes("make it shorter") && t.endsWith("Under 30 seconds.")); assert.ok(askText(S(), "Rewrite", "x".repeat(2000)).length <= 800);
+});
+test("a pick that points past the hooks does not block editing", () => {
+  const s = S({ hookPick: "7" }); assert.deepEqual(Object.keys(strip(formPatch(s, { body: "New." }).patch)).sort(), ["body", "cta", "recheck"]);
+  const p = formPatch(s, { hooks: ["First, changed.", s.hooks![1].text!, s.hooks![2].text!] }).patch; assert.equal(p.hook, "First, changed."); assert.ok(!("hookPick" in p));
+});
+test("a retry after a lost answer is not a clash", () => {
+  const s = S(), { patch } = formPatch(s, { wardrobe: "Black tee" }); assert.deepEqual(clashes(patch, baseFor({}, s, "wardrobe"), s, { ...s, ...patch }), []);
+});
+test("text typed back to what is saved is no longer an edit", () => {
+  const s = S(), one = typed(s, { edits: {}, base: {} }, "title", "The datex"), two = typed(s, one, "body", "New."); assert.deepEqual(one.base, { title: "The date" });
+  const back = typed(s, two, "title", "The date"); assert.deepEqual(back.edits, { body: "New." }); assert.deepEqual(Object.keys(back.base).sort(), ["body", "cta"]);
+});
+test("a note on a line not saved yet survives a second rewrite of that line", () => {
+  const s = S(), body = (x: string) => [s.body![0], x, s.body![2]].join("\n\n"), one = { body: body("Brand new thought here") }, view = { ...s, ...formPatch(s, one).patch } as Script, lines = allLines(view);
+  const e = { body: body("Something wholly different instead"), sceneNotes: setNote(null, lines, 4, { angle: "Close" }), sceneLines: lines }; assert.equal(linesOfNotes(s, e), lines);
+  const { patch } = formPatch(s, e); assert.equal((patch.sceneNotes as { says: string }[])[0].says, "Something wholly different instead"); assert.ok(!("sceneLines" in patch));
 });

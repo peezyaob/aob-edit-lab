@@ -6,7 +6,7 @@ import { ago } from "../lib/inbox";
 import { loadNotes, sendNote, type Note } from "../lib/notes";
 import { closerLines, FILMHOOKS, FILMHOW, hookList, okDate, scriptFormats, scriptText, setupOf, type Script } from "../lib/scripts";
 import { allLines, attach, estimate, moveNote, placeShots, scenesOf, setNote, settle, stressParts, totalSecs, type NoteKey, type Shot } from "../lib/scenes.ts";
-import { ASKS, askText, baseFor, formPatch, NEEDS, plainStart, wordsStart, type EditKey, type Edits, type PlainKey } from "../lib/scriptForm.ts";
+import { ASKS, askText, baseFor, formPatch, linesOfNotes, NEEDS, plainStart, typed, wordsStart, type EditKey, type Edits, type PlainKey } from "../lib/scriptForm.ts";
 import { getDraft, putDraft, type Draft } from "../lib/scriptDrafts.ts";
 
 // One opened script. The words, a storyboard of scenes, the shoot and the post, with one Save for everything typed.
@@ -14,7 +14,7 @@ import { getDraft, putDraft, type Draft } from "../lib/scriptDrafts.ts";
 export type SaveResult = "ok" | "fail" | { clash: string[] };
 type Part = "words" | "scenes" | "shoot" | "post";
 const PARTS: [Part, string][] = [["words", "Words"], ["scenes", "Scenes"], ["shoot", "Shoot"], ["post", "Post"]];
-const NAMES: Record<string, string> = { hook: "hook", hooks: "hooks", body: "script", cta: "call to action", sceneNotes: "scene notes", shots: "shot list", title: "title", setup: "location", filming: "filming plan", cover: "cover headline", caption: "post caption",
+const NAMES: Record<string, string> = { hook: "hook", hooks: "hooks", hookPick: "picked hook", body: "script", cta: "call to action", sceneNotes: "scene notes", shots: "shot list", title: "title", setup: "location", filming: "filming plan", cover: "cover headline", caption: "post caption",
   onScreenHook: "on-screen hook", keyFacts: "key facts", delivery: "delivery notes", stressWords: "words to stress", targetSec: "target length", cameraAngles: "camera angles", graphics: "on-screen graphics", interrupts: "pattern interrupts", editNotes: "editing notes" };
 const about = (n: number) => n ? "about " + n + " s" : "no words yet";
 
@@ -28,8 +28,9 @@ export function ScriptStudio({ s, onSet, onSave, onTrash, onCopy, onTp, made }: 
   const [held, setHeld] = useState(true);
   const live = useRef(d); live.current = d;
   const keep = (n: Draft) => { live.current = n; setD(n); setHeld(putDraft(s.id, n)); };
-  const type = <K extends EditKey>(k: K, v: Edits[K]) => { const c = live.current; setMsg(""); keep({ ...c, base: baseFor(c.base, s, k), edits: { ...c.edits, [k]: v } }); };
+  const type = <K extends EditKey>(k: K, v: Edits[K]) => { const c = live.current; setMsg(""); setClash([]); keep({ ...c, ...typed(s, c, k, v, k === "sceneNotes" ? allLines(view) : undefined) }); };
   const [editing, setEditing] = useState(() => !filmed && ["hooks", "body", "cta", "title"].some(k => k in d.edits));
+  const lock = useRef(false); // a second tap before the button greys out
   const [busy, setBusy] = useState(false), [msg, setMsg] = useState(""), [clash, setClash] = useState<string[]>([]);
   const [armed, setArmed] = useState(""), [copying, setCopying] = useState(false);
   useEffect(() => { if (!armed) return; const t = window.setTimeout(() => setArmed(""), 6000); return () => window.clearTimeout(t); }, [armed]);
@@ -46,8 +47,9 @@ export function ScriptStudio({ s, onSet, onSave, onTrash, onCopy, onTp, made }: 
 
   async function save(base = live.current.base) {
     if (error) { setMsg(error); return; }
+    if (lock.current) return; lock.current = true;
     const sent = live.current.edits; setMsg(""); setClash([]); setBusy(true);
-    const r = await onSave(patch, base, spoken); setBusy(false);
+    const r = await onSave(patch, base, spoken); lock.current = false; setBusy(false);
     if (r === "ok") {
       // Anything typed while it was saving stays.
       const now = live.current, left = Object.fromEntries(Object.entries(now.edits).filter(([k, v]) => v !== sent[k as EditKey])) as Edits;
@@ -58,7 +60,7 @@ export function ScriptStudio({ s, onSet, onSave, onTrash, onCopy, onTp, made }: 
   }
   const saveMine = () => { const b = { ...live.current.base }; clash.forEach(k => { b[k] = s[k] ?? null; }); keep({ ...live.current, base: b }); void save(b); };
   const takeTheirs = () => {
-    const gone = new Set<string>(clash.flatMap(k => k === "hook" || k === "hooks" ? ["hooks"] : k === "body" || k === "cta" ? ["body", "cta"] : [k])), c = live.current;
+    const gone = new Set<string>(clash.flatMap(k => k === "hook" || k === "hooks" ? ["hooks"] : k === "body" || k === "cta" ? ["body", "cta"] : k === "sceneNotes" ? [k, "sceneLines"] : [k])), c = live.current;
     const b = { ...c.base }; clash.forEach(k => delete b[k]);
     keep({ ...c, edits: Object.fromEntries(Object.entries(c.edits).filter(([k]) => !gone.has(k))) as Edits, base: b }); setClash([]);
   };
@@ -139,7 +141,7 @@ export function ScriptStudio({ s, onSet, onSave, onTrash, onCopy, onTp, made }: 
 
     <div className="msg-actions ss-end">
       {filmed ? null : <button className="btn ghost" onClick={() => void onSet({ status: "skipped" }, "Script skipped.")}>Skip</button>}
-      <button className="btn ghost" disabled={copying} onClick={async () => { setCopying(true); await onCopy(); setCopying(false); }}>Duplicate</button>
+      <button className="btn ghost" disabled={copying} onClick={async () => { if (lock.current) return; lock.current = true; setCopying(true); await onCopy(); lock.current = false; setCopying(false); }}>Duplicate</button>
       <button className="btn ghost" onClick={async () => { if (armed !== "trash") { setArmed("trash"); return; } setArmed(""); await onTrash(); }}>
         {armed === "trash" ? "Tap again to trash this script" : "Trash script"}</button>
     </div>
@@ -191,13 +193,13 @@ const NOTE: [NoteKey, string][] = [["angle", "Camera angle"], ["place", "Locatio
 function Scenes({ s, view, edits, type, onTp, secs, target, filmed }: {
   s: Script; view: Script; edits: Edits; type: <K extends EditKey>(k: K, v: Edits[K]) => void; onTp?: (at?: number) => void; secs: number; target: number; filmed: boolean;
 }) {
-  const scenes = scenesOf(view), lines = allLines(view), notes = settle(edits.sceneNotes || s.sceneNotes, allLines(s), lines), { by, loose } = attach(notes, lines), shots = placeShots(view, scenes);
+  const scenes = scenesOf(view), lines = allLines(view), notes = settle(edits.sceneNotes || s.sceneNotes, linesOfNotes(s, edits), lines), { by, loose } = attach(notes, lines), shots = placeShots(view, scenes);
   const was = wordsStart(s), parts = (edits.body ?? was.body).split(/\n\s*\n/).map(p => p.trim()).filter(Boolean);
   const [open, setOpen] = useState<number | null>(null);
   const swap = (i: number, j: number) => { const p = parts.slice(); [p[i], p[j]] = [p[j], p[i]]; type("body", p.join("\n\n")); setOpen(null); };
   const shot = (x: Shot, i: number) => <li key={i}><Icon n="video" size={18} /><span>{String(x.what || "")}{x.where ? <span className="meta"> · {String(x.where)}</span> : null}</span></li>;
   return <div className="ss-board">
-    <p className="meta">{scenes.length} scenes, about {secs} seconds{view.hookPick === "all" ? " with one hook" : ""}{target ? ", target " + target : ""}. Times are estimates from the word count.</p>
+    <p className="meta">{scenes.length} {scenes.length === 1 ? "scene" : "scenes"}, about {secs} seconds{view.hookPick === "all" ? " with one hook" : ""}{target ? ", target " + target : ""}. Times are estimates from the word count.</p>
     {target && secs && Math.abs(secs - target) > Math.max(3, target * .15) ? <p className="say">{secs > target ? "Runs about " + (secs - target) + " seconds over your target." : "About " + (target - secs) + " seconds under your target."}</p> : null}
     <ol className="ss-scenes">{scenes.map((x, i) => { const n = by.get(x.li), on = open === i, id = "scene-" + s.id + "-" + i; return <li key={i}>
       <div className="ss-sh"><b>{x.label}</b><span>{about(x.secs)}</span></div>
@@ -235,15 +237,15 @@ function Shots({ list, onChange }: { list: Shot[]; onChange: (l: Shot[]) => void
 
 /** Asks Don for another take with a normal team note, the same document "Tell your team" saves. Nothing is rewritten here. */
 function AskDon({ s, text, keep }: { s: Script; text: string; keep: (t: string) => void }) {
-  const [ask, setAsk] = useState("Rewrite"), [busy, setBusy] = useState(false), [say, setSay] = useState(""), [past, setPast] = useState<Note[]>([]), asked = useRef(false);
+  const [ask, setAsk] = useState("Rewrite"), [busy, setBusy] = useState(false), [say, setSay] = useState(""), [past, setPast] = useState<Note[]>([]), asked = useRef(false), lock = useRef(false);
   const look = () => { if (asked.current) return; asked.current = true; loadNotes().then(l => setPast(p => [...p, ...l.filter(n => String(n.text || "").includes("(" + s.id + ")"))].slice(0, 3)), () => { asked.current = false; }); };
   const tone = ask === "Change tone";
   async function send() {
     if (tone && !text.trim()) { setSay("Say which tone you want."); return; }
-    setBusy(true);
+    if (lock.current) return; lock.current = true; setBusy(true);
     try { const n = await sendNote("don", askText(s, ask, tone ? "Tone: " + text.trim() : text)); setPast(l => [n, ...l].slice(0, 3)); keep(""); setSay("Sent to Don."); }
     catch { setSay("That did not send. Check your connection and try again."); }
-    setBusy(false);
+    lock.current = false; setBusy(false);
   }
   return <details className="opt" onToggle={e => { if (e.currentTarget.open) look(); }}>
     <summary>Ask Don for another take</summary>
