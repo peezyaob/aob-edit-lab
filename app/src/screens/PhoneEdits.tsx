@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { accepts, dropAsset, getAsset, keepFile, listAssets, type Asset } from "../lib/media";
+import { Fav, FavFull, useFavorites } from "./Fav";
 import { Icon } from "./icons";
 
 // Files kept in this browser for the editor. Nothing here is uploaded or saved to the Lab.
@@ -25,7 +26,7 @@ const mmss = (s: number) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).
 
 export function PhoneFiles({ onEdit }: { onEdit: (c: PhoneClip) => void }) {
   const [list, setList] = useState<Asset[] | null>(null), [arm, setArm] = useState(""), [say, setSay] = useState("");
-  const clip = usePickClip(onEdit), add = useRef<HTMLInputElement>(null);
+  const favs = useFavorites(), clip = usePickClip(onEdit), add = useRef<HTMLInputElement>(null);
   const load = () => listAssets().then(setList, () => { setList([]); setSay("This browser doesn't allow saved files, so there's nothing to show."); });
   useEffect(() => { void load(); }, []);
   async function drop(a: Asset) {
@@ -38,11 +39,12 @@ export function PhoneFiles({ onEdit }: { onEdit: (c: PhoneClip) => void }) {
     <div className="duo"><button className="btn" disabled={clip.busy} onClick={clip.pick}>{clip.busy ? "Opening…" : "Edit a video"}</button>
       <button className="btn ghost" onClick={() => add.current?.click()}>Add music</button></div>
     <input ref={add} type="file" hidden accept={accepts("sound")} onChange={async e => { const f = e.target.files?.[0]; e.target.value = ""; if (!f) return; try { await keepFile(f, "sound"); setSay("Added. Pick it under Audio in the editor."); void load(); } catch (x) { setSay(x instanceof Error ? x.message : "That file couldn't be added."); } }} />
-    {clip.err || say ? <p className="say" role="status">{clip.err || say}</p> : null}
-    {!list ? <p className="meta">Loading…</p> : !list.length ? <p className="empty">Nothing added yet.</p> : <ul className="list">{list.map(a => <li key={a.id} className="file">
+    <FavFull favs={favs} />{clip.err || say ? <p className="say" role="status">{clip.err || say}</p> : null}
+    {!list ? <p className="meta">Loading…</p> : !list.length ? <p className="empty">Nothing added yet.</p> : <ul className="list files">{list.map(a => <li key={a.id} className={"file" + (a.type.startsWith("video/") ? " can-edit" : "")}>
       <Icon n={a.type.startsWith("audio/") ? "music" : a.type.startsWith("image/") ? "image" : "video"} />
       <span><b>{plainName(a.name)}</b><small>{a.seconds ? mmss(a.seconds) + ", " : ""}{(a.blob.size / 1e6).toFixed(1)} MB</small></span>
       {a.type.startsWith("video/") ? <button className="btn ghost" onClick={() => void openClip(a.id).then(onEdit, x => setSay(x.message))}>Edit</button> : null}
+      <Fav favs={favs} kind="file" id={a.id} name={plainName(a.name)} />
       <button className={"icon-btn" + (arm === a.id ? " armed" : "")} aria-label={arm === a.id ? `Tap again to remove ${a.name}` : `Remove ${a.name}`} onClick={() => void drop(a)}><Icon n={arm === a.id ? "check" : "trash"} size={20} /></button>
     </li>)}</ul>}
   </section>;
