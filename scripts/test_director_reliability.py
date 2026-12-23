@@ -1,0 +1,200 @@
+"""Offline checks for a render worker that loses its connection, its clip or its life. Requires ffmpeg and ffprobe."""
+import http.server
+import os
+from pathlib import Path
+import signal
+import subprocess
+import tempfile
+import threading
+import time
+import types
+import unittest
+from unittest.mock import patch
+import urllib.error
+
+with patch.dict(os.environ, {
+    "DIRECTOR_RENDER_URL": "http://localhost/aob-director-render",
+    "DIRECTOR_RENDER_TOKEN": "offline-test",
+}):
+    import render_director_jobs as worker
+import director_cloud
+
+
+def make(path, seconds, audio):
+    subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-f", "lavfi", "-i", f"testsrc2=s=1080x1920:r=10:d={seconds}",
+                    "-f", "lavfi", "-i", f"sine=f=440:d={audio}", "-c:v", "libx264", "-preset", "ultrafast",
+                    "-pix_fmt", "yuv420p", "-c:a", "aac", str(path)], check=True)
+
+
+def job(name):
+    return {"id": name, "source": {"url": "fixture"}, "output": {"uploadUrl": "fixture", "path": name}, "workerToken": name}
+
+
+class Reliability(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.directory = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(cls.directory.cleanup)
+        cls.root = Path(cls.directory.name)
+        cls.good, cls.quiet_early = cls.root / "good.mp4", cls.root / "quiet.mp4"
+        make(cls.good, 4, 4)
+        make(cls.quiet_early, 4, 1)
+
+    def run_batch(self, jobs, request, heard=None, **more):
+        """One claimed batch with the network, analysis and encoder replaced."""
+        copy = lambda src: (lambda _, target, *a: Path(target).write_bytes(Path(src).read_bytes()))  # noqa: E731
+        with patch.multiple(worker, **{"request": request, "download": copy(self.good), "render": copy(self.good),
+                                       "upload": lambda *a: None, **more}), \
+                patch.object(worker.time, "sleep", lambda _: None), \
+                patch.dict("sys.modules", {"director_cloud": None, "director_transcription": heard}):
+            worker._render_jobs(jobs, set(), {}, {}, str(self.root))
+
+    def test_one_dropped_message_does_not_lose_a_finished_render(self):
+        sent = []
+
+        def request(payload, *a, **k):
+            sent.append(payload["action"])
+            if sent.count("complete") == 1 and payload["action"] == "complete":
+                raise urllib.error.URLError("connection reset")
+            return {"ok": True}
+        self.run_batch([job("a")], request)
+        self.assertEqual([a for a in sent if a != "stage"], ["complete", "complete"])
+
+    def test_a_refusal_is_final(self):
+        sent = []
+
+        def request(payload, *a, **k):
+            sent.append(payload["action"])
+            if payload["action"] == "complete":
+                raise urllib.error.HTTPError("x", 409, "Conflict", {}, None)
+            return {"ok": True}
+        with self.assertRaises(RuntimeError):
+            self.run_batch([job("a")], request)
+        self.assertEqual([a for a in sent if a != "stage"], ["complete", "fail"])
+
+    def test_a_cut_short_download_is_refused(self):
+        class Short(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(200)
+                self.send_header("Content-Length", "1000")
+                self.end_headers()
+                self.wfile.write(b"x" * 400)
+
+            def log_message(self, *a):
+                pass
+        server = http.server.HTTPServer(("127.0.0.1", 0), Short)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        with patch.dict(os.environ, {"no_proxy": "127.0.0.1", "NO_PROXY": "127.0.0.1"}), self.assertRaises(Exception):
+            worker.download(f"http://127.0.0.1:{server.server_port}/clip", self.root / "short")
+
+    def test_sound_that_ends_early_cannot_pass_as_a_finished_video(self):
+        # The real renderer: -shortest ends the file with the sound, one second into four.
+        out = self.root / "cut.mp4"
+        with patch.dict(os.environ, {"DIRECTOR_AUTO_CAPTIONS": "0", "DIRECTOR_SUBJECT_FRAMING": "0",
+                                     "DIRECTOR_SCENE_TRANSITIONS": "0", "DIRECTOR_FINAL_PRESET": "ultrafast"}), \
+                tempfile.TemporaryDirectory() as td:
+            worker.render(str(self.quiet_early), str(out), {"version_index": 0, "plan_snapshot": {}}, td)
+        self.assertLess(worker.probe_duration(str(out)), 2)
+        worker.verify_render(str(out), expect_audio=True)  # decodes fine, so only the length gives it away
+        with self.assertRaisesRegex(ValueError, "Output QC failed: the render is"):
+            worker.verify_length(str(self.quiet_early), str(out))
+        worker.verify_length(str(self.good), str(self.good))
+
+    def test_a_stopped_worker_hands_back_its_jobs_and_temp_files(self):
+        sent, seen = [], []
+
+        def request(payload, *a, **k):
+            sent.append((payload["action"], payload["jobId"]))
+            return {"ok": True}
+
+        def render(source, *a):
+            seen.append(Path(source).parent)
+            os.kill(os.getpid(), signal.SIGTERM)
+            time.sleep(5)
+        before = signal.signal(signal.SIGTERM, director_cloud._stop)
+        self.addCleanup(signal.signal, signal.SIGTERM, before)
+        with self.assertRaises(SystemExit):
+            self.run_batch([job("a"), job("b")], request, render=render)
+        self.assertEqual([x for x in sent if x[0] != "stage"], [("fail", "a"), ("fail", "b")])
+        self.assertFalse(seen[0].exists())
+
+    def test_a_stop_after_the_second_look_still_hands_back_every_job(self):
+        # The second look gives each sibling its plan; that must not lose track of which render is running.
+        sent = []
+
+        def request(payload, *a, **k):
+            sent.append((payload["action"], payload["jobId"]))
+            return {"versions": [{}, {}, {}]} if payload["action"] == "audio-refine" else {"ok": True}
+
+        def render(*_):
+            raise SystemExit(143)
+        heard = types.SimpleNamespace(transcribe_audio=lambda _: {"transcript": "hi", "cues": []})
+        jobs = [{**job(n), "content_video_id": "v", "version_index": i} for i, n in enumerate("abc")]
+        with self.assertRaises(SystemExit):
+            self.run_batch(jobs, request, render=render, heard=heard)
+        self.assertEqual([j for a, j in sent if a == "fail"], ["a", "b", "c"])
+
+    def test_a_stop_while_reporting_a_failure_hands_back_the_rest(self):
+        sent = []
+
+        def request(payload, *a, **k):
+            if payload["action"] == "fail":
+                sent.append(payload["jobId"])
+                if len(sent) == 1:
+                    raise SystemExit(143)
+            return {"ok": True}
+
+        def render(*_):
+            raise RuntimeError("bad clip")
+        with self.assertRaises(SystemExit):
+            self.run_batch([job("a"), job("b")], request, render=render)
+        self.assertEqual(sent, ["a", "a", "b"])
+
+    def test_a_stop_does_not_wait_for_transcription(self):
+        from director_transcription import run_isolated
+        before = signal.signal(signal.SIGTERM, director_cloud._stop)
+        self.addCleanup(signal.signal, signal.SIGTERM, before)
+        threading.Timer(2, os.kill, (os.getpid(), signal.SIGTERM)).start()
+        started = time.monotonic()
+        with self.assertRaises(SystemExit):
+            run_isolated(time.sleep, 25)
+        self.assertLess(time.monotonic() - started, 12)
+
+    def test_a_stop_lets_a_paid_effect_finish(self):
+        done = []
+
+        def paid(*_):
+            os.kill(os.getpid(), signal.SIGTERM)
+            time.sleep(0.1)
+            done.append(1)
+        before = signal.getsignal(signal.SIGTERM)
+        self.addCleanup(signal.signal, signal.SIGTERM, before)
+        with patch.object(director_cloud, "run_fx_batch", paid), self.assertRaises(SystemExit):
+            director_cloud.loop(None, lambda _: {"queue": {"fxConfirmed": 1}}, None)
+        self.assertEqual(done, [1])
+
+    def test_an_idle_worker_asks_for_lost_jobs(self):
+        def looped(queue, turns):
+            batches, left = [], [turns]
+
+            def sleep(_):
+                left[0] -= 1
+                if not left[0]:
+                    raise KeyboardInterrupt
+            before = signal.getsignal(signal.SIGTERM)
+            with patch.object(director_cloud.time, "sleep", sleep):
+                try:
+                    director_cloud.loop(lambda: batches.append(1), lambda _: {"queue": queue}, None)
+                except KeyboardInterrupt:
+                    pass
+            signal.signal(signal.SIGTERM, before)
+            return len(batches)
+        self.assertEqual(looped({"queued": 0, "rendering": 1}, 5), 1)  # once, not on every check
+        self.assertEqual(looped({"queued": 0, "rendering": 0}, 5), 0)
+        self.assertEqual(looped({"queued": 2, "rendering": 0}, 5), 5)
+
+
+if __name__ == "__main__":
+    unittest.main()
