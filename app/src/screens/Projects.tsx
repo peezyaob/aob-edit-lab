@@ -4,7 +4,9 @@ import { useEffect, useRef, useState } from "react";
 import { loadVideos, type Video } from "../lib/labDocs";
 import { stillOf } from "../lib/stills";
 import { stageOf } from "../lib/stage";
-import { COLUMNS, columnOf, stuckDays } from "../lib/board";
+import { stuckDays } from "../lib/board";
+import { PHASES, pipeline } from "../lib/phases";
+import { loadCollection, type Doc } from "../lib/studioDocs";
 
 type Tone = "ok" | "busy" | "warn" | "idle";
 type Group = "needs" | "working" | "footage" | "done";
@@ -63,8 +65,8 @@ const GROUPS: { id: Group; title: string; empty?: string }[] = [
   { id: "done", title: "Done" },
 ];
 
-export function Projects({ onOpen, onUpload, onResults, filter, onFilter }: {
-  onOpen: (v: Video) => void; onUpload: () => void; onResults: () => void; filter: LibraryFilter; onFilter: (filter: LibraryFilter) => void;
+export function Projects({ onScript, onOpen, onUpload, onResults, filter, onFilter }: {
+  onScript: (id?: string) => void; onOpen: (v: Video) => void; onUpload: () => void; onResults: () => void; filter: LibraryFilter; onFilter: (filter: LibraryFilter) => void;
 }) {
   const [videos, setVideos] = useState<Video[] | null>(null);
   const [err, setErr] = useState("");
@@ -110,9 +112,9 @@ export function Projects({ onOpen, onUpload, onResults, filter, onFilter }: {
       <div className="view-switch" role="group" aria-label="Show videos as">
         <button aria-pressed={view === "gallery"} onClick={() => pickView("gallery")}>Gallery</button>
         <button aria-pressed={view === "list"} onClick={() => pickView("list")}>List</button>
-        <button aria-pressed={view === "board"} onClick={() => pickView("board")}>Board</button>
+        <button aria-pressed={view === "board"} onClick={() => pickView("board")}>Pipeline</button>
       </div>
-      {view === "board" ? <Board videos={active ? active.rows : matched} onOpen={onOpen} /> : null}
+      {view === "board" ? <Board videos={active ? active.rows : matched} query={active ? null : query} onOpen={onOpen} onScript={onScript} /> : null}
       {view === "board" ? null : !(active?.rows ?? matched).length ? <p role="status">No videos here. {query || active ?
         <button className="link" onClick={() => onFilter({query:"",status:""})}>Clear filters</button> : null}</p> : null}
       {view === "board" ? null : (active ? [active] : groups).map(group => {
@@ -151,21 +153,26 @@ export function Projects({ onOpen, onUpload, onResults, filter, onFilter }: {
   );
 }
 
-/** Pipeline board (12 features #2): the same videos in stage columns. Gold edge = your turn; red line = no change for 3+ days. */
-function Board({ videos, onOpen }: { videos: Video[]; onOpen: (v: Video) => void }) {
-  const cards = videos.map(v => { const s = statusOf(v), look = stageOf(s); return { v, s, look, col: columnOf(look), stuck: stuckDays(look, v.updatedAt) }; });
-  return <div className="board" role="list" aria-label="Videos by stage">
-    {COLUMNS.map(c => {
-      const here = cards.filter(x => x.col === c.id);
-      return <section key={c.id} className={"board-col col-" + c.id} role="listitem" aria-label={`${c.title}, ${here.length}`}>
-        <h3>{c.title} <span className="count">{here.length}</span></h3>
-        {!here.length ? <p className="meta">Nothing here.</p> : <ul className="list">{here.map(({ v, s, look, stuck }) =>
-          <li key={v.id}><button className={"board-card" + (v.turn === "you" || look === "review" ? " yours" : "")} onClick={() => onOpen(v)}>
-            <b>{v.title || "Untitled video"}</b>
-            <span className={`state ${s.tone} stamp st-${look}`}>{s.label}</span>
-            {stuck ? <span className="stuck">Stuck · {stuck} days</span> : null}
-          </button></li>)}</ul>}
+/** Pipeline: every idea, script and video in the six project phases. Gold edge = your turn; a stuck note = no change for 3+ days. */
+function Board({ videos, query, onOpen, onScript }: { videos: Video[]; query: string | null; onOpen: (v: Video) => void; onScript: (id?: string) => void }) {
+  const [plan, setPlan] = useState<{ scripts: Doc[]; ideas: Doc[] }>({ scripts: [], ideas: [] }), [err, setErr] = useState(false);
+  useEffect(() => { let live = true; Promise.all([loadCollection("scripts"), loadCollection("ideas"), loadVideos()]).then(([scripts, ideas, all]) => {
+    // A script whose video is hidden by a filter still counts as made.
+    const made = new Set(all.map(v => String((v as Video & { scriptId?: unknown }).scriptId || ""))); if (live) setPlan({ scripts: scripts.filter(s => !made.has(s.id)), ideas }); }, () => { if (live) setErr(true); }); return () => { live = false; }; }, []);
+  // A status filter is about videos, so ideas and scripts step aside (query is null).
+  const cards = pipeline(videos, query === null ? [] : plan.scripts, query === null ? [] : plan.ideas).filter(c => "video" in c || !query || c.title.toLowerCase().includes(query));
+  return <>{err ? <p className="warn">Ideas and scripts didn't load, so only videos show here.</p> : null}<div className="board" role="list" aria-label="Projects by phase">
+    {PHASES.map(p => {
+      const here = cards.filter(x => x.phase === p.id);
+      return <section key={p.id} className={"board-col col-" + p.id} role="listitem" aria-label={`${p.title}, ${here.length}`}>
+        <h3>{p.title} <span className="count">{here.length}</span></h3>
+        {!here.length ? <p className="meta">Nothing here.</p> : <ul className="list">{here.map(c => {
+          if (!("video" in c)) return <li key={c.key}><button className="board-card" onClick={() => onScript("scriptId" in c ? c.scriptId : undefined)}><b>{c.title}</b><small>{c.note}</small></button></li>;
+          const s = statusOf(c.video), look = stageOf(s), stuck = stuckDays(look, c.video.updatedAt);
+          return <li key={c.key}><button className={"board-card has-still" + (c.video.turn === "you" || look === "review" ? " yours" : "")} onClick={() => onOpen(c.video)}>
+            <Thumb v={c.video} /><span><b>{c.title}</b><span className={`state ${s.tone} stamp st-${look}`}>{s.label}</span>{stuck ? <span className="stuck">No change in {stuck} days</span> : null}</span>
+          </button></li>; })}</ul>}
       </section>;
     })}
-  </div>;
+  </div></>;
 }

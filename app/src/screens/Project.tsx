@@ -20,6 +20,7 @@ import { ProjectDebrief } from "./ProjectDebrief";
 import { TranscriptReview } from "./TranscriptReview";
 import { CinematicEffects, OpenInResolve } from "./Extras";
 import { Editor } from "./Editor";
+import { PhaseTrack } from "./PhaseTrack";
 import { Publish } from "./Publish";
 import { VideoSettings } from "./VideoSettings";
 
@@ -38,11 +39,12 @@ function problems(t: Treatment): string[] {
 const SHORT: Record<string, string> = { "Signature Cut": "Signature", "Alternative Cut": "Alternative", "Experimental Cut": "Experimental" };
 const busy = (r?: RenderRow) => !!r && (r.status === "queued" || r.status === "rendering");
 
-export function Project({ video, onBack }: { video: Video; onBack: () => void }) {
-  return <ProjectDetail key={video.id + "/" + (video.upload?.id || "")} video={video} onBack={onBack} />;
+type OnScript = (id: string, filmed: boolean) => void;
+export function Project({ video, onBack, onScript }: { video: Video; onBack: () => void; onScript?: OnScript }) {
+  return <ProjectDetail key={video.id + "/" + (video.upload?.id || "")} video={video} onBack={onBack} onScript={onScript} />;
 }
 
-function ProjectDetail({ video: initial, onBack }: { video: Video; onBack: () => void }) {
+function ProjectDetail({ video: initial, onBack, onScript }: { video: Video; onBack: () => void; onScript?: OnScript }) {
   const [video, setVideo] = useState(initial);
   const plan = video.directorPlan;
   const versions = plan?.versions || [];
@@ -202,12 +204,18 @@ function ProjectDetail({ video: initial, onBack }: { video: Video; onBack: () =>
         <span className={`state ${s.tone} stamp st-${stageOf(s)}`}>{s.label}</span>
       </div>
       <NextStep text={nextOf(video)} target={canRetry ? "retry" : canPost ? "post" : versions.length ? "watch" : ""} />
-      <nav className="jump" aria-label="On this video">
-        {versions.length ? <button className="chip" onClick={() => jumpTo("watch")}>Watch</button> : null}
-        {versions.length ? <button className="chip" onClick={() => jumpTo("change")}>Changes</button> : null}
-        <button className="chip" onClick={() => jumpTo("vset-" + video.id)}>Settings</button>
-        <button className="chip" onClick={() => jumpTo("more")}>Notes</button>
-      </nav>
+      <PhaseTrack video={video} onScript={onScript} acts={{
+        capture: { note: video.upload?.done ? `Footage is in${video.upload.name ? ": " + video.upload.name : ""}.` : "No footage yet. Add it from Create, and pick this video's script there.", acts: [] },
+        create: { note: video.directorStatus === "analyzing" ? "The AI Director is planning the cuts." : versions.length ? `${versions.length} version${versions.length === 1 ? "" : "s"} planned.` : "Not edited yet.", acts: [
+          ...(ready ? [{ label: "Edit timeline", go: () => { player.current?.pause(); setEditing("timeline"); } }] : []),
+          ...(versions.length ? [{ label: "Request changes", go: () => jumpTo("change") }] : []), { label: "Settings", go: () => jumpTo("vset-" + video.id) }] },
+        review: { note: !versions.length ? "Nothing to watch yet." : picked ? "You picked a cut." : "Watch the versions, then use one.", acts: [
+          ...(versions.length ? [{ label: "Watch", go: () => jumpTo("watch") }] : []), { label: "Compare and notes", go: () => jumpTo("more") }] },
+        publish: { note: video.stage === "posted" ? "Posted." : video.pickedVariant ? `Picked: ${video.pickedVariant}. It posts at the next slot.` : canPost ? "The finished versions are ready to post." : video.source === "personal" ? "Personal videos aren't posted from here." : "Not ready to post yet.", acts: [
+          ...(canPost ? [{ label: "Pick one to post", go: () => jumpTo("post") }] : []),
+          ...(ready && video.source !== "personal" ? [{ label: "Prepare to post", go: () => { player.current?.pause(); setEditing("post"); } }] : [])] },
+        grow: { note: video.debrief ? "Results are recorded." : video.stage === "posted" ? "No results recorded yet. They're read about 48 hours after posting." : "Results show here after it's posted.", acts: video.debrief ? [{ label: "See results", go: () => { jumpTo("more"); setTimeout(() => jumpTo("results"), 60); } }] : [] },
+      }} />
       {video.directorError ? <p className="warn">{video.directorError}</p> : null}
       {canRetry && <div className="say" id="retry">
         <p>{retrySay || (video.directorStatus === "needs_retry" ? "Your clip is saved. The AI Director needs another pass." : video.directorStatus === "analyzing" ? "The AI Director stopped before it finished. Your clip is saved." : "The AI Director hasn't looked at this clip yet.")}</p>

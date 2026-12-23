@@ -11,7 +11,7 @@ export function ProjectDebrief({ video }: { video: Video }) {
   const next = Array.isArray(d?.tryNext) ? d!.tryNext.filter((x): x is string => typeof x === "string" && !!x.trim()) : [];
   if (!d || video.source === "personal" || (!s && !next.length && !d.read)) return null;
   const v = s?.counts.views ?? null;
-  return <details className="transcript-review">
+  return <details className="transcript-review" id="results">
     <summary>Recorded results</summary>
     <p className="meta">Observed · {s?.window || "48h"} window{s?.platform && s.platform !== "unknown" ? " · " + s.platform : ""}
       {d.source ? " · from " + d.source : ""}{d.at ? " · last read " + String(d.at).slice(0, 10) : ""}</p>

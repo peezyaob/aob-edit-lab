@@ -11,7 +11,7 @@ Last updated 2026-12-23. Nothing here is merged, published or deployed. Work is 
 | 1 Audit | Done (below) |
 | 2 Editor | Verified in desktop Chromium; needs a real iPhone |
 | 3 Interface | Built and checked in desktop Chromium against pretend data; needs a real iPhone |
-| 4 Production workflow | Existing pieces only; unified project not started |
+| 4 Production workflow | Partial: six phases on every video and one pipeline of ideas, scripts and videos. Storyboards, shot planning per project and starting a project from music or a reference are not started |
 | 5 AI Director | Partial: the plan shows on the timeline and can be added as editable layers |
 | 6 Higgsfield | Blocked: the edit endpoint is not verified (see Blockers) |
 | 7 Advanced tools | Partial: color sliders, effects, beat marks |
@@ -27,7 +27,7 @@ Last updated 2026-12-23. Nothing here is merged, published or deployed. Work is 
 | Professional Editing Workspace | Verified in Chromium |
 | Motion & Microinteractions | Partial: opening sequence, screen changes, sheets, loading states, button feedback. No drag gestures outside the editor |
 | Redesigned Script Studio | Partial: new look only; scene view and new fields not started |
-| Visual Production Pipeline | Existing board; six phases not started |
+| Visual Production Pipeline | Built: Plan, Capture, Create, Review, Publish, Grow, worked out from existing fields |
 | Intelligent Decision Center | Existing decisions, now under Intelligence with a count on the dock |
 | Signature AOB Branding | Built: mark, opening sequence, palette and type everywhere |
 | Adaptive Creative Workspaces | Partial: Simple and Professional editor modes |
@@ -68,7 +68,7 @@ Not in the Create menu because nothing real is behind them yet: podcast, commerc
 | Fits 320, 375, 390, 430, 768, 1024 and 1440 wide, 44px controls | Verified at simulated sizes | touch test |
 
 ## Test results (2026-12-23)
-- `npm test`: 89 pass, 0 fail. `npm run build`: pass.
+- `npm test`: 91 pass, 0 fail. `npm run build`: pass.
 - `node tests/browser/export.mjs`: all pass. Files were saved by Chromium as WebM and measured with ffmpeg.
 - `node tests/browser/shell.mjs`: all pass. The real app with every Lab call answered by the test, so no live data was read or changed.
 - `node tests/browser/touch.mjs`: all pass, simulated phone sizes in Chromium.
@@ -83,6 +83,8 @@ Not in the Create menu because nothing real is behind them yet: podcast, commerc
 - PR #91 broke the AI clip idea test. The test now matches the stricter prompt rule and checks that other prompts are refused.
 
 ## Known limits
+- A project's phase is worked out, not stored, so it can't be set by hand. A phase passed without its work shows as skipped.
+- An idea or script with no video yet opens in Scripts, not in its own project page.
 - Home and library stills need the video host to allow reading its pixels. If it does not, the card shows its initial instead. Not checked against live footage.
 - A video edited straight from the phone is not a Lab project: it stays in this browser and has no review or posting steps.
 - Saving plays the edit through once in real time with the screen open. A server or WebCodecs export is future work.
