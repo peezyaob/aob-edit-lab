@@ -274,9 +274,17 @@ Status, limits and test results live in `docs/studio-3/TRACKER.md`; keep it curr
 ## Projects and Assets pages, motion and accessibility (2026-12-23)
 - New optional `videos` fields: `projectType` ("video" | "music" | "podcast" | "commercial"; `kind` still means the script kind) and `archivedAt` (ISO time, "" once put back or started again). Only the Studio reads them. Archiving hides a card from Projects only: it never stops an edit, decision or post, and the screen must keep saying so (`stillOn` in `lib/library.ts` builds the wording).
 - Podcast and commercial answers are saved as `references` and `notes`. The AI Director reads neither; on upload it gets the title and the script picked there.
-- `studio.favorites.v1` and `studio.looks.v1` (named design looks) are localStorage, one browser only.
+- `studio.favorites.v1` and `studio.looks.v1` (named design looks; color looks are `studio.color.looks.v1`) are localStorage, one browser only.
 - Fonts page: keep `APP_FONTS` and `VIDEO_FONTS` true. `tests/unit/library.test.ts` compares them with the real files.
 - `OpenAt.tsx` and `ScriptsAt.tsx` open Design Studio and Scenes by pressing the existing buttons, found by class name. Don't rename those classes without them. Don't wrap `Scripts` in an element: CSS hides Ideas by its place next to it.
 - Motion lives in `motion.css`: transform and opacity only, 160 to 340 ms, nothing endless except loading. Any dialog with class `make-sheet` can be pulled down to close, never with typed words in it. `access.css` holds large-text and target rules.
 - No text under 12px. `--badge`, not `--crim`, behind small white text. One hidden h1 per screen, set in `App.tsx`.
 - Run `tests/browser/a11y.mjs [screens|dialogs|motion]` after changing a screen, and add new screens to its `SCREENS`. Don't edit app files while browser tests run: the dev server reloads the page and they fail.
+
+## Color lab and music video tools in the editor (2026-12-23)
+- A clip with `media` (an id in the `studio-media` store), `mediaLen` and `name` plays that file; without `media` it is the main file. Use `fileOf`, `fileLen` and `footLen` from `editModel.ts`. Captions, director marks and pause removal belong to the main file only.
+- `layer.master` marks the one master song: it sets the edit's length and only `trimSong` in `song.ts` may change it. `locate()` returns null once the footage runs out, and the picture is black. `doc.sync[file]` is a file's time when the edit starts; "" is the main file.
+- New color belongs in `ClipFx`, `COLOR_FX` (`color.ts`) and the one grader (`compose.ts`), so preview and export match. Order: sliders and look, balance, curve, LUT. LUTs sit in `studio-media` as `application/x-cube`; copied color is `studio.color.copied`.
+- A save with added sound first records about a second of flashes and beeps, measures this browser's gap and holds the added sound back by it. Never hard-code that gap.
+- Every video element is unlocked inside the Save tap (iPhone rule). Sheets inside `.ws` must not change size on focus.
+- After editor changes run `touch.mjs`, `editor-fixes.mjs`, `color-music.mjs`, then `export.mjs` by itself.

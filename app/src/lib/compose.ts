@@ -6,10 +6,11 @@ import {
 } from "./editModel.ts";
 import { dipLevel, frameAt, wrapLines } from "./renderDraft.ts";
 import { fitLayers, placeAt } from "./layers.ts";
+import { curveTable, hasColor, hasCurve, hasLut, hasTone, toneShift, type Cube } from "./color.ts";
 
 export type Pic = HTMLVideoElement | HTMLImageElement | ImageBitmap | HTMLCanvasElement;
 export type Box = { id: string; x: number; y: number; w: number; h: number };
-export type Scene = { main: HTMLVideoElement | null; media: (l: Layer) => Pic | null; grader: Grader | null; original?: boolean; quality?: number };
+export type Scene = { main: HTMLVideoElement | null; media: (l: Layer) => Pic | null; grader: Grader | null; original?: boolean; quality?: number; flat?: boolean; lut?: (id: string) => Cube | undefined }; // flat: every edit but the color
 
 export function frameSize(d: EditDoc, vw: number, vh: number): [number, number] {
   const c = CANVASES[d.canvas || (vw > vh ? "16:9" : "9:16")];
@@ -47,9 +48,15 @@ export function mixAt(d: EditDoc, t: Ticks): Mix {
 
 // --- color (WebGL, so it also works in Safari, whose canvas has no filter support) ----------
 const VERT = "attribute vec2 p;varying vec2 v;void main(){v=vec2(p.x,1.-p.y);gl_Position=vec4(p*2.-1.,0.,1.);}";
-const FRAG = `precision mediump float;varying vec2 v;uniform sampler2D t;uniform float c[7];uniform float mono,grade,glitch,time;
+const FRAG = `#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
+precision mediump float;
+#endif
+varying vec2 v;uniform sampler2D t,curve,lut;uniform float c[7];uniform float mono,grade,glitch,time,more,curved,ln,lcols,lamt;uniform vec3 ts,tm,th,lmin,lmax;uniform vec2 lpx;
 float lum(vec3 k){return dot(k,vec3(.2126,.7152,.0722));}
 float rnd(float n){return fract(sin(n*91.7)*4375.5);}
+vec3 tile(vec3 p,float z){return texture2D(lut,(vec2(mod(z,lcols),floor(z/lcols))*ln+p.xy+.5)/lpx).rgb;}
 void main(){vec2 u=v;float g=0.;
 if(glitch>0.){float band=floor(u.y*24.);float r=rnd(band+floor(time*14.));u.x+=(r>.72?(r-.86)*.45:0.)*glitch;g=.012*glitch;}
 vec3 k=vec3(texture2D(t,u+vec2(g,0.)).r,texture2D(t,u).g,texture2D(t,u-vec2(g,0.)).b);
@@ -59,6 +66,9 @@ k+=vec3(.12,.015,-.12)*c[3]+vec3(.06,-.07,.06)*c[4];
 float con=1.+c[1]*.8+grade*.12;k=(k-.5)*con+.5;
 k=mix(vec3(lum(k)),k,(1.+c[2])*(1.+grade*.18));
 vec3 sep=vec3(dot(k,vec3(.393,.769,.189)),dot(k,vec3(.349,.686,.168)),dot(k,vec3(.272,.534,.131)));k=mix(k,sep,grade*.08);
+if(more>0.){k=clamp(k,0.,1.);float q=lum(k),ws=1.-smoothstep(0.,.5,q),wh=smoothstep(.5,1.,q);k=clamp(k+ts*ws+tm*(1.-ws-wh)+th*wh,0.,1.);
+if(curved>0.){vec3 i=(k*255.+.5)/256.;k=vec3(texture2D(curve,vec2(i.r,.5)).r,texture2D(curve,vec2(i.g,.5)).g,texture2D(curve,vec2(i.b,.5)).b);}
+if(lamt>0.){vec3 p=clamp((k-lmin)/(lmax-lmin),0.,1.)*(ln-1.);float z=min(floor(p.z),ln-2.);k=mix(k,mix(tile(p,z),tile(p,z+1.),p.z-z),lamt);}}
 k=mix(k,vec3(lum(k)),mono);gl_FragColor=vec4(clamp(k,0.,1.),1.);}`;
 export class Grader {
   canvas = document.createElement("canvas");
@@ -78,27 +88,47 @@ export class Grader {
     gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]), gl.STATIC_DRAW);
     const p = gl.getAttribLocation(prog, "p"); gl.enableVertexAttribArray(p); gl.vertexAttribPointer(p, 2, gl.FLOAT, false, 0, 0);
-    gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+    this.tex(0); this.curves = this.tex(1);
+    for (const n of ["c", "mono", "grade", "glitch", "time", "t", "curve", "lut", "more", "curved", "ts", "tm", "th", "ln", "lcols", "lpx", "lamt", "lmin", "lmax"]) this.u[n] = gl.getUniformLocation(prog, n);
+    gl.uniform1i(this.u.t, 0); gl.uniform1i(this.u.curve, 1); gl.uniform1i(this.u.lut, 2);
+  }
+  private curves: WebGLTexture | null = null; private bend = ""; private cubes = new Map<Cube, { tex: WebGLTexture | null; cols: number; w: number; h: number }>();
+  private tex(unit: number) {
+    const gl = this.gl, t = gl.createTexture(); gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t);
     for (const [k, v] of [[gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE], [gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR]] as const) gl.texParameteri(gl.TEXTURE_2D, k, v);
-    for (const n of ["c", "mono", "grade", "glitch", "time"]) this.u[n] = gl.getUniformLocation(prog, n);
+    return t;
+  }
+  /** WebGL 1 has no 3D textures, so the cube's blue slices lie side by side in one flat one. */
+  private cube(c: Cube) {
+    const gl = this.gl, had = this.cubes.get(c); if (had) { gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, had.tex); return had; }
+    const n = c.size, cols = Math.ceil(Math.sqrt(n)), w = cols * n, h = Math.ceil(n / cols) * n, flat = new Uint8Array(w * h * 4);
+    for (let z = 0; z < n; z++) for (let y = 0; y < n; y++) flat.set(c.data.subarray((z * n + y) * n * 4, (z * n + y + 1) * n * 4), ((Math.floor(z / cols) * n + y) * w + (z % cols) * n) * 4);
+    const tex = this.tex(2); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, flat);
+    const made = { tex, cols, w, h }; this.cubes.set(c, made); return made;
   }
   /** Phones can take the graphics context back. Drawing then gives black, with no error. */
   get lost() { return this.gl.isContextLost(); }
   /** Throws when the file's server doesn't allow reading its pixels, or the context is gone; the caller says so. */
-  run(p: Pic, set: { color: ColorSet; mono: number; grade: number; glitch: number }, t: Ticks, max: number): HTMLCanvasElement {
+  run(p: Pic, set: { fx?: ClipFx; lut?: Cube; mono: number; grade: number; glitch: number }, t: Ticks, max: number): HTMLCanvasElement {
     const gl = this.gl, [w, h] = picSize(p), k = Math.min(1, max / Math.max(w, h));
     const W = Math.max(2, Math.round(w * k)), H = Math.max(2, Math.round(h * k));
     if (this.canvas.width !== W || this.canvas.height !== H) { this.canvas.width = W; this.canvas.height = H; }
     gl.viewport(0, 0, W, H);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, p as TexImageSource);
-    gl.uniform1fv(this.u.c, new Float32Array(COLOR_KEYS.map(n => set.color[n] || 0)));
+    gl.activeTexture(gl.TEXTURE0); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, p as TexImageSource);
+    const { color = {}, curve, tone, lutAmount } = set.fx || {}, curved = hasCurve(curve), cube = set.lut;
+    gl.uniform1fv(this.u.c, new Float32Array(COLOR_KEYS.map(n => (color as ColorSet)[n] || 0)));
+    gl.uniform3fv(this.u.ts, toneShift(tone?.s)); gl.uniform3fv(this.u.tm, toneShift(tone?.m)); gl.uniform3fv(this.u.th, toneShift(tone?.h));
+    gl.uniform1f(this.u.more, curved || cube || hasTone(tone) ? 1 : 0); gl.uniform1f(this.u.curved, curved ? 1 : 0);
+    if (curved) { const k = JSON.stringify(curve); if (k !== this.bend) { gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, this.curves); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 256, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, curveTable(curve!)); this.bend = k; } }
+    gl.uniform1f(this.u.lamt, cube ? lutAmount ?? 1 : 0);
+    if (cube) { const f = this.cube(cube); gl.uniform1f(this.u.ln, cube.size); gl.uniform1f(this.u.lcols, f.cols); gl.uniform2f(this.u.lpx, f.w, f.h); gl.uniform3fv(this.u.lmin, cube.min); gl.uniform3fv(this.u.lmax, cube.max); }
     gl.uniform1f(this.u.mono, set.mono); gl.uniform1f(this.u.grade, set.grade); gl.uniform1f(this.u.glitch, set.glitch); gl.uniform1f(this.u.time, (t / 120000) % 100);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     if (this.lost) throw new Error("graphics context lost");
     return this.canvas;
   }
 }
-export const needsGrade = (fx: ClipFx | undefined, m: Mix) => m.mono > 0 || m.glitch > 0 || (!!fx?.look && fx.look !== "original" && (fx.amount ?? 1) > 0) || COLOR_KEYS.some(k => fx?.color?.[k]);
+export const needsGrade = (fx: ClipFx | undefined, m: Mix) => m.mono > 0 || m.glitch > 0 || hasColor(fx);
 
 // --- drawing -------------------------------------------------------------------------------
 const FONT = { display: '800 $px "Barlow Condensed", Impact, sans-serif', body: '700 $px "DM Sans", system-ui, sans-serif', mono: '600 $px "JetBrains Mono", ui-monospace, monospace' };
@@ -144,10 +174,10 @@ function drawMain(ctx: CanvasRenderingContext2D, v: HTMLVideoElement, c: Clip, s
   const W = ctx.canvas.width, H = ctx.canvas.height, f = frameAt(c, src), vw = v.videoWidth, vh = v.videoHeight;
   const base = f.fill ? Math.max(W / vw, H / vh) : Math.min(W / vw, H / vh), z = f.s * m.zoom, dw = vw * base * z, dh = vh * base * z;
   const dx = (W - dw) * (f.fill ? f.fx : 0.5) + (f.x + m.dx) * W, dy = (H - dh) * (f.fill ? f.fy : 0.5) + (f.y + m.dy) * H;
-  let pic: Pic = v, ok = true;
-  if (needsGrade(c.fx, m)) {
-    const a = c.fx?.amount ?? 1;
-    try { if (!sc.grader) throw 0; pic = sc.grader.run(v, { color: c.fx?.color || {}, mono: Math.max(m.mono, c.fx?.look === "mono" ? a : 0), grade: c.fx?.look === "grade" ? a : 0, glitch: m.glitch }, t, sc.quality || 1920); }
+  let pic: Pic = v, ok = true; const fx = sc.flat ? undefined : c.fx;
+  if (needsGrade(fx, m)) {
+    const a = fx?.amount ?? 1;
+    try { if (!sc.grader) throw 0; pic = sc.grader.run(v, { fx, lut: hasLut(fx) ? sc.lut?.(fx!.lut!.id) : undefined, mono: Math.max(m.mono, fx?.look === "mono" ? a : 0), grade: fx?.look === "grade" ? a : 0, glitch: m.glitch }, t, sc.quality || 1920); }
     catch { ok = false; }
   }
   ctx.save(); ctx.globalAlpha = f.o * dim; ctx.drawImage(pic, dx, dy, dw, dh); ctx.restore();

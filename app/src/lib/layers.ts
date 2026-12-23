@@ -1,6 +1,6 @@
 // Layer edits for the multilayer timeline. Pure: every function returns a new draft or a message.
 import {
-  TB, newId, validate, totalLen, clipLen, mapCues, offAt, sec, ticks, sampleKeys, keyAt,
+  TB, newId, validate, totalLen, clipLen, mapCues, offAt, sec, ticks, sampleKeys, keyAt, fileOf,
   type EditDoc, type Layer, type LayerKind, type Marker, type Ticks, type Key,
 } from "./editModel.ts";
 import type { Timed } from "./recipeView.ts";
@@ -30,17 +30,21 @@ export function addLayer(d: EditDoc, l: Omit<Layer, "id">): Result & { id?: stri
 export function patchLayer(d: EditDoc, id: string, patch: Partial<Layer>): Result {
   const l = find(d, id);
   if (!l) return { error: "That layer is no longer on the timeline." };
+  if (l.master && ("start" in patch || "end" in patch || "mediaIn" in patch)) return { error: SONG };
   if (l.locked && !("locked" in patch) && !("hidden" in patch)) return { error: "That layer is locked. Unlock it to change it." };
   return swap(d, id, [{ ...l, ...patch, id }]);
 }
+const SONG = "That song is the master track, so its timing stays put. Change it under Music video.";
 /** Move a layer in time, keeping its length. */
 export function slideLayer(d: EditDoc, id: string, start: Ticks): Result {
   const l = open(d, id); if (typeof l === "string") return { error: l };
+  if (l.master) return { error: SONG };
   const s = Math.max(0, Math.min(Math.round(start), totalLen(d) - MIN_LAYER));
   return swap(d, id, [{ ...l, start: s, end: s + (l.end - l.start) }]);
 }
 export function trimLayer(d: EditDoc, id: string, edge: "in" | "out", at: Ticks): Result {
   const l = open(d, id); if (typeof l === "string") return { error: l };
+  if (l.master) return { error: SONG };
   const t = Math.round(at), timed = !!l.media && !l.still;
   if (edge === "out") {
     let end = Math.max(l.start + MIN_LAYER, t);
@@ -54,6 +58,7 @@ export function trimLayer(d: EditDoc, id: string, edge: "in" | "out", at: Ticks)
 }
 export function splitLayer(d: EditDoc, id: string, at: Ticks): Result {
   const l = open(d, id); if (typeof l === "string") return { error: l };
+  if (l.master) return { error: SONG };
   if (at - l.start < MIN_LAYER || l.end - at < MIN_LAYER) return { error: "Move the playhead inside that layer to split it." };
   const by = at - l.start;
   return swap(d, id, [{ ...l, end: at, fadeOut: undefined, animOut: "none" },
@@ -61,6 +66,7 @@ export function splitLayer(d: EditDoc, id: string, at: Ticks): Result {
 }
 export function copyLayer(d: EditDoc, id: string): Result & { id?: string } {
   const l = find(d, id); if (!l) return { error: "That layer is no longer on the timeline." };
+  if (l.master) return { error: "The master song already fills the edit. A copy would only play on top of it." };
   const len = l.end - l.start, start = Math.max(0, Math.min(l.end, totalLen(d) - len));
   return addLayer(d, { ...l, start, end: start + len, locked: false });
 }
@@ -202,10 +208,10 @@ function landings(d: EditDoc, from: Ticks, len: Ticks): [Ticks, Ticks][] {
   const out: [Ticks, Ticks][] = [], to = from + len;
   let seq = 0;
   d.clips.forEach((c, i) => {
-    if (from >= c.in && from < c.out) {
+    if (!c.media && from >= c.in && from < c.out) {
       const start = seq + offAt(c, from);
       let k = i, end = seq + offAt(c, Math.min(to, c.out)), at = seq + clipLen(c);
-      while (d.clips[k].out < to && d.clips[k + 1]?.in === d.clips[k].out) { const n = d.clips[++k]; end = at + offAt(n, Math.min(to, n.out)); at += clipLen(n); }
+      while (d.clips[k].out < to && d.clips[k + 1]?.in === d.clips[k].out && fileOf(d.clips[k + 1]) === "") { const n = d.clips[++k]; end = at + offAt(n, Math.min(to, n.out)); at += clipLen(n); }
       out.push([start, end]);
     }
     seq += clipLen(c);

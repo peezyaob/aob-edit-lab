@@ -6,11 +6,13 @@ import { Editor } from "../src/screens/Editor";
 import * as model from "../src/lib/editModel";
 import * as layers from "../src/lib/layers";
 import { saveVideo } from "../src/lib/player";
-import { keepFile } from "../src/lib/media";
+import { keepCube, keepFile } from "../src/lib/media";
+import * as song from "../src/lib/song";
+import * as color from "../src/lib/color";
 import "../src/styles.css";
 import "../src/theme.css";
 const ask = new URLSearchParams(location.search), url = new URL(ask.get("v") || "/dev/clip.webm", location.href).href;
-Object.assign(window, { lab: { model, layers, saveVideo, keepFile, url } });
+Object.assign(window, { lab: { model, layers, saveVideo, keepFile, keepCube, song, color, url } });
 const root = createRoot(document.getElementById("root")!);
 root.render(<Editor videoId="v1" versionIndex={0} versionName="Signature" renderId="r1" url={url} uploadId={ask.get("up") || undefined}
   edits={[{ at: 2, until: 3, type: "punch-in", why: "Money line" }]} animations={[{ at: 6, until: 6.2, type: "flash" }]}

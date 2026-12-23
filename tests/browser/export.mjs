@@ -3,7 +3,7 @@
 // Chromium here records WebM. An iPhone records MP4, which this can't cover.
 import { createRequire } from "node:module";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 const { chromium } = createRequire(import.meta.url)("playwright");
@@ -14,6 +14,10 @@ const level = (s, hz) => { let a = 0, b = 0; for (let i = 0; i < s.length; i++) 
 const span = f => Number(execFileSync("ffmpeg", ["-v", "quiet", "-i", f, "-f", "null", "-progress", "pipe:1", "/dev/null"]).toString().match(/out_time_us=(\d+)/g).pop().split("=")[1]) / 1e6;
 const near = (c, w, tol = 32) => c.every((v, i) => Math.abs(v - w[i]) <= tol);
 const RED = [192, 48, 48], GREEN = [48, 160, 64], BLUE = [48, 64, 192];
+const YELLOW = [200, 180, 40], PURPLE = [130, 40, 160];
+// A second file with its own colors, sound and shape, so using the wrong file can't pass by accident.
+const take = join(dir, "take.webm"); execFileSync("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", "color=0xC8B428:s=480x360:r=30:d=3", "-f", "lavfi", "-i", "color=0x8228A0:s=480x360:r=30:d=3", "-f", "lavfi", "-i", "sine=f=1200:d=6", "-filter_complex", "[0][1]concat=n=2:v=1:a=0,format=yuv420p[v]", "-map", "[v]", "-map", "2:a", "-c:v", "libvpx", "-g", "15", "-b:v", "1M", "-c:a", "libopus", take]);
+const TAKE = readFileSync(take).toString("base64");
 let bad = 0; const ok = (name, pass, got) => { console.log(`${pass ? "ok  " : "FAIL"} ${name}${pass ? "" : "  got " + JSON.stringify(got)}`); if (!pass) bad++; };
 
 // Each case builds an edit in the page, saves it, then checks the file.
@@ -41,13 +45,36 @@ const CASES = {
     ok("sound: muted footage is silent, music plays on", level(pcm(f, 1, 2), 300) < 0.004 && level(pcm(f, 0.4, 3), 110) > 0.01, [level(pcm(f, 1, 2), 300), level(pcm(f, 0.4, 3), 110)]);
     const quiet = pcm(f, 3, 1), loud = pcm(f, 0.5, 1), top = s => s.reduce((m, v) => Math.max(m, Math.abs(v)), 0); ok("sound: music dips under speech", top(quiet) < top(loud) * 0.5, [top(quiet), top(loud)]);
     const s = pcm(f, 0, 6), hits = []; for (let i = 0; i < s.length - 80; i += 40) { let e = 0; for (let j = i; j < i + 80; j++) e = Math.max(e, Math.abs(s[j])); if (e > 0.02 && (!hits.length || i / 8000 - hits[hits.length - 1] > 0.3)) hits.push(i / 8000); }
-    ok("sound: the very start isn't clipped (first beat in the first 0.12 s, second half a second later)", hits[0] < 0.12 && Math.abs(hits[1] - hits[0] - 0.5) < 0.04, hits.slice(0, 3));
+    ok("sound: the very start isn't clipped (first beat within the 0.2 s still lead-in, like the picture, second half a second later)", hits[0] < 0.2 && Math.abs(hits[1] - hits[0] - 0.5) < 0.04, hits.slice(0, 3));
     const gaps = hits.slice(1).map((h, i) => h - hits[i]); ok("sound: beat stays steady across cuts", gaps.length >= 9 && gaps.every(g => Math.abs(g - 0.5) < 0.03), gaps);
   },
   async fade(f) { const top = (a, d) => pcm(f, a, d).reduce((m, v) => Math.max(m, Math.abs(v)), 0), mid = top(1.4, 0.4), end = top(2.4, 0.4); ok("fade: music added before a trim still fades out at the end", mid > 0.1 && end < mid * 0.65, [mid, end]);
     ok("fade: the progress bar reaches the far side", near(px(f, 2.9, 0.8, 0.5), [255, 248, 237]) && !near(px(f, 1, 0.8, 0.5), [255, 248, 237]), [px(f, 2.9, 0.8, 0.5), px(f, 1, 0.8, 0.5)]); },
   async color(f) { const c = px(f, 1); ok("color: exposure up brightens the file", c[0] > 225 && c[1] > 70, c); const m = px(f, 3); ok("color: mono clip is gray", Math.max(...m) - Math.min(...m) < 12, m);
     const [w, h] = execFileSync("ffprobe", ["-v", "error", "-select_streams", "v", "-show_entries", "stream=width,height", "-of", "csv=p=0", f]).toString().trim().split(",").map(Number); ok("color: square canvas saved square", w === 1080 && h === 1080, [w, h]); },
+  async grade(f, want) { // curve on red, balance on green, a color file at full and half strength on blue
+    for (const [i, n] of ["tone curve", "midtone balance", "LUT at full strength", "LUT at half strength"].entries()) { const c = px(f, 0.75 + i); ok(`grade: ${n} is in the file`, near(c, want[i], 20), [c, want[i]]); }
+    ok("grade: those four differ from the ungraded colors", !near(want[0], RED, 40) && !near(want[1], GREEN, 40) && !near(want[2], BLUE, 40) && !near(want[3], want[2], 40), want);
+  },
+  async song(f) { // main file 0-2, added file 1-2 and 4-5, then 2 s of song over nothing
+    ok("song: the file is as long as the song", Math.abs(span(f) - 6) < 0.25, span(f));
+    ok("song: each clip shows its own file", near(px(f, 1), RED) && near(px(f, 2.5), YELLOW) && near(px(f, 3.5), PURPLE), [px(f, 1), px(f, 2.5), px(f, 3.5)]);
+    ok("song: black after the footage ends", near(px(f, 5), [0, 0, 0], 8), px(f, 5));
+    ok("song: each clip has its own sound, and none after the footage", level(pcm(f, 0.5, 1), 300) > 0.03 && level(pcm(f, 2.3, 0.5), 1200) > 0.03 && level(pcm(f, 2.3, 0.5), 300) < 0.01 && level(pcm(f, 4.4, 1.4), 1200) < 0.01, [level(pcm(f, 0.5, 1), 300), level(pcm(f, 2.3, 0.5), 1200), level(pcm(f, 4.4, 1.4), 1200)]);
+    ok("song: it plays to its end", level(pcm(f, 4.5, 1.3), 110) > 0.01, level(pcm(f, 4.5, 1.3), 110));
+  },
+  async beats(f, want) { // one cut a second over a muted song, one take lined up 3 s in
+    ok("beats: the file is as long as the song", Math.abs(span(f) - 6) < 0.25, span(f));
+    const seen = want.map((w, i) => px(f, w.at + 0.5)); ok(`beats: all ${want.length} pieces show the right moment of the right file`, want.length === 6 && want.every((w, i) => near(seen[i], w.color)), [want, seen]);
+    ok("beats: the clips are silent", level(pcm(f, 0.2, 5.5), 300) < 0.004 && level(pcm(f, 0.2, 5.5), 1200) < 0.004 && level(pcm(f, 0.2, 5.5), 600) < 0.004);
+    const s = pcm(f, 0, 6), hits = []; for (let i = 0; i < s.length - 80; i += 40) { let e = 0; for (let j = i; j < i + 80; j++) e = Math.max(e, Math.abs(s[j])); if (e > 0.02 && (!hits.length || i / 8000 - hits[hits.length - 1] > 0.3)) hits.push(i / 8000); }
+    const gaps = hits.slice(1).map((h, i) => h - hits[i]); ok("beats: the song never skips across the cuts", hits.length >= 11 && gaps.every(g => Math.abs(g - 0.5) < 0.03), gaps);
+    // Chromium's recorder writes scheduled music about 100 ms ahead of the canvas. The save measures that first and holds the music back by as much.
+    const v = execFileSync("ffmpeg", ["-v", "error", "-i", f, "-vf", "fps=100,crop=8:8:iw/2:ih/5,scale=1:1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"]), late = []; for (let k = 1; k < v.length / 3; k++) if ([0, 1, 2].reduce((n, c) => n + Math.abs(v[k * 3 + c] - v[k * 3 - 3 + c]), 0) > 60) late.push(k / 100 - hits.reduce((n, h) => Math.abs(h - k / 100) < Math.abs(n - k / 100) ? h : n, 9));
+    console.log(`note beats: the picture lands ${Math.round(late.reduce((n, x) => n + x, 0) / late.length * 1000)} ms after the beat in this recording`);
+    const end = v.subarray(v.length - v.length % 3 - 3); ok("beats: the file ends on its last piece, not on footage past the cut", near([...end], want[want.length - 1].color), [...end]);
+    ok("beats: every cut sits the same distance from its beat and lands on it (within 60 ms)", late.length >= 3 && Math.max(...late) - Math.min(...late) < 0.06 && Math.max(...late.map(Math.abs)) < 0.06, late);
+  },
   async captions(f) { ok("captions: unstyled captions are not drawn twice", near(px(f, 1, 0.5, 0.72), RED), px(f, 1, 0.5, 0.72)); },
   async styled(f) { const c = px(f, 1, 0.12, 0.72); ok("captions: styled captions are in the file", !near(c, RED), c); },
 };
@@ -57,10 +84,11 @@ try {
   const queue = Object.keys(CASES).filter(c => !only || c === only), worker = async () => { for (let n; (n = queue.shift());) await run(n); };
   const run = async name => {
     const slow = setTimeout(() => { console.log('FAIL ' + name + ': took over 25 s'); process.exit(1); }, 25000), p = await (await b.newContext({ acceptDownloads: true, viewport: { width: 390, height: 844 } })).newPage();
+    p.on("request", q => { if (!/^(blob:|data:|http:\/\/localhost)/.test(q.url())) ok(name + ": asked the internet for " + q.url(), false); });
     p.on("pageerror", e => ok(name + ": page error " + e.message, false));
     await p.goto(`http://localhost:${process.env.LAB_PORT || 5199}/dev/editor.html`); await p.waitForFunction(() => window.lab);
-    const r = await p.evaluate(async name => {
-      const { model: m, layers: L, saveVideo, keepFile, url } = window.lab, T = m.ticks, S = 120000;
+    const r = await p.evaluate(async arg => {
+      const { name, take } = arg, { model: m, layers: L, song: G, color: C, saveVideo, keepFile, keepCube, url } = window.lab, T = m.ticks, S = 120000;
       let d = m.createDoc({ videoId: "v", versionIndex: 0, renderId: "x", base: { kind: "render", url, duration: T(12), fps: 30, label: "t" }, captions: name === "sound" ? [{ start: 2.5, end: 4.5, text: "talk" }] : [{ start: 0, end: 3, text: "Hello there my friend this is a test" }] });
       const clip = (a, b, x = {}) => ({ id: m.newId(), in: T(a), out: T(b), ...x }), lay = l => { const r = L.addLayer(d, l); if (r.error) throw new Error(r.error); d = r.doc; return r.id; };
       if (name === "cuts") d = { ...d, clips: [clip(1, 3), clip(9, 11), clip(5, 6)] };
@@ -88,12 +116,32 @@ try {
       if (name === "color") d = { ...d, canvas: "1:1", captions: [], clips: [clip(0, 2, { fx: { color: { exposure: .5 } } }), clip(5, 7, { fx: { look: "mono", amount: 1 } })] };
       if (name === "captions") d = { ...d, clips: [clip(0, 2)] };
       if (name === "styled") d = { ...d, clips: [clip(0, 2)], capStyle: { ...m.CAP_DEFAULT, words: true } };
-      try { const out = await saveVideo(d, () => {}, { stop: false }), buf = new Uint8Array(await out.blob.arrayBuffer()); let s = ""; for (let i = 0; i < buf.length; i += 30000) s += String.fromCharCode(...buf.subarray(i, i + 30000)); return { b64: btoa(s), notes: out.notes }; }
+      let want; const must = r => { if (r.error) throw new Error(r.error); return r.doc; };
+      if (name === "grade") {
+        const lines = ["LUT_3D_SIZE 17"]; for (let b = 0; b < 17; b++) for (let g = 0; g < 17; g++) for (let r = 0; r < 17; r++) lines.push(`${b / 16} ${g / 16} ${r / 16}`); // red and blue trade places
+        const a = await keepCube(new File([lines.join("\n")], "swap.cube")), curve = { m: [0, .5, .7, .8, 1] }, tone = { m: { x: .9, l: .2 } }, lut = { id: a.id, name: a.name };
+        d = { ...d, captions: [], clips: [clip(0, 1, { fx: { curve } }), clip(5, 6, { fx: { tone } }), clip(9, 10, { fx: { lut } }), clip(10, 11, { fx: { lut, lutAmount: .5 } })].map(c => ({ ...c, out: c.in + T(1) })) };
+        const v = document.createElement("video"), k = document.createElement("canvas").getContext("2d"), seen = []; v.muted = true; v.src = url; await new Promise(r => { v.onloadeddata = r; }); // the colors as this browser decodes them
+        for (const at of [0.5, 5.5, 9.5]) { v.currentTime = at; await new Promise(r => { v.onseeked = r; }); k.drawImage(v, 0, 0, 300, 150); seen.push([...k.getImageData(150, 30, 1, 1).data].slice(0, 3)); }
+        const [red, green, blue] = seen, t = C.curveTable(curve), z = C.toneShift(tone.m), q = (.2126 * green[0] + .7152 * green[1] + .0722 * green[2]) / 255, st = (a, b, v) => { const k = Math.min(1, Math.max(0, (v - a) / (b - a))); return k * k * (3 - 2 * k); }, w = 1 - (1 - st(0, .5, q)) - st(.5, 1, q);
+        want = [red.map((v, i) => t[v * 4 + i]), green.map((v, i) => Math.max(0, Math.min(255, v + z[i] * w * 255))), [...blue].reverse(), [...blue].reverse().map((v, i) => (v + blue[i]) / 2)];
+      }
+      if (name === "song" || name === "beats") {
+        const a = await keepFile(new File([Uint8Array.from(atob(take), c => c.charCodeAt(0))], "take.webm", { type: "video/webm" }), "picture"), s = await keepFile(new File([await (await fetch("/dev/beat.wav")).blob()], "beat.wav", { type: "audio/wav" }), "sound");
+        const mine = { media: a.id, mediaLen: T(a.seconds), name: a.name };
+        d = { ...d, captions: [], clips: name === "song" ? [clip(0, 2), clip(1, 2, mine), clip(4, 5, mine)] : [clip(0, 4), clip(0, 5.9, mine)] };
+        const id = lay({ kind: "music", media: s.id, mediaLen: T(s.seconds), start: 0, end: T(4), gain: 1 }); d = must(G.setMaster(d, id)); d = must(G.trimSong(d, 0, T(6)));
+        if (name === "beats") {
+          d = must(L.setBeats(d, Array.from({ length: 12 }, (_, i) => T(i / 2)))); d = must(m.setFx(d, "all", { mute: true })); d = must(G.setSync(d, a.id, T(3))); d = must(G.cutOnBeats(d, ["", a.id], 2)); let at = 0;
+          want = d.clips.map(c => { const from = c.in / S, w = { at, color: c.media ? (from >= 3 ? [130, 40, 160] : [200, 180, 40]) : from >= 8 ? [48, 64, 192] : from >= 4 ? [48, 160, 64] : [192, 48, 48], in: from }; at += m.clipLen(c) / S; return w; });
+        }
+      }
+      try { const out = await saveVideo(d, () => {}, { stop: false }), buf = new Uint8Array(await out.blob.arrayBuffer()); let s = ""; for (let i = 0; i < buf.length; i += 30000) s += String.fromCharCode(...buf.subarray(i, i + 30000)); return { b64: btoa(s), notes: out.notes, want }; }
       catch (e) { return { error: e.message }; }
-    }, name);
+    }, { name, take: TAKE });
     if (r.error) { ok(name + ": saved", false, r.error); return; }
     if (r.notes.length) console.log("note", name, r.notes[0]);
-    const f = join(dir, name + ".webm"); writeFileSync(f, Buffer.from(r.b64, "base64")); clearTimeout(slow); await CASES[name](f); await p.context().close();
+    const f = join(dir, name + ".webm"); writeFileSync(f, Buffer.from(r.b64, "base64")); clearTimeout(slow); await CASES[name](f, r.want); await p.context().close();
   };
   await Promise.all([worker(), worker()]);
 } finally { await b.close(); }

@@ -2,7 +2,7 @@
 // differences with a reason. Nothing changes until it is accepted, and Undo takes it back.
 // Proposals never touch locked clips, never change the words, never call a server or spend credits.
 import {
-  TB, clipLen, offAt, withClips, sec, setCapStyle, motionPreset, validate, newId, type Clip, type EditDoc, type Ticks,
+  TB, clipLen, masterOf, offAt, withClips, sec, setCapStyle, motionPreset, validate, newId, type Clip, type EditDoc, type Ticks,
 } from "./editModel.ts";
 
 export const REVISIONS = [
@@ -45,7 +45,7 @@ function cutSilence(d: EditDoc, peaks: number[], onlyEdges: boolean): { clips: C
   const min = Math.round(TB / d.base.fps);
   const clips: Clip[] = [], changes: Change[] = [];
   d.clips.forEach((c, i) => {
-    if (c.locked) { clips.push(c); return; }
+    if (c.locked || c.media) { clips.push(c); return; } // the sound wave belongs to the main file
     let pieces: [Ticks, Ticks][] = [[c.in, c.out]];
     for (const [a, b] of gaps) {
       const next: [Ticks, Ticks][] = [];
@@ -80,6 +80,7 @@ export function propose(d: EditDoc, id: RevisionId, peaks: number[] | null): Pro
 
   switch (id) {
     case "dead": {
+      if (masterOf(d)) return { id, label, none: "This edit runs on a song, so quiet parts are left in to keep it in time." };
       if (!peaks?.length) return { id, label, none: needPeaks };
       const r = cutSilence(d, peaks, false);
       return done(r.clips, r.changes);
@@ -90,7 +91,7 @@ export function propose(d: EditDoc, id: RevisionId, peaks: number[] | null): Pro
       if (first.locked) return { id, label, none: "The first clip is locked." };
       const changes: Change[] = [];
       let c = first;
-      if (peaks?.length) {
+      if (peaks?.length && !c.media && !masterOf(d)) {
         const lead = silences(peaks, 0.3).find(([a, b]) => a <= c.in + TB * 0.2 && b > c.in);
         if (lead && c.out - lead[1] > TB) { changes.push({ at: 0, text: `Start on the first word: cut ${sec(lead[1] - c.in).toFixed(1)} s of quiet` }); c = { ...c, in: lead[1] }; }
       }
@@ -114,7 +115,7 @@ export function propose(d: EditDoc, id: RevisionId, peaks: number[] | null): Pro
     case "energy": {
       const changes: Change[] = [];
       let base = d.clips;
-      if (peaks?.length) { const r = cutSilence(d, peaks, true); base = r.clips; changes.push(...r.changes); }
+      if (peaks?.length && !masterOf(d)) { const r = cutSilence(d, peaks, true); base = r.clips; changes.push(...r.changes); }
       const st = seqStarts(base);
       let n = 0;
       const clips = base.map((c, i) => {

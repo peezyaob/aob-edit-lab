@@ -19,7 +19,7 @@ export function directorMarks(clips: Clip[], edits?: Timed[], animations?: Timed
   const out: Mark[] = [];
   let cursor = 0;
   for (const clip of clips) {
-    for (const mark of source) {
+    if (!clip.media) for (const mark of source) {
       if (mark.at >= clip.out) break;
       if (mark.at >= clip.in) out.push({ ...mark, at: cursor + offAt(clip, mark.at) });
     }

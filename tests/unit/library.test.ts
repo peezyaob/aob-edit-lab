@@ -46,3 +46,8 @@ test("the font list matches what is really loaded and drawn", () => {
   for (const f of APP_FONTS) { const family = /"([^"]+)"/.exec(f.css)![1]; assert.ok(page.includes(family.replace(/ /g, "+")), family); assert.equal(f.where.some(w => w.includes("editor")), compose.includes(f.css), f.name); }
   assert.deepEqual([...new Set([...video.matchAll(/Style: \w+,([^,]+),/g)].map(m => m[1]))].sort(), VIDEO_FONTS.map(f => f.name)); assert.ok(image.includes("fonts-dejavu-core"));
 });
+test("design looks and color looks are kept apart on the phone", () => {
+  const kept = (f: string) => [...readFileSync(new URL(`../../app/src/lib/${f}`, import.meta.url), "utf8").matchAll(/"(studio\.[\w.]+)"/g)].map(m => m[1]);
+  const a = kept("library.ts"), b = kept("color.ts");
+  assert.ok(a.includes("studio.looks.v1") && b.includes("studio.color.looks.v1")); assert.deepEqual(a.filter(k => b.includes(k)), []);
+});
