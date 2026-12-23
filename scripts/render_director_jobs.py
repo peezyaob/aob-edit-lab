@@ -168,6 +168,10 @@ def _video_seconds(path):
         return probe_duration(path)
 
 
+_COMPLAINT = re.compile(r"error|invalid|failed|unable|cannot|could not|no such|not found|not supported|nan\b|assert", re.I)
+_AFTERMATH = re.compile(r"Terminating thread|Nothing was written|Conversion failed|Qavg|Task finished|received no packets", re.I)
+
+
 def failure_reason(exc, limit=450):
     """A short failure note that leads with why a command failed, not the command itself."""
     if isinstance(exc, subprocess.CalledProcessError):
@@ -182,8 +186,10 @@ def failure_reason(exc, limit=450):
         if isinstance(err, bytes):
             err = err.decode("utf-8", "replace")
         lines = [ln.strip() for ln in str(err).splitlines() if ln.strip()]
-        tail = " | ".join(lines[-4:])
-        return (f"{head}: {tail}" if tail else head)[:limit]
+        # The first complaint names what broke; the last lines are only what followed from it (2026-12-23).
+        first = [ln for ln in lines if _COMPLAINT.search(ln) and not _AFTERMATH.search(ln)][:3]
+        told = " | ".join((first + [ln for ln in lines[-4:] if ln not in first]) if first else lines[-4:])
+        return (f"{head}: {told}" if told else head)[:limit]
     if isinstance(exc, subprocess.TimeoutExpired):
         return f"{os.path.basename(str(exc.cmd[0])) if isinstance(exc.cmd, (list, tuple)) else 'command'} timed out after {int(exc.timeout)}s"[:limit]
     return str(exc)[:limit]
@@ -803,10 +809,14 @@ def render(source, output, job, tempdir):
             scene_graph = None
             scene_audio_graph = None
 
+    sources = ["-i", source]
     if scene_graph:
         filter_graph = scene_graph[0]
         if scene_audio_graph:
-            filter_graph += ";" + scene_audio_graph
+            # The sound is read from its own copy of the file: crossfading it reads far ahead, and one shared
+            # reader kept all that picture in memory (1.7 GB against 0.7 GB for a 30 second clip, 2026-12-23).
+            sources += ["-i", source]
+            filter_graph += ";" + scene_audio_graph.replace("[0:a]", "[1:a]")
         video_args = ["-filter_complex", filter_graph, "-map", "[vout]"]
         if scene_audio_graph:
             video_args += ["-map", "[aout]"]
@@ -826,7 +836,7 @@ def render(source, output, job, tempdir):
         "-movflags", "+faststart", "-shortest", output,
     ]
     try:
-        run_encode(["ffmpeg", "-y", "-i", source, *video_args, *settings], limit, duration / speed)
+        run_encode(["ffmpeg", "-y", *sources, *video_args, *settings], limit, duration / speed)
     except subprocess.CalledProcessError as exc:
         # A clip's own soundtrack can stop the encoder (2026-12-23). Rebuild it as a clean track and try once more.
         if exc.returncode < 0 or not _has_audio_stream(source):
@@ -837,8 +847,7 @@ def render(source, output, job, tempdir):
         except (subprocess.SubprocessError, OSError) as sound_exc:
             print(f"The soundtrack could not be rebuilt: {failure_reason(sound_exc)}")
             raise exc
-        again = [arg.replace("[0:a]", "[1:a]") for arg in video_args]
-        again = ["1:a:0" if arg == "0:a?" else arg for arg in again]
+        again = ["1:a:0" if arg == "0:a?" else arg for arg in video_args]  # crossfades already read input 1
         run_encode(["ffmpeg", "-y", "-i", source, "-i", sound, *again, *settings], limit, duration / speed)
     if not os.path.exists(output) or os.path.getsize(output) < 10_000:
         raise RuntimeError("FFmpeg returned without a valid rendered video")

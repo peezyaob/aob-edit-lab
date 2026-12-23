@@ -136,6 +136,38 @@ class Reliability(unittest.TestCase):
             self.assertGreater(worker.probe_duration(str(out)), 3)
             worker.verify_length(str(self.quiet_early), str(out))
 
+    def test_gold_sweep_is_seen_and_crosses_the_picture(self):
+        import director_recipe
+        rec = {"look": "warm", "transition": "fade"}
+        plan = {"animations": [{"at": 1, "until": 3, "type": "gold-sweep"}, {"at": 3.2, "until": 3.8, "type": "gold-sweep"}]}
+        chain = ",".join(director_recipe.timed_filters(plan, rec, False, None))
+
+        def gold(at):
+            row = worker.subprocess.check_output([
+                "ffmpeg", "-nostdin", "-v", "error", "-f", "lavfi", "-i", "color=black:s=1080x1920:r=10:d=4", "-vf",
+                f"{chain},trim=start={at},crop=1080:4:0:1346,scale=9:1:flags=area,format=gray", "-frames:v", "1", "-f", "rawvideo", "-"])
+            return [i for i, v in enumerate(row) if v > 100]
+        early, middle, late = gold(1.4), gold(2.0), gold(2.6)
+        self.assertTrue(early and early[0] == 0 and early[-1] < 6, early)
+        self.assertEqual(len(middle), 9)
+        self.assertTrue(late and late[-1] == 8 and late[0] > 2, late)
+        self.assertEqual(gold(0.5), [])
+        self.assertTrue(gold(3.5))
+
+    def test_failure_reason_leads_with_the_first_complaint(self):
+        # A picture filter that breaks: ffmpeg's last lines only say that nothing was written.
+        cmd = ["ffmpeg", "-y", "-i", str(self.good), "-vf", "crop=5000:5000",
+               "-c:a", "aac", str(self.root / "bad.mp4")]
+        with self.assertRaises(worker.subprocess.CalledProcessError) as caught:
+            worker.run_encode(cmd, 60, 4)
+        told = worker.failure_reason(caught.exception)
+        print("REASON:", told)
+        self.assertRegex(told.split(" | ")[0], r"(?i)crop|size")
+        self.assertNotIn("Terminating thread", told.split(" | ")[0])
+        self.assertLessEqual(len(told), 450)
+        noise = worker.subprocess.CalledProcessError(234, ["ffmpeg"], stderr="[x] Bad thing: Invalid argument\n" + "[aost] Terminating thread\n" * 9)
+        self.assertIn("Bad thing", worker.failure_reason(noise))
+
     def test_only_frames_marked_as_unplayed_may_be_missing(self):
         real = worker.subprocess.check_output
         for claimed, unplayed, passes in ((41, 1, True), (41, 0, False), (43, 1, False)):
