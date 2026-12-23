@@ -59,16 +59,23 @@ export function Teleprompter({ list, at = 0, onClose }: { list: Script[]; at?: n
   const close = () => { stop(); onClose(); };
 
   useEffect(() => {
-    go.current?.focus(); if (at) seek(at);
+    const from = document.activeElement as HTMLElement | null; go.current?.focus(); if (at) seek(at);
     const key = (e: KeyboardEvent) => { if (e.key === "Escape") close(); };
     document.addEventListener("keydown", key);
     const s = st.current;
-    return () => { document.removeEventListener("keydown", key); cancelAnimationFrame(s.raf); window.clearInterval(s.cd); };
+    return () => { from?.focus?.(); document.removeEventListener("keydown", key); cancelAnimationFrame(s.raf); window.clearInterval(s.cd); };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Tab stays inside, like a real dialog.
+  const wrap = useRef<HTMLDivElement>(null);
+  function keep(e: React.KeyboardEvent) {
+    if (e.key !== "Tab") return;
+    const l = [...wrap.current!.querySelectorAll<HTMLElement>("button:not(:disabled),select,[tabindex='0']")], end = e.shiftKey ? l[0] : l[l.length - 1];
+    if (document.activeElement === end) { e.preventDefault(); (e.shiftKey ? l[l.length - 1] : l[0]).focus(); }
+  }
   const label = count ? "Cancel" : on ? "Pause" : finished ? "Replay" : "Start";
   return (
-    <div className="tp" role="dialog" aria-modal="true" aria-label="Teleprompter">
+    <div className="tp" role="dialog" aria-modal="true" aria-label="Teleprompter" ref={wrap} onKeyDown={keep}>
       <div className="tp-nav">
         {list.length > 1 ? <button aria-label="Previous script" disabled={!index} onClick={() => jump(index - 1)}>‹</button> : null}
         <div aria-live="polite"><strong>{index + 1} / {list.length} · {String(sc.title || "Script")}</strong>

@@ -1,7 +1,7 @@
 import { Icon } from "./icons";
 import { PromptEditor } from "./PromptEditor";
 import { looks, performerPrompt, validPrompt, direction, customPrompt } from "../../../supabase/functions/_shared/performer.ts";
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { lazy, Suspense, useEffect, useRef, useState, type RefObject } from "react";
 import {
   CHANGE_TAPS, LIKE_TAPS, chooseCut, loadRenderReview, loadSavedPlan, cardPlan, renderLine, reviseCut, saveVideo, sendFeedback,
   type Assessment, type LivePlan, type RenderRow, type SourceTranscript, type Treatment, type Video,
@@ -21,8 +21,8 @@ import { CutNotes } from "./CutNotes";
 import { ProjectDebrief } from "./ProjectDebrief";
 import { TranscriptReview } from "./TranscriptReview";
 import { CinematicEffects, OpenInResolve } from "./Extras";
-import { Editor } from "./Editor";
 import { Campaign, type DesignAsk } from "./Campaign";
+import { Done } from "./Brand";
 import { PhaseTrack } from "./PhaseTrack";
 import { ProjectPlan, type Planned } from "./ProjectPlan";
 import { ReviewTheater } from "./ReviewTheater";
@@ -42,15 +42,17 @@ function problems(t: Treatment): string[] {
   return out;
 }
 
+// The editor is the largest screen, so a project opens without waiting for it.
+const Editor = lazy(() => import("./Editor").then(m => ({ default: m.Editor })).catch(() => ({ default: () => <p className="warn" role="alert">The editor didn't load. Check your connection and reload.</p> })));
 const SHORT: Record<string, string> = { "Signature Cut": "Signature", "Alternative Cut": "Alternative", "Experimental Cut": "Experimental" };
 const busy = (r?: RenderRow) => !!r && (r.status === "queued" || r.status === "rendering");
 
 type OnScript = (id: string, filmed: boolean) => void;
-export function Project({ video, onBack, onScript, onUpload, onDesign, onCarousel }: { video: Video; onBack: () => void; onScript?: OnScript; onUpload?: () => void; onDesign?: (ask: DesignAsk) => void; onCarousel?: (id: string) => void }) {
-  return <ProjectDetail key={video.id + "/" + (video.upload?.id || "")} video={video} onBack={onBack} onScript={onScript} onUpload={onUpload} onDesign={onDesign} onCarousel={onCarousel} />;
+export function Project({ video, onBack, onScript, onUpload, onDesign, onCarousel, words }: { video: Video; words?: string; onBack: () => void; onScript?: OnScript; onUpload?: () => void; onDesign?: (ask: DesignAsk) => void; onCarousel?: (id: string) => void }) {
+  return <ProjectDetail key={video.id + "/" + (video.upload?.id || "")} video={video} onBack={onBack} onScript={onScript} onUpload={onUpload} onDesign={onDesign} onCarousel={onCarousel} words={words} />;
 }
 
-function ProjectDetail({ video: initial, onBack, onScript, onUpload, onDesign, onCarousel }: { video: Video; onBack: () => void; onScript?: OnScript; onUpload?: () => void; onDesign?: (ask: DesignAsk) => void; onCarousel?: (id: string) => void }) {
+function ProjectDetail({ video: initial, onBack, onScript, onUpload, onDesign, onCarousel, words = "" }: { video: Video; words?: string; onBack: () => void; onScript?: OnScript; onUpload?: () => void; onDesign?: (ask: DesignAsk) => void; onCarousel?: (id: string) => void }) {
   const [video, setVideo] = useState(initial);
   const plan = video.directorPlan;
   // The card keeps the first plan; the server's copy has the second look and every change since. Show that one when it's here.
@@ -69,9 +71,9 @@ function ProjectDetail({ video: initial, onBack, onScript, onUpload, onDesign, o
   const [rErr, setRErr] = useState("");
   const [refresh, setRefresh] = useState(0);
   const [asks, setAsks] = useState<string[]>([]);
-  const [note, setNote] = useState("");
+  const [note, setNote] = useState(words.slice(0, 600)); // words typed in the Lab search arrive here; sending them is still the button below
   const [working, setWorking] = useState("");
-  const [say, setSay] = useState("");
+  const [say, setSay] = useState(""), [good, setGood] = useState(""), was = useRef<RenderRow[]>([]); // good: the message that is good news
   const [liked, setLiked] = useState<Record<string, boolean>>({});
   const player = useRef<HTMLVideoElement>(null);
   const [editing, setEditing] = useState<"" | "timeline" | "post" | "campaign">("");
@@ -100,6 +102,8 @@ function ProjectDetail({ video: initial, onBack, onScript, onUpload, onDesign, o
           const at = review.renders.map(x => x.status).join();
           if (asked !== at) { asked = at; loadSavedPlan(id).then(x => { if (current) setLive(x || cardPlan(plan!, false)); }, () => { if (current) { asked = null; setLive(x => x || cardPlan(plan!, true)); } }); }
         }
+        const next = review.renders.filter(x => x.status === "completed" && was.current.some(o => o.id === x.id && busy(o))); was.current = review.renders;
+        if (next.length) { const m = `${next.map(x => x.version_name || `Version ${x.version_index + 1}`).join(" and ")} finished rendering.`; setSay(m); setGood(m); }
         setRenders(review.renders); setAssessment(review.assessment); setTranscript(review.transcript); setRErr("");
         if (review.renders.some(busy)) timer = setTimeout(load, 15000);
       } catch (e) { if (current) { setRErr(e instanceof Error ? e.message : "Could not check the renders."); setLive(x => x || cardPlan(plan!, true)); } }
@@ -116,6 +120,12 @@ function ProjectDetail({ video: initial, onBack, onScript, onUpload, onDesign, o
   const variants = (video.variants || []).filter(x => x && x.pickUrl?.startsWith("https://"));
   const canPost = video.stage === "variants" && video.source !== "personal" && !video.pickedVariant && variants.length > 0;
 
+  // Opened with a change typed in the Lab search: show the box, filled in, once it is on screen.
+  const asked = useRef<HTMLDetailsElement>(null), shown = useRef(false), hasBox = !!t && !!renders;
+  useEffect(() => {
+    if (!words || shown.current || !hasBox || !asked.current) return; shown.current = true;
+    asked.current.open = true; asked.current.scrollIntoView({ block: "center" }); asked.current.querySelector("textarea")?.focus({ preventScroll: true });
+  }, [words, hasBox]);
   const drafts = useRef(new Map<number, { asks: string[]; note: string; liked: Record<string, boolean> }>());
   const touch = useRef<{ x: number; y: number } | null>(null);
   const [expanded, setExpanded] = useState(false);
@@ -170,7 +180,7 @@ function ProjectDetail({ video: initial, onBack, onScript, onUpload, onDesign, o
       await chooseCut(uploadId, tab);
       setChosen(tab); setPicked(true);
       void sendFeedback(video.id, {}, { layout: t.styleId || "" }, "accepted_version");
-      setSay(`${t.name || "This cut"} is your pick. The Editor uses it for this video.`);
+      const m = `${t.name || "This cut"} is your pick. The Editor uses it for this video.`; setSay(m); setGood(m);
     } catch (e) { setSay(e instanceof Error ? e.message : "That didn't save."); }
     setWorking("");
   }
@@ -234,8 +244,8 @@ function ProjectDetail({ video: initial, onBack, onScript, onUpload, onDesign, o
   const vName = t ? SHORT[t.name || ""] || t.name || `Version ${tab + 1}` : "";
   const campaign = video.source === "personal" ? [] : [{ label: "Make a campaign", go: () => { player.current?.pause(); window.scrollTo(0, 0); setEditing("campaign"); } }];
   if (editing === "campaign") return <Campaign video={video} onBack={() => setEditing("")} onDesign={onDesign} onCarousel={onCarousel} onScript={onScript ? id => onScript(id, video.stage === "posted" || !!video.upload?.done) : undefined} />;
-  if (editing === "timeline" && ready && t && r) return <Editor videoId={video.id} versionIndex={tab} versionName={vName}
-    renderId={r.id} url={r.output_url!} uploadId={uploadId || undefined} captions={t.captionCues} edits={t.edits} animations={t.animations} onBack={() => setEditing("")} />;
+  if (editing === "timeline" && ready && t && r) return <Suspense fallback={<p className="screen-loading" role="status">Opening the editor…</p>}><Editor videoId={video.id} versionIndex={tab} versionName={vName}
+    renderId={r.id} url={r.output_url!} uploadId={uploadId || undefined} captions={t.captionCues} edits={t.edits} animations={t.animations} onBack={() => setEditing("")} /></Suspense>;
   if (editing === "post" && ready && t && r) return <Publish videoId={video.id} title={video.title || "Untitled video"} versionName={vName}
     renderId={r.id} url={r.output_url!} posted={video.stage === "posted"} cues={t.captionCues || []}
     suggestedCaption={(video.variants || []).find(x => x && typeof x.caption === "string" && x.caption.trim())?.caption}
@@ -334,7 +344,7 @@ function ProjectDetail({ video: initial, onBack, onScript, onUpload, onDesign, o
         </div> : video.pickedVariant ? <p className="done-line">Picked: {video.pickedVariant}. It posts at the next slot.</p> :
           canUse ? <button className="btn primary wide" disabled={!!working} onClick={useThisCut}>{working === "choose" ? "Saving…" : "Use this cut"}</button> : null}
 
-        {say ? <p className="say" role="status">{say}</p> : null}
+        {say ? say === good ? <Done key={say}>{say}</Done> : <p className="say" role="status">{say}</p> : null}
 
         {t && uploadId ? <DirectorDecisions uploadId={uploadId} index={tab} t={t} live={live} working={working} setWorking={setWorking} duration={duration} cues={transcript?.cues}
           said={[transcript?.text, ...(transcript?.cues || []).map(c => c.text), plan?.audio?.transcript].filter(Boolean).join(" ")}
@@ -345,7 +355,7 @@ function ProjectDetail({ video: initial, onBack, onScript, onUpload, onDesign, o
           onApplied={changed} onStale={() => setRefresh(n => n + 1)} liked={liked} onLike={ready ? like : undefined}
           canLike={id => { const x = LIKE_TAPS.find(l => l.id === id)?.value(t); return typeof x === "object" ? !!t.hookFx : !!x; }} /> : null}
 
-        <details className="change" id="change">
+        <details className="change" id="change" ref={asked}>
           <summary>Request changes{asks.length || note ? " · Draft" : ""}</summary>
           <div className="chips">
             {CHANGE_TAPS.map(c => <button key={c.id} className={asks.includes(c.id) ? "chip on" : "chip"} aria-pressed={asks.includes(c.id)}
@@ -354,6 +364,7 @@ function ProjectDetail({ video: initial, onBack, onScript, onUpload, onDesign, o
           <label className="sr-only" htmlFor="change-note">Or say what to change</label>
           <textarea id="change-note" value={note} maxLength={600} placeholder="Or say it: punchier opening, gold captions, no grade"
             onChange={e => setNote(e.target.value)} />
+          {words && note === words.slice(0, 600) ? <p className="meta">Your words are filled in for {t?.name || "this version"}. Nothing is sent until you press Redo this version.</p> : null}
           <button className="btn ghost wide" disabled={!!working || busy(r) || !ready} onClick={redo}>
             {working === "revise" ? "Revising…" : busy(r) ? "Rendering — change it when it's done" : "Redo this version"}</button>
         </details>

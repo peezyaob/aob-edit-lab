@@ -1,0 +1,11 @@
+/* Room for large text and thumbs, outside the editor. Measured by tests/browser/a11y.mjs at 320, 390 and sideways. */
+.chip:not(.ws *){max-width:100%;height:auto;white-space:normal;overflow-wrap:anywhere}.chips.scroll .chip{white-space:nowrap}
+.shell :is(.stack,.stack label,.stack>*){min-width:0}.shell .stack :is(input,select,textarea){width:100%;min-width:0;box-sizing:border-box}
+.shell :is(.brand-row,.addnote,.fxword){flex-wrap:wrap;min-width:0}.shell :is(.addnote,.fxword,.st-rule) input{min-width:0;max-width:100%}
+.shell .seg:not(.ws *){flex-wrap:wrap}.shell .seg:not(.ws *) button{overflow-wrap:anywhere}
+.ph-row{grid-template-columns:repeat(6,minmax(0,1fr))!important}.ph{min-width:0}.ph span:not(.sr-only){max-width:calc(100% + 6px);margin-inline:-3px;letter-spacing:-.01em;overflow:hidden;text-overflow:ellipsis}
+.dockbar{grid-template-columns:minmax(0,1fr) minmax(0,1fr) 74px minmax(0,1fr) minmax(0,1fr)!important}.dockbar>button>span{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.make-main small{color:#fff}
+.hf-field small{font-size:.75rem}.hf-foot button{min-width:44px}
+.dd .btn{min-width:44px}
+@media(max-width:350px){.dockbar{grid-template-columns:minmax(0,1fr) minmax(0,1.1fr) 66px minmax(0,1fr) minmax(0,1.42fr)!important}.dockbar>button>span{letter-spacing:-.02em}}

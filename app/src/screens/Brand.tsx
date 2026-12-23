@@ -1,9 +1,13 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 // The Lab's signature: a play mark cut into a waveform. The bars are decoration, never real audio data.
 const BARS = [5, 11, 18, 9, 22, 14, 6];
 export function Mark({ size = 30 }: { size?: number }) {
   return <svg className="mark" width={size} height={size} viewBox="0 0 30 30" aria-hidden="true">
     {BARS.map((h, i) => <rect key={i} x={1.5 + i * 4} y={15 - h / 2} width="2.6" height={h} rx="1.3" fill={i === 4 ? "#E8C581" : "#E32661"} />)}</svg>;
+}
+/** Good news, once: the Lab's wave plays as the words appear. */
+export function Done({ children }: { children: ReactNode }) {
+  return <p className="say done" role="status"><i aria-hidden="true">{BARS.map((h, i) => <b key={i} style={{ height: h + 3, animationDelay: Math.abs(i - 3) * 40 + "ms" }} />)}</i><span>{children}</span></p>;
 }
 const WAVE = [14, 30, 52, 24, 76, 44, 96, 60, 34, 88, 50, 100, 66, 38, 82, 46, 70, 28, 56, 32, 16];
 /** Plays once per visit, never blocks a tap, and stays only as long as sign-in needs. */
