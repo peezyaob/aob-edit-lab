@@ -178,7 +178,7 @@ function Cut({ row, name, main, clock, want, fresh, hold, onTime, onDur, onPlayi
       onLoadedMetadata={e => { const v = e.currentTarget; if (main) onDur(Number.isFinite(v.duration) ? v.duration : 0); v.currentTime = sameMoment(clock.current, v.duration); }}
       onSeeked={e => { const v = e.currentTarget; if (!moving.current) return; moving.current = false; if (main) onTime(v.currentTime); if (want.current) v.play().catch(() => { if (main) { want.current = false; onPlaying(false); } }); }}
       onTimeUpdate={e => { if (main && !moving.current && !e.currentTarget.seeking) onTime(e.currentTarget.currentTime); }}
-      onPlay={() => { if (main) onPlaying(true); }} onPause={() => { if (main && !moving.current) { want.current = false; onPlaying(false); } }}
+      onPlay={() => { if (main) onPlaying(true); }} onPlaying={() => { moving.current = false; }} onPause={() => { if (main && !moving.current) { want.current = false; onPlaying(false); } }}
       onError={() => { if (state !== "fresh") void again(false); }} />
     {state ? <div className="rt-link" role="status">{state === "fresh" ? <p>Getting a new link…</p> : <><p>{name} didn't load. Check your connection.</p><button className="btn ghost" onClick={() => void again(true)}>Reload video</button></>}</div> : null}
   </>;

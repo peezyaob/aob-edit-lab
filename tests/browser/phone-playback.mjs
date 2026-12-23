@@ -1,0 +1,53 @@
+// What went wrong on Peezy's iPhone on 2026-12-23, each kept fixed by a check. Run: node tests/browser/phone-playback.mjs
+// Needs `npx vite --port 5199` (or LAB_PORT). The Lab's answers are pretend. Chromium copies the phone's faults; it is not an iPhone.
+import { readFileSync } from "node:fs";
+import { b, failed, LINK, ok, open, plan, PORT, vid } from "./lab.mjs";
+
+async function project() {
+  let n = 0;
+  const docs = [vid("video-aaaa", "Steady player", { stage: "review", turn: "you", directorStatus: "ready", directorPlan: { ...plan, recommended: 2 }, link: LINK + "a.mp4" }, 1)];
+  const row = (i, status, more = {}) => ({ id: "r" + i, version_index: i, version_name: plan.versions[i].name, status, ...more });
+  const answer = a => a.action === "render-status" ? { ok: true, renders: [row(0, "failed", { error: "x" }), row(1, "rendering"), row(2, "completed", { output_url: `${LINK}c.webm?k=${++n}`, completed_at: "2026-12-23T21:54:59Z" })] } : null;
+  const { p, c } = await open(390, 844, { docs, answer }), clip = readFileSync("app/dev/clip.webm"), v = p.locator(".stage-player video");
+  // Served in parts, as the Lab's storage does, so the video can be moved.
+  await p.route("https://media.test/**", q => { const m = /bytes=(\d+)-(\d*)/.exec(q.request().headers().range || ""), a = +(m?.[1] || 0), z = m?.[2] ? +m[2] : clip.length - 1;
+    return q.fulfill({ status: m ? 206 : 200, headers: { "access-control-allow-origin": "*", "accept-ranges": "bytes", ...(m ? { "content-range": `bytes ${a}-${z}/${clip.length}` } : {}) }, contentType: "video/webm", body: clip.subarray(a, z + 1) }); });
+  await p.getByRole("button", { name: "Projects" }).first().click(); await p.getByText("Steady player").first().click(); await v.waitFor();
+  await p.waitForFunction(() => { const v = document.querySelector(".stage-player video"); return v.readyState >= 2 && !v.seeking && v.currentTime > 0.1; }, null, { timeout: 8000 }).then(() => ok("the player rests on a picture, not on the black first moment", true), () => ok("the player rests on a picture, not on the black first moment", false));
+  await v.evaluate(e => { e.dataset.same = "yes"; e.muted = true; return e.play(); }); const from = await v.evaluate(e => e.currentTime); ok("and still plays from the start", from < 0.5, from);
+  await v.evaluate(e => e.pause());
+  await p.locator(".focus-toggle").click(); await p.waitForTimeout(300);
+  const full = await p.evaluate(() => { const v = document.querySelector(".stage-player video").getBoundingClientRect(), x = document.querySelector(".focus-toggle"), r = x.getBoundingClientRect(); return { tall: v.height, out: x.textContent.trim(), hit: x.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)) }; });
+  ok("full screen shows the video and a way out", full.tall > 400 && full.hit && full.out === "Exit full screen", full);
+  await p.locator(".focus-toggle").click(); ok("and leaving it brings the page back", await p.locator(".review-head").isVisible());
+  const was = n; for (let i = 0; i < 40 && n === was; i++) await p.waitForTimeout(500); await p.waitForTimeout(500);
+  ok("a new check of the renders keeps the same player", n > was && await v.evaluate(e => e.dataset.same) === "yes", [was, n]); await c.close();
+}
+
+async function editor() {
+  // Footage that stops for 450 ms after every 700 ms of playing, like a slow connection.
+  const c = await b.newContext({ viewport: { width: 390, height: 844 } }), p = await c.newPage(); p.on("pageerror", e => ok("no page errors", false, e.message));
+  await p.addInitScript(() => { const m = HTMLMediaElement.prototype, play = m.play, pause = m.pause, at = Object.getOwnPropertyDescriptor(m, "currentTime"), on = new Set(); window.seeks = 0; window.stalls = 0;
+    m.play = function () { on.add(this); return play.call(this); }; m.pause = function () { on.delete(this); return pause.call(this); };
+    Object.defineProperty(m, "currentTime", { ...at, set(t) { if (on.has(this) || window.go) window.seeks++; at.set.call(this, t); } });
+    setInterval(() => { if (!window.go) return; for (const v of on) { window.stalls++; pause.call(v); setTimeout(() => { if (on.has(v)) void play.call(v).catch(() => 0); }, 450); } }, 1150); });
+  await p.goto(`http://localhost:${PORT}/dev/editor.html`); await p.waitForSelector(".tl-clip"); await p.waitForTimeout(4000);
+  const r = await p.evaluate(async () => {
+    const t = () => { const [m, s] = document.querySelector(".ws-time b").textContent.split(":"); return m * 60 + +s; }, key = n => document.querySelector(`[aria-label="${n}"]`).click();
+    key("Play"); await new Promise(r => setTimeout(r, 300)); window.seeks = 0; window.go = true; const a = t(), start = performance.now(); let last = a, back = 0, jump = 0, prev = start, said = false;
+    while (performance.now() - start < 6500) { await new Promise(requestAnimationFrame); const x = t(), w = performance.now(); back = Math.max(back, last - x); jump = Math.max(jump, x - last - (w - prev) / 1000); if (x !== last) prev = w; last = x; said ||= document.body.textContent.includes("Getting ready"); }
+    window.go = false; return { moved: last - a, seeks: window.seeks, stalls: window.stalls, back, jump };
+  });
+  ok("footage that keeps stopping is waited for, not jumped over", r.stalls > 3 && r.seeks === 0 && r.back < 0.02 && r.jump < 0.15 && r.moved > 2, r); await c.close();
+}
+async function link() {
+  // A finished personal video whose only link is the file itself.
+  const { p, c } = await open(390, 844, { docs: [vid("video-aaaa", "Night drive", { source: "personal", stage: "review", link: LINK + "edit-v2.mp4", upload: { done: false } }, 1)] });
+  await p.getByRole("button", { name: "Projects" }).first().click(); await p.getByText("Night drive").first().click();
+  await p.locator(".review-head").waitFor(); await p.evaluate(() => document.querySelectorAll("details").forEach(d => { d.open = true; }));
+  const pages = c.pages().length, at = p.url(); await p.getByText("Watch it", { exact: true }).first().click(); await p.locator(".film video").waitFor();
+  ok("Watch it plays the video inside the Lab", c.pages().length === pages && p.url() === at); await p.getByRole("button", { name: "Close video" }).click();  await p.locator(".film").waitFor({ state: "detached", timeout: 3000 }).catch(() => 0);
+  ok("and closing it leaves you on the same project", await p.locator(".film").count() === 0 && await p.locator(".review-head").isVisible()); await c.close();
+}
+
+await Promise.all([project(), editor(), link()]); await b.close(); console.log(failed() ? failed() + " failed" : "all passed"); process.exit(failed() ? 1 : 0);

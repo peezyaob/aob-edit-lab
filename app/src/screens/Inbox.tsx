@@ -1,3 +1,4 @@
+import { WatchLink } from "./WatchLink";
 import { useEffect, useRef, useState } from "react";
 import { ago, deleteMsg, loadInbox, restoreMsg, updateMsg, type InboxMsg } from "../lib/inbox";
 import { loadVideos } from "../lib/labDocs";
@@ -119,7 +120,7 @@ function Msg({ m, onPatch, onDelete }: {
       {m.needs ? <p>Your move: {String(m.needs)}</p> : null}
       {lines.length ? <ul>{lines.map((l, i) => <li key={i}>{l}</li>)}</ul> : null}
       {links.length ? <div className="msg-actions">{links.map((l, i) =>
-        <a key={i} className="btn ghost" href={l.url} target="_blank" rel="noopener">{String(l.label || "Open")}</a>)}</div> : null}
+        <WatchLink key={i} url={String(l.url)}>{String(l.label || "Open")}</WatchLink>)}</div> : null}
       {qs.length ? <form className="msg-form" onSubmit={e => {
         e.preventDefault();
         const out: Record<string, string> = {};

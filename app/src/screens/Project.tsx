@@ -67,6 +67,14 @@ function ProjectDetail({ video: initial, onBack, onScript, onUpload, onHealth, o
   const [picked, setPicked] = useState(!!plan?.chosenAt), pickedHere = useRef(false);
   const [tab, setTab] = useState(chosen);
   const [renders, setRenders] = useState<RenderRow[] | null>(null);
+  // Every check of the renders signs a new link. The first one is kept while it works: swapping it rebuilt the player every
+  // 15 seconds while another version was rendering. Reload, and the review's own reload, let it go.
+  const links = useRef(new Map<string, string>());
+  const steady = (list: RenderRow[]) => list.map(x => {
+    if (x.status !== "completed" || !x.output_url) return x;
+    const k = x.id + "|" + ((x as { completed_at?: string }).completed_at || ""), url = links.current.get(k) || x.output_url;
+    links.current.set(k, url); return { ...x, output_url: url };
+  });
   const [pending, setPending] = useState<Record<number, Pending>>(() => savedPending(uploadId));
   useEffect(() => { if (uploadId) keepPending(uploadId, pending); }, [uploadId, pending]);
   const [duration, setDuration] = useState(0);
@@ -108,7 +116,7 @@ function ProjectDetail({ video: initial, onBack, onScript, onUpload, onHealth, o
         }
         const next = review.renders.filter(x => x.status === "completed" && was.current.some(o => o.id === x.id && busy(o))); was.current = review.renders;
         if (next.length) { const m = `${next.map(x => x.version_name || `Version ${x.version_index + 1}`).join(" and ")} finished rendering.`; setSay(m); setGood(m); }
-        setRenders(review.renders); setAssessment(review.assessment); setTranscript(review.transcript); setRErr("");
+        setRenders(steady(review.renders)); setAssessment(review.assessment); setTranscript(review.transcript); setRErr("");
         if (review.renders.some(busy)) timer = setTimeout(load, 15000);
       } catch (e) { if (current) { setRErr(e instanceof Error ? e.message : "Could not check the renders."); setLive(x => x || cardPlan(plan!, true)); } }
     }
@@ -130,6 +138,8 @@ function ProjectDetail({ video: initial, onBack, onScript, onUpload, onHealth, o
   const t = versions[tab];
   const r = (renders || []).find(x => x.version_index === tab);
   const ready = r?.status === "completed" && r.output_url;
+  // An iPhone shows a black box until a video is moved, so it rests on a moment just in and still plays from the start.
+  const peek = useRef(-1), moment = () => { const v = player.current; return !v || v.ended || peek.current >= 0 ? 0 : v.currentTime; };
   const lastRevision = t?.revisions?.[t.revisions.length - 1];
   const variants = (video.variants || []).filter(x => x && x.pickUrl?.startsWith("https://"));
   const canPost = video.stage === "variants" && video.source !== "personal" && !video.pickedVariant && variants.length > 0;
@@ -230,13 +240,13 @@ function ProjectDetail({ video: initial, onBack, onScript, onUpload, onHealth, o
   const [theater, setTheater] = useState<number | null>(null), back = useRef(0);
   const watchable = versions.map((_, i) => i).filter(i => finished((renders || []).find(x => x.version_index === i)));
   function openTheater() {
-    const at = player.current?.currentTime || 0; player.current?.pause();
+    const at = moment(); player.current?.pause();
     if (!watchable.includes(tab)) selectTab(watchable[0]);
     setTheater(at);
   }
   async function freshLinks() {
     if (!uploadId) throw new Error("No upload.");
-    const list = (await loadRenderReview(uploadId)).renders; setRenders(list); return list;
+    const list = (await loadRenderReview(uploadId)).renders; links.current.clear(); setRenders(steady(list)); return list;
   }
   /** Only the saved fields go on the page, so the plan stays the same object and the renders are not checked again. */
   const saved = (next: Video, keys: string[]) => setVideo(v => ({ ...v, updatedAt: next.updatedAt, ...Object.fromEntries(keys.map(k => [k, (next as Record<string, unknown>)[k]])) }));
@@ -257,7 +267,7 @@ function ProjectDetail({ video: initial, onBack, onScript, onUpload, onHealth, o
   const vName = t ? SHORT[t.name || ""] || t.name || `Version ${tab + 1}` : "";
   // Times handed to the editor are always of the file it opens: this version's player, or the original footage.
   const edit = (start: EditorStart = {}, from: "" | "campaign" = "") => { player.current?.pause(); setCut({ start, from }); setEditing("timeline"); };
-  const editHere = () => { const at = player.current?.ended ? 0 : player.current?.currentTime || 0; // watched to the end: start as usual
+  const editHere = () => { const at = moment(); // watched to the end: start as usual
     edit(at > 0.1 ? { at } : {}); };
   const editFinished = () => { if (!watchable.includes(tab)) selectTab(watchable[0]); edit({}, "campaign"); };
   const editPart = async (x: { start: number; end: number }) => { const original = await loadSourceUrl(uploadId!); if (!watchable.includes(tab)) selectTab(watchable[0]); edit({ original, at: x.start, range: { start: x.start, end: x.end } }, "campaign"); };
@@ -325,9 +335,11 @@ function ProjectDetail({ video: initial, onBack, onScript, onUpload, onHealth, o
             if (Math.abs(dx) > Math.max(55, Math.abs(a.clientY - start.y) * 2)) selectTab(tab + (dx < 0 ? 1 : -1));
           }}>
           {ready && playErr ? <div className="meta play-err"><p>{playErr}</p>
-            <button className="btn ghost" onClick={() => { setPlayErr(""); setRefresh(n => n + 1); }}>Reload video</button></div> :
+            <button className="btn ghost" onClick={() => { links.current.clear(); setPlayErr(""); setRefresh(n => n + 1); }}>Reload video</button></div> :
           ready && theater !== null ? <p className="meta">Open in the review.</p> : ready ? <video key={r!.output_url!} ref={player} src={r!.output_url!} controls playsInline preload="metadata"
-            onLoadedMetadata={e => { const v = e.currentTarget; setDuration(Number.isFinite(v.duration) ? v.duration : 0); if (back.current) { v.currentTime = Math.min(back.current, v.duration || 0); back.current = 0; } }} onError={() => setPlayErr("This version didn't load on this device. Reload to get a fresh link.")} /> :
+            onLoadedMetadata={e => { const v = e.currentTarget; setDuration(Number.isFinite(v.duration) ? v.duration : 0); if (back.current) { v.currentTime = Math.min(back.current, v.duration || 0); back.current = 0; peek.current = -1; } else if (v.duration > 0) { v.currentTime = Math.min(1, v.duration * 0.2); peek.current = v.currentTime; } }}
+            onPlay={e => { const v = e.currentTarget; const rest = peek.current; peek.current = -1; if (rest >= 0) v.currentTime = 0; }}
+            onSeeking={e => { if (Math.abs(e.currentTarget.currentTime - peek.current) > 0.05) peek.current = -1; }} onError={() => setPlayErr("This version didn't load on this device. Reload to get a fresh link.")} /> :
             <p className="meta">{rErr ? "Can't reach the renders right now." : renders === null ? "Checking the renders…" :
               r?.status === "failed" ? "This version didn't render: " + (r.error || "unknown error") :
               busy(r) ? renderLine(r) + "…" : "Not rendered yet."}</p>}
@@ -374,7 +386,7 @@ function ProjectDetail({ video: initial, onBack, onScript, onUpload, onHealth, o
           client={!!client} music={live?.music ?? / and the song: /.test(video.upload?.name || "")}
           wait={renders === null ? "Checking the renders…" : rErr ? "Can't reach the renders right now." : !r ? "This version hasn't been queued yet." : busy(r) ? "This version is rendering. Change it when it's done." : ""}
           pending={pending[tab]} setPending={x => setPending(({ [tab]: _old, ...rest }) => x ? { ...rest, [tab]: x } : rest)}
-          onSeek={ready && !playErr ? s => { const v = player.current; if (!v) return; v.currentTime = Math.min(s, Number.isFinite(v.duration) ? v.duration : s); v.scrollIntoView({ block: "nearest", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }); } : undefined}
+          onSeek={ready && !playErr ? s => { const v = player.current; if (!v) return; peek.current = -1; v.currentTime = Math.min(s, Number.isFinite(v.duration) ? v.duration : s); v.scrollIntoView({ block: "nearest", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }); } : undefined}
           onApplied={changed} onStale={() => setRefresh(n => n + 1)} liked={liked} onLike={ready ? like : undefined}
           canLike={id => { const x = LIKE_TAPS.find(l => l.id === id)?.value(t); return typeof x === "object" ? !!t.hookFx : !!x; }} /> : null}
 
