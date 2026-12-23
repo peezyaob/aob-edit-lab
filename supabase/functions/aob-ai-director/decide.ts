@@ -47,7 +47,8 @@ export const LIMITS: Record<string, { from: number; len?: [number, number] }> = 
 export type Item = { at?: number; until?: number; type?: string; text?: string; why?: string; visual?: string };
 export type Change = { id: string; off?: boolean; value?: string; at?: number; len?: number; type?: string; text?: string; visual?: string };
 export type Row = { id: string; what: string; before: string; after: string };
-export type Named = { id: string; name?: string };
+/** `simple`: the renderer draws a simpler version of it (the Studio says so). */
+export type Named = { id: string; name?: string; simple?: boolean };
 export type Ctx = { effects: Named[] | null; visuals: Named[] | null; end: number; said: string };
 export type Plan = {
   recipe?: Partial<Record<keyof Recipe, string>>; hookFx?: string; fxName?: string; hookWord?: string; color?: string; visuals?: string[];
@@ -67,7 +68,7 @@ const SETTINGS = ["recipe", "hookFx", "fxName", "hookWord", "color", "visuals", 
 /** The part of a version a change can touch: what "put back" restores. */
 export function settingsOf(v: Plan): Partial<Plan> {
   const out: Record<string, unknown> = {};
-  for (const k of SETTINGS) if (v[k] !== undefined && v[k] !== null) out[k] = v[k];
+  for (const k of SETTINGS) if (v?.[k] !== undefined && v[k] !== null) out[k] = v[k];
   return structuredClone(out) as Partial<Plan>;
 }
 const sorted = (x: unknown): unknown => Array.isArray(x) ? x.map(sorted) : x && typeof x === "object"
@@ -159,8 +160,12 @@ function readChanges(raw: unknown): Change[] {
 export function applyDecisions<T extends Plan>(original: T, raw: unknown, ctx: Ctx): { version: T; rows: Row[]; summary: string } {
   const changes = readChanges(raw), v = structuredClone(original) as T, rows: Row[] = [];
   const lists: Record<string, (Item | null)[]> = { edit: [...(v.edits || [])], anim: [...(v.animations || [])], moment: [...(v.moments || [])] };
-  const timedBefore = new Set((v.moments || []).map((m) => graphicOf(m.visual)));
   let visuals = [...(v.visuals || [])];
+  // The renderer skips a moment whose graphic isn't in `visuals`, so those stay unseen and don't count here.
+  const seen = (m: Item | null) => !!m && visuals.includes(String(m.visual)), timedBefore = new Set((v.moments || []).filter(seen).map((m) => graphicOf(m.visual))), added = new Set<string>();
+  // Names that draw the same thing are one graphic on screen, so they leave together.
+  const twin = (a: unknown, b: unknown) => a === b || (!!graphicOf(a) && graphicOf(a) === graphicOf(b));
+  const stays = (x: string) => { const g = graphicOf(x); return `${g?.draws || "Graphic"} ${g && !g.always ? `from ${clockAt(g.from)} to the end` : "for the whole video"}`; };
   const row = (id: string, what: string, before: string, after: string) => { rows.push({ id, what, before, after }); };
   for (const c of changes) {
     const dot = c.id.indexOf("."), kind = dot < 0 ? c.id : c.id.slice(0, dot), key = c.id.slice(dot + 1);
@@ -185,17 +190,17 @@ export function applyDecisions<T extends Plan>(original: T, raw: unknown, ctx: C
       v.hookFx = id; v.fxName = id ? String(fx!.name || "") : "";
     } else if (kind === "visual") {
       if (!visuals.includes(key)) stop("That graphic isn't in this version any more.");
-      const before = `${graphicOf(key)?.draws || "Graphic"} for the whole video`;
+      const before = stays(key);
       if (c.off) {
-        visuals = visuals.filter((x) => x !== key); lists.moment = lists.moment.map((m) => m?.visual === key ? null : m);
+        visuals = visuals.filter((x) => !twin(x, key)); lists.moment = lists.moment.map((m) => twin(m?.visual, key) ? null : m);
         row(c.id, "Graphic", before, "Off");
       } else {
         const id = String(c.visual || "");
         if (!ctx.visuals?.some((x) => x.id === id) || !graphicOf(id)) stop("That graphic isn't available for this video.");
         if (graphicOf(id) === graphicOf(key)) stop("Those two graphics look the same in the finished video.");
         if (visuals.some((x) => graphicOf(x) === graphicOf(id))) stop("That graphic is already in this version.");
-        visuals = visuals.map((x) => x === key ? id : x); lists.moment = lists.moment.map((m) => m?.visual === key ? null : m);
-        row(c.id, "Graphic", before, `${graphicOf(id)!.draws} for the whole video`);
+        visuals = visuals.map((x) => x === key ? id : x).filter((x) => !twin(x, key)); lists.moment = lists.moment.map((m) => twin(m?.visual, key) ? null : m);
+        row(c.id, "Graphic", before, stays(id));
       }
     } else {
       const list = lists[kind], old = list[Number(key)], what = kind === "edit" ? "Edit" : kind === "anim" ? "Animation" : "Graphic";
@@ -206,6 +211,7 @@ export function applyDecisions<T extends Plan>(original: T, raw: unknown, ctx: C
       if (same(next, old)) stop(`${itemWords(old!)} is already set like that.`);
       if (kind === "moment" && next.visual !== old!.visual && !timedBefore.has(graphicOf(next.visual)) && visuals.some((x) => graphicOf(x) === graphicOf(next.visual)))
         stop("That graphic is already on screen for the whole video.");
+      if (kind === "moment" && next.visual !== old!.visual) added.add(String(next.visual));
       list[Number(key)] = next; row(c.id, what, itemWords(old!), itemWords(next));
     }
   }
@@ -218,9 +224,9 @@ export function applyDecisions<T extends Plan>(original: T, raw: unknown, ctx: C
   if (any("anim")) v.animations = inOrder(lists.anim);
   if (any("moment") || any("visual")) {
     v.moments = inOrder(lists.moment);
-    for (const m of v.moments) if (!visuals.includes(String(m.visual))) visuals.push(String(m.visual));
+    for (const x of added) if (!visuals.includes(x)) visuals.push(x);
     // A graphic with no timed moment left would stay on screen to the end, so it leaves with its last moment.
-    const now = new Set(v.moments.map((m) => graphicOf(m.visual)));
+    const now = new Set(v.moments.filter(seen).map((m) => graphicOf(m.visual)));
     visuals = visuals.filter((x) => now.has(graphicOf(x)) || !timedBefore.has(graphicOf(x)) || has("visual." + x) || graphicOf(x)?.always);
     if (visuals.length > 4) stop("A version can have four different graphics at most. Turn one off first.");
     v.visuals = visuals;

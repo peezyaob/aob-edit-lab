@@ -100,8 +100,9 @@ export async function loadSavedPlan(contentVideoId: string): Promise<LivePlan | 
 
 /** The plan saved on the card, in the same shape. */
 export function cardPlan(plan: DirectorPlan, unchecked: boolean): LivePlan {
-  const p = plan as DirectorPlan & { catalog?: Catalog; audio?: { signals?: unknown } };
-  return { exact: false, unchecked, catalog: p.catalog, versions: (p.versions || []).map(version => ({ end: endOf(version, p.audio?.signals), version })) };
+  // No timed lines here, so the end isn't known (0). The page works it out from the transcript.
+  const p = plan as DirectorPlan & { catalog?: Catalog };
+  return { exact: false, unchecked, catalog: p.catalog, versions: (p.versions || []).map(version => ({ end: endOf(version), version })) };
 }
 
 export async function loadSourceUrl(contentVideoId: string): Promise<string> {

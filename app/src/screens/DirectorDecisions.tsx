@@ -4,7 +4,7 @@ import { decideCut, reviseCut, type LivePlan, type Treatment } from "../lib/labD
 import { isReady, tool } from "../lib/registry";
 import { MODES, NOTE_LIMIT, applyDecisions, clockAt, contextOf, decisionsOf, edit, keepMode, missed, noteFor, playAt, savedMode, split, stampOf, summary,
   type Change, type Decision, type Mode, type Pending } from "../lib/decisions";
-import { LIMITS, canPutBack } from "../../../supabase/functions/aob-ai-director/decide.ts";
+import { LIMITS, WORDS, canPutBack, endOf } from "../../../supabase/functions/aob-ai-director/decide.ts";
 import { Icon } from "./icons";
 
 const why = (e: unknown, other: string) => e instanceof Error ? e.message : other;
@@ -13,7 +13,7 @@ const AGAIN = "It's rendering again now (about 25–40 minutes). You can leave t
 type Props = {
   uploadId: string; index: number; t: Treatment;
   /** The plan the server holds. null while it's being checked. */
-  live: LivePlan | null; said: string; music: boolean; duration: number;
+  live: LivePlan | null; said: string; music: boolean; duration: number; cues?: { start: number; end: number; text: string }[];
   /** Why changes can't be applied right now, or "". */
   wait: string; working: string; setWorking: (x: string) => void;
   pending?: Pending; setPending: (p?: Pending) => void;
@@ -28,34 +28,45 @@ export function DirectorDecisions(p: Props) {
   const lock = useRef(false);
   useEffect(() => { setOpen(""); setReview(false); setSay(""); setSure(false); }, [index]);
   const base = useMemo(() => row?.stamp || stampOf(t), [row?.stamp, t]);
-  const ctx = useMemo(() => contextOf(live?.catalog, row?.end || p.duration, p.said, (k, id) => isReady(tool(k, id))), [live?.catalog, row?.end, p.duration, p.said]);
-  const stale = !!pending && !!live && pending.base !== base, changes = pending && live && !stale ? pending.changes : [];
+  // The end of the clip in the plan's own time. A finished "fast" video is shorter than the clip it came from.
+  const end = row?.end || (p.cues?.length ? endOf({ ...t, captionCues: p.cues }) : 0) || Math.round(p.duration / playAt(1, t, p.music) * 100) / 100;
+  const ctx = useMemo(() => contextOf(live?.catalog, end, p.said, (k, id) => isReady(tool(k, id)), id => tool("hookfx", id)?.status === "approximate"), [live?.catalog, end, p.said]);
+  const other = !!live && !!pending?.changes.length && pending.base !== base, landed = other && pending!.sent === base;
+  // Without the server's plan nobody can say whether it changed, so the list waits instead of being called out of date.
+  const unsure = other && !!live!.unchecked, stale = other && !unsure && !landed, changes = pending && live && !other ? pending.changes : [];
+  const old = [...(pending?.old || []), ...(stale ? pending!.lines : [])];
   // The same check the server makes. A problem keeps every change waiting and says which rule it broke.
   const result = useMemo(() => { if (!changes.length) return null; try { return { ok: applyDecisions(t, changes, ctx), bad: "" }; } catch (e) { return { ok: null, bad: why(e, "Those changes don't fit together.") }; } }, [t, changes, ctx]);
   const list = useMemo(() => decisionsOf(t, ctx, p.music, result?.ok?.version), [t, ctx, p.music, result]);
-  const { whole, timed } = split(list), of = (id: string) => changes.find(c => c.id === id), locked = !!p.working || !live;
+  const { whole, timed } = split(list), of = (id: string) => changes.find(c => c.id === id), locked = !!p.working || !live || unsure;
   const single = (c: Change) => { try { return { row: applyDecisions(t, [c], ctx).rows[0], bad: "" }; } catch (e) { return { row: null, bad: why(e, "") }; } };
   const lines = changes.map(c => { const s = single(c), d = list.find(x => x.id === c.id); return { id: c.id, d, what: s.row?.what || d?.name || "Change", before: s.row?.before || d?.now || "", after: s.row?.after || "Not possible yet", bad: s.bad }; });
   function change(d: Decision, patch: Partial<Change> | null) {
     if (locked) return;
     const next = edit(changes, d, patch); setSay("");
     if (!next.length) setReview(false);
-    p.setPending(next.length ? { base, changes: next, lines: next.map(c => { const s = single(c).row; return s ? `${s.what}: ${s.before} to ${s.after}` : d.name; }) } : undefined);
+    p.setPending(next.length || old.length ? { base, changes: next, ...(old.length ? { old } : {}), lines: next.map(c => { const s = single(c).row; return s ? `${s.what}: ${s.before} to ${s.after}` : d.name; }) } : undefined);
   }
   const note = result?.ok && !exact ? noteFor(t, result.ok.version, changes) : "", over = note.length - NOTE_LIMIT;
+
+  /** Empties the waiting changes. Ones from an older plan stay to read until Clear. */
+  const clear = () => p.setPending(old.length ? { base, changes: [], lines: [], old } : undefined);
+  // The answer was lost (signal, locked screen) but the server had saved it: say so instead of asking for it twice.
+  useEffect(() => { if (!landed || p.working) return; clear(); setReview(false); setSay("Those changes did go through. Only the answer was lost on the way back."); }, [landed, p.working]);
 
   async function run(job: () => Promise<string>) {
     if (lock.current || p.working) return;
     lock.current = true; p.setWorking("decide"); setSay("");
     try { setSay(await job()); setReview(false); setSure(false); }
-    catch (e) { setSay(why(e, "That didn't go through. Your changes are still here.")); if ((e as { conflict?: boolean })?.conflict) p.onStale(); }
+    catch (e) { setSay(why(e, "That didn't go through. Your changes are still here.")); p.onStale(); }
     lock.current = false; p.setWorking("");
   }
   const apply = () => run(async () => {
     const ready = result?.ok; if (!ready) return "";
-    if (exact) { const out = await decideCut(p.uploadId, index, row!.stamp!, { changes }); p.setPending(); p.onApplied(out.version, out.stamp); return `Applied exactly. ${AGAIN}`; }
+    p.setPending({ ...pending!, sent: exact ? stampOf(ready.version) : "note" });
+    if (exact) { const out = await decideCut(p.uploadId, index, row!.stamp!, { changes }); clear(); p.onApplied(out.version, out.stamp); return `Applied exactly. ${AGAIN}`; }
     const out = await reviseCut(p.uploadId, index, note, []), left = missed(t, ready.version, { ...t, ...out.version }, ready.rows);
-    p.setPending(); p.onApplied({ ...t, ...out.version });
+    clear(); p.onApplied({ ...t, ...out.version });
     return left.length ? `The Director changed the plan but did not follow ${left.length === 1 ? "this one" : "these"}: ${left.join("; ")}. ${AGAIN}` : `The Director made the changes you listed. ${AGAIN}`;
   });
   const back = () => run(async () => { const out = await decideCut(p.uploadId, index, row!.stamp!, { putBack: true }); p.onApplied(out.version, out.stamp); return `${out.summary} ${AGAIN}`; });
@@ -64,7 +75,7 @@ export function DirectorDecisions(p: Props) {
     ? <button className="dd-at" aria-label={`Play from ${clockAt(d.at)}, ${d.now}`} onClick={() => p.onSeek!(playAt(d.at!, t, p.music))}>{clockAt(d.at)}</button> : <span className="dd-at">{clockAt(d.at)}</span>;
   const item = (d: Decision) => {
     const c = of(d.id), s = c ? single(c) : null, isOpen = mode === "pro" && open === d.id, can = !!d.off || !!d.options || !!d.time;
-    const remember = d.like && p.onLike && p.canLike(d.like) && !c ? <button className={p.liked[d.like] ? "chip on" : "chip"} aria-pressed={!!p.liked[d.like]} disabled={!!p.liked[d.like]} onClick={() => p.onLike!(d.like!)}>{p.liked[d.like] ? "Remembered for next time" : "Remember this"}</button> : null;
+    const remember = d.like && p.onLike && p.canLike(d.like) && !c ? <button className={p.liked[d.like] ? "chip on" : "chip"} aria-pressed={!!p.liked[d.like]} disabled={!!p.liked[d.like]} onClick={() => p.onLike!(d.like!)}>{p.liked[d.like] ? "Remembered for next time" : d.id === "recipe.look" ? `Remember: ${WORDS.color[t.color!]?.toLowerCase() || t.color}` : "Remember this"}</button> : null;
     return <li key={d.id} className={c ? "dd-item changed" : "dd-item"}>
       <div className="dd-row">{time(d)}<div><b>{d.name}: {s?.row ? s.row.after : d.now}</b>{s?.row ? <small className="dd-was">Was: {s.row.before}</small> : d.why ? <small>{d.why}</small> : null}</div>
         {mode === "pro" && can ? <button className="link" aria-expanded={isOpen} aria-label={`${isOpen ? "Close" : "Change"} ${d.name}, ${d.now}`} onClick={() => setOpen(isOpen ? "" : d.id)}>{isOpen ? "Close" : "Change"}</button> : null}</div>
@@ -87,7 +98,7 @@ export function DirectorDecisions(p: Props) {
 
     {mode === "auto" ? <>
       <p>{summary(list)}</p>
-      {!changes.length && !stale ? <button className="btn ghost wide" onClick={() => { setMode("assisted"); keepMode("assisted"); }}>Go through the decisions</button> : null}
+      {!changes.length && !old.length && !unsure ? <button className="btn ghost wide" onClick={() => { setMode("assisted"); keepMode("assisted"); }}>Go through the decisions</button> : null}
     </> : <>
       <p className="meta">{mode === "assisted" ? "Keep each one or turn it off. Professional has every other setting." : p.onSeek && timed.length ? "Tap a time to see that moment. Where pauses were cut, graphics can land a little earlier than their time here." : "Times are from your original clip."}</p>
       {!t.recipe ? <p className="meta">This plan is from before exact settings. For captions, pace or camera, use Request changes.</p> : null}
@@ -95,23 +106,24 @@ export function DirectorDecisions(p: Props) {
       <h4>At a set time</h4>{timed.length ? <ul className="dd-list">{timed.map(item)}</ul> : <p className="meta">No timed edits, animations or graphics in this version.</p>}
     </>}
 
-    {stale ? <div className="dd-foot" role="status"><b>The plan changed since you made {pending!.changes.length === 1 ? "this change" : "these changes"}</b>
-      <p>Nothing here was applied, and it isn't safe to move over. Make it again if you still want it:</p>
-      <ul className="dd-diff">{pending!.lines.map((x, i) => <li key={i}><span>{x}</span></li>)}</ul>
-      <button className="btn ghost wide" onClick={() => p.setPending()}>Clear</button></div> : null}
+    {unsure ? <div className="dd-foot" role="status"><p>{pending!.changes.length === 1 ? "Your waiting change is" : `Your ${pending!.changes.length} waiting changes are`} kept. They show again once the newest plan can be checked.</p></div> : null}
+    {old.length ? <div className="dd-foot" role="status"><b>The plan changed since you made {old.length === 1 ? "this change" : "these changes"}</b>
+      <p>This list wasn't confirmed as applied, and it isn't safe to move over. Check the plan above, then make again what's missing. The list stays until you clear it.</p>
+      <ul className="dd-diff">{old.map((x, i) => <li key={i}><span>{x}</span></li>)}</ul>
+      <button className="btn ghost wide" disabled={!!p.working} onClick={() => p.setPending(changes.length ? { base, changes, lines: pending!.lines } : undefined)}>Clear</button></div> : null}
 
     {changes.length ? <div className="dd-foot">
       {!review ? <div className="ed-tools two"><button className="btn primary" onClick={() => setReview(true)}>Review {changes.length} change{changes.length === 1 ? "" : "s"}</button>
-        <button className="btn ghost" disabled={locked} onClick={() => { p.setPending(); setSay("Reset. The plan is as it was."); }}>Reset</button></div> : <>
+        <button className="btn ghost" disabled={locked} onClick={() => { clear(); setSay("Reset. The plan is as it was."); }}>Reset</button></div> : <>
         <b>Before and after</b>
         <ul className="dd-diff">{lines.map(x => <li key={x.id}><span>{x.what}: <del>{x.before}</del> <Icon n="right" size={14} /><span className="sr-only"> changes to </span> <ins>{x.after}</ins></span>
-          <button className="icon-btn" disabled={locked} aria-label={`Take out this change: ${x.what}, ${x.after}`} onClick={() => x.d ? change(x.d, null) : p.setPending()}><Icon n="close" size={18} /></button></li>)}</ul>
+          <button className="icon-btn" disabled={locked} aria-label={`Take out this change: ${x.what}, ${x.after}`} onClick={() => x.d ? change(x.d, null) : clear()}><Icon n="close" size={18} /></button></li>)}</ul>
         {result?.bad ? <p className="dd-bad" role="alert">{result.bad}</p> : null}
         <p className="meta">{exact ? "Applied exactly as listed. You can put the old settings back afterwards." : "This goes to the AI Director as a note. It will interpret it, so the result can differ from this list. There's no one-tap way back afterwards; you'd ask for the old settings."} Only this version renders again. Your footage stays as it is.</p>
         {over > 0 ? <p className="dd-bad" role="alert">That's too much for one note: {note.length} of {NOTE_LIMIT} letters. Take out a change or two and send the rest after this render.</p> : null}
         {p.wait ? <p className="meta">{p.wait}</p> : null}
         <button className="btn primary wide" disabled={locked || !!p.wait || !result?.ok || over > 0} onClick={() => void apply()}>{p.working === "decide" ? "Applying…" : exact ? "Apply and render again" : "Send to the Director"}</button>
-        <div className="ed-tools two"><button className="btn ghost" onClick={() => setReview(false)}>Keep changing</button><button className="btn ghost" disabled={locked} onClick={() => { p.setPending(); setReview(false); setSay("Reset. The plan is as it was."); }}>Reset</button></div>
+        <div className="ed-tools two"><button className="btn ghost" onClick={() => setReview(false)}>Keep changing</button><button className="btn ghost" disabled={locked} onClick={() => { clear(); setReview(false); setSay("Reset. The plan is as it was."); }}>Reset</button></div>
       </>}
     </div> : null}
 

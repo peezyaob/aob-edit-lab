@@ -8,7 +8,7 @@ const cues = [{ start: 0, end: 1.5, text: "Your credit" }, { start: 1.5, end: 9,
 const version = name => ({ name, archetype: "hype", styleId: "s", hookFx: "slam", fxName: "Big word slam", hookWord: "credit", color: "grade", captionStyle: "Big gold words", pacing: "Fast", visuals: ["step"], higgsfield: [{ idea: "Slow push-in", prompt: "x", at: 1, seconds: 5 }],
   recipe: { look: "punchy", frame: "full", captions: "word-pop", captionSize: "large", captionColor: "gold", pace: "steady", camera: "handheld", transition: "flash" },
   edits: [{ at: 2, until: 3, type: "punch-in", why: "street" }, { at: 5, until: 6, type: "hard-punch", why: "rep" }], animations: [{ at: 1, until: 1.12, type: "flash", text: "", why: "" }], moments: [{ at: 4, until: 6, visual: "step", why: "rep" }] });
-const first = { status: "ready", recommended: 0, catalog, audio: { transcript: "" }, versions: ["Hype", "Clean", "Cinematic"].map(version) };
+const first = { status: "ready", recommended: 0, catalog, audio: { transcript: "", signals: { speechDurationSeconds: 5.1 } }, versions: ["Hype", "Clean", "Cinematic"].map(version) };
 const docs = DOCS.map(d => d.id === "video-aaaa" ? { ...d, data: { ...d.data, directorPlan: { ...first, versions: first.versions.map(v => ({ ...v, edits: [] })) } } } : d);
 /** A pretend server. `exact` answers "decide" with the real rules; without it only the older actions exist. */
 function server(exact, { conflict = false, stubborn = false } = {}) {
@@ -79,6 +79,25 @@ async function today() {
   for (const e of await z.dd.locator(".dd-item", { hasText: /Edit:|Flash/ }).getByRole("button", { name: "Turn off" }).all()) await e.click(); for (const n of ["Use natural color", "No captions", "Hold it steady", "Straight cuts"]) await z.tap(n); await z.tap(/^Review/);
   const over = (await z.dd.textContent()).match(/too much for one note: (\d+) of 600/); ok("a note over 600 letters is refused, not cut", Number(over?.[1]) > 600 && await z.dd.getByRole("button", { name: "Send to the Director" }).isDisabled(), over?.[0]); await z.c.close();
 }
+const FN = "**/functions/v1/aob-ai-director", again = async (x, n = "Your credit is your street rep") => { await x.p.reload(); await x.p.waitForSelector(".dockbar"); await x.p.locator(".dockbar").getByRole("button", { name: "Projects" }).click(); await x.p.getByText(n).first().click(); await x.p.waitForSelector(".dd"); };
+/** Lost answers, a plan that can't be checked, a plan that moves under a list, and the clip's real end. */
+async function rough() {
+  const x = await project(390, 844, server(true)), { p, dd, tap } = x; let lose = true;
+  await p.route(FN, async r => { const a = r.request().postDataJSON(); if (a?.action !== "decide" || !lose) return r.fallback(); lose = false; x.calls.push(a); x.s.answer(a); return r.abort(); });
+  await tap("Professional"); await tap(/^Change Look/); await dd.locator("select").selectOption("mono"); await tap("Review 1 change"); await tap("Apply and render again"); await dd.getByText("Those changes did go through").waitFor();
+  ok("a lost answer is worked out, not sent twice or called a conflict", asks(x, "decide").length === 1 && !(await dd.textContent()).includes("not applied") && !(await dd.textContent()).includes("The plan changed"), await dd.textContent()); await x.c.close();
+  const y = await project(390, 844, server(false)); await y.tap("Professional"); await y.tap(/^Change Look/); await y.dd.locator("select").selectOption("film"); await y.tap(/^Close Look/); await y.tap(/^Change Frame/); await y.dd.locator("select").selectOption("border");
+  let down = true; await y.p.route(FN, r => down && r.request().postDataJSON()?.action === "saved-plan" ? r.abort() : r.fallback()); await again(y); await y.dd.getByText("Couldn't check the newest plan").waitFor(); const kept = await y.dd.textContent();
+  ok("when the plan can't be checked, the list is kept and not called out of date", kept.includes("2 waiting changes are kept") && !kept.includes("The plan changed"), kept);
+  down = false; await again(y); await y.dd.getByRole("button", { name: "Review 2 changes" }).waitFor(); y.s.plan.versions[0].hookFx = "bar"; await again(y); await y.dd.getByText("The plan changed since you made these changes").waitFor();
+  await y.tap(/^Change Look/); await y.dd.locator("select").selectOption("film"); const redo = await y.dd.textContent(); ok("an out of date list stays readable while it is made again", redo.includes("Frame: Full frame to Thin cream border") && redo.includes("1 not applied"), redo); await shot(y, "again"); await y.tap("Clear"); ok("and Clear keeps the new change", (await y.dd.textContent()).includes("1 not applied") && !(await y.dd.textContent()).includes("The plan changed"));
+  await y.tap("Reset"); await y.tap(/^Close Look/); await y.tap(/^Change Edit, Big/); await y.dd.getByRole("textbox", { name: "Starts at (seconds)" }).fill("8"); await y.dd.getByRole("textbox", { name: "Starts at (seconds)" }).blur(); ok("a time near the end of what is said is allowed", !(await y.dd.textContent()).includes("past the end") && (await y.dd.textContent()).includes("0:08 for 1 s"), await y.dd.textContent()); await y.c.close();
+}
+/** The first render re-times the plan. A page left open has to pick that up without the server action too. */
+async function retimed() {
+  const s = server(false); s.status = ["rendering", "queued", "queued"]; const x = await project(390, 844, s); await x.tap("Assisted"); s.plan.versions[0].edits = [{ at: 7, until: 8, type: "mono", why: "rep" }]; s.status[0] = "completed";
+  await x.dd.getByText("Edit: Black and white").waitFor({ timeout: 25000 }).catch(() => {}); const t = await x.dd.textContent(); ok("a page left open picks up the re-timed plan", t.includes("0:07") && !t.includes("Big zoom in"), t); await x.c.close();
+}
 async function fits(w, h) {
   const x = await project(w, h, server(true)), { p, dd, tap } = x, bad = [];
   for (const m of ["Automatic", "Assisted", "Professional"]) { await tap(m); if (m === "Assisted") { await tap("No captions"); await tap("Review 1 change"); } if (m === "Professional") await tap(/^Change Edit, Zoom/);
@@ -87,6 +106,6 @@ async function fits(w, h) {
   ok(`${w}x${h}: fits and every control is 44px`, !bad.length, bad); await x.c.close();
 }
 const run = async (n, f) => { try { await f(); } catch (e) { ok(n + " ran to the end", false, e.message.slice(0, 500)); } };
-await Promise.all([run("exact", exact), run("conflict", clash)]); await Promise.all([run("refuse", refuse), run("today", today)]);
+await Promise.all([run("exact", exact), run("conflict", clash)]); await Promise.all([run("refuse", refuse), run("today", today)]); await Promise.all([run("rough", rough), run("retimed", retimed)]);
 const list = [[320, 568], [375, 667], [430, 932], [768, 1024], [1024, 768], [1440, 900]]; while (list.length) await Promise.all(list.splice(0, 3).map(x => run("fits " + x, () => fits(...x))));
 await b.close(); console.log(failed() ? failed() + " failed" : "all passed"); process.exit(failed() ? 1 : 0);

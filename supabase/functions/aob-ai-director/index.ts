@@ -700,9 +700,18 @@ Deno.serve(async (req: Request) => {
       const now = new Date().toISOString();
 
       if (action === "choose") {
-        const { error } = await admin.from("content_videos").update({ director_plan: { ...plan, recommended: index, chosenAt: now }, director_updated_at: now }).eq("id", contentVideoId);
-        if (error) throw error;
-        return reply({ ok: true, recommended: index });
+        // Saved onto the plan as it is now, so a pick can't undo a change saved a moment earlier.
+        for (let current: any = video, tries = 0; tries < 3; tries++) {
+          const update = admin.from("content_videos").update({ director_plan: { ...current.director_plan, recommended: index, chosenAt: now }, director_updated_at: now }).eq("id", contentVideoId);
+          const { data: saved, error } = await (current.director_updated_at ? update.eq("director_updated_at", current.director_updated_at) : update.is("director_updated_at", null)).select("id").maybeSingle();
+          if (error) throw error;
+          if (saved) return reply({ ok: true, recommended: index });
+          const again = await admin.from("content_videos").select("id,director_plan,director_updated_at").eq("id", contentVideoId).maybeSingle();
+          if (again.error) throw again.error;
+          current = again.data;
+          if (!current?.director_plan?.versions?.[index]) break;
+        }
+        return reply({ error: "The plan was being saved at the same moment. Tap it again." }, 409);
       }
 
       // Exact changes to the decisions the Studio showed: no AI call, all of them or none (2026-12-23).
@@ -835,8 +844,11 @@ Deno.serve(async (req: Request) => {
       if (latestError) throw latestError;
       const fresh = latest?.director_plan;
       if (!Array.isArray(fresh?.versions) || stampOf(fresh.versions[index] || {}) !== stampOf(original)) return reply({ error: PLAN_CHANGED, conflict: true }, 409);
-      if (!await savePlan(admin, contentVideoId, fresh, latest.director_updated_at ?? null, index, next, now)) return reply({ error: PLAN_CHANGED, conflict: true }, 409);
-      if (!await requeue(admin, job.id, fresh, index, next, now)) return reply({ error: "This version started rendering a moment ago. Try again once it's done." }, 409);
+      if (!await savePlan(admin, contentVideoId, fresh, latest?.director_updated_at ?? null, index, next, now)) return reply({ error: PLAN_CHANGED, conflict: true }, 409);
+      if (!await requeue(admin, job.id, fresh, index, next, now)) {
+        await savePlan(admin, contentVideoId, fresh, now, index, fresh.versions[index], new Date().toISOString());
+        return reply({ error: "This version started rendering a moment ago. Try again once it's done." }, 409);
+      }
       await startRenderWorker();
       return reply({ ok: true, summary, version: { ...next, captionCues: undefined } });
     }

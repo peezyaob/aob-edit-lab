@@ -85,13 +85,17 @@ function ProjectDetail({ video: initial, onBack, onScript }: { video: Video; onB
     let timer: ReturnType<typeof setTimeout> | undefined;
     if (!uploadId || !plan) { setRenders([]); return; }
     const id = uploadId;
-    let asked = false;
+    let asked: string | null = null;
     async function load() {
       try {
         const review = await loadRenderReview(id);
         if (!current) return;
         if (review.live) setLive(review.live);
-        else if (!asked) { asked = true; loadSavedPlan(id).then(x => { if (current) setLive(x || cardPlan(plan!, false)); }, () => { if (current) setLive(cardPlan(plan!, true)); }); }
+        else {
+          // Asked again whenever a render moves on: the first one re-times the plan to the real words.
+          const at = review.renders.map(x => x.status).join();
+          if (asked !== at) { asked = at; loadSavedPlan(id).then(x => { if (current) setLive(x || cardPlan(plan!, false)); }, () => { if (current) { asked = null; setLive(x => x || cardPlan(plan!, true)); } }); }
+        }
         setRenders(review.renders); setAssessment(review.assessment); setTranscript(review.transcript); setRErr("");
         if (review.renders.some(busy)) timer = setTimeout(load, 15000);
       } catch (e) { if (current) { setRErr(e instanceof Error ? e.message : "Could not check the renders."); setLive(x => x || cardPlan(plan!, true)); } }
@@ -113,7 +117,7 @@ function ProjectDetail({ video: initial, onBack, onScript }: { video: Video; onB
   const [expanded, setExpanded] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const [playErr, setPlayErr] = useState("");
-  useEffect(() => { setPlayErr(""); }, [r?.output_url]);
+  useEffect(() => { setPlayErr(""); setDuration(0); }, [r?.output_url]);
   const focusButton = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (!expanded) return;
@@ -295,7 +299,7 @@ function ProjectDetail({ video: initial, onBack, onScript }: { video: Video; onB
 
         {say ? <p className="say" role="status">{say}</p> : null}
 
-        {t && uploadId ? <DirectorDecisions uploadId={uploadId} index={tab} t={t} live={live} working={working} setWorking={setWorking} duration={duration}
+        {t && uploadId ? <DirectorDecisions uploadId={uploadId} index={tab} t={t} live={live} working={working} setWorking={setWorking} duration={duration} cues={transcript?.cues}
           said={[transcript?.text, ...(transcript?.cues || []).map(c => c.text), plan?.audio?.transcript].filter(Boolean).join(" ")}
           music={live?.music ?? / and the song: /.test(video.upload?.name || "")}
           wait={renders === null ? "Checking the renders…" : rErr ? "Can't reach the renders right now." : !r ? "This version hasn't been queued yet." : busy(r) ? "This version is rendering. Change it when it's done." : ""}

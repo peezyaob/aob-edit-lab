@@ -19,7 +19,9 @@ export type Decision = {
   /** The "Liked" tap that remembers this kind of decision. */
   like?: string;
 };
-export type Pending = { base: string; changes: Change[]; lines: string[] };
+/** `sent`: what the plan's stamp becomes if the last try went through ("note" when that can't be known).
+ *  `old`: changes made on an earlier plan, kept to read until they are cleared. */
+export type Pending = { base: string; changes: Change[]; lines: string[]; sent?: string; old?: string[] };
 export type Mode = "auto" | "assisted" | "pro";
 export const NOTE_LIMIT = 600;
 
@@ -30,9 +32,9 @@ const STRENGTH: Record<string, string> = { "punch-in": "Zoom in, gentle (12%)", 
 
 const nameOf = (id: string) => [...HOOKFX, ...VIS.flatMap(g => g[1])].find(x => x[0] === id)?.[1] || id;
 /** What a change may use: the catalog saved with the plan, less anything the registry says doesn't render. */
-export function contextOf(catalog: Catalog | null | undefined, end: number, said: string, ready: (kind: "hookfx" | "visual", id: string) => boolean): Ctx {
+export function contextOf(catalog: Catalog | null | undefined, end: number, said: string, ready: (kind: "hookfx" | "visual", id: string) => boolean, simple: (id: string) => boolean = () => false): Ctx {
   const keep = (kind: "hookfx" | "visual", list?: { id: string; name?: string }[]) => list?.length ? list.filter(x => ready(kind, x.id)) : null;
-  return { effects: keep("hookfx", catalog?.effects), visuals: keep("visual", catalog?.visuals), end, said };
+  return { effects: keep("hookfx", catalog?.effects)?.map(x => simple(x.id) ? { ...x, simple: true } : x) || null, visuals: keep("visual", catalog?.visuals), end, said };
 }
 
 /** Which of a kind's options exist here: one per picture, because several graphic names draw the same thing. */
@@ -61,29 +63,32 @@ export function decisionsOf(t: Treatment, ctx: Ctx, music: boolean, shown: Treat
   const fx = String(t.hookFx || "");
   out.push({ id: "hook", name: "Hook effect", now: fx ? t.fxName || nameOf(fx) : "Plain title card", value: fx, field: "value", like: "hook",
     why: t.hookWord ? `Shows "${t.hookWord}"` : "No hook word is set, so it has no text",
-    options: ctx.effects ? [{ value: "", label: "Plain title card" }, ...ctx.effects.map(x => ({ value: x.id, label: x.name || x.id }))] : undefined,
+    options: ctx.effects ? [{ value: "", label: "Plain title card" }, ...ctx.effects.map(x => ({ value: x.id, label: (x.name || x.id) + (x.simple ? " (simpler version)" : "") }))] : undefined,
     note: ctx.effects ? "Every version opens with a title. You can change it, not remove it." : "No effect list was saved with this plan, so this can't be changed here." });
 
-  const moments = t.moments || [], timedGroups = new Set(moments.map(m => graphicOf(m.visual)));
-  for (const id of t.visuals || []) {
-    const g = graphicOf(id), own = moments.some(m => m.visual === id);
-    if (own && !g?.always) continue;
+  const moments = t.moments || [], visuals = Array.isArray(t.visuals) ? t.visuals : [];
+  // One row per picture: names that draw the same thing can't be turned off apart, and timed ones are listed by time.
+  const listed = new Set<unknown>(moments.filter(m => m && visuals.includes(String(m.visual))).map(m => graphicOf(m.visual)).filter(g => g && !g.always));
+  for (const id of visuals) {
+    const g = graphicOf(id);
+    if (listed.has(g || id)) continue;
+    listed.add(g || id);
     out.push({ id: "visual." + id, name: "Graphic", now: g ? g.draws : `${nameOf(id)}: the renderer doesn't draw this`, at: g?.from || undefined, value: id, field: "visual",
-      why: !g ? undefined : g.always ? "On for the whole video" : timedGroups.has(g) ? "Same times as the matching graphic" : "Stays on to the end",
+      why: !g ? undefined : g.always ? "On for the whole video" : "Stays on to the end",
       options: g && ctx.visuals ? graphics(ctx, id, false) : undefined, off: { change: { id: "visual." + id, off: true }, label: "Turn off" } });
   }
   const zooms = "Automatic zooms can cover this one when they overlap.";
   const timed = (id: string, x: Item, kind: string, name: string, extra: Partial<Decision>): Decision => ({ id, name, now: "", at: Number(x.at), until: Number(x.until), why: x.why || undefined, time: LIMITS[kind],
     off: { change: { id, off: true }, label: "Turn off" }, ...extra });
   if (r) {
-    (t.edits || []).forEach((e, i) => { if (!LIMITS[e.type || ""]) return;
+    (t.edits || []).forEach((e, i) => { if (!LIMITS[e?.type || ""]) return;
       out.push(timed(`edit.${i}`, e, e.type!, "Edit", { now: TYPES[e.type!], value: e.type, field: "type", options: ["punch-in", "hard-punch", "mono"].map(x => ({ value: x, label: STRENGTH[x] || TYPES[x] })),
         note: e.type === "mono" ? s?.look === "mono" ? "The whole look is black and white, so this doesn't show." : undefined : s?.camera === "punch" || t.archetype === "clean" ? zooms : undefined })); });
-    (t.animations || []).forEach((a, i) => { if (!LIMITS[a.type || ""]) return;
+    (t.animations || []).forEach((a, i) => { if (!LIMITS[a?.type || ""]) return;
       out.push(timed(`anim.${i}`, a, a.type!, "Animation", { now: TYPES[a.type!] + (a.type === "word-pop" && a.text ? `: "${a.text}"` : ""), value: a.type, field: "type", word: a.text || "",
         options: ["flash", "shake", "word-pop", "gold-sweep"].map(x => ({ value: x, label: TYPES[x] })) })); });
   }
-  moments.forEach((m, i) => { const g = graphicOf(m.visual); if (!g || g.always || !(t.visuals || []).includes(String(m.visual))) return;
+  moments.forEach((m, i) => { const g = graphicOf(m?.visual); if (!g || g.always || !visuals.includes(String(m.visual))) return;
     out.push(timed(`moment.${i}`, m, "moment", "Graphic", { now: g.draws, value: m.visual, field: "visual", options: ctx.visuals ? graphics(ctx, String(m.visual), true) : undefined })); });
   return out;
 }
@@ -165,7 +170,10 @@ export const keepMode = (m: Mode) => write("studio.decideMode", m);
 /** Waiting changes per version, kept on this phone so leaving the page doesn't lose them. */
 export function savedPending(uploadId?: string): Record<number, Pending> {
   try { const x = JSON.parse(read("studio.decide.v1." + uploadId) || "{}"), out: Record<number, Pending> = {};
-    for (const i of [0, 1, 2]) if (typeof x?.[i]?.base === "string" && Array.isArray(x[i].changes) && x[i].changes.length) out[i] = { base: x[i].base, changes: x[i].changes, lines: Array.isArray(x[i].lines) ? x[i].lines.map(String) : [] };
+    const text = (l: unknown) => (Array.isArray(l) ? l : []).map(String);
+    for (const i of [0, 1, 2]) { const q = x?.[i]; if (typeof q?.base !== "string") continue;
+      const changes = (Array.isArray(q.changes) ? q.changes : []).filter((c: Change) => c && typeof c === "object" && typeof c.id === "string"), old = text(q.old);
+      if (changes.length || old.length) out[i] = { base: q.base, changes, lines: text(q.lines), ...(typeof q.sent === "string" ? { sent: q.sent } : {}), ...(old.length ? { old } : {}) }; }
     return out; } catch { return {}; }
 }
 export const keepPending = (uploadId: string, p: Record<number, Pending>) => write("studio.decide.v1." + uploadId, Object.keys(p).length ? JSON.stringify(p) : null);

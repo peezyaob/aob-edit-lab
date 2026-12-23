@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { register } from "node:module";
 import { applyDecisions, canPutBack, endOf, graphicOf, putBack, settingsOf, slim, stampOf, summaryOf, withRevision, DecideError, GRAPHICS } from "../../supabase/functions/aob-ai-director/decide.ts";
 import { catalog } from "../../app/src/lib/catalog.ts";
-import { contextOf, decisionsOf, edit, missed, noteFor, playAt, split, summary } from "../../app/src/lib/decisions.ts";
+import { contextOf, decisionsOf, edit, missed, noteFor, playAt, savedPending, split, summary } from "../../app/src/lib/decisions.ts";
 
 const cat = { effects: [{ id: "slam", name: "Big word slam" }, { id: "bar", name: "Highlight bar" }], visuals: ["step", "sticky", "scribble", "papercut", "window", "click"].map(id => ({ id, name: id })) };
 const cues = [{ start: 0, end: 4, text: "Your credit is your street rep" }, { start: 4, end: 20, text: "Pay it before the statement date" }];
@@ -51,6 +51,25 @@ test("a graphic leaves with its last moment, so it can't stay on to the end", ()
   assert.deepEqual(go([{ id: "visual.papercut", visual: "sticky" }]).version.visuals, ["step", "sticky"]);
   const always = { ...make(), visuals: ["step", "sticky"] };
   no([{ id: "moment.0", visual: "sticky" }], /already on screen/, always);
+});
+test("names that draw the same graphic are one decision, and turning it off really takes it away", () => {
+  const twins = { ...make(), visuals: ["window", "click"], moments: [] as ReturnType<typeof make>["moments"] };
+  assert.deepEqual(decisionsOf(twins, ctx, false).filter(d => d.name === "Graphic").map(d => d.id), ["visual.window"]);
+  const off = go([{ id: "visual.window", off: true }], twins); assert.deepEqual(off.version.visuals, []); assert.match(off.rows[0].before, /from 0:01.5 to the end/);
+  assert.deepEqual(go([{ id: "visual.window", visual: "sticky" }], twins).version.visuals, ["sticky"]);
+  const timedTwin = { ...make(), visuals: ["step", "checklist"] }; assert.deepEqual(decisionsOf(timedTwin, ctx, false).filter(d => d.name === "Graphic").map(d => d.id), ["moment.0"]);
+});
+test("a moment the renderer skips stays unseen when another one changes", () => {
+  const v = { ...make(), visuals: ["step"], moments: [...make().moments, { at: 12, until: 14, visual: "sticky", why: "" }] };
+  assert.deepEqual(go([{ id: "moment.0", at: 7 }], v).version.visuals, ["step"]);
+});
+test("broken data doesn't take the page or the render check down", () => {
+  assert.doesNotThrow(() => stampOf(null as never));
+  assert.doesNotThrow(() => decisionsOf({ ...make(), edits: [null], animations: [null], moments: [null], visuals: "step" } as never, ctx, false));
+  const keep = (globalThis as { localStorage?: unknown }).localStorage;
+  (globalThis as { localStorage?: unknown }).localStorage = { getItem: () => JSON.stringify({ 0: { base: "a", changes: [null, { id: 4 }] }, 1: { base: "b", changes: [null, { id: "hook", value: "bar" }], lines: "x" }, 2: { base: "c", old: ["Look: a to b"] } }) };
+  assert.deepEqual(savedPending("x"), { 1: { base: "b", changes: [{ id: "hook", value: "bar" }], lines: [] }, 2: { base: "c", changes: [], lines: [], old: ["Look: a to b"] } });
+  (globalThis as { localStorage?: unknown }).localStorage = keep;
 });
 test("every graphic the app offers is one the renderer draws, listed once", () => {
   for (const v of catalog.visuals) assert.ok(graphicOf(v.id), v.id);
@@ -192,4 +211,15 @@ test("server: a note revision still works, can be put back, and gives way to a c
   assert.equal(r.status, 200); assert.equal(r.body.summary, "Cooler color."); assert.equal(v.recipe.look, "cool"); assert.deepEqual([v.revisions[0].note, v.revisions[0].summary], ["cooler", "Cooler color."]); assert.equal(db.jobs[0].status, "queued"); assert.ok(canPutBack(v)); assert.deepEqual(v.captionCues, cues);
   reset(); answer = () => { db.videos[0].director_plan.versions[0].recipe.look = "film"; return said(); };
   r = await revise(); answer = null; assert.equal(r.status, 409); assert.equal(db.videos[0].director_plan.versions[0].recipe.look, "film"); assert.equal(db.jobs[0].status, "completed");
+});
+test("server: a pick made during someone's change keeps that change", async () => {
+  reset(); db.hook = t => { if (t === "content_videos") { db.hook = undefined; db.videos[0].director_plan.versions[0].recipe.look = "film"; db.videos[0].director_updated_at = "later"; } };
+  const r = await call({ action: "choose", contentVideoId: VID, versionIndex: 2 }), plan = db.videos[0].director_plan;
+  assert.equal(r.status, 200); assert.equal(plan.recommended, 2); assert.ok(plan.chosenAt); assert.equal(plan.versions[0].recipe.look, "film");
+});
+test("server: a note revision that can't be queued takes its save back", async () => {
+  reset(); answer = () => Response.json({ content: [{ type: "text", text: JSON.stringify({ recipe: { look: "cool" }, summary: "Cooler." }) }] });
+  db.hook = t => { if (t === "director_render_jobs") db.jobs[0].status = "rendering"; };
+  const r = await call({ action: "revise", contentVideoId: VID, versionIndex: 0, note: "cooler", asks: [] }); answer = null;
+  assert.equal(r.status, 409); assert.equal(stampOf(db.videos[0].director_plan.versions[0]), stampOf(make()));
 });
