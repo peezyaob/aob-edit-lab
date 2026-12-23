@@ -117,18 +117,68 @@ class Reliability(unittest.TestCase):
         with patch.dict(os.environ, {"no_proxy": "127.0.0.1", "NO_PROXY": "127.0.0.1"}), self.assertRaises(Exception):
             worker.download(f"http://127.0.0.1:{server.server_port}/clip", self.root / "short")
 
-    def test_sound_that_ends_early_cannot_pass_as_a_finished_video(self):
-        # The real renderer: -shortest ends the file with the sound, one second into four.
-        out = self.root / "cut.mp4"
+    def _render(self, name, **env):
+        out = self.root / name
         with patch.dict(os.environ, {"DIRECTOR_AUTO_CAPTIONS": "0", "DIRECTOR_SUBJECT_FRAMING": "0",
-                                     "DIRECTOR_SCENE_TRANSITIONS": "0", "DIRECTOR_FINAL_PRESET": "ultrafast"}), \
+                                     "DIRECTOR_FINAL_PRESET": "ultrafast", **env}), \
                 tempfile.TemporaryDirectory() as td:
-            worker.render(str(self.quiet_early), str(out), {"version_index": 0, "plan_snapshot": {}}, td)
-        self.assertLess(worker.probe_duration(str(out)), 2)
-        worker.verify_render(str(out), expect_audio=True)  # decodes fine, so only the length gives it away
-        with self.assertRaisesRegex(ValueError, "Output QC failed: the render is"):
+            worker.render(str(self.quiet_early), str(out), {"version_index": 0, "plan_snapshot": {"transitions": "Soft cross-fades"}}, td)
+        worker.verify_render(str(out), expect_audio=True)
+        return out
+
+    def test_sound_that_ends_early_does_not_cut_the_video(self):
+        # One second of sound under four of picture, with and without crossfades between scenes.
+        import director_scenes
+        plain = self._render("plain.mp4", DIRECTOR_SCENE_TRANSITIONS="0")
+        with patch.object(director_scenes, "detect_scene_boundaries", return_value=[1.5, 2.8]):
+            faded = self._render("faded.mp4", DIRECTOR_SCENE_TRANSITIONS="1")
+        for out in (plain, faded):
+            self.assertGreater(worker.probe_duration(str(out)), 3)
             worker.verify_length(str(self.quiet_early), str(out))
+
+    def test_only_frames_marked_as_unplayed_may_be_missing(self):
+        real = worker.subprocess.check_output
+        for claimed, unplayed, passes in ((41, 1, True), (41, 0, False), (43, 1, False)):
+            def fake(cmd, *args, **kwargs):
+                if "packet=flags" in cmd:
+                    return "K__\n" + "_D_\n" * unplayed
+                out = real(cmd, *args, **kwargs)
+                return out.replace('"nb_frames": "40"', f'"nb_frames": "{claimed}"') if "json" in cmd else out
+            with patch.object(worker.subprocess, "check_output", fake):
+                if passes:
+                    self.assertEqual(worker.verify_render(str(self.good), expect_audio=True), 40)
+                else:
+                    with self.assertRaisesRegex(ValueError, "every declared video frame"):
+                        worker.verify_render(str(self.good), expect_audio=True)
+
+    def test_a_cut_off_file_cannot_pass_as_a_finished_video(self):
+        cut = self.root / "cut.mp4"
+        make(cut, 1, 1)
+        with self.assertRaisesRegex(ValueError, "Output QC failed: the render is"):
+            worker.verify_length(str(self.quiet_early), str(cut))
         worker.verify_length(str(self.good), str(self.good))
+
+    def test_a_failed_encode_is_tried_once_more_with_a_rebuilt_soundtrack(self):
+        import director_scenes
+        real, calls = worker.run_encode, []
+
+        def first_fails(cmd, *args, **kwargs):
+            calls.append(cmd)
+            if len(calls) == 1:
+                raise worker.subprocess.CalledProcessError(234, cmd, stderr="aac: Invalid argument")
+            return real(cmd, *args, **kwargs)
+        for cuts in ([], [1.5, 2.8]):
+            calls.clear()
+            with patch.object(worker, "run_encode", first_fails), \
+                    patch.object(director_scenes, "detect_scene_boundaries", return_value=cuts):
+                out = self._render(f"again{len(cuts)}.mp4", DIRECTOR_SCENE_TRANSITIONS="1")
+            self.assertEqual(len(calls), 2)
+            self.assertTrue(any(str(a).endswith("clean-sound.wav") for a in calls[1]))
+            self.assertGreater(worker.probe_duration(str(out)), 3)
+        with patch.object(worker, "run_encode", side_effect=worker.subprocess.CalledProcessError(234, ["ffmpeg"], stderr="x")) as always, \
+                self.assertRaises(worker.subprocess.CalledProcessError):
+            self._render("never.mp4", DIRECTOR_SCENE_TRANSITIONS="0")
+        self.assertEqual(always.call_count, 2)
 
     def test_a_stopped_worker_hands_back_its_jobs_and_temp_files(self):
         sent, seen = [], []

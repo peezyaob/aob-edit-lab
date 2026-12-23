@@ -157,6 +157,18 @@ Peezy's go-ahead: "Do all for me".
 - Labels in What the Director decided no longer say gold, cream or burgundy. They show on the site after the next publish; `aob-ai-director` is redeployed then too. Nothing else waits on that.
 - Live: `aob-director-render` v16, and Peezy deployed the DigitalOcean worker on 2026-12-23 (a new machine took over at 18:03 UTC; its exact commit wasn't checked). Not tried yet on a real client video.
 
+## Clips whose sound stops early, 2026-12-23
+
+Found while following a single clip that failed with "ffmpeg exited with status 234" at the sound encoder.
+
+- [x] Sound shorter than the picture: with crossfades the encode hung (FFmpeg 6) or aborted (FFmpeg 7.1, the renderer's version); without them the video was cut off where the sound stopped. Silence now fills the gap.
+- [x] A failed encode is tried once more with the clip's sound rebuilt as a clean track, and the full error is printed. No paid step is repeated.
+- [x] FFmpeg 7.1 marks the last frame after crossfades as not for playback, and the final check rejected the finished video for it. The check now allows only frames marked that way.
+- [ ] The clip's exact error was **not reproduced** here, so its cause is not confirmed. Needs a real run after the next worker deploy.
+- [ ] The second look (audio-refine) can be cut off at 6,000 tokens. The render carries on with the first plan. Not changed.
+
+Tested with generated clips on FFmpeg 6.1 and 7.1.1, not on the real renderer.
+
 ## Slow music videos, 2026-12-23
 
 - IMG 2956 (4 clips and a song) was still being combined after 71 minutes. rain-ju, the same clips and song, took at most 37 on 2026-12-21, before the "original quality" change (#58) moved that step to a much slower encoder setting.

@@ -130,7 +130,9 @@ def build_scene_audio_graph(duration, cuts, overlap, audio_filters):
     if len(lengths) < 2 or any(length < 0.65 for length in lengths):
         return None
     count = len(lengths)
-    graph = [f"[0:a]aresample=48000,asplit={count}" +
+    # A clip's sound can start late or stop before the picture. Silence fills the gaps: a crossfade given an
+    # empty piece never ends, or stops the whole render (2026-12-23).
+    graph = [f"[0:a]aresample=48000:async=1:first_pts=0,apad=whole_dur={float(duration):.3f},asplit={count}" +
              "".join(f"[asrc{i}]" for i in range(count))]
     for i, (start, end) in enumerate(zip(boundaries, boundaries[1:])):
         graph.append(
