@@ -417,6 +417,25 @@ FINAL_CRF = os.getenv("DIRECTOR_FINAL_CRF", "17")
 FINAL_PRESET = os.getenv("DIRECTOR_FINAL_PRESET", "medium")
 
 
+def render_budget(source, duration):
+    """Encoder preset and time limit sized to the source (owner, 2026-12-22).
+
+    A long 4K clip at the medium preset ran past the fixed 15-minute limit three times
+    on the worker. Heavy sources (above 1080p, or over a minute) encode at veryfast,
+    which keeps CRF quality and is several times quicker, and the limit grows with the
+    clip's length up to one hour. DIRECTOR_FINAL_PRESET, when set, always wins."""
+    try:
+        from director_join import display_size
+        width, height = display_size(source)
+    except Exception:
+        width, height = 1920, 1080
+    heavy = width * height > 1920 * 1088 or duration > 60
+    preset = os.getenv("DIRECTOR_FINAL_PRESET") or ("veryfast" if heavy else "medium")
+    scale = max(1.0, (width * height) / (1920 * 1080))
+    timeout = int(min(3600, max(900, duration * 6 * scale)))
+    return preset, timeout
+
+
 def _upscale_sharpen(source, zoom):
     """Landscape footage filling a vertical frame is enlarged about 2x; a light luma sharpen after the
     Lanczos scale restores edge crispness without halos. Nothing is added when the source is big enough."""
@@ -675,12 +694,14 @@ def render(source, output, job, tempdir):
         vf.append(f"setpts=PTS/{speed}")
         video_args = ["-vf", ",".join(vf), "-af", af, "-map", "0:v:0", "-map", "0:a?"]
     cmd = ["ffmpeg", "-y", "-i", source, *video_args]
+    preset, limit = render_budget(source, duration)
+    print(f"Encoding at preset {preset} with a {limit}s limit.")
     cmd += [
-        "-c:v", "libx264", "-preset", FINAL_PRESET, "-crf", FINAL_CRF, "-profile:v", "high",
+        "-c:v", "libx264", "-preset", preset, "-crf", FINAL_CRF, "-profile:v", "high",
         "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k",
         "-movflags", "+faststart", "-shortest", output,
     ]
-    subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=900)
+    subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=limit)
     if not os.path.exists(output) or os.path.getsize(output) < 10_000:
         raise RuntimeError("FFmpeg returned without a valid rendered video")
 
