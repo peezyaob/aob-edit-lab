@@ -183,7 +183,9 @@ Deno.serve(async (req) => {
         .eq("status", "queued")
         .lt("attempts", 3)
         .order("created_at", { ascending: true })
-        .limit(3);
+        // The cloud worker asks for one at a time (owner, 2026-12-22): each lease lasts two hours from
+        // its claim, so versions waiting behind a slow encode would otherwise expire. Default stays 3.
+        .limit(Math.min(3, Math.max(1, Math.floor(Number(body.limit)) || 3)));
       if (error) throw error;
 
       const jobs = [];
