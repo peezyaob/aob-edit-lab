@@ -1,6 +1,7 @@
+import { CompareEffect } from "./CompareEffect";
 import { PromptEditor } from "./PromptEditor";
 import { SourceCheck } from "./SourceCheck";
-import { customPrompt } from "../../../supabase/functions/_shared/performer.ts";
+import { customPrompt, direction } from "../../../supabase/functions/_shared/performer.ts";
 import { useEffect, useState } from "react";
 import { sb } from "../lib/supabase";
 
@@ -19,7 +20,7 @@ async function director<T = any>(body: Record<string, unknown>): Promise<T> {
 
 type Option = { provider: string; model: string; perSec: number; min: number; label: string };
 type Quote = { quoteId: string; usd: number; label: string; capUsd: number; spentUsd: number; fitsBudget: boolean };
-type FxItem = { id: string; provider: string; model: string; seconds: number; prompt: string; quote_usd: number; status: string; error?: string; url?: string };
+type FxItem = { start_seconds?: number; id: string; provider: string; model: string; seconds: number; prompt: string; quote_usd: number; status: string; error?: string; url?: string };
 
 const money = (n: number) => `$${(Number(n) || 0).toFixed(2)}`;
 const statusWord: Record<string, string> = { confirmed: "Waiting for the worker", running: "Working on it", completed: "Done", failed: "Didn't work" };
@@ -39,7 +40,7 @@ export function CinematicEffects({ uploadId }: { uploadId: string }) {
   const refresh = () => director<{ items: FxItem[] }>({ action: "fx-list", contentVideoId: uploadId }).then((d) => { if (Array.isArray(d?.items)) setItems(d.items); }, () => {});
   useEffect(() => {
     director<{ options: Option[]; capUsd: number; spentUsd: number }>({ action: "fx-prices" })
-      .then((d) => { if (!Array.isArray(d?.options)) { setErr("Effect prices are unavailable. Reopen this project to retry."); return; } setOpts(d.options); setBudget({ cap: d.capUsd, spent: d.spentUsd }); }, (e) => setErr(String(e.message || e)));
+      .then((d) => { if (!Array.isArray(d?.options)) { setErr("Effect prices are unavailable. Reopen this project to retry."); return; } setPick(Math.max(0, d.options.findIndex(o => o.provider === "higgsfield"))); setOpts(d.options); setBudget({ cap: d.capUsd, spent: d.spentUsd }); }, (e) => setErr(String(e.message || e)));
     refresh();
   }, [uploadId]);
   useEffect(() => {
@@ -112,8 +113,9 @@ export function CinematicEffects({ uploadId }: { uploadId: string }) {
             <button className="btn ghost" disabled={busy || (opt?.provider === "higgsfield" ? !customPrompt(prompt) : prompt.trim().length < 3)} onClick={getPrice}>Get the price (about {money(estimate)})</button>
           ) : (
             <div className="quote">
-              {opt?.provider === "higgsfield" && <SourceCheck key={quote.quoteId} id={uploadId} checked={!needsReview} confirm={ok => setCheckedQuote(ok ? quote.quoteId : "")} />}
+              {opt?.provider === "higgsfield" && <SourceCheck key={quote.quoteId} start={start} seconds={secs} id={uploadId} checked={!needsReview} confirm={ok => setCheckedQuote(ok ? quote.quoteId : "")} />}
               <p><b>{money(quote.usd)}</b> for {secs} seconds starting at {start}s · {opt?.label}. {quote.fitsBudget ? "" : "This would go over your monthly budget."}</p>
+              {opt?.provider === "higgsfield" && <p className="meta">Running sends the prompt and a silent excerpt to Higgsfield via a temporary link. Anyone with the link can view the excerpt. Original audio is added back locally.</p>}
               <div className="two">
                 <button className="btn" disabled={busy || !quote.fitsBudget || needsReview} onClick={confirm}>Run it for {money(quote.usd)}</button>
                 <button className="btn ghost" disabled={busy} onClick={cancel}>Cancel</button>
@@ -127,9 +129,9 @@ export function CinematicEffects({ uploadId }: { uploadId: string }) {
         <ul className="fxlist">
           {items.map((i) => (
             <li key={i.id}>
-              <span className="meta">{i.prompt} · {money(Number(i.quote_usd))}</span>
+              <span className="meta">{direction(i.prompt) || i.prompt} · {money(Number(i.quote_usd))}</span>
               <span className={`tag ${i.status === "completed" ? "ok" : i.status === "failed" ? "warn" : "busy"}`}>{statusWord[i.status] || i.status}</span>
-              {i.url ? <video src={i.url} controls playsInline preload="metadata" /> : null}
+              {i.url && i.provider === "higgsfield" && typeof i.start_seconds === "number" ? <CompareEffect id={uploadId} start={i.start_seconds} seconds={i.seconds} result={i.url} /> : i.url ? <video src={i.url} controls playsInline preload="metadata" /> : null}
               {i.error ? <p className="meta">{i.error}</p> : null}
             </li>
           ))}
