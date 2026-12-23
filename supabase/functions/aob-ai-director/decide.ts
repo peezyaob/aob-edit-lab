@@ -24,7 +24,7 @@ export const NAMES: Record<string, string> = { look: "Look", frame: "Frame", cap
 
 /** What scripts/render_director_jobs.py really draws for a graphic. IDs in one group draw the same thing; `from` is
  *  when it appears if no moment times it. Paper cut-outs ignore moments and stay on for the whole video. */
-export const GRAPHICS: { ids: string[]; draws: string; from: number; always?: true }[] = [
+export const GRAPHICS: { ids: string[]; draws: string; from: number; always?: true; aob?: true }[] = [
   { ids: ["step", "checklist"], draws: "\"Step 01\" label", from: 2 },
   { ids: ["sticky", "pinned"], draws: "Gold note with the hook word", from: 1.2 },
   { ids: ["statement", "board", "equation"], draws: "Hook word on a gold line at the bottom", from: 2 },
@@ -33,9 +33,11 @@ export const GRAPHICS: { ids: string[]; draws: string; from: number; always?: tr
   { ids: ["commentbar", "keywordpill"], draws: "\"Join the conversation\" bar", from: 2 },
   { ids: ["phonefan", "pullback"], draws: "Two phone outlines", from: 2 },
   { ids: ["papercut"], draws: "Cream strips down both sides", from: 0, always: true },
-  { ids: ["magazine", "window", "walkthrough", "click"], draws: "\"AOB / Key point\" bar at the top", from: 1.5 },
+  { ids: ["magazine", "window", "walkthrough", "click"], draws: "\"AOB / Key point\" bar at the top", from: 1.5, aob: true },
 ];
 export const graphicOf = (id: unknown) => GRAPHICS.find((g) => g.ids.includes(String(id)));
+/** The renderer writes AOB's name in this graphic, so a client's commercial never gets it. */
+export const saysAob = (id: unknown) => !!graphicOf(id)?.aob;
 
 /** The shortest and longest the renderer (and the plan's cleaners) allow, and the earliest start. No `len`: the length is fixed. */
 export const LIMITS: Record<string, { from: number; len?: [number, number] }> = {
@@ -55,6 +57,11 @@ export type Plan = {
   moments?: Item[]; edits?: Item[]; animations?: Item[]; captionStyle?: string; pacing?: string; transitions?: string; motion?: string; sound?: string;
   revisions?: { at: string; note?: string; asks?: string[]; summary?: string; before?: unknown }[];
 };
+/** A version for a client's commercial: the same, without any graphic that writes AOB's name. */
+export function forClient<T extends Plan>(v: T): T {
+  const visuals = (v.visuals || []).filter((x) => !saysAob(x)), moments = (v.moments || []).filter((m) => !saysAob(m?.visual));
+  return visuals.length === (v.visuals || []).length && moments.length === (v.moments || []).length ? v : { ...v, visuals, moments };
+}
 export class DecideError extends Error {}
 const stop = (message: string): never => { throw new DecideError(message); };
 

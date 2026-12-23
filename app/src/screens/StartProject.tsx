@@ -3,8 +3,8 @@ import { forget } from "../lib/cache";
 import { loadVideos, saveVideo, type Video } from "../lib/labDocs";
 import { addDoc, loadCollection, type Doc } from "../lib/studioDocs";
 import { activeBrand, loadBrands } from "../lib/brandStore.ts";
-import { lineList, SEEDS, type Brand } from "../lib/brands.ts";
-import { briefLines, isArchived, typeName, typeOf, withBrief, type Answers } from "../lib/library.ts";
+import type { Brand } from "../lib/brands.ts";
+import { briefLines, clientName, fillFrom, isArchived, retype, typeName, typeOf, withBrief, withoutBrief, type Answers } from "../lib/library.ts";
 import { addReference, makeReference, newCard, videoFor, waitingCard, type Reference } from "../lib/project.ts";
 import { typed } from "../lib/swipe";
 import { Icon } from "./icons";
@@ -16,6 +16,8 @@ import "./library.css";
 // Something that already has a video opens that video. Nothing here uploads, calls the AI or spends anything.
 type Way = "" | "idea" | "script" | "song" | "reference" | "podcast" | "commercial" | "scenes";
 type Lists = { videos: Doc[]; scripts: Doc[]; ideas: Doc[] };
+/** The brand a commercial's card was made for. None picked means AOB, as before. Null for any other card. */
+const madeFor = (v: Doc) => typeof v.brandId === "string" && v.brandId ? v.brandId : v.projectType === "commercial" ? "aob" : null;
 const newest = (a: Doc, b: Doc) => String(b.createdAt || "").localeCompare(String(a.createdAt || ""));
 const TITLE: Record<Way, string> = { "": "Start a project", idea: "From an idea", script: "From a script", song: "From a song", reference: "From a reference", podcast: "Podcast", commercial: "Commercial", scenes: "Storyboard" };
 
@@ -33,19 +35,21 @@ export function StartProject({ onOpen, onScript, onUpload, onClose, onScenes }: 
   const [way, setWay] = useState<Way>(onScenes ? "scenes" : ""), [busy, setBusy] = useState(false), [say, setSay] = useState(""), [warn, setWarn] = useState("");
   const [data, setData] = useState<Lists | null>(null), [err, setErr] = useState(false), [tries, setTries] = useState(0);
   const [q, setQ] = useState(""), [title, setTitle] = useState(""), [text, setText] = useState(""), [link, setLink] = useState(""), [song, setSong] = useState(""), [sid, setSid] = useState("");
-  const [ans, setAns] = useState<Answers>({}), [brand, setBrand] = useState<Brand | "bad" | null>(null);
+  const [ans, setAns] = useState<Answers>({}), [brands, setBrands] = useState<Brand[] | "bad" | null>(null), [forId, setForId] = useState(activeBrand), [stayed, setStayed] = useState<string[]>([]);
+  const list = Array.isArray(brands) ? brands : [], brand = list.find(x => x.id === forId) || list[0] || null, shown: Answers = { ...(way === "commercial" && brand ? { ...fillFrom(brand), client: clientName(brand) } : {}), ...ans };
   useEffect(() => { const d = box.current; if (d && !d.open) d.showModal(); }, []);
   useEffect(() => {
     let live = true; setErr(false);
     Promise.all([loadVideos(), loadCollection("scripts"), loadCollection("ideas")]).then(([videos, scripts, ideas]) => { if (live) setData({ videos: videos as unknown as Doc[], scripts, ideas }); }, () => { if (live) setErr(true); });
     return () => { live = false; };
   }, [tries]);
-  // A commercial starts from what the brand in use already says. A box typed in first is left alone.
+  // A commercial starts from what its client's brand already says: the brand in use, until Peezy picks another. `ans` holds only what was typed.
   useEffect(() => {
-    if (way !== "commercial" || (brand && brand !== "bad")) return; let live = true; setBrand(null);
-    loadBrands().then(l => { if (!live) return; const b = l.find(x => x.id === activeBrand()) || l[0] || SEEDS[0]; setBrand(b); setAns(a => ({ audience: b.audience, cta: b.cta, disclaimers: lineList(b.disclaimers).join("\n"), ...a })); }, () => { if (live) setBrand("bad"); });
+    if (way !== "commercial" || Array.isArray(brands)) return; let live = true; setBrands(null);
+    loadBrands().then(l => { if (live) setBrands(l); }, () => { if (live) setBrands("bad"); });
     return () => { live = false; };
-  }, [way]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [way, tries]); // eslint-disable-line react-hooks/exhaustive-deps
+  const pickClient = (id: string) => { const to = list.find(x => x.id === id); if (!to || !brand) return; const next = retype(ans, brand, to); setAns(next); setForId(id); setStayed([...(next.audience ? ["who it's for"] : []), ...(next.cta ? ["the call to action"] : []), ...(next.disclaimers ? ["the disclaimers you added"] : [])]); };
   const type = (k: keyof Answers) => (e: { target: { value: string } }) => setAns(a => ({ ...a, [k]: e.target.value }));
   const go = (w: Way) => { setWay(w); setSay(""); setWarn(""); setQ(""); requestAnimationFrame(() => head.current?.focus()); };
   const close = () => box.current?.close(), leave = (f: () => void) => () => { close(); f(); };
@@ -57,16 +61,17 @@ export function StartProject({ onOpen, onScript, onUpload, onClose, onScenes }: 
   /** Open what is there, or make the one card. The list is read again first, so a second tap or another phone can't make two. */
   async function begin(name: string, s: Doc | null, more: { songTitle?: string; reference?: Reference; type?: "podcast" | "commercial" } = {}) {
     if (lock.current) return; lock.current = true; setBusy(true); setWarn("");
-    let id = ""; const lines = more.type ? briefLines(more.type, ans) : [];
+    let id = ""; const lines = more.type ? briefLines(more.type, shown) : [], from = more.type === "commercial" ? brand || undefined : undefined;
     try {
       forget(); const videos = await loadVideos() as unknown as Doc[], made = s ? videoFor(videos, s.id) : null, card = made || waitingCard(videos, name, s?.id);
       if (card) {
-        const patch = { ...(s && !card.scriptId ? { scriptId: s.id } : {}), ...(more.songTitle && !card.songTitle ? { songTitle: more.songTitle } : {}), ...(more.reference ? { references: addReference(card.references, more.reference) } : {}),
-          ...(isArchived(card) && (more.type || more.reference || more.songTitle) ? { archivedAt: "" } : {}),
-          ...(more.type ? { ...(!card.projectType && typeOf(card) === "video" ? { projectType: more.type } : {}), ...withBrief(card as { references?: unknown; notes?: unknown }, more.type, lines) } : {}) };
-        if (Object.keys(patch).length) await saveVideo(card.id, patch);
+        const change = (now: Record<string, unknown>) => { const c = { ...now, id: card.id } as Doc, was = madeFor(c), lists = from && was && was !== from.id ? withoutBrief(c) : {};
+          return { ...(s && !c.scriptId ? { scriptId: s.id } : {}), ...(more.songTitle && !c.songTitle ? { songTitle: more.songTitle } : {}), ...(more.reference ? { references: addReference(c.references, more.reference) } : {}),
+            ...(isArchived(c) && (more.type || more.reference || more.songTitle) ? { archivedAt: "" } : {}),
+            ...(more.type ? { ...(!c.projectType && typeOf(c) === "video" ? { projectType: more.type } : {}), ...(from ? { brandId: from.id } : {}), ...lists, ...withBrief({ ...c, ...lists }, more.type, lines, undefined, from) } : {}) }; };
+        if (Object.keys(change(card)).length) await saveVideo(card.id, change);
         id = card.id;
-      } else id = await addDoc("videos", newCard({ title: name, script: s, more: { ...(more.songTitle ? { songTitle: more.songTitle } : {}), ...(more.reference ? { references: [more.reference] } : {}), ...(more.type ? { projectType: more.type, ...withBrief({}, more.type, lines) } : {}) } }));
+      } else id = await addDoc("videos", newCard({ title: name, script: s, more: { ...(more.songTitle ? { songTitle: more.songTitle } : {}), ...(more.reference ? { references: [more.reference] } : {}), ...(more.type ? { projectType: more.type, ...(from ? { brandId: from.id } : {}), ...withBrief({}, more.type, lines, undefined, from) } : {}) } }));
     } catch { setWarn("That did not save. Check your connection and try again."); }
     if (id) { if (await onOpen(id).catch(() => false)) close(); else { setTries(n => n + 1); setWarn("The project is saved, but it did not open. Find it under Projects."); } }
     lock.current = false; setBusy(false);
@@ -90,6 +95,7 @@ export function StartProject({ onOpen, onScript, onUpload, onClose, onScenes }: 
   const find = q.trim().toLowerCase(), hit = (...t: unknown[]) => !find || t.some(x => String(x || "").toLowerCase().includes(find));
   const wait = err ? <p className="warn" role="alert">Your scripts and videos did not load. <button className="link" onClick={() => setTries(n => n + 1)}>Try again</button></p> : !data ? <p className="meta" role="status">Loading…</p> : null;
   const same = twin ? <p className="meta" role="status">{script && has(script) ? "That script already has a video, so it opens that one." : "A card with this title is already waiting for footage, so it opens that one."}{isArchived(twin) ? " It is archived, and this puts it back in Projects." : ""}{(way === "podcast" || way === "commercial") && (twin.projectType || typeOf(twin) !== "video") && typeOf(twin) !== way ? ` It stays a ${typeName(typeOf(twin)).toLowerCase()}. You can change its type under Organize in Projects.` : ""}</p> : null;
+  const was = twin && madeFor(twin), swap = way === "commercial" && brand && was && was !== brand.id ? <p className="meta" role="status">That one was made for {list.find(x => x.id === was)?.name || "another client"}. This makes it {brand.name}'s, and these answers replace the ones it has.</p> : null;
   const rows = way === "script" || way === "scenes" ? scripts.filter(s => hit(s.title, s.topic, s.hook)).map(s => row(s.id, s.title, s))
     : way === "idea" ? (data?.ideas || []).filter(i => i.scriptId && hit(i.text, i.link)).sort(newest).flatMap(i => { const s = scripts.find(x => x.id === String(i.scriptId)); return s ? [row(i.id, i.text || i.link, s)] : []; }) : [];
   const waiting = (data?.ideas || []).filter(i => i.status !== "done" && !i.scriptId).length;
@@ -138,14 +144,15 @@ export function StartProject({ onOpen, onScript, onUpload, onClose, onScenes }: 
           <label className="field">How many clips you want<input inputMode="numeric" maxLength={2} value={ans.clips || ""} onChange={e => type("clips")({ target: { value: e.target.value.replace(/\D/g, "") } })} /></label>
           <p className="meta">The clip count is a request to the Editor. The AI Director still makes three versions of one video.</p></>
         : <>
-          <label className="field">Offer<textarea rows={2} maxLength={300} value={ans.offer || ""} onChange={type("offer")} /></label>
-          <label className="field">Who it's for<input maxLength={300} value={ans.audience || ""} autoComplete="off" onChange={type("audience")} /></label>
-          <label className="field">Call to action<input maxLength={200} value={ans.cta || ""} autoComplete="off" onChange={type("cta")} /></label>
-          <label className="field">Disclaimers, one per line<textarea rows={3} value={ans.disclaimers || ""} onChange={type("disclaimers")} /></label>
-          <p className="meta">{brand === "bad" ? "Your brand didn't load, so nothing is filled in from it." : !brand ? "Loading your brand…" : `Filled in from ${brand.name}, where it has them.${brand.disclaimers.trim() ? "" : " It has no disclaimers saved."}`}</p></>}
+          {brand ? <label className="field">Made for<select value={brand.id} onChange={e => pickClient(e.target.value)}>{list.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}</select></label> : null}
+          <p className="meta" role="status">{brands === "bad" ? <span className="warn">Your brands didn't load, so a commercial can't start yet. <button type="button" className="link" onClick={() => setTries(n => n + 1)}>Try again</button></span> : !brand ? "Loading your brand…" : <>Filled in from {brand.name}, where it has them.{brand.disclaimers.trim() ? "" : " It has no disclaimers saved."} Add a client under Assets, Brand.{stayed.length ? ` You typed ${stayed.join(" and ")}, so that stayed. Check it fits ${brand.name}.` : ""}</>}</p>
+          <label className="field">Offer<textarea rows={2} maxLength={300} value={shown.offer || ""} onChange={type("offer")} /></label>
+          <label className="field">Who it's for<input maxLength={300} value={shown.audience || ""} autoComplete="off" onChange={type("audience")} /></label>
+          <label className="field">Call to action<input maxLength={200} value={shown.cta || ""} autoComplete="off" onChange={type("cta")} /></label>
+          <label className="field">Disclaimers, one per line<textarea rows={3} value={shown.disclaimers || ""} onChange={type("disclaimers")} /></label></>}
         <label className="field">Script, if there is one<select value={sid} disabled={!data} onChange={e => setSid(e.target.value)}><option value="">No script</option>{scripts.map(s => <option key={s.id} value={s.id}>{String(s.title || "Untitled script").slice(0, 60)}</option>)}</select></label>
         <p className="meta">Your answers go on the project twice: under References for you, and as notes the Editor can read. The AI Director always gets the title and the script you pick when you upload.</p>
-        {same}<button className="btn" disabled={busy || !data || !title.trim()}>{busy ? "Saving…" : twin ? "Add it and open" : "Start the project"}</button>
+        {same}{swap}<button className="btn" disabled={busy || !data || !title.trim() || (way === "commercial" && !brand)}>{busy ? "Saving…" : twin ? "Add it and open" : "Start the project"}</button>
       </form> : null}
       {way === "scenes" ? <p className="meta">Pick a script to plan its shots scene by scene.</p> : null}
       {warn ? <p className="warn" role="alert">{warn}</p> : null}{say ? <p className="say" role="status">{say}</p> : null}

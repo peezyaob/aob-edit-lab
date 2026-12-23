@@ -24,10 +24,17 @@ export function brandNotes(doc: unknown, id: string): BrandNotes | null {
   const must = lines(row.disclaimers), words = { ...Object.fromEntries(FIELDS.flatMap(([from, to]) => { const t = plain(row[from], MAX); return t ? [[to, t]] : []; })), ...(must.length ? { disclaimers: must } : {}) };
   return Object.keys(words).length ? { name: plain(row.name, 60) || (id === "aob" ? "AOB Capital Group" : "This brand"), ...words } : null;
 }
-/** The kind Peezy picked decides: a song video is Born Peezy's. With no kind picked, a song title or lyrics make it one. Personal footage has no brand, everything else the Lab makes is AOB's. */
+/** The kind Peezy picked decides: a song video is Born Peezy's. With no kind picked, a song title or lyrics make it one. A commercial gets the brand picked for it (`brandId`). Personal footage has no brand, everything else the Lab makes is AOB's. */
 export function brandFor(card: unknown): string {
   const v = obj(card); if (v.source === "personal") return "";
+  if (v.projectType === "commercial" && typeof v.brandId === "string" && v.brandId) return v.brandId;
   return (["music", "video", "podcast", "commercial"].includes(String(v.projectType)) ? v.projectType === "music" : v.songTitle || v.lyrics) ? "born-peezy" : "aob";
+}
+/** Who a commercial is for when it isn't AOB's own, or null. A card with no pick is AOB's. The name is "" when that brand can't be read, and AOB's words must never stand in for it. */
+export type Client = { id: string; name: string };
+export function clientOf(card: unknown, doc: unknown = null): Client | null {
+  const id = brandFor(card); if (obj(card).projectType !== "commercial" || !id || id === "aob") return null;
+  return { id, name: plain(list(obj(doc).list).find((b) => b.id === id)?.name, 60) || (id === "born-peezy" ? "Born Peezy" : "") };
 }
 export type ProjectNotes = { kind?: "podcast" | "commercial"; notes: string[] };
 const LINK = /\b(?:https?:\/\/|www\.)\S+|\b(?:[a-z0-9-]+\.)+[a-z]{2,}\/\S*/gi;

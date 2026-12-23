@@ -29,6 +29,8 @@ export type Video = {
   debrief?: Partial<Record<"views" | "saves" | "shares" | "follows" | "comments" | "avgWatch" | "skipRate" | "kept", number | string | null>> &
     { source?: string; at?: string; read?: string; tryNext?: string[] };
   link?: string; cover?: string;
+  /** `brandId` is the row in profile/brands a commercial is for. None means AOB. */
+  projectType?: string; brandId?: string | null;
   updatedAt?: string; createdAt?: string;
 };
 

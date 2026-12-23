@@ -4,7 +4,7 @@ import { decideCut, reviseCut, type LivePlan, type Treatment } from "../lib/labD
 import { isReady, tool } from "../lib/registry";
 import { MODES, NOTE_LIMIT, applyDecisions, clockAt, contextOf, decisionsOf, edit, keepMode, missed, noteFor, playAt, savedMode, split, stampOf, summary,
   type Change, type Decision, type Mode, type Pending } from "../lib/decisions";
-import { LIMITS, WORDS, canPutBack, endOf } from "../../../supabase/functions/aob-ai-director/decide.ts";
+import { LIMITS, WORDS, canPutBack, endOf, saysAob } from "../../../supabase/functions/aob-ai-director/decide.ts";
 import { Icon } from "./icons";
 
 const why = (e: unknown, other: string) => e instanceof Error ? e.message : other;
@@ -13,7 +13,7 @@ const AGAIN = "It's rendering again now (about 25–40 minutes). You can leave t
 type Props = {
   uploadId: string; index: number; t: Treatment;
   /** The plan the server holds. null while it's being checked. */
-  live: LivePlan | null; said: string; music: boolean; duration: number; cues?: { start: number; end: number; text: string }[];
+  live: LivePlan | null; said: string; music: boolean; /** The video is a client's commercial, so graphics with AOB's name are not offered. */ client?: boolean; duration: number; cues?: { start: number; end: number; text: string }[];
   /** Why changes can't be applied right now, or "". */
   wait: string; working: string; setWorking: (x: string) => void;
   pending?: Pending; setPending: (p?: Pending) => void;
@@ -30,7 +30,7 @@ export function DirectorDecisions(p: Props) {
   const base = useMemo(() => row?.stamp || stampOf(t), [row?.stamp, t]);
   // The end of the clip in the plan's own time. A finished "fast" video is shorter than the clip it came from.
   const end = row?.end || (p.cues?.length ? endOf({ ...t, captionCues: p.cues }) : 0) || Math.round(p.duration / playAt(1, t, p.music) * 100) / 100;
-  const ctx = useMemo(() => contextOf(live?.catalog, end, p.said, (k, id) => isReady(tool(k, id)), id => tool("hookfx", id)?.status === "approximate"), [live?.catalog, end, p.said]);
+  const ctx = useMemo(() => contextOf(live?.catalog, end, p.said, (k, id) => isReady(tool(k, id)) && !(p.client && saysAob(id)), id => tool("hookfx", id)?.status === "approximate"), [live?.catalog, end, p.said, p.client]);
   const other = !!live && !!pending?.changes.length && pending.base !== base, landed = other && pending!.sent === base;
   // Without the server's plan nobody can say whether it changed, so the list waits instead of being called out of date.
   const unsure = other && !!live!.unchecked, stale = other && !unsure && !landed, changes = pending && live && !other ? pending.changes : [];

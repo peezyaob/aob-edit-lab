@@ -36,7 +36,7 @@ Last updated 2026-12-23. Peezy approved the first release on 2026-12-23 with Hig
 | Live Effects & Animation Library | Partial: 9 effects and layer animations in the editor |
 | Professional Color Laboratory | Verified in Chromium: sliders, curves, shadow/midtone/highlight balance, .cube LUTs, looks, copy and paste, waveform and histogram. Measured in the saved file |
 | Smart Multilayer Timeline | Verified in Chromium |
-| AOB Brand DNA Engine | Partial: brand profiles for AOB, Born Peezy and custom clients drive colors, fonts, handle, logo and checks in designs. Code is ready for the AI Director's first plan, the Coach and Learn; not deployed. Client brands are never sent, because a video doesn't record its client |
+| AOB Brand DNA Engine | Partial: brand profiles for AOB, Born Peezy and custom clients drive colors, fonts, handle, logo and checks in designs. Code is ready for the AI Director's first plan, the Coach and Learn; not deployed. A commercial records its client and uses that client's brand in the AI Director, notes, designs and the post preview. The renderer still draws AOB's colors in some graphics |
 | One Video to Complete Campaign | Partial: eight pieces per video with what exists, lines and time ranges picked by plain rules (not AI), and requests to the team. Nothing is made automatically |
 | Immersive Review Theater | Built: full-screen review, versions at the same second, side by side on wide screens, notes on the scrubber |
 | Creative Intelligence & Growth Center | Built: follower progress, saves, shares and follows per video, and patterns only when there are enough videos. No projections. Not checked against real records |
@@ -156,4 +156,6 @@ Five reviews (data, editor, server, everyday steps, design) gave 52 findings. Al
 - A failed cover save after versions changed shows a general connection message.
 - Not tested: an editor draft saved by this build opened in the first release.
 
-**Peezy decides:** commercials for a client brand still use the AOB profile; whether gold should be for selection only.
+**Decided by Peezy, 2026-12-23:** a commercial made for a client uses the client's brand. Built, server part not deployed. Still AOB in the finished video: the renderer's fixed gold, cream and burgundy in hook cards, sticky notes, statement, board and equation cards, scribbles, paper strips, the comment bar and the gold sweep. That needs a change in `scripts/render_director_jobs.py` and `scripts/director_recipe.py`.
+
+**Peezy decides:** whether gold should be for selection only.

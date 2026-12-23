@@ -12,6 +12,7 @@ import { stageOf } from "../lib/stage";
 import { forget } from "../lib/cache";
 import { retryDirector } from "../lib/upload";
 import { loadVideos } from "../lib/labDocs";
+import { clientCard } from "../lib/library";
 import { recoverPlan } from "../lib/recover";
 import { addDoc, loadDoc } from "../lib/studioDocs";
 import { ROLE_LABEL, clipRequest, recipeRows, timeline, clock } from "../lib/recipeView";
@@ -261,11 +262,12 @@ function ProjectDetail({ video: initial, onBack, onScript, onUpload, onHealth, o
   const editFinished = () => { if (!watchable.includes(tab)) selectTab(watchable[0]); edit({}, "campaign"); };
   const editPart = async (x: { start: number; end: number }) => { const original = await loadSourceUrl(uploadId!); if (!watchable.includes(tab)) selectTab(watchable[0]); edit({ original, at: x.start, range: { start: x.start, end: x.end } }, "campaign"); };
   const campaign = video.source === "personal" ? [] : [{ label: "Make a campaign", go: () => { player.current?.pause(); window.scrollTo(0, 0); setEditing("campaign"); } }];
+  const client = clientCard(video);
   if (editing === "campaign") return <Campaign video={video} onBack={() => setEditing("")} onEdit={watchable.length && (!working || watchable.includes(tab)) ? editFinished : undefined} onEditPart={uploadId && watchable.length && (!working || watchable.includes(tab)) ? editPart : undefined} onDesign={onDesign ? ask => onDesign(ask, video) : undefined} onCarousel={onCarousel} onScript={onScript ? id => onScript(id, video.stage === "posted" || !!video.upload?.done) : undefined} />;
   if (editing === "timeline" && ready && t && r) return <Suspense fallback={<p className="screen-loading" role="status">Opening the editor…</p>}><Editor videoId={video.id} versionIndex={tab} versionName={vName}
     renderId={r.id} url={r.output_url!} uploadId={uploadId || undefined} captions={t.captionCues} edits={t.edits} animations={t.animations} {...cut.start} onBack={() => setEditing(cut.from)} /></Suspense>;
   if (editing === "post" && ready && t && r) return <Publish videoId={video.id} title={video.title || "Untitled video"} versionName={vName}
-    renderId={r.id} url={r.output_url!} posted={video.stage === "posted"} cues={t.captionCues || []}
+    renderId={r.id} url={r.output_url!} posted={video.stage === "posted"} cues={t.captionCues || []} client={client || undefined}
     suggestedCaption={(video.variants || []).find(x => x && typeof x.caption === "string" && x.caption.trim())?.caption}
     onBack={() => setEditing("")} />;
 
@@ -367,7 +369,7 @@ function ProjectDetail({ video: initial, onBack, onScript, onUpload, onHealth, o
 
         {t && uploadId ? <DirectorDecisions uploadId={uploadId} index={tab} t={t} live={live} working={working} setWorking={setWorking} duration={duration} cues={transcript?.cues}
           said={[transcript?.text, ...(transcript?.cues || []).map(c => c.text), plan?.audio?.transcript].filter(Boolean).join(" ")}
-          music={live?.music ?? / and the song: /.test(video.upload?.name || "")}
+          client={!!client} music={live?.music ?? / and the song: /.test(video.upload?.name || "")}
           wait={renders === null ? "Checking the renders…" : rErr ? "Can't reach the renders right now." : !r ? "This version hasn't been queued yet." : busy(r) ? "This version is rendering. Change it when it's done." : ""}
           pending={pending[tab]} setPending={x => setPending(({ [tab]: _old, ...rest }) => x ? { ...rest, [tab]: x } : rest)}
           onSeek={ready && !playErr ? s => { const v = player.current; if (!v) return; v.currentTime = Math.min(s, Number.isFinite(v.duration) ? v.duration : s); v.scrollIntoView({ block: "nearest", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }); } : undefined}

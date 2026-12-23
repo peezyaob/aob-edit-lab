@@ -10,6 +10,9 @@ import {
   snapPrev, sugEdits, sugLive, sugLoose, sugOf, sugState, sugTop, toggleVisual, visInfo, visName,
   type Card, type CoverEdit, type Style,
 } from "../lib/videoCard";
+import { loadBrands } from "../lib/brandStore";
+import type { Brand } from "../lib/brands";
+import { forBrand, putListBack } from "../lib/library";
 import { addNote, dropNote, sameNote, type CutNote } from "../lib/project";
 
 // The classic card's settings, moved into the Studio (index.html card(), colorSection … activitySection).
@@ -65,6 +68,7 @@ export function VideoSettings({ video, onSaved, onDeleted }: Props) {
       try { await u.run(); setSay("Put back."); } catch { setSay("Undo did not save. Check your connection and try again."); }
     }}>Undo</button></p> : null}
 
+    {v.projectType === "commercial" && !personal ? <MadeFor v={v} save={save} /> : null}
     <CutList v={v} setSay={setSay} />
     <SugNotes v={v} sec="cut" />
     <Storyboard v={v} setSay={setSay} />
@@ -127,6 +131,27 @@ function Seg({ label, value, options, onPick }: { label?: string; value: string;
   return label ? <div className="field"><span className="label">{label}</span>{row}</div> : row;
 }
 function jump(id: string) { document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" }); }
+
+/** Who a commercial is for (`brandId`). None saved means AOB, as before. */
+function MadeFor({ v, save }: { v: Card; save: Save }) {
+  const [brands, setBrands] = useState<Brand[] | "bad" | null>(null), [tries, setTries] = useState(0), [busy, setBusy] = useState(false);
+  useEffect(() => { let live = true; setBrands(null); loadBrands().then(l => { if (live) setBrands(l); }, () => { if (live) setBrands("bad"); }); return () => { live = false; }; }, [tries]);
+  const id = typeof v.brandId === "string" ? v.brandId : "", list = Array.isArray(brands) ? brands : [], here = list.some(b => b.id === (id || "aob"));
+  async function pick(to: Brand) {
+    let was: Record<string, unknown> = {}, now: Record<string, unknown> = {}, kept: string[] = []; setBusy(true);
+    const change = (card: Record<string, unknown>) => { const r = forBrand(card, to, list); was = card; now = r.patch; kept = r.kept; return r.patch; };
+    const back = (card: Record<string, unknown>) => ({ brandId: was.brandId ?? null, references: putListBack(card.references, was.references, now.references), notes: putListBack(card.notes, was.notes, now.notes) });
+    forBrand(v, to, list).kept.forEach(k => kept.push(k));
+    await save(change, `This commercial is for ${to.name} now.` + (kept.length ? ` You typed ${kept.length > 1 ? "these" : "this"} yourself, so ${kept.length > 1 ? "they" : "it"} stayed under References: ${kept.join(", ")}. Check ${kept.length > 1 ? "they fit" : "it fits"} ${to.name}.` : ""), false, back);
+    setBusy(false);
+  }
+  return <Field id={"sec-client-" + v.id} label="Made for">
+    {brands === "bad" ? <p className="warn" role="alert">Your brands didn't load, so this can't be changed right now. <button className="link" onClick={() => setTries(n => n + 1)}>Try again</button></p> : !brands ? <p className="meta" role="status">Loading your brands…</p> : <>
+      <select aria-label="Who this commercial is made for" disabled={busy} value={here ? id || "aob" : ""} onChange={e => { const to = list.find(b => b.id === e.target.value); if (to) void pick(to); }}>
+        {here ? null : <option value="">A brand that was removed</option>}{list.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}</select>
+      <p className="meta">{here ? "The AI Director uses this brand's words, and the brief under References follows it." : "That brand is no longer saved, so the AI Director gets no brand words for this video. Pick who it is for."} Versions already made stay as they are.</p></>}
+  </Field>;
+}
 
 function Checklist({ v, styles }: { v: Card; styles: Style[] }) {
   const c = checklist(v, styles);

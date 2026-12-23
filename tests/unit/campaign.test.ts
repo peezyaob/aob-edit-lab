@@ -73,6 +73,7 @@ test("a note fits the limit, leaves risky lines out and can be found again", () 
   assert.ok(full.length <= 800 && body.length <= noteRoom(v, p)); assert.ok(body.split("\n").slice(1).every(l => /\(\d+:\d\d to \d+:\d\d\)$/.test(l)));
   assert.equal(draftNote(v, p, { lines: [{ text: "We guarantee it for you.", start: 0, end: 1, why: "", check: true }], cuts: [], script: null }), "Please make quote posts.");
   assert.equal(draftNote(v, piece("followup"), { lines: [], cuts: [], script: { id: "s", closer: { part2: "The letter" } } }), "Please write a follow-up script.\nPart 2 idea from the script: The letter");
+  assert.equal(draftNote({ ...v, projectType: "commercial", brandId: "b1", references: [{ note: "Client: Corner Bakery" }] }, piece("cover"), { lines: [], cuts: [], script: null }), "Please make a cover.\nThis commercial is for a client, Corner Bakery. Use the client's words and look, not AOB's name, handle, logo or call to action.");
   const notes = [{ id: "1", text: full, at: "2026-12-01" }, { id: "2", text: full, at: "2026-12-05" }, { id: "3", text: noteHead({ id: "v2", title: "T" }, p), at: "2026-12-09" }, { id: "4" }];
   assert.equal(askedFor(v, p, notes)?.id, "2"); assert.equal(askedFor(v, piece("cover"), notes), null);
 });

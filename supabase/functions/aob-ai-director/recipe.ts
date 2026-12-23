@@ -47,6 +47,9 @@ export function roleRecipe(role: Role, raw: any): Recipe {
   };
 }
 
+/** The first recipe for a client's commercial. The renderer's cream and gold are AOB's colors, so it starts in white with no cream border. */
+export const clientRecipe = (r: Recipe): Recipe => ({ ...r, captionColor: "white", frame: r.frame === "border" ? "full" : r.frame });
+
 /** A recipe after his own change request: any value is allowed, otherwise the current one stays. */
 export function anyRecipe(current: Recipe, raw: any): Recipe {
   const r = raw && typeof raw === "object" ? raw : {};

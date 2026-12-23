@@ -1,4 +1,4 @@
-import { ALLOWED, ROLES, assignRoles, cleanAnimations, cleanEdits, cleanHiggsfield, roleRecipe, structured } from "./recipe.ts";
+import { ALLOWED, ROLES, assignRoles, cleanAnimations, cleanEdits, cleanHiggsfield, clientRecipe, roleRecipe, structured } from "./recipe.ts";
 
 function eq(a: unknown, b: unknown, msg: string) {
   if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(msg + ": " + JSON.stringify(a) + " !== " + JSON.stringify(b));
@@ -45,4 +45,12 @@ Deno.test("Higgsfield ideas are prompts only, at most two, with a sane length", 
 Deno.test("structured fills a role with no Director input", () => {
   const s = structured("hype", {}, 30, "");
   eq([s.archetype, s.recipe.captions, s.recipe.pace, s.edits.length, s.higgsfield.length], ["hype", "word-pop", "fast", 0, 0], "hype defaults");
+});
+
+Deno.test("a client's first recipe has white captions and no cream border, and keeps the rest", () => {
+  for (const r of ROLES) {
+    const was = roleRecipe(r, {}), now = clientRecipe(was);
+    eq([now.captionColor, now.frame === "border"], ["white", false], r);
+    eq({ ...now, captionColor: was.captionColor, frame: was.frame }, was, r + " keeps the rest");
+  }
 });

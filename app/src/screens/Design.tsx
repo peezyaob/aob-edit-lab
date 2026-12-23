@@ -1,6 +1,6 @@
 import { useEffect, useReducer, useRef, useState, type ReactNode } from "react";
 import { activeBrand, loadBrands, logos, setActiveBrand } from "../lib/brandStore";
-import { FONTS, SEEDS, type Brand } from "../lib/brands";
+import { FONTS, SEEDS, blank, type Brand } from "../lib/brands";
 import * as D from "../lib/design";
 import { faint, loadPic, measure, pagePng, picIds, plainError, readyFonts, type Pic, type Pics } from "../lib/designDraw";
 import { dropDesign, keepDesign, savedDesigns } from "../lib/designStore";
@@ -28,7 +28,7 @@ function useParts(list: D.Design[]) {
 }
 
 /** Opened on a design, a kind or a campaign's words, Back leaves to the screen that asked. Opened plain, Back from a design is this page's own list. */
-export function Design({ onBack, videos, ask, start: first }: { onBack: () => void; start?: DesignStart; videos?: Video[]; ask?: { kind: "cover" | "quote" | "story"; text: string; videoId?: string } }) {
+export function Design({ onBack, videos, ask, start: first }: { onBack: () => void; start?: DesignStart; videos?: Video[]; ask?: { kind: "cover" | "quote" | "story"; text: string; videoId?: string; brand?: { id: string; name: string } } }) {
   const [brands, setBrands] = useState<Brand[]>(SEEDS), [bad, setBad] = useState(false), [active, setActive] = useState(activeBrand), [at, setAt] = useState<{ kind?: D.Kind; open?: D.Design; full?: boolean; brands?: boolean }>(() => !first ? {} : "kind" in first ? { kind: first.kind } : { open: savedDesigns().list.find(d => d.id === first.open) }), [saved, setSaved] = useState(savedDesigns), [gone, setGone] = useState<D.Design[]>([]), [say, setSay] = useState(() => first && !at.open && !at.kind ? "That design is no longer in this browser." : ""), [loading, setLoading] = useState(true);
   // Never waits more than 8 seconds; brands that turn up later are still used.
   const load = () => { setLoading(true); const late = setTimeout(() => { setBad(true); setLoading(false); }, 8000); return loadBrands().then(l => { setBrands(l); setBad(false); }, () => setBad(true)).finally(() => { clearTimeout(late); setLoading(false); }); };
@@ -38,9 +38,10 @@ export function Design({ onBack, videos, ask, start: first }: { onBack: () => vo
   const [away] = useState(!!ask || !!at.open || !!at.kind), leave = away ? onBack : home;
   const parts = useParts(saved.list.slice(0, 60).map(d => ({ ...d, pages: d.pages.slice(0, 1) })));
   const start = (d: D.Design) => setAt({ open: d, full: !keepDesign(d) });
-  // Words sent from a campaign open as a design in the active brand, once the brands are in.
+  // Words sent from a campaign open as a design in the active brand, once the brands are in. A commercial uses the brand it is for;
+  // if that one is gone or didn't load, the design starts plain, never in another brand.
   const asked = useRef(false);
-  useEffect(() => { if (!ask || loading || asked.current) return; asked.current = true; const go = (): D.Design => ({ ...D.makeWith(ask.kind, ask.text, lookFor(brand), Date.now(), measure, brand), ...(ask.videoId ? { from: { video: ask.videoId, kind: ask.kind } } : {}) }); void readyFonts(go()).finally(() => start(go())); }, [ask, loading]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (!ask || loading || asked.current) return; asked.current = true; const to = ask.brand ? brands.find(b => b.id === ask.brand!.id) || blank(ask.brand.id, ask.brand.name || "This client") : brand; const go = (): D.Design => ({ ...D.makeWith(ask.kind, ask.text, lookFor(to), Date.now(), measure, to), ...(ask.videoId ? { from: { video: ask.videoId, kind: ask.kind } } : {}) }); void readyFonts(go()).finally(() => start(go())); }, [ask, loading]); // eslint-disable-line react-hooks/exhaustive-deps
   if (at.open) return <Studio key={at.open.id} first={at.open} full={!!at.full} sure={!bad && !loading} brands={brands} videos={videos} back={away ? "Back" : "Back to designs"} onBack={leave} />;
   if (at.brands) return <div className="ds-home"><button className="link back" onClick={() => { home(); void load(); }}><Icon n="back" size={20} />Designs</button><Brands /></div>;
   if (ask && !asked.current) return <div className="ds-home"><p className="meta" role="status">Starting your design…</p><div className="skel"><i /><i /></div></div>;

@@ -1,6 +1,7 @@
 // One video to a campaign: what each piece looks like today, from existing documents, and lines and time
 // ranges picked from the saved transcript by the plain rules below. No AI call, no network.
 import { dayOf, showDay } from "./growth.ts";
+import { clientCard } from "./library.ts";
 import { scriptFormats, type Script } from "./scriptModel.ts";
 
 type Any = Record<string, any>;
@@ -166,6 +167,7 @@ export function draftNote(v: Any, p: Piece, d: Pick<Data, "lines" | "cuts" | "sc
   const p2 = part2(d.script), extra = p.id === "quote" ? d.lines.filter(x => !x.check).slice(0, 4).map(x => `- ${x.text}${x.start === null || x.end === null ? "" : ` (${span(x.start, x.end)})`}`)
     : p.id === "cutdown" ? d.cuts.map(c => `- ${span(c.start, c.end)}`) : p.id === "followup" && p2 ? ["Part 2 idea from the script: " + p2] : [];
   let out = extra.length ? p.ask : p.ask.replace(/ from these .*:$/, ".").replace(/:$/, "."), room = noteRoom(v, p);
+  const client = clientCard(v); if (client) out += `\nThis commercial is for ${client.name ? `a client, ${client.name}` : "a client"}. Use the client's words and look, not AOB's name, handle, logo or call to action.`;
   for (const x of extra) if (out.length + x.length + 1 <= room) out += "\n" + x;
   return out;
 }

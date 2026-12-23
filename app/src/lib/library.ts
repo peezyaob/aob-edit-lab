@@ -1,4 +1,5 @@
-import { cleanHex, COLORS, FONTS, lineList, PLAIN, type FontId, type Palette } from "./brands.ts";
+import { clientOf } from "../../../supabase/functions/_shared/brands.ts";
+import { cleanHex, COLORS, FONTS, lineList, PLAIN, type Brand, type FontId, type Palette } from "./brands.ts";
 import type { Look } from "./design.ts";
 import { NOTE_MAX, type CutNote, type Reference } from "./project.ts";
 
@@ -32,22 +33,66 @@ export function stillOn(v: Any, status: Seen, decisions: { what: string }[], upc
 }
 
 // ---- Briefs ----
-export type Answers = Partial<Record<"offer" | "audience" | "cta" | "disclaimers" | "guests" | "topics" | "clips", string>>;
+export type Answers = Partial<Record<"client" | "offer" | "audience" | "cta" | "disclaimers" | "guests" | "topics" | "clips", string>>;
 /** The answers as short lines. A disclaimer is one per line, the way a brand keeps them. */
 export function briefLines(type: "podcast" | "commercial", a: Answers): string[] {
   const one = (label: string, x?: string) => { const t = (x || "").replace(/\s+/g, " ").trim(); return t ? [`${label}: ${t}`] : []; };
-  return type === "commercial" ? [...one("Offer", a.offer), ...one("Who it's for", a.audience), ...one("Call to action", a.cta), ...lineList(a.disclaimers || "").flatMap(x => one("Disclaimer", x))]
+  return type === "commercial" ? [...one("Client", a.client), ...one("Offer", a.offer), ...one("Who it's for", a.audience), ...one("Call to action", a.cta), ...lineList(a.disclaimers || "").flatMap(x => one("Disclaimer", x))]
     : [...one("Guests", a.guests), ...one("Topics", a.topics), ...one("Clips wanted", a.clips)];
 }
 const cut = (text: string, max: number) => { const out: string[] = []; let rest = text; while (rest.length > max) { const i = rest.lastIndexOf(" ", max), n = i > max / 2 ? i : max; out.push(rest.slice(0, n).trim()); rest = rest.slice(n).trim(); } return rest ? [...out, rest] : out; };
 const has = (list: unknown, key: "note" | "text", x: string) => Array.isArray(list) && list.some(y => y && typeof y === "object" && (y as Record<string, unknown>)[key] === x);
-/** The same lines twice on the card: references are what Peezy sees under Plan, and notes are what the Editor reads. Saving again adds nothing twice. */
-export function withBrief(card: { references?: unknown; notes?: unknown }, type: "podcast" | "commercial", lines: string[], now = new Date().toISOString()): { references?: unknown[]; notes?: unknown[] } {
+/** The same lines twice on the card: references are what Peezy sees under Plan, and notes are what the Editor reads. Saving again adds nothing twice.
+ *  A line that came from a brand carries its id in `brand`, so it goes when the commercial becomes another client's. */
+export function withBrief(card: { references?: unknown; notes?: unknown; [k: string]: unknown }, type: "podcast" | "commercial", lines: string[], now = new Date().toISOString(), from?: Brand): { references?: unknown[]; notes?: unknown[] } {
   if (!lines.length) return {};
-  const refs = lines.filter(x => !has(card.references, "note", x)).map((note): Reference => ({ note, at: now }));
-  const head = typeName(type) + " brief. ", notes = lines.flatMap(x => cut(x, NOTE_MAX - head.length)).map(x => head + x).filter(x => !has(card.notes, "text", x)).map((text): CutNote => ({ t: 0, text, at: now }));
+  const own = new Set(from ? brandLines(from) : []), tag = (x: string) => own.has(x) ? { brand: from!.id } : {};
+  const refs = lines.filter(x => !has(card.references, "note", x)).map((note): Reference & { brand?: string } => ({ note, at: now, ...tag(note) }));
+  const notes = lines.flatMap(x => noteLines(type, x).map(text => ({ t: 0, text, at: now, ...tag(x) }) as CutNote)).filter(x => !has(card.notes, "text", x.text));
   const old = (x: unknown): unknown[] => Array.isArray(x) ? x : [];
   return { references: [...old(card.references), ...refs], notes: [...notes, ...old(card.notes)] };
+}
+const noteLines = (type: "podcast" | "commercial", line: string) => { const head = typeName(type) + " brief. "; return cut(line, NOTE_MAX - head.length).map(x => head + x); };
+
+// ---- Who a commercial is for (`brandId`, the id of a row in profile/brands; none means AOB, as before) ----
+type Fill = Pick<Answers, "audience" | "cta" | "disclaimers">;
+/** What a brand puts in the commercial form. */
+export const fillFrom = (b: Brand): Required<Fill> => ({ audience: b.audience, cta: b.cta, disclaimers: lineList(b.disclaimers).join("\n") });
+/** The name goes in the brief too, because the Editor reads the notes and not `brandId`. */
+export const clientName = (b: Brand) => b.id === "aob" ? "" : b.name;
+export const brandLines = (b: Brand) => briefLines("commercial", { client: clientName(b), ...fillFrom(b) });
+/** The typed answers after picking another client. A box left empty, or holding just what the last brand put there, follows the new one.
+ *  In a disclaimers box Peezy added to, the last brand's own lines are swapped and the added ones stay. */
+export function retype(typed: Answers, was: Brand, now: Brand): Answers {
+  const out = { ...typed }, a = fillFrom(was), b = fillFrom(now);
+  for (const k of ["audience", "cta", "disclaimers"] as const) if (out[k] !== undefined && (!out[k]!.trim() || out[k]!.trim() === a[k].trim())) delete out[k];
+  if (out.disclaimers !== undefined) { const old = lineList(was.disclaimers), add = lineList(now.disclaimers); out.disclaimers = [...add, ...lineList(out.disclaimers).filter(x => !old.includes(x) && !add.includes(x))].join("\n"); }
+  return out;
+}
+type Lists = { references?: unknown; notes?: unknown; [k: string]: unknown };
+const HEAD = "Commercial brief. ", wordsOf = (x: unknown) => { const o = (x && typeof x === "object" ? x : {}) as Record<string, unknown>; return typeof o.note === "string" ? o.note : typeof o.text === "string" && o.text.startsWith(HEAD) ? o.text.slice(HEAD.length) : ""; };
+const BRIEF = /^(Client|Offer|Who it's for|Call to action|Disclaimer): /;
+const sift = (card: Lists, keep: (x: unknown) => boolean) => ({ references: (Array.isArray(card.references) ? card.references : []).filter(keep), notes: (Array.isArray(card.notes) ? card.notes : []).filter(keep) });
+/** A commercial's lists without its brief: for a new brief written for another client. Long lines are cut into several notes, so those go by their brief too. */
+export const withoutBrief = (card: Lists) => sift(card, x => { const o = x as { note?: unknown; text?: unknown } | null; return typeof o?.note === "string" ? !!(o as { link?: unknown }).link || !BRIEF.test(o.note) : !(typeof o?.text === "string" && o.text.startsWith(HEAD)); });
+/** The commercial for another client: what a brand filled in is swapped for the new brand's, and what Peezy typed stays. `kept` names the typed lines to look at. */
+export function forBrand(card: Lists, to: Brand, brands: Brand[], now = new Date().toISOString()): { patch: Record<string, unknown>; kept: string[] } {
+  // Lines saved before they carried a brand are known by their words.
+  const loose = new Set(card.brandId ? [] : brands.filter(b => b.id !== to.id).flatMap(brandLines).flatMap(x => [x, ...noteLines("commercial", x).map(y => y.slice(HEAD.length))]));
+  const left = sift(card, x => { const b = (x as { brand?: unknown } | null)?.brand; return typeof b === "string" ? b === to.id : !loose.has(wordsOf(x)); });
+  const typed = [...new Set([...left.references, ...left.notes].filter(x => typeof (x as { brand?: unknown } | null)?.brand !== "string").map(x => /^(Who it's for|Call to action|Disclaimer): /.exec(wordsOf(x))?.[1] || "").filter(Boolean))];
+  const add = brandLines(to).filter(x => { const k = x.slice(0, x.indexOf(": ")); return k === "Client" || k === "Disclaimer" || !typed.includes(k); });
+  return { patch: { brandId: to.id, ...left, ...withBrief(left, "commercial", add, now, to) }, kept: typed };
+}
+/** The client a commercial is for, from its card alone, or null for AOB's own work. The name is the one its brief was written with. */
+export function clientCard(v: { [k: string]: unknown }): { id: string; name: string } | null {
+  const c = clientOf(v); if (!c) return null;
+  const line = (Array.isArray(v.references) ? v.references : []).map(wordsOf).find(x => x.startsWith("Client: ")); return { id: c.id, name: line?.slice(8) || c.name };
+}
+/** Undo for one list: takes out what a change added and puts back what it took, on top of whatever is saved by then. */
+export function putListBack(now: unknown, was: unknown, after: unknown): unknown[] {
+  const l = (x: unknown): unknown[] => Array.isArray(x) ? x : [], key = (x: unknown) => { const o = (x && typeof x === "object" ? x : {}) as Record<string, unknown>; return [o.at, o.t, o.note, o.text, o.link].join("|"); }, old = new Set(l(was).map(key)), next = new Set(l(after).map(key)), here = l(now), had = new Set(here.map(key));
+  return [...l(was).filter(x => !next.has(key(x)) && !had.has(key(x))), ...here.filter(x => old.has(key(x)) || !next.has(key(x)))];
 }
 
 // ---- Favorites (this browser only: designs and phone files live nowhere else) ----
