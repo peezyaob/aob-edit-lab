@@ -86,7 +86,6 @@ Not in the Create menu because nothing real is behind them yet: podcast, commerc
 
 ## Known limits
 - Health: "Render again" stays hidden until `aob-director-render` is deployed. Paid effects are not on that screen.
-- A worker takes up to 3 renders at once, but its permission lasts 2 hours, so a slow third render can lose finished work.
 - A paid effect whose worker is killed outright stays "running". It is never retried, because it may have been charged.
 - When the worker cuts pauses, zooms and flashes are not re-timed, so they can land off their word in steady and fast versions.
 - Footage whose sound covers less than half the video now fails with a reason instead of delivering a short file.

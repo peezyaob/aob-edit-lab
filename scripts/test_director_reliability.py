@@ -2,6 +2,7 @@
 import http.server
 import os
 from pathlib import Path
+import shutil
 import signal
 import subprocess
 import tempfile
@@ -59,6 +60,33 @@ class Reliability(unittest.TestCase):
             return {"ok": True}
         self.run_batch([job("a")], request)
         self.assertEqual([a for a in sent if a != "stage"], ["complete", "complete"])
+
+    def test_a_plan_changed_after_the_second_look_is_the_one_rendered(self):
+        """One claim per version: the second look runs once, and each version uses the plan its own claim brought."""
+        plans, looks, queue = [], [], []
+        heard = types.SimpleNamespace(transcribe_audio=lambda _: {"transcript": "words", "cues": []})
+
+        def request(payload, *a, **k):
+            if payload["action"] == "claim":
+                return {"jobs": [queue.pop(0)]}
+            if payload["action"] == "audio-refine":
+                looks.append(1)
+                return {"versions": [{"n": "second look"}] * 3}
+            return {"ok": True}
+
+        def render(source, target, one, *a):
+            plans.append(one["plan_snapshot"]["n"])
+            Path(target).write_bytes(self.good.read_bytes())
+        for name, index, plan in (("a", 0, "first"), ("b", 1, "changed by Peezy")):
+            queue.append({**job(name), "content_video_id": "v", "version_index": index, "plan_snapshot": {"n": plan}})
+        carry = {}
+        copy = lambda _, target, *a: Path(target).write_bytes(self.good.read_bytes())  # noqa: E731
+        with patch.multiple(worker, request=request, download=copy, render=render, upload=lambda *a: None), \
+                patch.dict("sys.modules", {"director_cloud": None, "director_transcription": heard}):
+            worker.main(carry)
+            worker.main(carry)
+        shutil.rmtree(carry["join_dir"], ignore_errors=True)
+        self.assertEqual((plans, len(looks)), (["second look", "changed by Peezy"], 1))
 
     def test_a_refusal_is_final(self):
         sent = []

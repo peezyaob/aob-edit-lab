@@ -97,15 +97,17 @@ def assert_render_budget():
     try:
         director_join.display_size = lambda path: (3840, 2160)
         preset, limit = renderer.render_budget("x", 95.0)
-        if preset != "veryfast" or not 900 < limit <= 3600:
-            raise AssertionError(f"A 95s 4K source should encode fast with a longer limit: {preset}, {limit}")
+        if preset != "veryfast" or limit != 5400:
+            raise AssertionError(f"A 95s 4K source should encode fast with the 90-minute cap: {preset}, {limit}")
         director_join.display_size = lambda path: (1080, 1920)
         preset, limit = renderer.render_budget("x", 30.0)
-        if preset != "medium" or limit != 900:
-            raise AssertionError(f"A short 1080p source should keep medium and 900s: {preset}, {limit}")
+        if preset != "medium" or limit != 1800:
+            raise AssertionError(f"A short 1080p source should keep medium and 30 minutes: {preset}, {limit}")
+        if renderer.render_budget("x", 120.0)[1] != 2400:
+            raise AssertionError("The limit must grow with the clip's length")
         director_join.display_size = lambda path: (3840, 2160)
-        if renderer.render_budget("x", 900.0)[1] != 3600:
-            raise AssertionError("The limit must stop at one hour")
+        if renderer.render_budget("x", 900.0)[1] != 5400:
+            raise AssertionError("The limit must stop at 90 minutes, inside the two-hour lease")
         os.environ["DIRECTOR_FINAL_PRESET"] = "slow"
         if renderer.render_budget("x", 95.0)[0] != "slow":
             raise AssertionError("DIRECTOR_FINAL_PRESET must override the automatic preset")
@@ -114,7 +116,74 @@ def assert_render_budget():
         os.environ.pop("DIRECTOR_FINAL_PRESET", None)
         if saved is not None:
             os.environ["DIRECTOR_FINAL_PRESET"] = saved
-    print("PASS: heavy sources encode at veryfast with a limit sized to their length (max 1 hour); short 1080p keeps medium and 15 minutes.")
+    print("PASS: heavy sources encode at veryfast; limits run from 30 to 90 minutes with the clip's length.")
+
+
+def assert_run_encode():
+    import time
+    started = time.monotonic()
+    try:
+        renderer.run_encode(["sleep", "30"], 60, 10, stall=2, poll=0.2)
+    except renderer.EncodeStopped as exc:
+        if "no progress for 2s" not in str(exc) or time.monotonic() - started > 10:
+            raise AssertionError(f"A stalled encode should stop quickly with a clear reason: {exc}")
+    else:
+        raise AssertionError("A stalled encode was not stopped")
+    if shutil.which("ffmpeg"):
+        with tempfile.TemporaryDirectory() as td:
+            out = os.path.join(td, "ok.mp4")
+            renderer.run_encode(["ffmpeg", "-y", "-f", "lavfi", "-i", "testsrc=size=320x240:rate=30:duration=2",
+                                 "-c:v", "libx264", "-preset", "ultrafast", out], 120, 2, stall=30, poll=0.2)
+            if not os.path.getsize(out) > 1000:
+                raise AssertionError("A working encode should write its output")
+            try:
+                renderer.run_encode(["ffmpeg", "-y", "-f", "lavfi", "-re", "-i", "testsrc=size=320x240:rate=30:duration=30",
+                                     "-c:v", "libx264", "-preset", "ultrafast", out], 2, 30, stall=20, poll=0.2)
+            except renderer.EncodeStopped as exc:
+                if "past its 2s limit" not in str(exc) or "%" not in str(exc):
+                    raise AssertionError(f"The hard limit should say how far the encode got: {exc}")
+            else:
+                raise AssertionError("An encode past its limit was not stopped")
+            try:
+                renderer.run_encode(["ffmpeg", "-y", "-i", os.path.join(td, "missing.mp4"), out], 60, 2, stall=20, poll=0.2)
+            except subprocess.CalledProcessError as exc:
+                if "missing.mp4" not in renderer.failure_reason(exc):
+                    raise AssertionError(f"A failed encode should keep ffmpeg's own reason: {renderer.failure_reason(exc)}")
+            else:
+                raise AssertionError("A failed encode did not raise")
+    print("PASS: encodes stop on a stall or the hard limit with how far they got; failures keep ffmpeg's reason.")
+
+
+def assert_one_job_claims():
+    calls, rendered = [], []
+    real_request, real_render, real_limit = renderer.request, renderer._render_jobs, renderer.CLAIM_LIMIT
+    video = {"n": "v1"}
+
+    def fake_request(payload, *args, **kwargs):
+        calls.append(payload)
+        return {"jobs": [{"id": f"j{len(calls)}", "content_video_id": video["n"], "version_index": len(calls) - 1}]}
+
+    def fake_render(jobs, audio_refined, analyses, joined, join_dir):
+        rendered.append((jobs[0]["id"], join_dir))
+        analyses.setdefault(jobs[0]["content_video_id"], ("analysis", None))
+
+    renderer.request, renderer._render_jobs, renderer.CLAIM_LIMIT = fake_request, fake_render, 1
+    carry = {}
+    try:
+        renderer.main(carry)
+        renderer.main(carry)
+        if [c.get("limit") for c in calls] != [1, 1]:
+            raise AssertionError(f"The worker must ask for one job per claim: {calls}")
+        if rendered[0][1] != rendered[1][1] or "v1" not in carry["analyses"]:
+            raise AssertionError("A video's analysis must carry to its next version")
+        video["n"] = "v2"
+        renderer.main(carry)
+        if os.path.exists(rendered[0][1]) or "v1" in carry["analyses"]:
+            raise AssertionError("A new video must start with fresh work and remove the old join folder")
+        shutil.rmtree(carry["join_dir"], ignore_errors=True)
+    finally:
+        renderer.request, renderer._render_jobs, renderer.CLAIM_LIMIT = real_request, real_render, real_limit
+    print("PASS: the cloud worker claims one version at a time and reuses its video's analysis.")
 
 
 def run():
@@ -256,6 +325,8 @@ def run():
 if __name__ == "__main__":
     assert_failure_reason()
     assert_render_budget()
+    assert_run_encode()
+    assert_one_job_claims()
     run()
     # The exact-recipe roles (clean, hype, cinematic) run in the same CI step.
     subprocess.run([sys.executable, str(ROOT / "scripts" / "test_director_recipe.py")], check=True)
