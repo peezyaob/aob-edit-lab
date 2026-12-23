@@ -1,0 +1,27 @@
+/* One video to a campaign. Uses the shared tokens in theme.css. */
+.campaign{display:grid;gap:10px;min-width:0}.campaign>*{min-width:0}.campaign p{margin:0;overflow-wrap:anywhere}.campaign>.back{justify-self:start}
+.campaign>h2{margin:0;overflow-wrap:anywhere}.cp-lead{font-size:1.05rem}
+.cp-say{display:grid;gap:8px;justify-items:start;padding:14px 16px;border-radius:18px;background:var(--note)}
+.cp-saved{color:var(--silver);font-size:.88rem}.cp-saved:empty{display:none}
+.cp-list{display:grid;gap:10px;margin:0;padding:0;list-style:none}
+.cp-piece{display:grid;align-content:start;gap:10px;min-width:0;padding:14px 16px;border-radius:20px;background:linear-gradient(165deg,#1f1f27,#15151b);box-shadow:var(--rim)}
+.cp-piece.on{box-shadow:var(--rim),inset 0 0 0 1.5px var(--champ)}.cp-piece>*{min-width:0}
+.cp-head{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}.cp-head h3{flex:1 1 110px;margin:0!important}.cp-head>.ico{color:var(--champ)}
+.cp-want{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:0 14px;border:0;border-radius:14px;background:#ffffff14;box-shadow:var(--rim);color:var(--ivory);font:600 .9rem var(--body);cursor:pointer}
+.cp-want[aria-pressed=true]{background:var(--champ);color:#22131a}
+.cp-state{font-size:.95rem;line-height:1.5}.cp-tag{display:inline-block;margin-right:4px;padding:3px 9px;border-radius:9px;background:#33333f;font:600 .78rem/1.3 var(--body)}
+.cp-tag.have{background:var(--ivory);color:#191919}.cp-tag.wait{background:var(--ruby);color:#fff}
+.cp-row{display:flex;flex-wrap:wrap;gap:8px}.cp-row:empty{display:none}
+.shell .campaign .btn{display:inline-flex;align-items:center;justify-content:center;width:auto;min-height:44px;margin:0;padding:8px 14px;font-size:.93rem;text-decoration:none;text-align:center}
+.cp-fold{border-radius:15px;background:#0e0e1380}.cp-fold summary{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:48px;padding:0 14px;font-weight:600;cursor:pointer;list-style:none}
+.cp-fold summary::-webkit-details-marker{display:none}.cp-fold summary .ico{color:var(--champ);transition:transform .16s}.cp-fold[open] summary .ico{transform:rotate(90deg)}
+.cp-fold>div{display:grid;gap:12px;justify-items:start;padding:2px 14px 14px}
+.cp-item{display:grid;gap:7px;justify-items:start;width:100%;min-width:0}.cp-fold .cp-item+.cp-item{padding-top:12px;border-top:1px solid #ffffff14}
+.cp-quote{font-size:1.08rem;font-weight:600;line-height:1.35}.cp-text{max-height:16em;overflow-y:auto;white-space:pre-wrap;line-height:1.45}
+.cp-time{font:600 .85rem var(--mono);color:var(--champ)}.cp-warn{display:flex;align-items:flex-start;gap:6px;color:var(--danger);font-size:.88rem}
+.cp-shots{display:flex;gap:10px;margin:0;padding:0;list-style:none;overflow-x:auto}.cp-shots li{flex:0 0 96px}.cp-shots a{display:grid;gap:5px;color:var(--ivory);font-size:.82rem;overflow-wrap:anywhere}
+.cp-shots img{width:96px;aspect-ratio:9/16;border-radius:12px;object-fit:cover;background:#2a2a34}
+.cp-ask{display:grid;gap:10px}.cp-ask label{display:grid;gap:6px;font-weight:600}.cp-ask textarea{width:100%;min-height:120px;padding:10px 12px;border:1px solid var(--line);background:var(--field);color:var(--ink);font:16px var(--body);box-sizing:border-box}
+.cp-link{justify-self:start;min-height:44px;text-align:left}
+@media(min-width:900px){.cp-list{grid-template-columns:1fr 1fr;align-items:start}}
+@media(prefers-reduced-motion:reduce){.cp-fold summary .ico{transition:none}}
