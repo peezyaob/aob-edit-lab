@@ -1,7 +1,7 @@
 // Suggested effects: zooms, big words and flashes proposed from what the edit really holds. That is the caption
 // words, the cuts, the marked beats and the Director's plan, and nothing else. Fixed rules, not AI, and the screen
 // says so. It can't see the picture, so it makes no claim about faces or anything else in it. Pure: nothing is added until asked.
-import { CAP_DEFAULT, adjoins, clipLen, offAt, phrases, sec, ticks, totalLen, type EditDoc, type Layer, type Ticks } from "./editModel.ts";
+import { CAP_DEFAULT, joined, clipLen, offAt, phrases, sec, ticks, totalLen, type EditDoc, type Layer, type Ticks } from "./editModel.ts";
 import { MIN_LAYER, addLayer, placeAt, planLayers, type Result } from "./layers.ts";
 import type { Timed } from "./recipeView.ts";
 
@@ -9,7 +9,9 @@ export type Idea = { id: string; start: Ticks; len: Ticks; what: string; why: st
 export type Known = { edits?: Timed[]; animations?: Timed[]; burned?: boolean; ratio?: number }; // burned: captions are already in the picture. ratio: width over height
 /** Words that get emphasis. Numbers, money and percentages do too. */
 export const STRONG = ["never", "stop", "wrong", "mistake", "mistakes", "secret", "truth", "free", "nobody", "worst", "best", "money", "debt", "warning", "denied", "approved"];
-const GAP = { text: 3, zoom: 1.5, beat: 1.5 }, MOST = 24;
+const GAP = { text: 3, zoom: 1.5, beat: 1.5 };
+/** The most shown at once, so the list stays readable. The screen says when there are more. */
+export const MOST = 24;
 /** On a finished version a zoom also enlarges the captions in the picture, so it stays small enough not to push them off it: 8 percent at most. */
 const BURNED_ZOOM = 0.16, FULL = 1.6;
 
@@ -35,7 +37,7 @@ export function strongWord(text: string): { word: string; number: boolean; from:
   return all.find(w => w.number) || all.find(w => STRONG.includes(w.word.toLowerCase())) || null;
 }
 
-export function suggest(d: EditDoc, known: Known = {}): Idea[] {
+export function suggest(d: EditDoc, known: Known = {}, most = MOST): Idea[] {
   const total = totalLen(d), burned = !!known.burned, ratio = known.ratio && known.ratio > 0 ? known.ratio : 9 / 16, out: Idea[] = [], cues = phrases(d);
   const live = (d.layers || []).filter(l => !l.hidden), zoomed = d.clips.map(c => !!c.fx?.keys?.length);
   const near = (kind: string, a: Ticks, b: Ticks, gap: number) => [...out.map(i => ({ ...i.layer, start: i.start, end: i.start + i.len })), ...live].some(l => (l.kind === "text" ? "text" : l.effect) === kind && l.start < b + ticks(gap) && l.end > a - ticks(gap));
@@ -67,13 +69,13 @@ export function suggest(d: EditDoc, known: Known = {}): Idea[] {
   // 4. Cuts. A jump inside one take gets a small zoom; another file gets a short flash.
   let s = 0;
   d.clips.forEach((c, i) => {
-    const at = s, prev = d.clips[i - 1]; s += clipLen(c); if (!prev || at >= total || adjoins(prev, c) || c.dissolve || (c.into && c.into !== "cut")) return;
-    if ((prev.media || "") === (c.media || "")) zoom(at, Math.min(clipLen(c), ticks(1)), 0.3, "Footage was cut out here, so the picture jumps. A small zoom softens it.");
+    const at = s, prev = d.clips[i - 1]; s += clipLen(c); if (!prev || at >= total || joined(prev, c) || c.dissolve || (c.into && c.into !== "cut")) return;
+    if ((prev.media || "") === (c.media || "")) zoom(at, Math.min(clipLen(c), ticks(1)), 0.3, c.in > prev.out ? "Footage was cut out here, so the picture jumps. A small zoom softens it." : "The picture jumps to another part of the footage here. A small zoom softens it.");
     else if (!burned && !near("flash", at, at + ticks(0.15), 1)) push(at, ticks(0.15), "Flash", "The picture changes to another clip here.", { kind: "effect", effect: "flash", amount: 0.5, name: "Suggested" });
   });
   // 5. Beats, only when they were marked: every fourth one.
   (d.markers || []).filter(m => m.beat).forEach((m, i) => { if (i % 4 === 0) zoom(m.t, ticks(0.3), 0.3, "On a marked beat.", GAP.beat); });
-  return out.sort((a, b) => a.start - b.start).slice(0, MOST);
+  return out.sort((a, b) => a.start - b.start).slice(0, most);
 }
 const NAMES: Record<string, string> = { zoom: "Zoom", shake: "Shake", flash: "Flash", mono: "Black and white" };
 /** Where a point of a phrase (0 to 1) is said in the edit, or null when it was cut out. */

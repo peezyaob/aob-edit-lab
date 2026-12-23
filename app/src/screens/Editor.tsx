@@ -35,7 +35,7 @@ type Props = {
   range?: { start: number; end: number }; // mark this stretch, in the same seconds
   clip?: { name: string; blob?: Blob; url?: string }; // an approved AI clip to offer as B-roll
 };
-type Space = Props & { kind: "render" | "source"; toSource?: () => Promise<void>; toRender?: () => void;
+type Space = Props & { kind: "render" | "source"; onUsed?: () => void; toSource?: () => Promise<void>; toRender?: () => void;
   fresh?: () => Promise<string> }; // a new link to the same file: the Lab's links stop working after 10 to 60 minutes
 const KEY = (p: Pick<Props, "videoId" | "versionIndex" | "renderId">) => `studio.edit.v1.${p.videoId}.${p.versionIndex}.${p.renderId}`;
 const MODE = "studio.editor.mode";
@@ -51,10 +51,10 @@ export function Editor(p: Props) {
   return <LabEditor {...p} />;
 }
 function LabEditor(p: Props) {
-  const [source, setSource] = useState(""), id = p.uploadId;
+  const [source, setSource] = useState(""), [used, setUsed] = useState(false), id = p.uploadId, once = { clip: used ? undefined : p.clip, onUsed: () => setUsed(true) }; // the AI clip is offered until it is used or turned down, in either draft
   const again = async () => { const r = (await loadRenderReview(id!)).renders.find(x => x.id === p.renderId); if (!r?.output_url) throw new Error("No link for this version."); return r.output_url; };
-  if (source) return <Workspace key="source" {...p} at={undefined} range={undefined} kind="source" url={source} renderId={"source-" + p.uploadId} toRender={() => setSource("")} fresh={() => loadSourceUrl(id!)} />;
-  return <Workspace key="render" {...p} kind="render" toSource={id ? async () => setSource(await loadSourceUrl(id)) : undefined} fresh={id ? again : undefined} />;
+  if (source) return <Workspace key="source" {...p} {...once} at={undefined} range={undefined} kind="source" url={source} renderId={"source-" + p.uploadId} toRender={() => setSource("")} fresh={() => loadSourceUrl(id!)} />;
+  return <Workspace key="render" {...p} {...once} kind="render" toSource={id ? async () => setSource(await loadSourceUrl(id)) : undefined} fresh={id ? again : undefined} />;
 }
 
 type Panel = "" | "export" | "ctl" | "rev" | "text" | "audio" | "graphics" | "effects" | "captions" | "cue" | "layer" | "motion" | "canvas" | "ai" | "music" | "auto" | "clip";
@@ -181,8 +181,10 @@ function Workspace(p: Space) {
     const real = now.current?.present; if (!real) return; // may be called long after the render it came from
     const all = totalLen(real), start = Math.max(0, Math.min(from ?? player.current?.t ?? 0, all - ticks(0.2))), end = Math.min(l.kind === "music" || l.kind === "voice" || l.kind === "sfx" || l.kind === "broll" ? Math.max(all, start + 1) : all, start + ticks(seconds));
     const r = addLayer(real, { ...l, start, end });
-    apply(r, done); if ("doc" in r && r.id) { setSel(r.id); setPanel(l.kind === "text" ? "layer" : ""); if (!isAudio({ kind: l.kind })) scrub(Math.min(Math.round((start + end) / 2), start + ticks(0.4))); }
+    apply(r, done); if ("error" in r) return false; if (r.id) { setSel(r.id); setPanel(l.kind === "text" ? "layer" : ""); if (!isAudio({ kind: l.kind })) scrub(Math.min(Math.round((start + end) / 2), start + ticks(0.4))); }
+    return true;
   }
+  const drop = () => { setGiven(null); p.onUsed?.(); };
   const clips = useAddClips(() => now.current?.present, edit);
   useEffect(() => { if (clips.err) setSay(clips.err); }, [clips.err]);
   const eye = useMemo<Eye>(() => ({ sample: () => player.current?.sample() || null, painted: () => player.current?.painted || 0, flat: on => { const pl = player.current; if (pl && pl.flat !== on) { pl.flat = on; pl.draw(); } }, hasLut: id => !!player.current?.hasLut(id) }), []);
@@ -334,7 +336,7 @@ function Workspace(p: Space) {
     </div>
 
     <div className="ws-lower">
-      {given && !trial ? <div className="ws-stretch"><span>AI clip ready: {given.name}</span><button className="chip" onClick={() => setPanel("clip")}>Add it</button><button className="ed-icon" aria-label="Don't add the AI clip" onClick={() => { setGiven(null); if (panel === "clip") setPanel(""); }}><Icon n="close" size={18} /></button></div> : null}
+      {given && !trial ? <div className="ws-stretch"><span>AI clip ready: {given.name}</span><button className="chip" onClick={() => setPanel("clip")}>Add it</button><button className="ed-icon" aria-label="Don't add the AI clip" onClick={() => { drop(); if (panel === "clip") setPanel(""); }}><Icon n="close" size={18} /></button></div> : null}
       {mark && real && !trial ? <div className="ws-stretch" role="group" aria-label="Marked stretch">{stretch ? <><span>Marked <b>{clock(stretch[0])}</b> to <b>{clock(stretch[1])}</b></span>
         <button className="chip" onClick={() => { const r = cutOut(real, ...stretch); apply(r, "That stretch is cut out. Undo brings it back."); if ("doc" in r) seek(Math.min(stretch[0], totalLen(r.doc))); }}>Cut it out</button></> : <span>The marked stretch isn't in the edit now.</span>}
         <button className="ed-icon" aria-label="Clear the mark" onClick={() => setMark(null)}><Icon n="close" size={18} /></button></div> : null}
@@ -397,11 +399,11 @@ function Workspace(p: Space) {
       {panel === "cue" ? <CueSheet doc={real} id={cue} e={edit} burned={burned} onClose={() => setPanel("")} /> : null}
       {panel === "canvas" ? <CanvasSheet doc={real} e={edit} onFrame={() => pickClip("Frame")} guides={guides} setGuides={setGuides} quality={quality} setQuality={setQuality} onClose={() => setPanel("")} /> : null}
       {panel === "auto" ? <AutoSheet doc={real} known={{ edits: p.edits, animations: p.animations, burned, ratio }} head={() => player.current?.t || 0} onTrial={setTrial} onSeek={seek} onClose={() => setPanel("")} onAccept={(d, n) => { setTrial(null); apply({ doc: d }, `${n} effect${n === 1 ? "" : "s"} added as layers. Undo takes ${n === 1 ? "it" : "them all"} back.`); setPanel(""); }} /> : null}
-      {panel === "clip" && given ? <ClipSheet clip={given} stretch={span} add={(...a) => { add(...a); setGiven(null); }} onClose={() => setPanel("")} /> : null}
+      {panel === "clip" && given ? <ClipSheet clip={given} stretch={span} add={(...a) => { if (add(...a) !== false) drop(); }} onClose={() => setPanel("")} /> : null}
       {panel === "ai" ? <Sheet title="AI Tools" onClose={() => setPanel("")}>
         <div className="rows">
           <button className="rowbtn" onClick={() => { setTrial(null); setPanel("rev"); }}><Icon n="ai" /><span><b>One-tap changes</b><small>More energy, stronger hook, cut dead space</small></span></button>
-          <button className="rowbtn" onClick={() => { player.current?.pause(); setTrial(null); setPanel("auto"); }}><Icon n="effects" /><span><b>Suggest effects</b><small>Zooms and big words from fixed rules, each with its reason</small></span></button>
+          <button className="rowbtn" onClick={() => { player.current?.pause(); setTrial(null); setPanel("auto"); }}><Icon n="effects" /><span><b>Suggest effects</b><small>{burned ? "Small zooms" : "Zooms, big words and flashes"} from fixed rules, each with its reason</small></span></button>
           {!burned && (p.edits?.length || p.animations?.length) ? <button className="rowbtn" onClick={usePlan}><Icon n="effects" /><span><b>Add the Director's effects</b><small>Each one lands as a layer you can change</small></span></button> : null}
           <button className="rowbtn" onClick={findBeats}><Icon n="music" /><span><b>Find the beats</b><small>Marks the song so edits snap to it</small></span></button>
           {p.toSource ? <button className="rowbtn" disabled={opening} onClick={() => leave(() => void openSource())}><Icon n="video" /><span><b>{opening ? "Opening the original…" : "Edit the original footage"}</b><small>A separate draft with no captions or effects in the picture yet</small></span></button> : null}

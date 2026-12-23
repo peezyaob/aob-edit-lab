@@ -21,7 +21,7 @@ export type Clip = { id: string; in: Ticks; out: Ticks; fx?: ClipFx; locked?: bo
 /** One point of a speed curve: at SOURCE time t the clip plays at v. Between points the speed changes evenly along the
  *  footage; before the first and after the last it holds. Source time means a trim or split never moves the curve. */
 export type Pace = { t: Ticks; v: number };
-export const RAMP_MOST = 8;
+export const RAMP_MOST = 8; // how many the screen lets him add. A clip made longer gains one at each end, so a draft may hold more
 
 // Batch 3 creative settings. All optional: a clip without fx plays exactly as the render.
 // Keyframes are stored in SOURCE time, so trims and splits never move them on the picture.
@@ -130,8 +130,10 @@ export function speedAt(c: Clip, src: Ticks): number {
 /** Plays at normal speed from end to end. */
 export const steady = (c: Clip) => !c.ramp && speedOf(c) === 1;
 export const samePace = (a: Clip, b: Clip) => a.ramp || b.ramp ? JSON.stringify(a.ramp) === JSON.stringify(b.ramp) : speedOf(a) === speedOf(b);
-/** Nothing was cut between these two: the second carries on where the first stopped. */
-export const adjoins = (a: Clip, b: Clip) => fileOf(a) === fileOf(b) && a.out === b.in && samePace(a, b);
+/** Nothing was cut out between these two, whatever speed each plays at. */
+export const joined = (a: Clip, b: Clip) => fileOf(a) === fileOf(b) && a.out === b.in;
+/** The same, at the same speed: the second simply carries on where the first stopped. */
+export const adjoins = (a: Clip, b: Clip) => joined(a, b) && samePace(a, b);
 /** The song this edit runs on, when there is one. */
 export const masterOf = (d: Pick<EditDoc, "layers">) => d.layers?.find(l => l.master && l.kind === "music");
 /** How long the footage runs, and how long the edit is: with a master song, exactly as long as the song. */
@@ -208,7 +210,7 @@ export function validate(d: EditDoc): string[] {
 
 const inRange = (v: unknown, lo: number, hi: number) => v === undefined || (typeof v === "number" && Number.isFinite(v) && v >= lo && v <= hi);
 export function rampProblem(r: unknown): string {
-  if (!Array.isArray(r) || r.length < 2 || r.length > RAMP_MOST || r.some((p, i) => !p || !Number.isInteger(p.t) || typeof p.v !== "number" || (i > 0 && p.t <= r[i - 1].t))) return "A speed curve can't be read. Set that clip back to one speed.";
+  if (!Array.isArray(r) || r.length < 2 || r.length > 64 || r.some((p, i) => !p || !Number.isInteger(p.t) || typeof p.v !== "number" || (i > 0 && p.t <= r[i - 1].t))) return "A speed curve can't be read. Set that clip back to one speed.";
   return r.every(p => inRange(p.v, 0.25, 4)) ? "" : "Speed must be between 0.25x and 4x.";
 }
 export function layerProblem(l: Layer): string {
@@ -315,19 +317,23 @@ export function clipStart(d: EditDoc, id: string): Ticks | null {
 // The cut stays exactly where it is. Around it both clips play at once: the one before runs on past its end and the
 // one after starts early, each on footage that was trimmed off. So nothing in the edit moves and it stays as long as
 // it was. It sits half on each side of the cut, and leans to one side when the other has no footage to spare. A clip
-// gives at most half of itself, so two dissolves never meet inside it.
+// gives at most half of itself, so two dissolves never meet inside it. When both come from one file with a piece cut out
+// between them, each plays only that piece: running on into the other clip would show, and say, the same thing twice.
 export const DISSOLVE = { least: TB / 10, usual: TB / 2, most: TB * 2 } as const;
 const SPARE = TB / 15; // the last two frames of a file are left alone: some phones never show them
-export type Dissolve = { before: Ticks; after: Ticks; want: Ticks; why?: "first" | "same" | "none" };
+export type Dissolve = { before: Ticks; after: Ticks; want: Ticks; why?: "first" | "same" | "none" | "short"; short?: boolean }; // short: it is a short clip that holds it back, not the footage
 /** What a dissolve of `want` into clip i would really get: its time before and after the cut. */
 export function dissolveFor(d: Pick<EditDoc, "clips" | "base">, i: number, want: Ticks): Dissolve {
   const b = d.clips[i], a = d.clips[i - 1], none = (why: Dissolve["why"]) => ({ before: 0, after: 0, want, why });
   if (!a || !b) return none("first");
-  if (adjoins(a, b)) return none("same");
-  const early = Math.max(0, Math.min(-offAt(b, 0), Math.floor(clipLen(a) / 2))); // spare footage before the second clip
-  const late = Math.max(0, Math.min(offAt(a, fileLen(d, a) - SPARE) - clipLen(a), Math.floor(clipLen(b) / 2))); // and after the first
-  let before = Math.min(early, Math.floor(want / 2)); const after = Math.min(late, want - before); before = Math.min(early, want - after);
-  return before + after < DISSOLVE.least ? none("none") : { before, after, want };
+  if (joined(a, b)) return none("same");
+  const hole = fileOf(a) === fileOf(b) && a.out < b.in ? b.in - a.out : Infinity;
+  const early = Math.max(0, -offAt(b, Math.max(0, b.in - hole))); // spare footage before the second clip
+  const late = Math.max(0, offAt(a, Math.min(fileLen(d, a) - SPARE, a.out + hole)) - clipLen(a)); // and after the first
+  const share = (e: Ticks, l: Ticks): [Ticks, Ticks] => { const half = Math.min(e, Math.floor(want / 2)), after = Math.min(l, want - half); return [Math.min(e, want - after), after]; };
+  const [before, after] = share(Math.min(early, Math.floor(clipLen(a) / 2)), Math.min(late, Math.floor(clipLen(b) / 2))), [x, y] = share(early, late);
+  if (before + after < DISSOLVE.least) return none(x + y < DISSOLVE.least ? "none" : "short");
+  return { before, after, want, ...(x + y > before + after ? { short: true } : {}) };
 }
 export const dissolveAt = (d: Pick<EditDoc, "clips" | "base">, i: number): Dissolve | null => { const w = d.clips[i]?.dissolve; return w ? dissolveFor(d, i, w) : null; };
 /** The second clip on screen at t, if a dissolve is running: which one, how far into it (below 0: before its start,
@@ -462,6 +468,7 @@ export function setDissolve(d: EditDoc, id: string, len: Ticks | null): Result {
 export const NO_DISSOLVE = {
   first: "A dissolve needs a clip before this one.",
   same: "Nothing was cut out between these two clips, so a dissolve would show the same picture twice. Trim one of them first.",
+  short: "One of these two clips is too short for a dissolve. Make it longer first.",
   none: "There's no spare footage on either side of this cut. Trim about half a second off one of the clips first, then add the dissolve.",
 };
 /** Take a stretch of the edit out. */
@@ -489,11 +496,11 @@ export function stretchIn(d: EditDoc, from: Ticks, to: Ticks): [Ticks, Ticks] | 
   }
   return runs.reduce<[Ticks, Ticks] | null>((m, r) => !m || r[1] - r[0] > m[1] - m[0] ? r : m, null);
 }
-/** Where a moment of the main file shows in the edit. If it was cut out, the first moment kept after it. */
+/** Where a moment of the main file shows in the edit. If it was cut out, the first moment kept after it, or else the last one before it. */
 export function momentIn(d: EditDoc, src: Ticks): Ticks {
-  let s = 0, next = -1, near = Infinity;
-  for (const c of d.clips) { if (!c.media) { if (src >= c.in && src < c.out) return s + offAt(c, src); if (c.in > src && c.in < near) { near = c.in; next = s; } } s += clipLen(c); }
-  return next < 0 ? 0 : next;
+  let s = 0, next = -1, near = Infinity, last = 0, end = -1;
+  for (const c of d.clips) { if (!c.media) { if (src >= c.in && src < c.out) return s + offAt(c, src); if (c.in > src && c.in < near) { near = c.in; next = s; } if (c.out <= src && c.out > end) { end = c.out; last = s + clipLen(c) - 1; } } s += clipLen(c); }
+  return next < 0 ? last : next;
 }
 /** Change the words of one caption. Timing stays put. */
 export function setCue(d: EditDoc, id: string, text: string | null): Result {

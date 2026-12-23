@@ -5,12 +5,13 @@ const { chromium } = createRequire(import.meta.url)("playwright");
 const out = process.argv[2], HOST = `http://localhost:${process.env.LAB_PORT || 5199}`, KEY = "studio.edit.v1.v1.0.r1", T = 120000;
 let bad = 0; const ok = (n, pass, got) => { console.log(`${pass ? "ok  " : "FAIL"} ${n}${pass ? "" : "  got " + JSON.stringify(got)}`); if (!pass) bad++; };
 const b = await chromium.launch({ args: ["--autoplay-policy=no-user-gesture-required"] });
-async function open(w, h, { q = "", clips, more = {}, mode = "pro", looks } = {}) {
+async function open(w, h, { q = "", clips, more = {}, mode = "pro", looks, init } = {}) {
   const c = await b.newContext({ viewport: { width: w, height: h }, hasTouch: true, isMobile: w < 900, reducedMotion: "reduce" }), p = await c.newPage(); p.on("pageerror", e => ok("no page errors", false, e.message));
   await p.addInitScript(([key, clips, more, mode, looks, T]) => {
     localStorage.setItem("studio.editor.mode", mode); if (looks) localStorage.setItem("studio.color.looks.v1", JSON.stringify(looks));
     if (clips && !localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify({ schema: 1, id: "d", videoId: "v1", versionIndex: 0, renderId: "r1", base: { kind: "render", url: location.origin + "/dev/clip.webm", duration: 12 * T, fps: 30, label: "S" }, createdAt: "2026-12-20T00:00:00Z", updatedAt: "2026-12-20T00:00:00Z", captions: [], clips, ...more }));
   }, [KEY, clips, more, mode, looks, T]);
+  if (init) await p.addInitScript(init);
   await p.goto(`${HOST}/dev/editor.html${q}`); await p.waitForSelector(".tl-clip"); await p.waitForTimeout(700); return p;
 }
 const btn = (p, name) => p.getByRole("button", { name, exact: true }).first(), tap = (p, n) => btn(p, n).click(), radio = (p, n) => p.getByRole("radio", { name: n, exact: true }).first();
@@ -44,11 +45,21 @@ for (const w of [320, 390, 1440]) {
   const p = await open(390, 844, { clips: [{ id: "a", in: 8 * T, out: 12 * T }, { id: "b", in: 0, out: 4 * T }] }); await tap(p, "Transitions"); ok("dissolve: off, with the reason, when there's no spare footage", await radio(p, "Dissolve").isDisabled() && /no spare footage/.test(await p.locator(".sheet").textContent()), await p.locator(".sheet").textContent()); await p.context().close();
   const q = await open(390, 844, { clips: [{ id: "a", in: 8 * T, out: 12 * T }, { id: "b", in: 0.3 * T, out: 4 * T, dissolve: T }] }); await tap(q, "Transitions"); ok("dissolve: says how much there really is", /only 0\.3 s of spare footage/.test(await q.locator(".sheet").textContent()), await q.locator(".sheet").textContent()); await q.context().close();
 }
+{ // a short clip holds it back, and the sheet doesn't blame the footage
+  const p = await open(390, 844, { clips: [{ id: "a", in: T, out: 3 * T }, { id: "b", in: 5 * T, out: 5.4 * T, dissolve: 2 * T }, { id: "c", in: 8 * T, out: 9 * T }] }); await p.locator(".tl-clip").nth(1).click(); await p.locator(".ws-tools").getByRole("button", { name: "Done with this clip" }).click(); await tap(p, "Transitions"); const text = await p.locator(".sheet").textContent();
+  ok("dissolve: says when a short clip holds it back", /at most half of a clip, so it lasts 1\.2 s/.test(text) && !/spare footage at this cut/.test(text), text); await fits(p, "390 short clip dissolve"); await p.context().close();
+}
+{ // an iPhone loads no picture until a file is moved: the second clip of a dissolve must still show before the first tap on Play
+  const init = () => { const M = HTMLMediaElement.prototype, r = Object.getOwnPropertyDescriptor(M, "readyState"), c = Object.getOwnPropertyDescriptor(M, "currentTime"), moved = new WeakSet();
+    Object.defineProperty(M, "currentTime", { ...c, set(v) { moved.add(this); c.set.call(this, v); } }); Object.defineProperty(M, "readyState", { ...r, get() { const n = r.get.call(this); return moved.has(this) ? n : Math.min(1, n); } }); };
+  const p = await open(390, 844, { init, clips: [two[0], { ...two[1], dissolve: T }], more: { extra: { playhead: 2 * T }, playhead: 2 * T } }), v = await spot(p); ok("preview: a dissolve shows on a phone that loads nothing by itself", v[0] > 90 && v[0] < 165 && v[1] > 75 && v[1] < 135, v); await p.context().close();
+}
 { // curve points, and Simple mode without them
   const p = await open(390, 844, { clips: [{ id: "a", in: 0, out: 10 * T }] }); await tap(p, "Speed"); await tap(p, "Ramp up"); let d = await draft(p); const was = d.clips[0].ramp;
   await radio(p, "End").click(); await p.getByLabel("Speed here").focus(); await p.keyboard.press("ArrowRight"); await p.keyboard.press("ArrowRight"); d = await draft(p); ok("curve: a point's speed changes, the others stay", d.clips[0].ramp.at(-1).v === 2.1 && d.clips[0].ramp[1].v === was[1].v, d.clips[0].ramp);
   await p.locator(".pace").getByText("Add a point").click(); d = await draft(p); const n = d.clips[0].ramp.length; await tap(p, "Remove this point"); d = await draft(p); ok("curve: points can be added and removed", n === 5 && d.clips[0].ramp.length === 4, [n, d.clips[0].ramp.length]);
   ok("curve: the sheet says the sound is muted while it changes", /own sound is muted/.test(await p.locator(".sheet").textContent())); await radio(p, "1x").click(); d = await draft(p); ok("curve: one speed takes it away", !d.clips[0].ramp && !d.clips[0].speed, d.clips[0]); await p.context().close();
+  const full = await open(320, 640, { clips: [{ id: "a", in: T, out: 11 * T, ramp: Array.from({ length: 8 }, (_, i) => ({ t: (2 + i) * T, v: 1 + (i % 2) })) }] }); await tap(full, "Speed"); await radio(full, "End").click(); await full.getByLabel("Speed here").focus(); await full.keyboard.press("ArrowRight"); d = await draft(full); ok("curve: a full curve on a clip made longer can still be changed", d.clips[0].ramp.at(-1).v === 2.05, d.clips[0].ramp); await fits(full, "320 full curve"); await full.context().close();
   const s = await open(390, 844, { mode: "simple", clips: [{ id: "a", in: 0, out: 10 * T, ramp: was }] }); ok("simple: no Transitions or Speed on the main row", await btn(s, "Transitions").count() === 0 && await btn(s, "Speed").count() === 0); await tap(s, "Edit"); await tap(s, "Speed"); ok("simple: ready-made curves only, no points", await btn(s, "Ramp up").count() === 1 && await s.locator(".pace").count() === 0); await s.context().close();
 }
 { // suggestions: preview, turn off, move, remove, add, one undo
@@ -66,6 +77,9 @@ for (const w of [320, 390, 1440]) {
   ok("clip: covers the stretch as B-roll, and the footage under it is untouched", l.kind === "broll" && l.start === 2.5 * T && l.end === 3.5 * T && l.name === "Skyline" && d.clips.length === 2 && !d.clips.some(x => x.fx?.mute), [l, d.clips]); ok("clip: says the sound stays", /sound under it stays/.test(await toast(c)), await toast(c));
   await c.waitForTimeout(500); ok("clip: it shows in the preview", near(await spot(c), [200, 55, 45], 40), await spot(c)); await tap(c, "Delete"); ok("clip: it can be deleted", !(await draft(c)).layers?.length); await c.context().close();
   const h = await open(390, 844, { q: "?at=2&clip=/dev/clip.webm", clips: two }); await h.getByText("Put it at the playhead").click(); await h.locator(".tl-item").first().waitFor({ timeout: 15000 }); d = await draft(h); ok("clip: or goes at the playhead", Math.abs(d.layers[0].start / T - 1) < 0.05, d.layers); await h.context().close();
+  const slow = await open(390, 844, { q: "?at=2&clip=/dev/clip.webm?slow", clips: two }); let let_go; const held = new Promise(r => { let_go = r; }); await slow.route("**/clip.webm?slow", async q => { await held; await q.continue().catch(() => {}); });
+  await slow.getByText("Put it at the playhead").click(); await tap(slow, "Don't add the AI clip"); let_go(); await slow.waitForTimeout(1500); d = await draft(slow); const left = await slow.evaluate(() => new Promise(r => { const q = indexedDB.open("studio-media"); q.onsuccess = () => { if (!q.result.objectStoreNames.length) return r(0); const n = q.result.transaction("files").objectStore("files").count(); n.onsuccess = () => r(n.result); }; }));
+  ok("clip: turned down while it loads, it never lands and leaves nothing behind", !d.layers?.length && left === 0, [d.layers, left]); await slow.context().close();
   const x = await open(390, 844, { q: "?clip=/dev/gone.webm", clips: two }); await x.route("**/gone.webm", q => q.fulfill({ status: 404 })); await x.getByText("Put it at the playhead").click(); ok("clip: a dead link says so", /couldn't be loaded/.test(await x.locator(".sheet [role=alert]").textContent())); await x.context().close();
 }
 { // saved looks

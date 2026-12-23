@@ -11,7 +11,7 @@ import { propose } from "../../app/src/lib/revisions.ts";
 import { directorMarks } from "../../app/src/lib/directorMarks.ts";
 import { addLayer, setBeats } from "../../app/src/lib/layers.ts";
 import { nudge, offBy } from "../../app/src/lib/song.ts";
-import { addIdeas, captionBand, layerFor, retime, strongWord, suggest } from "../../app/src/lib/autoPlace.ts";
+import { MOST, addIdeas, captionBand, layerFor, retime, strongWord, suggest } from "../../app/src/lib/autoPlace.ts";
 import { dropLook, keepLooks, lookParts, renameLook, savedLooks } from "../../app/src/lib/color.ts";
 
 const T = ticks, ok = (r: Result): EditDoc => { if ("error" in r) throw new Error(r.error); return r.doc; };
@@ -64,6 +64,17 @@ test("splitting, copying and pause removal keep a dissolve where it was, once", 
   const bend = propose(curved(), "dead", quiet); assert.ok("doc" in bend); assert.equal(bend.doc.clips.length, 2); assert.ok(bend.doc.clips.every(c => c.ramp?.length === 2)); close(totalLen(bend.doc), totalLen(curved()) - (offAt(curved().clips[0], T(7.88)) - offAt(curved().clips[0], T(6.62))), 4);
 });
 
+test("a dissolve never plays footage the edit already shows beside it", () => {
+  const x = dissolveFor(doc([{ in: 0, out: T(4) }, { in: T(4.2), out: T(8) }]), 1, T(1)); close(x.before, T(0.2)); close(x.after, T(0.2)); // only the 0.2 s that was cut out, once on each side
+  assert.equal(dissolveFor(doc([{ in: 0, out: T(4) }, { in: T(4), out: T(8), speed: 2 }]), 1, T(1)).why, "same"); // nothing cut out, whatever the speeds
+  const back = dissolveFor(doc([{ in: T(5), out: T(8) }, { in: T(2), out: T(4) }]), 1, T(1)); assert.deepEqual([back.before, back.after], [T(0.5), T(0.5)]); // clips in another order
+});
+test("a dissolve held back by a short clip says so, and doesn't blame the footage", () => {
+  const d = doc([{ in: T(1), out: T(4) }, { in: T(6), out: T(6.4) }]), x = dissolveFor(d, 1, T(2)); assert.equal(x.short, true); assert.equal(x.why, undefined);
+  const r = setDissolve(doc([{ in: T(1), out: T(1.1) }, { in: T(6), out: T(6.05) }]), "c1", T(1)); assert.ok("error" in r && /too short/.test(r.error), JSON.stringify(r));
+  assert.equal(dissolveFor(doc([{ in: T(8), out: T(12) }, { in: T(0.3), out: T(4) }]), 1, T(1)).short, undefined);
+});
+
 // --- speed curves
 const curved = () => doc([{ in: 0, out: T(10), ramp: [{ t: T(2), v: 1 }, { t: T(6), v: 2 }] }], [{ start: 1, end: 7, text: "one two three four five six" }]);
 test("a speed curve has the exact length, and both directions agree everywhere", () => {
@@ -91,6 +102,16 @@ test("ready-made curves run end to end, and one speed takes them away", () => {
 test("a clip's own sound is silent only while the speed changes", () => {
   const c = curved().clips[0]; assert.equal(gainAt(c, T(1)), 1); assert.equal(gainAt(c, T(3)), 0); assert.equal(gainAt(c, offAt(c, T(8))), 1);
   assert.equal(rampGain({ ...c, ramp: [{ t: 0, v: 2 }, { t: T(5), v: 2 }] }, T(1)), 1);
+});
+test("sound stays off while the speed changes in the footage a dissolve borrows, and a split doesn't change it", () => {
+  const c = { ...curved().clips[0], in: T(5) }; assert.equal(gainAt(c, -T(0.2)), 0); // 5 s is mid-change, so just before it is too
+  const past = { ...curved().clips[0], out: T(5) }; assert.equal(gainAt(past, clipLen(past) + T(0.2)), 0);
+  const early = { ...curved().clips[0], in: T(6) }; assert.equal(gainAt(early, -T(0.2)), 0); assert.equal(gainAt(early, T(0.2)), 1);
+  const d = curved(), at = offAt(d.clips[0], T(6)) + T(0.01), e = ok(split(d, at)); for (const k of [0.002, 0.01, 0.02, 0.1]) { const l = locate(e, at + T(k))!; assert.ok(Math.abs(gainAt(l.clip, l.offset) - gainAt(d.clips[0], at + T(k))) < 0.01); }
+});
+test("a full curve can still be changed after its clip is made longer", () => {
+  const ramp = Array.from({ length: 8 }, (_, i) => ({ t: T(2 + i), v: 1 + (i % 2) })), d = ok(setRamp(doc([{ in: T(2), out: T(9) }]), ["c0"], ramp)), long = ok(trim(ok(trim(d, "c0", "in", T(1))), "c0", "out", T(11)));
+  const pts = rampPoints(long.clips[0]); assert.equal(pts.length, 10); ok(setRamp(long, ["c0"], pts.map((p, i) => i === 3 ? { ...p, v: 3 } : p))); ok(setRamp(long, ["c0"], pts.filter((_, i) => i !== 3)));
 });
 test("a bad curve or dissolve is refused, not opened", () => {
   for (const ramp of [[], [{ t: 0, v: 1 }], [{ t: 5, v: 1 }, { t: 5, v: 2 }], [{ t: 0, v: 0 }, { t: 9, v: 1 }], [{ t: 0, v: 9 }, { t: 9, v: 1 }], "fast"]) assert.ok(parseDoc(JSON.parse(serialize({ ...curved(), clips: [{ ...curved().clips[0], ramp: ramp as never }] }))).error);
@@ -138,10 +159,19 @@ test("suggestions can be turned off, moved and added in one step as ordinary lay
   assert.ok(layerFor(list[0], 1.5).amount! > layerFor(list[0], 0.5).amount!); assert.equal(suggest(e).filter(i => i.what.startsWith("Big")).length, 0); // asking again doesn't stack
 });
 
+test("a suggestion at a cut says only what is true there", () => {
+  assert.deepEqual(suggest(doc([{ in: 0, out: T(4) }, { in: T(4), out: T(8), speed: 2 }], [], "source")), []); // a new speed, but the picture doesn't jump
+  const back = suggest(doc([{ in: T(6), out: T(10) }, { in: 0, out: T(4) }], [], "source")); assert.equal(back.length, 1); assert.doesNotMatch(back[0].why, /cut out/); // moved, not cut out
+});
+test("a long edit says how many suggestions there are, not only the first ones", () => {
+  const d = ok(setBeats({ ...doc([{}], [], "source"), clips: Array.from({ length: 10 }, (_, i) => ({ id: "k" + i, in: 0, out: T(12) })) }, Array.from({ length: 238 }, (_, i) => T(i / 2 + 0.5))));
+  assert.equal(suggest(d).length, MOST); assert.ok(suggest(d, {}, Infinity).length > MOST);
+});
+
 // --- marked stretches
 test("a marked stretch follows the footage through the edit, and can be cut out", () => {
   const d = doc([{ in: 0, out: T(3) }, { in: T(5), out: T(12), speed: 2 }]); assert.deepEqual(stretchIn(d, T(1), T(2)), [T(1), T(2)]); assert.deepEqual(stretchIn(d, T(2), T(7)), [T(2), T(4)]); assert.equal(stretchIn(d, T(3.2), T(4)), null);
-  assert.equal(momentIn(d, T(7)), T(4)); assert.equal(momentIn(d, T(4)), T(3));
+  assert.equal(momentIn(d, T(7)), T(4)); assert.equal(momentIn(d, T(4)), T(3)); assert.equal(momentIn(doc([{ in: 0, out: T(3) }]), T(8)), T(3) - 1); // trimmed off the end: the last moment kept, not the start
   const e = ok(cutOut(d, T(1), T(2))); assert.equal(totalLen(e), totalLen(d) - T(1)); assert.deepEqual(e.clips.map(c => [c.in, c.out]), [[0, T(1)], [T(2), T(3)], [T(5), T(12)]]); assert.equal(new Set(e.clips.map(c => c.id)).size, 3);
   assert.ok("error" in cutOut(d, 0, totalLen(d))); assert.ok("error" in cutOut({ ...d, clips: d.clips.map(c => ({ ...c, locked: true })) }, T(1), T(2)));
 });

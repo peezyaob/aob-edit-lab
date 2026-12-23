@@ -68,7 +68,7 @@ export class Player {
     if (!this.els.length) {
       this.els = [...MAIN, ...ADDED].map(() => this.make());
       const settled = (e: HTMLVideoElement) => { if (this.playing || this.dead) return; if (this.want !== null) { const t = this.want; this.want = null; this.seek(t); } else if ((e === this.els[this.on] || e === this.els[this.side]) && !this.els[this.on].seeking && !this.els[this.side]?.seeking) this.draw(); };
-      this.els.forEach(e => { e.addEventListener("seeked", () => settled(e)); e.addEventListener("loadeddata", () => settled(e)); });
+      this.els.forEach(e => { e.addEventListener("loadedmetadata", () => { if (this.want !== null) settled(e); }); e.addEventListener("seeked", () => settled(e)); e.addEventListener("loadeddata", () => settled(e)); });
     }
     this.halt(); this.cors = true; this.colorOk = !!this.grader;
     const main = this.els.slice(0, ADDED[0]), [a] = main, n = ++this.opens; let opened = false, failed = false;
@@ -201,8 +201,9 @@ export class Player {
     const i = this.slotFor(l.clip, []); if (!this.hold(i, l.clip)) { this.on = i; this.draw(); return; }
     this.on = i; const v = this.els[i];
     const x = crossing(d, l), w = this.second(x);
-    if (v.seeking || (l.clip.media && v.readyState < 2) || (w && (w.seeking || w.readyState < 2))) { this.want = this.t; this.onTick(this.t, []); return; }
-    const move = [[v, sec(srcAt(l.clip, l.offset))] as const, ...(w ? [[w, sec(srcFree(x!.clip, x!.off))] as const] : [])].filter(([e, at]) => Math.abs(e.currentTime - at) >= 0.004);
+    // An iPhone loads no picture until a file is moved or played, so one that has only its length is moved, not waited for.
+    if (v.seeking || (l.clip.media && v.readyState < 1) || (w && (w.seeking || w.readyState < 1))) { this.want = this.t; this.onTick(this.t, []); return; }
+    const move = [[v, sec(srcAt(l.clip, l.offset))] as const, ...(w ? [[w, sec(srcFree(x!.clip, x!.off))] as const] : [])].filter(([e, at]) => e.readyState === 1 || Math.abs(e.currentTime - at) >= 0.004);
     this.roll(false);
     if (!move.length) this.draw(); else { for (const [e, at] of move) e.currentTime = at; this.onTick(this.t, []); }
   }

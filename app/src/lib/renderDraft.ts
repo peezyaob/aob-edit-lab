@@ -40,7 +40,7 @@ const HUSH = TB * 0.04;
 export function rampGain(c: Clip, offset: Ticks): number {
   let g = 1; const r = c.ramp; if (!r) return g;
   for (let i = 1; i < r.length; i++) {
-    if (Math.abs(r[i].v - r[i - 1].v) < 0.001 || r[i].t <= c.in || r[i - 1].t >= c.out) continue;
+    if (Math.abs(r[i].v - r[i - 1].v) < 0.001) continue; // also outside the clip: a dissolve plays footage from there
     const a = offAt(c, r[i - 1].t), b = offAt(c, r[i].t); g = Math.min(g, offset < a ? (a - offset) / HUSH : offset > b ? (offset - b) / HUSH : 0);
   }
   return Math.max(0, g);
