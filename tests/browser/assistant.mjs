@@ -47,6 +47,25 @@ const shot = (p, n) => out ? p.screenshot({ path: `${out}/ask-${n}.png` }) : nul
   await ask(p, "idea: landlords pull a different score"); await p.keyboard.press("Enter"); await p.getByRole("button", { name: "Save idea" }).click(); await p.waitForTimeout(200);
   const i = JSON.parse(writes[1] || "{}"); ok("an idea is the same document as the idea box", i.collection === "ideas" && i.data.text === "landlords pull a different score" && i.data.status === "new" && i.data.link === "", i); await p.context().close();
 }
+{ // a slow or failed save, and a form that is being edited
+  const { p, c, writes } = await start(); let hold, mode = "slow"; await c.route(u => u.pathname.endsWith("/lab_docs"), async r => { if (r.request().method() === "GET") return r.fallback(); if (mode === "fail") return r.fulfill({ status: 500, headers: { "access-control-allow-origin": "*" }, contentType: "application/json", body: "{}" }); await new Promise(x => { hold = x; }); return r.fallback(); });
+  await ask(p, "tell joan one two three"); await p.keyboard.press("Enter"); await p.getByLabel("Your note").fill("my longer words"); await p.locator("#lab-q").focus(); await p.keyboard.press("Enter");
+  ok("Enter in the search box never replaces a note being written", await p.getByLabel("Your note").inputValue() === "my longer words");
+  mode = "fail"; await p.getByRole("button", { name: "Send note" }).click(); await p.getByText("That did not save").waitFor({ timeout: 9000 }).catch(() => 0); ok("a failed save says so and keeps the words", await p.getByLabel("Your note").inputValue() === "my longer words" && await p.getByText("That did not save").count() === 1);
+  mode = "slow"; await p.locator(".ask-form .btn:not(.ghost)").evaluate(e => { e.click(); e.click(); }); await p.waitForTimeout(150);
+  ok("a note on its way can't be cancelled or typed over", await p.getByRole("button", { name: "Cancel" }).isDisabled() && !await p.locator("#lab-q").isEditable()); hold(); await p.waitForTimeout(300);
+  ok("two taps send one note, and focus goes back to the box", writes.length === 1 && await p.evaluate(() => document.activeElement.id) === "lab-q", writes); await c.close();
+}
+{ // the filled-in words are for one visit, and show even when the renders can't be checked
+  const { p, c } = await start(390, 844); await ask(p, "make the captions bigger on street rep"); await p.keyboard.press("Enter"); await p.waitForSelector("#change[open]", { timeout: 8000 });
+  await p.locator("#change-note").fill(""); await p.locator(".ph").nth(5).click(); await p.getByRole("button", { name: "Make a campaign" }).first().click(); await p.getByRole("button", { name: /^Design/ }).first().waitFor({ state: "attached" });
+  await p.evaluate(() => document.querySelectorAll("details").forEach(d => { d.open = true; })); await p.getByRole("button", { name: /^Design (this|from)/ }).first().click();
+  await p.getByRole("button", { name: "Back" }).or(p.getByRole("button", { name: "Designs" })).first().click(); if (!await p.locator("#change").count()) await p.locator(".ds-home .back").first().click(); await p.waitForSelector("#change", { state: "attached", timeout: 5000 }); await p.waitForTimeout(400);
+  ok("coming back from the design studio doesn't fill the request in again", await p.locator("#change-note").inputValue() === ""); await c.close();
+}
+{ const { p, c } = await start(); await c.route(u => u.pathname.includes("/functions/"), r => r.request().method() === "OPTIONS" ? r.fallback() : r.fulfill({ status: 500, headers: { "access-control-allow-origin": "*" }, contentType: "application/json", body: "{}" })); await ask(p, "make the captions bigger on street rep"); await p.keyboard.press("Enter");
+  ok("the words show even when the renders can't be checked", await p.waitForSelector("#change[open]", { timeout: 8000 }).then(() => p.locator("#change-note").inputValue(), () => "closed") === "make the captions bigger"); await c.close();
+}
 { // awkward data and small screens
   const wide = [...DOCS.filter(d => d.collection !== "videos"), { collection: "videos", id: "video-zzzz", data: { title: "Averyveryveryverylongwordthatneverbreaks" + "x".repeat(60) + " street", stage: "review", turn: "you", directorStatus: "ready", directorPlan: plan, upload: { id: "z", done: true }, createdAt: ago(2), updatedAt: ago(1) } }];
   for (const [w, h] of [[320, 568], [390, 844], [844, 390], [1440, 900]]) {

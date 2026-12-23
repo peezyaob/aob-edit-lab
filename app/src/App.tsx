@@ -137,7 +137,7 @@ function AccountWorkspace() {
   const toCarousel = (id?: string) => { toProjects("carousels"); if (id) setCarFocus(f => ({ id, n: (f?.n || 0) + 1 })); };
   const toScript = (id: string, filmed = false) => { setWrite(0); toProjects("scripts"); setFocus(f => ({ id, filmed, n: (f?.n || 0) + 1 })); };
   const upload = (kind: "clip" | "music") => { window.scrollTo(0, 0); setOpenRaw(null); setUploading(kind); };
-  const design = (ask?: DesignAsk) => { window.scrollTo(0, 0); setUploading(""); setDesigning({ ask }); };
+  const design = (ask?: DesignAsk) => { window.scrollTo(0, 0); setWish(""); setUploading(""); setDesigning({ ask }); };
   const go: Go = (t, v, c) => { if (t === "plan") toCarousel(c); else if (t === "calendar") toProjects("calendar"); else if (t === "scripts") toProjects("scripts"); else if (t === "inbox") { setPlace("mind"); setMind("decide"); } else if (t === "studio" || t === "team") { setPlace("mind"); setMind("team"); } else toProjects("videos"); if (v) setOpen(v); };
   const endFind = () => { setFinding(false); findBtn.current?.focus(); };
   function goTo(to: Where) {

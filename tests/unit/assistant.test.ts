@@ -57,6 +57,9 @@ test("places and things to start", () => {
 test("an idea is caught in the words that were typed", () => {
   assert.deepEqual(first("idea: why landlords check your score"), { go: "idea", text: "why landlords check your score" });
   assert.deepEqual(first("Save this idea - Zero down"), { go: "idea", text: "Zero down" });
+  assert.deepEqual(first("idea: should you pay collections?"), { go: "idea", text: "should you pay collections?" }, "the question mark is theirs");
+  assert.deepEqual(first("idea:zero down"), { go: "idea", text: "zero down" });
+  assert.deepEqual(first("ask don what is the best hook?"), { go: "note", to: "don", text: "what is the best hook?" });
 });
 test("a change names the video and keeps the words, and never sends", () => {
   assert.deepEqual(first("make the captions bigger on street rep"), { go: "change", id: "a", words: "make the captions bigger" });
@@ -76,4 +79,22 @@ test("examples only name what is in the Lab, and each one works", () => {
   const l = examples(d, now); assert.ok(l.includes("Make the captions bigger on Your credit is your street rep"));
   for (const q of l) { const a = ask(q); assert.ok(a.live || a.options.length, q); assert.ok(!/doesn't match/.test(a.say), q); }
   const empty = { ...d, videos: [], scripts: [], cars: [], inbox: [] }; assert.deepEqual(examples(empty, now), ["Open the calendar", "New script", "Upload a video"]);
+});
+test("a title that sounds like a question or a change is still found, as it always was", () => {
+  const titles = ["Remove collections fast", "Credit problems nobody explains", "Stuck at 580", "What failed me about banks", "Idea: zero down"], x = { ...d, videos: [...d.videos, ...titles.map((title, i) => ({ id: "t" + i, title }))] };
+  for (const [i, q] of ["remove collections fast", "credit problems", "stuck"].entries()) assert.deepEqual(ask(q, x).options[0]?.act, { go: "video", id: "t" + i }, q);
+  const live = ask("what failed", x); assert.equal(live.live, "failed"); assert.deepEqual(live.options.map(o => o.key), ["vt3"], "a question is answered, and the title comes with it");
+  assert.deepEqual(ask("idea: zero down", x).options.map(o => o.act.go), ["idea", "video"]);
+  assert.deepEqual(ask("cut").options, [], "one word is a search, not a change");
+});
+test("an ask the rules don't know still shows the video it is about", () => {
+  for (const q of ["how is street rep doing", "is street rep done?", "delete street rep", "please post the street rep"]) { const a = ask(q); assert.deepEqual(a.options.map(o => o.act.go).slice(-2), ["note", "idea"], q); assert.deepEqual(a.options[0].act, { go: "video", id: "a" }, q); assert.match(a.say, /some of your words match/); }
+});
+test("nothing is said that the records don't show", () => {
+  assert.equal(ask("what needs me", { ...d, videos: [], scripts: [], cars: [], inbox: null }).say, "No decisions are waiting on you. Your messages didn't load.");
+  const done = { seen: {}, clips: [], team: [], done: true }, status = () => ({ label: "Uploaded", group: "working" }), one = (v: object, n = 1) => liveAnswer("making", { ...d, status, videos: Array.from({ length: n }, (_, i) => ({ id: "z" + i, title: "Z", upload: { id: "z" + i, done: true }, updatedAt: ago(90), ...v })) }, done, () => "", now);
+  assert.equal(one({ stage: "review", turn: "you", link: "https://x.test/a" }).options.length, 0, "waiting on Peezy is not being made");
+  assert.equal(one({}).options.length, 0, "a video the Director never planned is not being made");
+  assert.match(one({ stage: "review", turn: "editor", link: "https://x.test/a" }).options[0].detail, /with the Editor/);
+  assert.match(one({ stage: "review", turn: "you", link: "https://x.test/a" }, 8).say, /^Nothing found in what could be checked/);
 });

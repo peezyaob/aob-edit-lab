@@ -121,7 +121,7 @@ function ProjectDetail({ video: initial, onBack, onScript, onUpload, onDesign, o
   const canPost = video.stage === "variants" && video.source !== "personal" && !video.pickedVariant && variants.length > 0;
 
   // Opened with a change typed in the Lab search: show the box, filled in, once it is on screen.
-  const asked = useRef<HTMLDetailsElement>(null), shown = useRef(false), hasBox = !!t && !!renders;
+  const asked = useRef<HTMLDetailsElement>(null), shown = useRef(false), hasBox = !!t && (!!renders || !!rErr);
   useEffect(() => {
     if (!words || shown.current || !hasBox || !asked.current) return; shown.current = true;
     asked.current.open = true; asked.current.scrollIntoView({ block: "center" }); asked.current.querySelector("textarea")?.focus({ preventScroll: true });

@@ -13,7 +13,7 @@ export type Option = { key: string; icon: string; title: string; detail: string;
 /** `live`: the renders have to be asked for before this can be answered in full. */
 export type Answer = { say: string; options: Option[]; live?: "making" | "failed" };
 export type Status = (v: AnyDoc) => { label: string; group: string };
-export type LabData = { videos: AnyDoc[]; scripts: AnyDoc[]; cars: AnyDoc[]; designs?: { id: string; name: string }[]; inbox?: AnyDoc[]; later?: Record<string, number>; status: Status };
+export type LabData = { videos: AnyDoc[]; scripts: AnyDoc[]; cars: AnyDoc[]; designs?: { id: string; name: string }[]; inbox?: AnyDoc[] | null; later?: Record<string, number>; status: Status };
 
 const mmss = (t: unknown) => { const n = Math.max(0, Math.round(Number(t) || 0)); return Math.floor(n / 60) + ":" + ("0" + n % 60).slice(-2); };
 const count = (n: number, one: string, many = one + "s") => `${n} ${n === 1 ? one : many}`;
@@ -49,7 +49,8 @@ const words = (s: string) => s.toLowerCase().replace(/['"]/g, "").split(/[^a-z0-
 const telling = (s: string) => words(s).filter(w => !SMALL.has(w));
 /** iPhones type curly quotes. Same length, so positions still line up. */
 const plain = (s: string) => s.replace(/[‘’]/g, "'").replace(/[“”]/g, '"');
-const tidy = (s: string) => s.trim().replace(/\s+/g, " ").replace(/^(hey|ok|please|can you|could you|i want to|i need to|i'd like to|let's|lets|let me)[ ,]+/i, "").replace(/[\s?!.]+$/, "");
+const start = (s: string) => s.trim().replace(/\s+/g, " ").replace(/^(hey|ok|please|can you|could you|i want to|i need to|i'd like to|let's|lets|let me)[ ,]+/i, "");
+const tidy = (s: string) => start(s).replace(/[\s?!.]+$/, "");
 
 /** Every telling word has to be in the title, whole or as the start of a word ("util" finds "utilization"). */
 export function videosNamed(name: string, videos: AnyDoc[]): AnyDoc[] {
@@ -95,7 +96,7 @@ export function changeAsk(text: string, videos: AnyDoc[]): { words: string; vide
     const tail = t.slice(m.index! + m[0].length), found = videosNamed(tail, videos), n = telling(tail).length;
     if (found.length && n > most) { most = n; best = { words: t.slice(0, m.index).trim(), videos: found }; }
   }
-  return best || (directed || EDITS.test(t) ? { words: t, videos: [] } : null);
+  return best || (directed || (words(t).length > 1 && EDITS.test(t)) ? { words: t, videos: [] } : null);
 }
 
 // ---- answers ----
@@ -109,7 +110,7 @@ function needs(d: LabData, now: number): Answer {
   const options: Option[] = shown.map(x => ({ key: x.key, icon: "check", title: x.what, detail: `${x.title} · ${x.blocks}`,
     act: x.videoId ? { go: "video", id: x.videoId } : x.kind === "carousel" ? { go: "carousel", id: x.carouselId! } : { go: "place", to: "scripts" } }));
   if (unread) options.push({ key: "inbox", icon: "team", title: `Read ${count(unread, "new message")}`, detail: "From your team", act: { go: "place", to: "decide" } });
-  return { options, say: [options.length ? `${count(shown.length, "decision")} waiting on you${unread ? ` and ${count(unread, "new message")}` : ""}.` : "Nothing is waiting on you.", off ? `${off} put off until tomorrow.` : ""].filter(Boolean).join(" ") };
+  return { options, say: [options.length ? `${count(shown.length, "decision")} waiting on you${unread ? ` and ${count(unread, "new message")}` : ""}.` : d.inbox === null ? "No decisions are waiting on you." : "Nothing is waiting on you.", d.inbox === null ? "Your messages didn't load." : "", off ? `${off} put off until tomorrow.` : ""].filter(Boolean).join(" ") };
 }
 function which(d: LabData, words: string): Answer {
   const can = d.videos.filter(canChange).slice(0, 5);
@@ -119,16 +120,23 @@ const change = (v: AnyDoc, words: string): Option => canChange(v)
   ? { key: "ch" + v.id, icon: "edit", title: `Ask for a change on “${titleOf(v)}”`, detail: `Opens it with “${words}” filled in. You send it.`, act: { go: "change", id: v.id, words } }
   : { key: "v" + v.id, icon: "video", title: `Open “${titleOf(v)}”`, detail: "It has no versions yet, so there is nothing to change", act: { go: "video", id: v.id } };
 
+/** An answer, then anything the plain search finds for the same words, so a title that sounds like a question is never hidden. */
+export const withFound = (a: Answer, found: Option[]): Answer => { const extra = found.filter(f => !a.options.some(o => o.key === f.key)); return extra.length ? { ...a, options: [...a.options, ...extra] } : a; };
+
 /** What the words mean, from fixed rules. The options are never carried out here. */
 export function understand(input: string, d: LabData, now = Date.now()): Answer {
-  const raw = plain(input).trim(), t = tidy(raw), low = t.toLowerCase(); if (!t) return { say: "", options: [] };
-  const asks = /^(what|whats|which|anything|any|did|is|are|has|have|show|why|where)\b/.test(low) || words(low).length < 3;
+  const found = searchLab(plain(input), d); return withFound(read(input, d, now, found), found.slice(0, 14));
+}
+function read(input: string, d: LabData, now: number, exact: Hit[]): Answer {
+  const raw = plain(input).trim(), full = start(raw), t = tidy(raw), low = t.toLowerCase(); if (!t) return { say: "", options: [] };
+  // Two words on their own ("credit problems") are a search when something has them; only then a question.
+  const asks = /^(what|whats|which|anything|any|did|is|are|has|have|show|why|where)\b/.test(low) || (words(low).length < 3 && !exact.length);
 
-  const idea = /^(?:(?:new|save|catch|capture|add)(?: an?| this| my)? idea|idea)\s*[:,-]?\s+(.{3,})$/i.exec(t);
+  const idea = /^(?:(?:new|save|catch|capture|add)(?: an?| this| my)? idea|idea)(?:\s*[:,-]\s*|\s+)(.{3,})$/i.exec(full);
   if (idea) return { say: "", options: [ideaOf(idea[1])] };
-  const note = /^(?:tell|ask|message|remind|note to|send (?:a )?note to)\s+(?:my |the )?(don|editor|stan|joan|team|everyone|everybody)\b[\s,:]*(?:that |to )?(.*)$/i.exec(t);
+  const note = /^(?:tell|ask|message|remind|note to|send (?:a )?note to)\s+(?:my |the )?(don|editor|stan|joan|team|everyone|everybody)\b[\s,:]*(?:that |to )?(.*)$/i.exec(full);
   if (note) {
-    const who = note[1].toLowerCase(), to = who in TEAM ? who : "all", ch = note[2] ? changeAsk(note[2], d.videos) : null;
+    const who = note[1].toLowerCase(), to = who in TEAM ? who : "all", ch = note[2] ? changeAsk(tidy(note[2]), d.videos) : null;
     return { say: "", options: [noteTo(to, note[2], note[2] ? undefined : `Write a note to ${TEAM[to]}`), ...(ch?.videos.slice(0, 3).map(v => change(v, ch.words)) || [])] };
   }
   if (/\bneeds? me\b|waiting (on|for) me|(need|have|got|should i|supposed) to do\b|should i do\b|^what('s| is|s)? next$|\bneeds? my\b/.test(low)) return needs(d, now);
@@ -146,11 +154,11 @@ export function understand(input: string, d: LabData, now = Date.now()): Answer 
   const out: Option[] = [], go = placeFor(low), ch = go ? null : changeAsk(t, d.videos);
   if (go) out.push(go);
   if (go && /^(write|make|start|new|create)\b.*\bscript (about|on|for) ./.test(low)) out.push(ideaOf(t));
-  if (ch && !ch.videos.length) return which(d, ch.words);
-  if (ch) return { say: ch.videos.length > 1 ? `${ch.videos.length} videos match that name.` : "", options: ch.videos.slice(0, 5).map(v => change(v, ch.words)) };
+  if (ch && !ch.videos.length && !exact.length) return which(d, ch.words);
+  if (ch?.videos.length) return { say: ch.videos.length > 1 ? `${ch.videos.length} videos match that name.` : "", options: ch.videos.slice(0, 5).map(v => change(v, ch.words)) };
 
   // Exactly what the search always found, then the same words in any order.
-  let hits = searchLab(raw, d);
+  let hits = exact;
   if (!hits.length) {
     const look = low.replace(/^(?:find|search(?: for)?|look for|show me|show|open|where(?:'s| is| are)?|pull up|how(?:'s| is)|status of|get)\s+/, ""), want = telling(look), kind = (["Script", "Carousel", "Design"] as const).find(k => new RegExp(`\\b${k}s?\\b`, "i").test(look)) || (/\b(video|clip|reel)s?\b/.test(look) ? "Clip" : "");
     if (want.length) { hits = searchWith(hay => { const l = words(hay); return want.every(w => l.some(x => x === w || (w.length > 3 && x.startsWith(w)))); }, d); const only = kind ? hits.filter(h => h.kind === kind) : []; if (only.length) hits = only; }
@@ -160,6 +168,10 @@ export function understand(input: string, d: LabData, now = Date.now()): Answer 
   const more = hits.length > 14 ? "Showing the first 14 matches." : "";
   if (out.length) return { say: more || count(out.length, "match", "matches"), options: out };
   if (words(low).length < 2) return { say: `No clips, scripts, or notes match “${low}”.`, options: [] };
+  // "how is street rep doing", "delete street rep": the thing it is about is in the Lab, even if the ask isn't one of these rules.
+  const parts = words(low.replace(/ (?:doing|done|ready|going|finished|yet|now)$/, "")), some = [0, 1, 2].map(k => telling(parts.slice(k).join(" "))).filter(w => w.length > 1)
+    .map(w => searchWith(hay => { const l = words(hay); return w.every(x => l.includes(x)); }, d)).find(l => l.length);
+  if (some) return { say: "These rules don't know that one, but some of your words match.", options: [...some.slice(0, 5), noteTo(guess(t), raw), ideaOf(raw)] };
   return { say: "That doesn't match anything in the Lab, and these rules don't know it.", options: [noteTo(guess(t), raw), ideaOf(raw)] };
 }
 
@@ -177,13 +189,14 @@ export function liveAnswer(kind: "making" | "failed", d: LabData, live: Live, li
     if (rows.length) add(v, rows.map(o => `${o.r.version_name || "Version " + (o.r.version_index + 1)}: ${o.x.head.toLowerCase()}`).join(" · "));
     else if (p && want.includes(p.state)) add(v, p.head);
   }
-  if (kind === "making") d.videos.filter(v => !listed.has(v.id) && v.directorStatus !== "analyzing" && d.status(v).group === "working").forEach(v => add(v, d.status(v).label + ", with the Editor"));
+  if (kind === "making") d.videos.filter(v => !listed.has(v.id) && v.turn !== "you" && v.directorStatus !== "analyzing" && d.status(v).group === "working" && readPlan(v as Card, now)?.state !== "unsure")
+    .forEach(v => add(v, d.status(v).label + (v.turn === "editor" ? ", with the Editor" : ""))); // your turn, or never planned, is not being made
   for (const c of live.clips || []) { const x = readClip(c, now); if (x.tone === (kind === "making" ? "busy" : "bad")) options.push({ key: "h" + x.id, icon: "effects", title: x.title, detail: "AI clip · " + x.word, act: { go: "place", to: "spend" } }); }
   if (kind === "failed") for (const x of checkIns(live.team || [], now)) if (x.tone === "bad") options.push({ key: "t" + x.id, icon: "team", title: x.name, detail: "Team check-in · " + x.word, act: { go: "place", to: "health" } });
   const n = toCheck(d.videos).length, rest = candidates(d.videos as Card[]).length - n, missed = Object.values(live.seen).filter(s => s.err).length;
   const gaps = [live.clips ? "" : "AI clips", live.team || kind === "making" ? "" : "team check-ins"].filter(Boolean);
   return { options, live: kind, say: !live.done ? "Checking the renders…" : [
-    options.length ? kind === "making" ? `${count(options.length, "thing")} in the works.` : `${count(options.length, "thing")} failed or got stuck.` : missed || gaps.length ? "Nothing found in what could be checked." : kind === "making" ? "Nothing is being made right now." : "Nothing has failed.",
+    options.length ? kind === "making" ? `${count(options.length, "thing")} in the works.` : `${count(options.length, "thing")} failed or got stuck.` : missed || gaps.length || rest > 0 ? "Nothing found in what could be checked." : kind === "making" ? "Nothing is being made right now." : "Nothing has failed.",
     missed ? `The renders of ${count(missed, "video")} couldn't be checked.` : "", gaps.length ? `The ${gaps.join(" and ")} didn't load.` : "", rest > 0 ? `Renders were checked for your ${n} newest uploads. Health has the rest.` : ""].filter(Boolean).join(" ") };
 }
 
