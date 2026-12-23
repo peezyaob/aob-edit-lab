@@ -68,7 +68,7 @@ Not in the Create menu because nothing real is behind them yet: podcast, commerc
 | Fits 320, 375, 390, 430, 768, 1024 and 1440 wide, 44px controls | Verified at simulated sizes | touch test |
 
 ## Test results (2026-12-23)
-- `npm test`: 215 pass, 0 fail. `npm run build`: pass.
+- `npm test`: 216 pass, 0 fail. `npm run build`: pass.
 - `scripts.mjs`, `director.mjs`, `health.mjs`, `design.mjs`, `growth.mjs`, `production.mjs` in `tests/browser`: all pass, desktop Chromium with pretend data.
 - `node tests/browser/export.mjs`: all pass. Files were saved by Chromium as WebM and measured with ffmpeg.
 - `node tests/browser/shell.mjs`: all pass. The real app with every Lab call answered by the test, so no live data was read or changed.
@@ -86,8 +86,9 @@ Not in the Create menu because nothing real is behind them yet: podcast, commerc
 - PR #91 broke the AI clip idea test. The test now matches the stricter prompt rule and checks that other prompts are refused.
 
 ## Known limits
+- AOB designs carry no Instagram handle, at Peezy's request. One can still be typed in under Assets, Brand.
 - Designs, logos and design pictures are kept in one browser only. Clearing its data removes them, and the team can't see them.
-- Peezy still needs to give: an AOB logo, the usual call to action, any required disclaimers, the Born Peezy brand details, and which Instagram handle is right (the repo says @peezythecredithero, the handoff says @peezyaob).
+- Peezy still needs to give: an AOB logo, the usual call to action, any required disclaimers, the Born Peezy brand details.
 - Quote posts and follow-up scripts have no record in the Lab, so Campaign says "Not known" for them. Leads per video are not recorded either.
 - The AI Director does not read references or filmed ticks. The filmed checklist is what Peezy ticks; nothing checks the footage.
 - Health: "Render again" stays hidden until `aob-director-render` is deployed. Paid effects are not on that screen.

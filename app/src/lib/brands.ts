@@ -21,8 +21,9 @@ export const PLAIN: Palette = { bg: "#111111", text: "#FFFFFF", main: "#444444",
 export const blank = (id: string, name = ""): Brand => ({ id, name, handle: "", colors: {}, fonts: {}, tone: "", use: "", avoid: "", audience: "", cta: "", disclaimers: "" });
 // Only what this repo already states (AGENTS.md brand section, the classic page's rewrite rules and the
 // Lab's own team prompts). Everything else is empty until Peezy fills it in.
+// AOB has no handle on purpose: Peezy asked for it to stay off the designs (2026-12-23).
 export const SEEDS: Brand[] = [
-  { ...blank("aob", "AOB Capital Group"), handle: "@peezythecredithero", colors: { bg: "#191919", text: "#F3EBDD", main: "#6B2438", accent: "#B89A55" }, fonts: { title: "display", body: "body" },
+  { ...blank("aob", "AOB Capital Group"), colors: { bg: "#191919", text: "#F3EBDD", main: "#6B2438", accent: "#B89A55" }, fonts: { title: "display", body: "body" },
     tone: "Plain, direct, street-level words and short sentences. Never promise a result.", avoid: "unlock, game-changer, elevate", audience: "Everyday people getting their credit and money right" },
   blank("born-peezy", "Born Peezy"),
 ];

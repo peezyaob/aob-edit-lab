@@ -5,7 +5,7 @@ import { SEEDS, blank, type Brand } from "../../app/src/lib/brands.ts";
 import * as D from "../../app/src/lib/design.ts";
 
 const m: D.Measure = (css, t) => t.length * parseFloat(css.split(" ")[1]) * 0.5; // every letter is half as wide as it is tall
-const look = D.lookOf(SEEDS[0]), txt = (p: Partial<D.Item>): D.Item => ({ id: "t", kind: "text", x: 500, y: 500, w: 800, h: 0, size: 100, text: "Hello there", ...p });
+const look = D.lookOf({ ...SEEDS[0], handle: "@aobtest" }), txt = (p: Partial<D.Item>): D.Item => ({ id: "t", kind: "text", x: 500, y: 500, w: 800, h: 0, size: 100, text: "Hello there", ...p });
 const page1 = (d: D.Design, items: D.Item[]): D.Design => ({ ...d, pages: [{ ...d.pages[0], items }] });
 const free = (w = 1000, h = 1000) => D.make("free", look, 0, { w, h });
 
@@ -70,4 +70,8 @@ test("a line brought from a campaign replaces the starter words and never covers
     const d = D.makeWith(kind, text, look, 1, m, SEEDS[0]), items = d.pages[0].items, main = items.find(i => i.text === text.trim().slice(0, 400))!; assert.ok(main && !main.starter, kind);
     const l = D.layText(m, main, look, d.w, d.h); if (kind === "cover") assert.ok(l.y - l.h / 2 >= D.gridCrop(d.w, d.h).y, "outside the profile grid"); for (const i of items) { if (i === main) continue; const o = i.kind === "text" ? D.layText(m, i, look, d.w, d.h) : i; assert.ok(l.y + l.h / 2 <= o.y - o.h / 2 || l.y - l.h / 2 >= o.y + o.h / 2, `${kind} covers ${i.text || i.shape}`); }
   }
+});
+
+test("AOB designs start with no Instagram handle, because Peezy asked for it off", () => {
+  assert.equal(SEEDS[0].handle, ""); for (const t of D.TEMPLATES) assert.ok(!JSON.stringify(D.make(t.kind, D.lookOf(SEEDS[0]), 0, { template: t.id, brand: SEEDS[0] }).pages).includes("@peezy"), t.id);
 });
