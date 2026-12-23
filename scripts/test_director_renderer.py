@@ -90,6 +90,33 @@ def assert_failure_reason():
     print("PASS: a failed render records ffmpeg's own reason (exit status, signal, last error lines), not the command.")
 
 
+def assert_render_budget():
+    import director_join
+    real = director_join.display_size
+    saved = os.environ.pop("DIRECTOR_FINAL_PRESET", None)
+    try:
+        director_join.display_size = lambda path: (3840, 2160)
+        preset, limit = renderer.render_budget("x", 95.0)
+        if preset != "veryfast" or not 900 < limit <= 3600:
+            raise AssertionError(f"A 95s 4K source should encode fast with a longer limit: {preset}, {limit}")
+        director_join.display_size = lambda path: (1080, 1920)
+        preset, limit = renderer.render_budget("x", 30.0)
+        if preset != "medium" or limit != 900:
+            raise AssertionError(f"A short 1080p source should keep medium and 900s: {preset}, {limit}")
+        director_join.display_size = lambda path: (3840, 2160)
+        if renderer.render_budget("x", 900.0)[1] != 3600:
+            raise AssertionError("The limit must stop at one hour")
+        os.environ["DIRECTOR_FINAL_PRESET"] = "slow"
+        if renderer.render_budget("x", 95.0)[0] != "slow":
+            raise AssertionError("DIRECTOR_FINAL_PRESET must override the automatic preset")
+    finally:
+        director_join.display_size = real
+        os.environ.pop("DIRECTOR_FINAL_PRESET", None)
+        if saved is not None:
+            os.environ["DIRECTOR_FINAL_PRESET"] = saved
+    print("PASS: heavy sources encode at veryfast with a limit sized to their length (max 1 hour); short 1080p keeps medium and 15 minutes.")
+
+
 def run():
     expected_ai_url = "https://example.invalid/functions/v1/aob-director-render"
     if renderer.AI_DIRECTOR_API != expected_ai_url:
@@ -228,6 +255,7 @@ def run():
 
 if __name__ == "__main__":
     assert_failure_reason()
+    assert_render_budget()
     run()
     # The exact-recipe roles (clean, hype, cinematic) run in the same CI step.
     subprocess.run([sys.executable, str(ROOT / "scripts" / "test_director_recipe.py")], check=True)
