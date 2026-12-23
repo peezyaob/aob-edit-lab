@@ -223,7 +223,7 @@ function fxPrices() {
   try {
     const hf = JSON.parse(Deno.env.get("FX_HIGGSFIELD_PRICES") || "{}");
     for (const [model, perSec] of Object.entries(hf)) {
-      if (Number(perSec) > 0) list.push({ provider: "higgsfield", model, perSec: Number(perSec), min: Number(perSec), label: `Cinematic effect (Higgsfield ${model})` });
+      if (model === Deno.env.get("HF_VIDEO_EDIT_MODEL") && Number.isFinite(Number(perSec)) && Number(perSec) > 0) list.push({ provider: "higgsfield", model, perSec: Number(perSec), min: Number(perSec), label: `Cinematic effect (Higgsfield ${model})` });
     }
   } catch { /* bad JSON = Higgsfield not offered */ }
   return list;
@@ -546,10 +546,10 @@ Deno.serve(async (req: Request) => {
           .eq("id", quoteId).eq("status", "quoted");
         return reply({ ok: true });
       }
-      const { data: q, error: qError } = await admin.from("director_fx_jobs").select("id,quote_usd,status,created_at,provider,prompt").eq("id", quoteId).maybeSingle();
+      const { data: q, error: qError } = await admin.from("director_fx_jobs").select("id,quote_usd,status,created_at,provider,prompt,model").eq("id", quoteId).maybeSingle();
       if (qError) throw qError;
       if (!q || q.status !== "quoted") return reply({ error: "This price is no longer open. Get a new price." }, 409);
-      if (q.provider === "higgsfield" && !validPrompt(q.prompt)) return reply({ error: "Request a new performer effect price." }, 409);
+      if (q.provider === "higgsfield" && (!validPrompt(q.prompt) || !fxPrices().some(o => o.provider === q.provider && o.model === q.model))) return reply({ error: "Request a new performer effect price." }, 409);
       if (Date.now() - new Date(q.created_at).getTime() > 30 * 60 * 1000) return reply({ error: "This price expired. Get a new price." }, 409);
       if (Number(body.usd) !== Number(q.quote_usd)) return reply({ error: "The price changed. Get a new price." }, 409);
       const spent = await fxSpentThisMonth(admin);
