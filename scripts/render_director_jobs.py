@@ -130,13 +130,23 @@ def verify_render(path, *, expect_audio):
         counts = re.findall(r"^frame=\s*(\d+)\s*$", progress, re.MULTILINE)
         frames = int(counts[-1]) if counts else 0
         declared = str(video.get("nb_frames", ""))
-        if frames < 1 or (declared.isdigit() and frames != int(declared)):
+        if frames < 1 or (declared.isdigit() and frames != int(declared) and
+                          frames != int(declared) - _unplayed_frames(path)):
             raise ValueError("The decoder did not reach every declared video frame.")
         return frames
     except (ValueError, subprocess.SubprocessError) as exc:
         if isinstance(exc, subprocess.CalledProcessError):
             raise ValueError("Output QC failed: the media decoder rejected the render.") from exc
         raise ValueError(f"Output QC failed: {exc}") from exc
+
+
+def _unplayed_frames(path):
+    """Frames the file itself marks as not for playback. FFmpeg 7 adds one at the end after crossfades."""
+    flags = subprocess.check_output([
+        "ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "packet=flags",
+        "-of", "csv=p=0", path,
+    ], text=True, stderr=subprocess.PIPE, timeout=120)
+    return sum("D" in line for line in flags.split())
 
 
 def verify_length(source, output):
@@ -805,18 +815,44 @@ def render(source, output, job, tempdir):
             vf.append("fade=t=in:st=0:d=0.22")
             vf.append(f"fade=t=out:st={max(0.1, duration - 0.24):.3f}:d=0.22")
         vf.append(f"setpts=PTS/{speed}")
-        video_args = ["-vf", ",".join(vf), "-af", af, "-map", "0:v:0", "-map", "0:a?"]
-    cmd = ["ffmpeg", "-y", "-i", source, *video_args]
+        # Sound that stops before the picture is filled with silence, so -shortest cannot cut the video there.
+        video_args = ["-vf", ",".join(vf), "-af", f"apad=whole_dur={duration:.3f},{af}",
+                      "-map", "0:v:0", "-map", "0:a?"]
     preset, limit = render_budget(source, duration)
     print(f"Encoding at preset {preset} with a {limit}s limit.")
-    cmd += [
+    settings = [
         "-c:v", "libx264", "-preset", preset, "-crf", FINAL_CRF, "-profile:v", "high",
         "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k",
         "-movflags", "+faststart", "-shortest", output,
     ]
-    run_encode(cmd, limit, duration / speed)
+    try:
+        run_encode(["ffmpeg", "-y", "-i", source, *video_args, *settings], limit, duration / speed)
+    except subprocess.CalledProcessError as exc:
+        # A clip's own soundtrack can stop the encoder (2026-12-23). Rebuild it as a clean track and try once more.
+        if exc.returncode < 0 or not _has_audio_stream(source):
+            raise
+        print(f"Encode failed, trying once more with a rebuilt soundtrack. {str(exc.stderr or '')[-1500:]}")
+        try:
+            sound = _clean_sound(source, tempdir, duration)
+        except (subprocess.SubprocessError, OSError) as sound_exc:
+            print(f"The soundtrack could not be rebuilt: {failure_reason(sound_exc)}")
+            raise exc
+        again = [arg.replace("[0:a]", "[1:a]") for arg in video_args]
+        again = ["1:a:0" if arg == "0:a?" else arg for arg in again]
+        run_encode(["ffmpeg", "-y", "-i", source, "-i", sound, *again, *settings], limit, duration / speed)
     if not os.path.exists(output) or os.path.getsize(output) < 10_000:
         raise RuntimeError("FFmpeg returned without a valid rendered video")
+
+
+def _clean_sound(source, tempdir, duration):
+    """The clip's sound as plain 48 kHz stereo, in time with the picture and as long as it."""
+    path = os.path.join(tempdir, "clean-sound.wav")
+    subprocess.run([
+        "ffmpeg", "-y", "-v", "error", "-i", source, "-map", "0:a:0", "-vn",
+        "-af", f"aresample=48000:async=1:first_pts=0,apad=whole_dur={duration:.3f}",
+        "-ac", "2", "-c:a", "pcm_s16le", path,
+    ], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, timeout=300)
+    return path
 
 
 def _brand_colors(job):
