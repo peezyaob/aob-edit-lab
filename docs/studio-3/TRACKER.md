@@ -124,7 +124,7 @@ On PR #92: Designs, project types, drafts, completed and archive in Projects; po
 - The beat finder is tested on a synthetic beat, not on a real song.
 
 ## Audit
-- `main` and `live` are both at PR #91 (`86aab6c`). Auto-publish is off, so the site changes only when Peezy publishes that deploy.
+- `main`, `live` and the published site were all at PR #92 (`61ae3d1`) on 2026-12-23. Auto-publish is off, so the site changes only when Peezy publishes a deploy.
 - Render jobs: 9 completed, 3 failed as "Removed by owner", none stuck. `director_fx_jobs` is empty.
 - Edge function `video-script` runs in Supabase but its code isn't in this repo.
 
@@ -138,7 +138,7 @@ Done:
 - The corrected monthly effects cap is live with v43.
 
 Waiting on Peezy:
-1. Netlify: open the newest `live` deploy, check it says `86aab6c`, tap Publish deploy.
+1. Netlify: done with the second release below.
 2. DigitalOcean: deploy `aob-render-worker` from `main`. Until then the worker's recovery fixes are not live; the old worker keeps rendering.
 
 Later releases need a new go-ahead from Peezy.
@@ -146,7 +146,7 @@ Later releases need a new go-ahead from Peezy.
 ## Second release, 2026-12-23 (PR #92)
 Peezy's go-ahead: "Clients and do everything for me then publish".
 - Functions deployed first; the files sent match the repo exactly: `aob-ai-director` v44 (sign-in check on), `lab-coach` v13 and `lab-learn` v12 (they check sign-in themselves). No database change. To go back, redeploy the files from `86aab6c`, but keep `lab-learn` v12: the older one has the security hole.
-- Then PR #92 goes to `main` and `live` for one Netlify build that replaces the unpublished first-release deploy. The site changes only when that deploy is published.
+- PR #92 merged (`61ae3d1`), one Netlify build. Peezy published deploy `6b2bdabf5664eae071de9987` on 2026-12-23. Checked after: every file on lab.aobcg.com matches a build of `61ae3d1`, the sign-in page loads without errors at phone and desktop width, old links redirect, and the deploy is still locked. Not checked: anything behind sign-in. To go back, publish `6b2af19084cb669d012e8936`.
 - The render worker's code is the same as in the first release, so the DigitalOcean step above still stands.
 
 ## Final review, 2026-12-23 (PR #92)
