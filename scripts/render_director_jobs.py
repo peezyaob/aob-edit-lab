@@ -13,6 +13,7 @@ import tempfile
 import time
 import urllib.error
 import urllib.request
+from fractions import Fraction
 
 
 API = os.environ["DIRECTOR_RENDER_URL"].rstrip("/")
@@ -102,12 +103,37 @@ def _has_audio_stream(path):
     return bool(raw)
 
 
+MAX_LEVEL = 52  # H.264 5.2. An iPhone gives up on a file marked higher, whatever is inside it.
+RATES = [Fraction(24000, 1001), Fraction(24), Fraction(25), Fraction(30000, 1001), Fraction(30),
+         Fraction(50), Fraction(60000, 1001), Fraction(60)]
+
+
+def output_rate(source, speed, crossfades=False):
+    """The frame rate to state for the finished file: the footage's own, times the speed change.
+
+    It has to be stated. FFmpeg 7 forgets the rate after setpts, and the encoder then marks a plain 1080p
+    file as level 6.2, which never opened on the iPhone (Rain - Ju, 2026-12-24)."""
+    rate = Fraction(30)  # crossfades are built at 30
+    if not crossfades:
+        try:
+            raw = subprocess.check_output([
+                "ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=avg_frame_rate",
+                "-of", "csv=p=0", source,
+            ], text=True, stderr=subprocess.PIPE, timeout=60)
+            found = Fraction(raw.split()[0].strip(","))
+            near = min(RATES, key=lambda known: abs(known - found))
+            rate = near if abs(near - found) <= near / 50 else Fraction(30 if found <= 30 else 60)
+        except (subprocess.SubprocessError, ValueError, ZeroDivisionError, IndexError):
+            pass
+    return rate * Fraction(str(speed)).limit_denominator(1000)
+
+
 def verify_render(path, *, expect_audio):
     """Validate the worker's delivery format and decode the finished edit before upload."""
     try:
         metadata = json.loads(subprocess.check_output([
             "ffprobe", "-v", "error", "-show_entries",
-            "stream=codec_type,codec_name,width,height,sample_aspect_ratio,duration,nb_frames",
+            "stream=codec_type,codec_name,width,height,level,sample_aspect_ratio,duration,nb_frames",
             "-of", "json", path,
         ], text=True, stderr=subprocess.PIPE, timeout=60))
         streams = metadata.get("streams", [])
@@ -117,6 +143,8 @@ def verify_render(path, *, expect_audio):
             raise ValueError("Expected a vertical 1080 × 1920 H.264 video.")
         if video.get("sample_aspect_ratio", "1:1") not in ("1:1", "0:1", "N/A"):
             raise ValueError("The pixels are not square, so iPhones may refuse the video.")
+        if int(video.get("level") or 0) > MAX_LEVEL:
+            raise ValueError(f"The file is marked H.264 level {int(video['level']) / 10}, which iPhones refuse to open.")
         duration = float(video.get("duration", 0))
         if not math.isfinite(duration) or duration <= 0:
             raise ValueError("Video duration is unavailable.")
@@ -753,8 +781,7 @@ def render(source, output, job, tempdir):
             vf.append("fade=t=in:st=0:d=0.22")
             vf.append(f"fade=t=out:st={max(0.1, duration - 0.24):.3f}:d=0.22")
         vf.append(f"setpts=PTS/{speed}")
-        # Filling a 9:16 frame from another shape leaves pixels a hair off square (11008:11007). Every version
-        # made that way refused to load on Peezy's iPhone (Rain - Ju, 2026-12-24); the square ones play.
+        # Filling a 9:16 frame from another shape leaves pixels a hair off square (11008:11007).
         vf.append("setsar=1")
         # Sound that stops before the picture is filled with silence, so -shortest cannot cut the video there.
         video_args = ["-vf", ",".join(vf), "-af", f"apad=whole_dur={duration:.3f},{af}",
@@ -762,6 +789,7 @@ def render(source, output, job, tempdir):
     preset, limit = render_budget(source, duration)
     print(f"Encoding at preset {preset} with a {limit}s limit.")
     settings = [
+        "-r", str(output_rate(source, speed, crossfades=bool(scene_graph))),
         "-c:v", "libx264", "-preset", preset, "-crf", FINAL_CRF, "-profile:v", "high",
         "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k", "-ar", "48000",  # leveling leaves the sound at 192 kHz
         "-movflags", "+faststart", "-shortest", output,
