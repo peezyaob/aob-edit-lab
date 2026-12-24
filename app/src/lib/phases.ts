@@ -78,7 +78,7 @@ export function nextActions(personal: boolean): NextAction[] {
     ...(personal ? [] : [{ id: "post" as const, label: "Post it", hint: "Opens caption and checks. Nothing posts by itself." }]),
     { id: "edit", label: "Edit it myself", hint: "Opens this video in the editor." },
     { id: "change", label: "Change something", hint: `You say what. It renders again, ${RENDER_TIME}.` },
-    { id: "save", label: "Save to phone", hint: "Opens the finished MP4." },
+    { id: "save", label: "Save to phone", hint: "Puts the finished video in Photos or Files." },
   ];
 }
 /** Changes made on this screen that are not in the video yet. */

@@ -1,3 +1,4 @@
+import { SaveVideo } from "./SaveVideo";
 import { Icon } from "./icons";
 import { useEffect, useRef, useState } from "react";
 import { loadBrands } from "../lib/brandStore";
@@ -13,6 +14,8 @@ type Props = {
   posted: boolean; suggestedCaption?: string; cues: { start: number; end: number; text: string }[];
   /** Set when this is a client's commercial. */
   client?: { id: string; name: string };
+  /** A new link to this version, for saving it. */
+  fresh?: () => Promise<string>;
   onBack: () => void;
 };
 const key = (p: Props, d: Dest) => `studio.pub.v1.${p.videoId}.${p.renderId}.${d}`;
@@ -118,7 +121,7 @@ export function Publish(p: Props) {
 
     <div className="ed-tools two">
       <button className="btn ghost" onClick={() => void copy()} disabled={!cap}>Copy caption</button>
-      <a className="btn ghost" href={p.url} download target="_blank" rel="noopener">Download MP4</a>
+      <SaveVideo className="btn ghost" url={p.url} title={p.title} version={p.versionName} label="Save the video" fresh={p.fresh} />
       <button className="btn ghost" disabled={!p.cues.length} onClick={() => save(`${dest}-captions.srt`,
         p.cues.map((c, i) => `${i + 1}\n${srtTime(c.start)} --> ${srtTime(c.end)}\n${c.text}\n`).join("\n"), "text/plain")}>Export captions</button>
       <button className="btn ghost" onClick={brief}>Download brief</button>
