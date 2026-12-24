@@ -19,6 +19,8 @@ import subprocess
 
 import numpy as np
 
+import director_mv
+from director_grade import write_cube
 from director_join import display_size, work_rate
 
 FPS = 30
@@ -27,7 +29,8 @@ HOP = 256             # envelope hop: about 23 ms
 MAX_SONG_SECONDS = 600
 MIN_MATCH = 0.25      # band correlation needed to call a clip a synced take (song through a phone
                       # speaker scores about 0.6; a clip without the song about 0.1)
-SEG_MIN, SEG_TARGET, SEG_MAX = 1.6, 2.4, 5.0
+CLEAR_MATCH = (0.17, 1.8)   # a quieter match counts too when no other place in the song comes close: a take at 0.244
+                            # with 2.5 times the runner-up was shown out of sync as filler (2026-12-24)
 
 
 def _audio(path: str, seconds: float | None = None) -> np.ndarray:
@@ -134,104 +137,6 @@ def sharpness(path: str, length: float) -> float:
         return 0.0
 
 
-def bar_lines(song: np.ndarray, length: float) -> list[float]:
-    """Bar starts from the beat tracker; an even 2-second grid if the song has no clear beat."""
-    try:
-        import librosa
-        _tempo, beats = librosa.beat.beat_track(y=song, sr=SR, hop_length=HOP, units="time")
-        beats = [float(b) for b in np.atleast_1d(beats) if 0 < b < length]
-        if len(beats) >= 8:
-            env = librosa.onset.onset_strength(y=song, sr=SR, hop_length=HOP)
-            def strength(t):
-                i = int(t * SR / HOP)
-                return float(env[i]) if 0 <= i < len(env) else 0.0
-            phase = max(range(4), key=lambda p: sum(strength(b) for b in beats[p::4]))
-            return beats[phase::4]
-    except Exception as exc:
-        print(f"Beat tracking unavailable; using an even grid: {str(exc)[:120]}")
-    return [float(t) for t in np.arange(2.0, length, 2.0)]
-
-
-def plan_cuts(length: float, takes: list[dict], broll: list[dict], bars: list[float]) -> list[dict]:
-    """Decide which clip shows when. takes: {i, offset, dur, sharp}; broll: {i, dur, sharp}.
-
-    A take with offset o shows clip time (t - o) at song time t.
-    """
-    edges = {0.0, length}
-    for t in takes:
-        for e in (t["offset"], t["offset"] + t["dur"]):
-            if 0 < e < length:
-                edges.add(round(e, 3))
-    marks = sorted(set(round(b, 3) for b in bars if 0 < b < length) | edges)
-
-    def covering(a: float, b: float):
-        return [t for t in takes if t["offset"] <= a + 1e-3 and t["offset"] + t["dur"] >= b - 1e-3]
-
-    # Group bar pieces into segments of about two bars, never across a change in which takes cover.
-    ids = lambda a, b: frozenset(t["i"] for t in covering(a, b))
-    segments: list[list[float]] = []
-    for a, b in zip(marks[:-1], marks[1:]):
-        if b - a < 1e-3:
-            continue
-        if segments:
-            sa, sb = segments[-1]
-            before, merged, piece = ids(sa, sb), ids(sa, b), ids(a, b)
-            room = (sb - sa < SEG_TARGET and b - sa <= SEG_MAX)
-            # Same takes cover the longer segment (or both are B-roll): grow it to about two bars.
-            if room and merged == before and (before or not piece):
-                segments[-1][1] = b
-                continue
-            # A sliver too short to show on its own joins its neighbour when a take still covers both,
-            # or when both are B-roll.
-            if (sb - sa < SEG_MIN or b - a < SEG_MIN) and (merged or (not before and not piece)) and b - sa <= SEG_MAX + SEG_MIN:
-                segments[-1][1] = b
-                continue
-        segments.append([a, b])
-    # Split anything still too long (long stretches with no bar lines).
-    out: list[list[float]] = []
-    for a, b in segments:
-        n = max(1, int(np.ceil((b - a) / SEG_MAX)))
-        for k in range(n):
-            out.append([a + (b - a) * k / n, a + (b - a) * (k + 1) / n])
-
-    uses = {t["i"]: 0 for t in takes}
-    broll_pos = {c["i"]: 0.0 for c in broll}
-    spare_pos = {t["i"]: 0.0 for t in takes}
-    best_sharp = max([t["sharp"] for t in takes] + [c["sharp"] for c in broll] + [1e-6])
-    cuts, prev = [], None
-    for a, b in out:
-        cands = covering(a, b)
-        if cands:
-            def score(t):
-                return (-1.5 * uses[t["i"]] - (6.0 if t["i"] == prev and len(cands) > 1 else 0.0)
-                        + 1.0 * t["sharp"] / best_sharp)
-            pick = max(cands, key=score)
-            uses[pick["i"]] += 1
-            cuts.append({"start": a, "end": b, "clip": pick["i"], "from": a - pick["offset"], "synced": True})
-            prev = pick["i"]
-            continue
-        need = b - a
-        pool = [c for c in broll if c["i"] != prev] or broll
-        if pool:
-            pick = max(pool, key=lambda c: (c["dur"] - broll_pos[c["i"]], c["sharp"]))
-            start = broll_pos[pick["i"]]
-            if start + need > pick["dur"]:
-                start = 0.0 if need <= pick["dur"] else 0.0
-            broll_pos[pick["i"]] = start + need
-            cuts.append({"start": a, "end": b, "clip": pick["i"], "from": start, "synced": False, "loop": need > pick["dur"]})
-        else:
-            pool = [t for t in takes if t["i"] != prev] or takes
-            pick = max(pool, key=lambda t: (-uses[t["i"]], t["dur"]))
-            start = spare_pos[pick["i"]]
-            if start + need > pick["dur"]:
-                start = 0.0
-            spare_pos[pick["i"]] = start + need
-            uses[pick["i"]] += 1
-            cuts.append({"start": a, "end": b, "clip": pick["i"], "from": start, "synced": False, "loop": need > pick["dur"]})
-        prev = pick["i"]
-    return cuts
-
-
 # Working copies are near-lossless (owner, 2026-12-21: "keep the original quality"). Only the final
 # render decides the delivered quality, so these steps must not soften the footage first.
 WORK_CRF = "12"
@@ -289,7 +194,7 @@ def build_music_video(parts: list[str], song_path: str, out: str, workdir: str,
     song_env = _envelope(song)
     width, height = display_size(parts[0])
 
-    takes, broll, report = [], [], []
+    takes, broll, report, looks = [], [], [], []
     for i, part in enumerate(parts):
         # Nothing is converted whole: only the seconds that are used get encoded, straight from the upload.
         # Full-length copies of every clip stopped the cloud machine partway, twice (2026-12-23).
@@ -298,7 +203,7 @@ def build_music_video(parts: list[str], song_path: str, out: str, workdir: str,
         clip = _audio(part)
         offset, score, ratio = match_offset(song_env, _envelope(clip))
         # A repeated chorus can match two places equally well; either one keeps the lips in sync.
-        if score >= MIN_MATCH:
+        if score >= MIN_MATCH or (score >= CLEAR_MATCH[0] and ratio >= CLEAR_MATCH[1]):
             offset = refine_offset(song, clip, max(0.0, offset)) if offset >= 0 else offset
             takes.append({"i": i, "offset": offset, "dur": dur, "sharp": sharp})
             report.append({"clip": i + 1, "kind": "take", "at": round(offset, 3), "score": round(score, 3), "ratio": round(ratio, 2)})
@@ -306,17 +211,27 @@ def build_music_video(parts: list[str], song_path: str, out: str, workdir: str,
             broll.append({"i": i, "dur": dur, "sharp": sharp})
             report.append({"clip": i + 1, "kind": "broll", "score": round(score, 3)})
 
-    cuts = plan_cuts(length, takes, broll, bar_lines(song, length))
+        looks.append(director_mv.look_at(part, dur))
+
+    # Every clip is balanced to the same skin and exposure, so the places match. A saved match grade wins.
+    luts = [*(luts or []), *[None] * len(parts)][:len(parts)]
+    for i, look in enumerate(looks):
+        params = None if luts[i] else director_mv.balance(look)
+        if params:
+            luts[i] = write_cube(params, os.path.join(workdir, f"balance-{i + 1:02d}.cube"))
+    print(f"Color balance on {sum(1 for l in luts if l)} of {len(parts)} clip(s).", flush=True)
+    beat_map = director_mv.song_map(song, SR, HOP, length)
+    cuts = director_mv.plan_shots(length, takes, broll, beat_map, looks)
     listing = os.path.join(workdir, "music-cuts.txt")
     pieces = []
-    looks = [_picture(width, height, luts[i] if luts and i < len(luts) else None) for i in range(len(parts))]
+    pictures = [_picture(width, height, lut) for lut in luts]
     rates = [work_rate(part) for part in parts]
     for k, c in enumerate(cuts):
         frames = int(round(c["end"] * FPS)) - int(round(c["start"] * FPS))
         if frames <= 0:
             continue
         piece = os.path.join(workdir, f"music-cut-{k:03d}.mp4")
-        _cut(parts[c["clip"]], c["from"], frames, piece, bool(c.get("loop")), looks[c["clip"]], rates[c["clip"]])
+        _cut(parts[c["clip"]], c["from"], frames, piece, bool(c.get("loop")), pictures[c["clip"]], rates[c["clip"]])
         pieces.append(piece)
     with open(listing, "w", encoding="utf-8") as handle:
         for piece in pieces:
@@ -324,7 +239,8 @@ def build_music_video(parts: list[str], song_path: str, out: str, workdir: str,
     print(f"Music video: {len(pieces)} cuts, {sum(os.path.getsize(p) for p in pieces) // 10**6} MB.", flush=True)
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", listing, "-i", song_path,
                     "-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy", "-c:a", "aac", "-b:a", "256k", "-ar", "48000",
-                    "-ac", "2", "-t", f"{length:.3f}", "-movflags", "+faststart", out],
+                    "-ac", "2", "-t", f"{length:.3f}", "-metadata", "comment=" + director_mv.notes(cuts, beat_map, looks),
+                    "-movflags", "+faststart", out],
                    check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=900)
     _drop(pieces + [listing])
     synced = sum(1 for c in cuts if c["synced"])
