@@ -79,8 +79,10 @@ def main():
             assert not AOB.search(text), (name, plan, AOB.findall(text))
             assert "AOB" not in text and "JOIN THE CONVERSATION" not in text, (name, plan)
         if "visuals" in plan:
-            assert "AOB  /  KEY POINT" in ours and "JOIN THE CONVERSATION" in ours, "AOB's own graphics changed"
-            assert "2E9BFF" in theirs and "D9D9D9" in plain, plan
+            assert "graphics.ass" in ours and "graphics.ass" in theirs, "the graphics were not drawn"
+            assert "KEY POINT" not in ours and "JOIN THE CONVERSATION" not in ours, "a fixed label came back"
+            # Drawn colors are written blue, green, red.
+            assert "559AB8" in ours and "FF9B2E" in theirs and "D9D9D9" in plain, plan
     assert gold >= len(HOOKS) + 5, "AOB's own videos lost their colors"
 
     # Unreadable choices are corrected: dark words, a dark pop color, and ink that suits the note.
@@ -95,6 +97,22 @@ def main():
     assert brand.paint(["a=0x6B2438 b=0xB89A55"], swap) == ["a=0xB89A55 b=0x00FF00"]
     assert dr.caption_file({"captionCues": []}, RECIPES[0], "/tmp", None, dark) is None
 
+    # An accent that can't be told from the full card gets a lighter shade there, and only there.
+    for code in ("#0044CC", "#1A1A1A"):
+        p = brand.palette(brand.colors_of({"source": {"palette": {"accent": code, "main": code, "text": "#FFFFFF"}}}))
+        card = brand.on_deep(p)
+        assert brand._contrast(p["accent"], p["deep"]) < 2 <= 3 <= brand._contrast(card["accent"], card["deep"]), (code, card)
+        assert p["accent"] == code[1:] and brand._contrast(card["on_accent"], card["accent"]) >= 4.5, (code, card)
+    ours = brand.palette(None)
+    assert brand.on_deep(ours) is ours
+    import director_visuals as dv
+    same = brand.colors_of({"source": {"palette": {"accent": "#0044CC", "main": "#0044CC", "text": "#FFFFFF"}}})
+    with tempfile.TemporaryDirectory() as td:
+        for name in ("statement", "board", "equation", "beforeafter"):
+            dv.graphics({"visuals": [name], "moments": [{"at": 4, "until": 8, "visual": name, "text": "Good bread", "items": ["Flour", "Water", "Bread"]}]}, td, duration=20, colors=same)
+            drawn = pathlib.Path(td, "graphics.ass").read_text()
+            assert dv.ass_color(brand._tint("0044CC", 0.6)) in drawn, (name, "the highlight is lost on the card")
+
     # Real frames: the note is blue for the client and gold for AOB.
     with tempfile.TemporaryDirectory() as td:
         src = os.path.join(td, "src.mp4")
@@ -105,11 +123,12 @@ def main():
             out, work = os.path.join(td, name + ".mp4"), os.path.join(td, name)
             os.makedirs(work)
             renderer.render(src, out, job(palette, archetype="clean", recipe=RECIPES[1], hookFx="slam", visuals=["sticky"]), work)
-            raw = subprocess.run(["ffmpeg", "-v", "error", "-ss", "2.4", "-i", out, "-frames:v", "1", "-vf", "crop=8:8:960:360", "-f", "rawvideo",
+            raw = subprocess.run(["ffmpeg", "-v", "error", "-ss", "2.4", "-i", out, "-frames:v", "1", "-vf", "scale=108:192", "-f", "rawvideo",
                                   "-pix_fmt", "rgb24", "-"], check=True, capture_output=True).stdout
-            px[name] = [sum(raw[i::3]) / (len(raw) // 3) for i in range(3)]
-        assert px["aob"][0] > px["aob"][2] + 50, px
-        assert px["client"][2] > px["client"][0] + 100, px
+            dots = list(zip(raw[0::3], raw[1::3], raw[2::3]))
+            px[name] = {"gold": sum(r > b + 50 for r, _g, b in dots), "blue": sum(b > r + 100 for r, _g, b in dots)}
+        assert px["aob"]["gold"] > 200 and not px["aob"]["blue"], px
+        assert px["client"]["blue"] > 200 and not px["client"]["gold"], px
     print("PASS: client videos use the client's colors and none of AOB's; AOB's own videos keep theirs.", px)
 
 

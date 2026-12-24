@@ -25,9 +25,7 @@ export function decisionsOf(videos: V[], cars: D[], scripts: D[]): Decision[] {
   for (const c of cars) if (!c.pickedVersion && c.status !== "posted" && c.status !== "skipped")
     out.push({ key: "c-" + c.id, kind: "carousel", title: String(c.title || "Carousel"), what: "Pick a carousel version", blocks: "Blocks posting", mins: 2, carouselId: c.id });
   const live = scripts.filter(s => s.status === "new");
-  const fix = live.filter(s => (s.gate as { verdict?: string } | undefined)?.verdict === "FIX").length;
   const waiting = live.filter(s => !s.approved).length;
-  if (fix) out.push({ key: "s-fix", kind: "scripts", title: fix === 1 ? "1 script" : `${fix} scripts`, what: "Read the suggested fixes", blocks: "Blocks filming", mins: fix * 2 });
   if (waiting) out.push({ key: "s-approve", kind: "scripts", title: waiting === 1 ? "1 script" : `${waiting} scripts`, what: "Approve to film", blocks: "Blocks filming", mins: waiting });
   return out;
 }

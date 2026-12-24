@@ -75,7 +75,7 @@ export function readRender(r: Row, now: number, label = "Rendering", check?: Che
 /** The plan comes before any render. Read from the video's own card, with the app's existing 3 minute rule. */
 export function readPlan(v: Card, now: number): Reading | null {
   if (v.directorStatus === "needs_retry") return { state: "failed", head: "The AI Director didn't finish the plan", detail: v.directorError ? undefined : "No reason was recorded.", raw: v.directorError || undefined,
-    next: "Open the video. If the plan was saved on the server it is picked up; if not, tap Try the AI Director again. It uses the saved clip." };
+    next: "Open the video. If it has no plan there, tap Try the AI Director again. It uses the saved clip." };
   // Uploaded but never planned: the video page's own test for its Try the AI Director again button.
   if (!v.directorStatus || (v.directorStatus === "ready" && !v.directorPlan)) {
     const t = age(v.updatedAt, now);
@@ -86,7 +86,7 @@ export function readPlan(v: Card, now: number): Reading | null {
   const t = age(v.updatedAt, now);
   if (t !== null && t < PLAN) return { state: "rendering", head: "The AI Director is planning", detail: `Started ${span(t)} ago.` };
   return { state: "stuck", head: "The AI Director's plan is taking too long", detail: t === null ? "No start time was recorded." : `Planning started ${span(t)} ago. It normally takes about a minute.`,
-    next: "Open the video. If the plan was saved on the server it is picked up; if not, tap Try the AI Director again. It uses the saved clip." };
+    next: "Open the video. If it has no plan there, tap Try the AI Director again. It uses the saved clip." };
 }
 
 // Same people and limits as Plan.tsx and YourStudio.tsx (hours a check-in may be old before it counts as missed).

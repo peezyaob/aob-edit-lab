@@ -51,7 +51,6 @@ export function Ideas() {
 
   return <section className="ideas later">
     <h2>Send Don an idea</h2>
-    <p className="meta">Type it, or use your keyboard's mic. Paste a Reel or TikTok link if the idea came from one. Don turns it into a script in your voice on his next run.</p>
     <form className="stack" onSubmit={e => { e.preventDefault(); void send(); }}>
       <label>The idea<textarea maxLength={600} rows={3} value={text} placeholder="What do you want to say?" onChange={e => setText(e.target.value)} /></label>
       <label>Link, if there is one<input inputMode="url" maxLength={300} value={link} placeholder="https://" autoComplete="off" onChange={e => setLink(e.target.value)} /></label>

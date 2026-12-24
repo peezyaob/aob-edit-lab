@@ -32,6 +32,25 @@ export function parseTime(s: string): number | null {
 export const layouts = (styles: Style[]): [string, string][] => BASE_LAYOUTS.concat(styles.map(x => [x.id, String(x.name || "Saved style")] as [string, string]));
 export const layName = (id: string, styles: Style[]) => layouts(styles).find(l => l[0] === id)?.[1] || id;
 export const layWhat = (id: string, styles: Style[]) => BASE_WHAT[id] || String(styles.find(x => x.id === id)?.what || "");
+/** One style for every video. An empty or "full" layout is the automatic one, and a style the Director set itself only says what it leaned on. */
+export const MIX = "Director's mix";
+const firstPlan = (v: Card) => (Array.isArray(v.directorPlan?.versions) ? v.directorPlan.versions[0] : null) || {};
+const sameList = (a: unknown, b: unknown) => JSON.stringify((Array.isArray(a) ? a : []).slice().sort()) === JSON.stringify((Array.isArray(b) ? b : []).slice().sort());
+export function styleLabel(v: Card, styles: Style[]): string {
+  const l = String(v.layout || "full");
+  return l === "full" ? MIX : l === firstPlan(v).styleId ? `${MIX}, mostly ${layName(l, styles)}` : layName(l, styles);
+}
+/** The AI Director made this video's versions. They follow its plan, never the picks on the card. */
+export const directed = (v: Card) => !!v.upload?.id && Array.isArray(v.directorPlan?.versions) && v.directorPlan.versions.length > 0;
+const PICKS = ["color", "style", "hook", "word", "visuals"];
+/** The parts picked by hand, and what to save to hand them back to the Director. */
+export function byHand(v: Card): { parts: string[]; back: Record<string, unknown> } {
+  const p = firstPlan(v), l = String(v.layout || "full"), parts: string[] = [];
+  if (l !== "full" && l !== p.styleId) parts.push("style");
+  if (v.hookFx && v.hookFx !== p.hookFx) parts.push("hook effect");
+  if (Array.isArray(v.visuals) && v.visuals.length && !sameList(v.visuals, p.visuals)) parts.push("visuals");
+  return { parts, back: { layout: p.styleId || "full", hookFx: p.hookFx || "", visuals: Array.isArray(p.visuals) ? p.visuals : [] } };
+}
 export const fxName = (id: string) => HOOKFX.find(f => f[0] === id)?.[1] || id;
 export const colName = (id: string) => COLORS.find(c => c[0] === id)?.[1] || "";
 export function visName(id: string) { for (const g of VIS) for (const x of g[1]) if (x[0] === id) return x[1]; return id; }
@@ -67,7 +86,7 @@ export function sugState(v: Card, styles: Style[]): SugRow[] {
   if (t?.layout) add("style", String(t.styleName || layName(String(t.layout), styles)), String(t.why || ""), String(v.layout || "full") === String(t.layout));
   if (t?.hookFx) add("hook", String(t.fxName || fxName(String(t.hookFx))), "", String(v.hookFx || "") === String(t.hookFx));
   if (g.hookWord) add("word", String(g.hookWord).slice(0, 24), String(g.wordWhy || ""), String(v.hookWord || "").toLowerCase() === String(g.hookWord).slice(0, 24).toLowerCase());
-  const tv: string[] = t && Array.isArray(t.visuals) ? t.visuals.filter((x: unknown) => typeof x === "string").slice(0, 6) : [];
+  const tv: string[] = t && Array.isArray(t.visuals) ? t.visuals.filter((x: unknown) => typeof x === "string").slice(0, VISUALS_MAX) : [];
   const cv: string[] = Array.isArray(v.visuals) ? v.visuals : [];
   if (tv.length) add("visuals", tv.map(visName).join(", "), "", tv.every(x => cv.includes(x)));
   return out;
@@ -75,7 +94,7 @@ export function sugState(v: Card, styles: Style[]): SugRow[] {
 
 /** The checklist rows (classic checkSection). [section, label, current value, status, open] */
 export function checklist(v: Card, styles: Style[]) {
-  const st = sugState(v, styles);
+  const own = !directed(v), st = own ? sugState(v, styles) : [];
   const stat = (sec: string): [string, boolean] => {
     const x = st.find(q => q.sec === sec);
     if (!x) return ["", false];
@@ -85,13 +104,14 @@ export function checklist(v: Card, styles: Style[]) {
   };
   const cv: string[] = Array.isArray(v.visuals) ? v.visuals : [];
   const rows: [string, string, string][] = [
-    ["color", "Color", colName(String(v.color || "")) || "Not chosen. The Editor decides."],
-    ["style", "Style", layName(String(v.layout || "full"), styles)],
-    ["hook", "Hook effect", v.hookFx ? fxName(String(v.hookFx)) : "Not chosen. The Editor picks."],
-    ["word", "Big word", v.hookWord ? String(v.hookWord) : "None. The Editor takes it from your hook."],
-    ["visuals", "Visuals", cv.length ? cv.length + " picked" : "None picked. The Editor chooses up to four."],
+    ["color", "Color", colName(String(v.color || "")) || "The Editor decides"],
+    ["style", "Style", styleLabel(v, styles)],
+    ["hook", "Hook effect", v.hookFx ? fxName(String(v.hookFx)) : MIX],
+    ["word", "Big word", v.hookWord ? String(v.hookWord) : "Taken from your hook"],
+    ["visuals", "Visuals", cv.length ? cv.length + " picked" : MIX],
     ["date", "Post date", okDate(v.postDate) ? String(v.postDate) : "Not set"],
   ];
+  if (!own) rows.splice(0, rows.length, ...rows.filter(r => !PICKS.includes(r[0])));
   for (const sec of ["cut", "cover", "stories", "caption"]) {
     const n = sugOf(v) ? sugEdits(v, sec).length : 0;
     if (n) rows.push([sec, SECS[sec], n + (n === 1 ? " idea" : " ideas") + " from the Editor"]);
@@ -100,14 +120,16 @@ export function checklist(v: Card, styles: Style[]) {
   return { open, loose: sugOf(v) ? sugLoose(v).length : 0, rows: rows.map(([sec, label, value]) => { const [status, isOpen] = stat(sec); return { sec, label, value, status, isOpen }; }) };
 }
 
-/** Adds or removes one visual. Returns null when it would go over six (classic limit). */
+/** The most visuals one version can use, the same as the Director's own limit. */
+export const VISUALS_MAX = 8;
+/** Adds or removes one visual. Returns null when adding would go over the limit; taking one off always works. */
 export function toggleVisual(cur: string[], id: string): string[] | null {
   const c = cur.slice(), i = c.indexOf(id);
-  if (i >= 0) c.splice(i, 1); else c.push(id);
-  return c.length > 6 ? null : c;
+  if (i >= 0) { c.splice(i, 1); return c; }
+  c.push(id); return c.length > VISUALS_MAX ? null : c;
 }
 
-/** Did the Editor use the picks on this card? (classic followSection) */
+/** Did the Editor use the picks on this card? (classic followSection) With a Director plan the picks play no part, so only what was left out counts. */
 export function followCheck(v: Card) {
   const u = v.stage === "review" && v.draft && typeof v.draft === "object" ? v.draft : v.used && typeof v.used === "object" ? v.used : null;
   if (!u) return null;
@@ -118,6 +140,7 @@ export function followCheck(v: Card) {
   if (u.hookWord != null && v.hookWord && String(u.hookWord).toLowerCase() !== String(v.hookWord).toLowerCase()) diff.push("Big word");
   if (Array.isArray(u.visuals) && Array.isArray(v.visuals) && v.visuals.some((x: string) => !u.visuals.includes(x))) diff.push("Visuals");
   const skipped = (Array.isArray(u.skipped) ? u.skipped : []).filter((x: any) => x && x.what) as { what: string; why?: string }[];
+  if (directed(v)) return skipped.length ? { isDraft, diff: [], skipped } : null;
   if (!diff.length && !skipped.length && u.layout == null) return null;
   return { isDraft, diff, skipped };
 }

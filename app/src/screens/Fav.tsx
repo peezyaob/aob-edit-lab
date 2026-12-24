@@ -13,4 +13,4 @@ export function Fav({ favs, kind, id, name }: { favs: Favs; kind: FavKind; id: s
   const on = isFavorite(favs.list, kind, id);
   return <button className="icon-btn fav" aria-pressed={on} aria-label={`Favorite ${name}`} onClick={() => favs.flip({ kind, id, name })}><Icon n="marker" size={20} /></button>;
 }
-export const FavFull = ({ favs }: { favs: Favs }) => favs.full ? <p className="warn" role="alert">This browser would not keep that favorite. Its storage may be full or turned off.</p> : null;
+export const FavFull = ({ favs }: { favs: Favs }) => favs.full ? <p className="warn" role="alert">That favorite wasn't kept. This browser's storage may be full or off.</p> : null;

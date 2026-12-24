@@ -80,7 +80,7 @@ export function StartProject({ onOpen, onScript, onUpload, onClose, onScenes }: 
     if (l && !l.startsWith("https://")) { setWarn("The link has to start with https://"); return; }
     lock.current = true; setBusy(true); setWarn("");
     // Same document the Ideas screen writes.
-    try { await addDoc("ideas", { text: t, link: l, status: "new", createdAt: new Date().toISOString() }); setText(""); setLink(""); setSay("Idea saved. Don turns it into a script on his next run. Until then it sits under Plan in your pipeline."); }
+    try { await addDoc("ideas", { text: t, link: l, status: "new", createdAt: new Date().toISOString() }); setText(""); setLink(""); setSay("Idea saved. Don turns it into a script on his next run."); }
     catch { setWarn("Your idea did not save. Check your connection and try again."); }
     lock.current = false; setBusy(false);
   }
@@ -122,7 +122,7 @@ export function StartProject({ onOpen, onScript, onUpload, onClose, onScenes }: 
       {way === "song" ? <>
         <button className="btn" disabled={busy} onClick={leave(() => onUpload("music"))}>Upload the clips and the song</button>
         <form className="sp-form" onSubmit={e => { e.preventDefault(); void begin(title.trim() || song.trim(), null, { songTitle: song.trim() }); }}>
-          <p className="meta">Not filmed yet? Make the card now and upload later under the same title.</p>
+          <p className="meta">Not filmed yet? Start it now and upload later.</p>
           <label className="field">Song title<input maxLength={90} value={song} autoComplete="off" onChange={e => setSong(e.target.value)} /></label>
           <label className="field">Video title<input maxLength={90} value={title} placeholder={song || "The song title is used if this is empty"} autoComplete="off" onChange={e => setTitle(e.target.value)} /></label>
           {same}<button className="btn ghost" disabled={busy || !data || !song.trim()}>{busy ? "Saving…" : "Plan it first"}</button>
@@ -132,7 +132,7 @@ export function StartProject({ onOpen, onScript, onUpload, onClose, onScenes }: 
         <label className="field">What you like about it<textarea rows={2} maxLength={600} value={text} onChange={e => setText(e.target.value)} /></label>
         <label className="field">Script, if there is one<select value={sid} disabled={!data} onChange={e => setSid(e.target.value)}><option value="">No script</option>{scripts.map(s => <option key={s.id} value={s.id}>{String(s.title || "Untitled script").slice(0, 60)}</option>)}</select></label>
         <label className="field">Video title<input maxLength={90} value={title} placeholder={String(script?.title || "What is it about?")} autoComplete="off" onChange={e => setTitle(e.target.value)} /></label>
-        <p className="meta">Kept on the project for you to look at. The Lab doesn't open the link.</p>
+        <p className="meta">Saved for you to look at. The Lab doesn't open the link.</p>
         {same}<button className="btn" disabled={busy || !data || (!title.trim() && !script) || (!link.trim() && !text.trim())}>{busy ? "Saving…" : twin ? "Add it and open" : "Start the project"}</button>
       </form> : null}
       {way === "podcast" || way === "commercial" ? <form className="sp-form" onSubmit={e => { e.preventDefault(); void begin(title.trim(), script, { type: way }); }}>
@@ -141,19 +141,17 @@ export function StartProject({ onOpen, onScript, onUpload, onClose, onScenes }: 
           <label className="field">Guests<input maxLength={200} value={ans.guests || ""} placeholder="Leave empty if it's just you" autoComplete="off" onChange={type("guests")} /></label>
           <label className="field">Topics<textarea rows={3} maxLength={400} value={ans.topics || ""} onChange={type("topics")} /></label>
           <label className="field">How many clips you want<input inputMode="numeric" maxLength={2} value={ans.clips || ""} onChange={e => type("clips")({ target: { value: e.target.value.replace(/\D/g, "") } })} /></label>
-          <p className="meta">The clip count is a request to the Editor. The AI Director still makes three versions of one video.</p></>
+          <p className="meta">The clip count is a request to the Editor. You still get three versions of one video.</p></>
         : <>
           {brand ? <label className="field">Made for<select value={brand.id} onChange={e => pickClient(e.target.value)}>{list.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}</select></label> : null}
-          <p className="meta" role="status">{brands === "bad" ? <span className="warn">Your brands didn't load, so a commercial can't start yet. <button type="button" className="link" onClick={() => setTries(n => n + 1)}>Try again</button></span> : !brand ? "Loading your brand…" : <>Filled in from {brand.name}, where it has them.{brand.disclaimers.trim() ? "" : " It has no disclaimers saved."} Add a client under Assets, Brand.{stayed.length ? ` You typed ${listed(stayed)}, so that stayed. Check it fits ${brand.name}.` : ""}</>}</p>
+          <p className="meta" role="status">{brands === "bad" ? <span className="warn">Your brands didn't load, so a commercial can't start yet. <button type="button" className="link" onClick={() => setTries(n => n + 1)}>Try again</button></span> : !brand ? "Loading your brand…" : <>Filled in from {brand.name}.{brand.disclaimers.trim() ? "" : " It has no disclaimers saved."} Add a client under Assets, Brand.{stayed.length ? ` You typed ${listed(stayed)}, so that stayed. Check it fits ${brand.name}.` : ""}</>}</p>
           <label className="field">Offer<textarea rows={2} maxLength={300} value={shown.offer || ""} onChange={type("offer")} /></label>
           <label className="field">Who it's for<input maxLength={300} value={shown.audience || ""} autoComplete="off" onChange={type("audience")} /></label>
           <label className="field">Call to action<input maxLength={200} value={shown.cta || ""} autoComplete="off" onChange={type("cta")} /></label>
           <label className="field">Disclaimers, one per line<textarea rows={3} value={shown.disclaimers || ""} onChange={type("disclaimers")} /></label></>}
         <label className="field">Script, if there is one<select value={sid} disabled={!data} onChange={e => setSid(e.target.value)}><option value="">No script</option>{scripts.map(s => <option key={s.id} value={s.id}>{String(s.title || "Untitled script").slice(0, 60)}</option>)}</select></label>
-        <p className="meta">Your answers go on the project twice: under References for you, and as notes the Editor can read. The AI Director always gets the title and the script you pick when you upload.</p>
         {same}{swap}<button className="btn" disabled={busy || !data || !title.trim() || (way === "commercial" && !brand)}>{busy ? "Saving…" : twin ? "Add it and open" : "Start the project"}</button>
       </form> : null}
-      {way === "scenes" ? <p className="meta">Pick a script to plan its shots scene by scene.</p> : null}
       {warn ? <p className="warn" role="alert">{warn}</p> : null}{say ? <p className="say" role="status">{say}</p> : null}
       {way ? wait : null}
       {data && (way === "script" || way === "idea" || way === "scenes") ? <>

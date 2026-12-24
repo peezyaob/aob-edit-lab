@@ -2,11 +2,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
+import { readFileSync } from "node:fs";
 
 type Row = Record<string, any>;
 const V = "11111111-1111-4111-8111-111111111111", J = "aaaaaaaa-0000-4000-8000-000000000001";
 const AOB = { id: "aob", name: "AOB Capital Group", cta: "Text PEEZ", disclaimers: "Results vary." }, BAKERY = { id: "b1", name: "Corner Bakery", handle: "@corner", cta: "Order by noon", disclaimers: "While stocks last." };
-const db: { card: Row; brands: Row[] | "down"; cardsDown: boolean; plan: any; at: string; job: Row; prompts: string[]; logs: string[]; answer: any; aiDown: boolean } = { card: {}, brands: [], cardsDown: false, plan: null, at: "", job: {}, prompts: [], logs: [], answer: {}, aiDown: false };
+const db: { card: Row; brands: Row[] | "down"; cardsDown: boolean; plan: any; at: string; job: Row; prompts: string[]; logs: string[]; answer: any; aiDown: boolean; refusal: string; stop: string; asked: any; keywords: any; path: string } = { card: {}, brands: [], cardsDown: false, plan: null, at: "", job: {}, prompts: [], logs: [], answer: {}, aiDown: false, refusal: "busy", stop: "end_turn", asked: null, keywords: null, path: "" };
 const VISUALS = ["magazine", "sticky", "click", "counter", "commentbar"].map(id => ({ id, name: id, what: "" })), STYLES = ["s1", "s2", "s3", "s4"].map(id => ({ id, name: "Look " + id }));
 
 function table(name: string) {
@@ -14,10 +15,12 @@ function table(name: string) {
   const read = (): { data: any; error: any } => {
     if (patch) { if (name === "content_videos") { db.plan = patch.director_plan; db.at = patch.director_updated_at; } else if (name === "director_render_jobs") Object.assign(db.job, patch); return { data: [{ id: V }], error: null }; }
     if (name === "app_secrets") return { data: [{ value: "k" }], error: null };
-    if (name === "content_videos") return { data: [{ id: V, director_plan: structuredClone(db.plan), director_updated_at: db.at }], error: null };
+    if (name === "content_videos") return { data: [{ id: V, source_path: db.path, director_plan: structuredClone(db.plan), director_updated_at: db.at }], error: null };
     if (name === "director_render_jobs") return { data: [{ id: J, content_video_id: V, version_index: 0, ...db.job }], error: null };
     if (name !== "lab_docs") return { data: [], error: null };
     if (eq.id === "brands") return db.brands === "down" ? { data: null, error: { message: "timed out" } } : { data: [{ data: { list: db.brands } }], error: null };
+    if (eq.id === "keywords") return db.keywords === "down" ? { data: null, error: { message: "timed out" } } : { data: db.keywords ? [{ data: db.keywords }] : [], error: null };
+    if (eq.collection === "scripts") return { data: [{ data: db.card }], error: null };
     if (eq["data->upload->>id"]) return db.cardsDown ? { data: null, error: { message: "timed out" } } : { data: [{ data: db.card }], error: null };
     return { data: [], error: null };
   };
@@ -32,21 +35,28 @@ let handler: (r: Request) => Promise<Response>;
 (globalThis as any).Deno = { env: { get: (k: string) => env[k] }, serve: (h: typeof handler) => { handler = h; } };
 globalThis.fetch = (async (_url: unknown, init?: RequestInit) => {
   if (!init?.body || !String(init.body).includes("messages")) return new Response("{}", { status: 503 });
-  const c = JSON.parse(String(init.body)).messages[0].content; db.prompts.push(typeof c === "string" ? c : c[0].text);
-  if (db.aiDown) return Response.json({ error: { message: "busy" } }, { status: 400 });
-  return Response.json({ content: [{ type: "text", text: JSON.stringify(db.answer) }] });
+  db.asked = JSON.parse(String(init.body)); const c = db.asked.messages[0].content; db.prompts.push(typeof c === "string" ? c : c[0].text);
+  if (db.aiDown) return Response.json({ error: { message: db.refusal } }, { status: 400 });
+  return Response.json({ stop_reason: db.stop, content: [{ type: "text", text: JSON.stringify(db.answer) }] });
 }) as typeof fetch;
 const module = (code: string) => ({ url: "data:text/javascript," + encodeURIComponent(code), shortCircuit: true });
 registerHooks({ resolve: (spec, ctx, next) => spec.startsWith("jsr:") ? module("export const createClient = (...a) => globalThis.__client(...a)") : next(spec, ctx) });
 await import("../../supabase/functions/aob-ai-director/index.ts");
-const { stampOf } = await import("../../supabase/functions/aob-ai-director/decide.ts");
+const { stampOf, GRAPHICS } = await import("../../supabase/functions/aob-ai-director/decide.ts");
+// No graphic prints AOB's words since 2026-12-24. The check that keeps such a one off a client's video stays tested by marking three here.
+const mark = (on: boolean) => { for (const g of GRAPHICS) if (["magazine", "click", "commentbar"].includes(g.ids[0])) { if (on) g.aob = true; else delete g.aob; } };
+test("today a client's video may use every graphic, because none prints AOB's words", async () => {
+  assert.deepEqual(GRAPHICS.filter((g: Row) => g.aob || /AOB/.test(g.draws)), []);
+  assert.doesNotMatch(readFileSync(new URL("../../scripts/director_visuals.py", import.meta.url), "utf8"), /["'][^"'\n]*(AOB|Capital Group|JOIN THE)[^"'\n]*["']/i);
+  reset(client); await analyze(); assert.deepEqual(db.plan.versions[0].visuals, ["magazine", "sticky"]); mark(true);
+});
 
 async function call(body: Row, token = "owner") {
   db.prompts = []; db.logs = []; const old = { log: console.log, warn: console.warn, error: console.error }; console.log = console.error = () => {}; console.warn = (...a: unknown[]) => { db.logs.push(a.map(x => typeof x === "string" ? x : JSON.stringify(x)).join(" ")); };
   try { const r = await handler(new Request("https://x.test", { method: "POST", headers: { authorization: "Bearer " + token }, body: JSON.stringify(body) })); return { status: r.status, ...(await r.json()) } as Row; } finally { Object.assign(console, old); }
 }
 const words = "A clear line of direction for the editor.", version = (i: number) => ({ name: "V", styleId: "s" + (i + 1), renderFamily: ["signature", "impact", "cinematic"][i], archetype: ["clean", "hype", "cinematic"][i], visuals: ["magazine", "sticky"], hookFx: "", captionStyle: words, pacing: words, transitions: words, sound: words, motion: words, cover: words, why: words, editorInstructions: [words, words] });
-function reset(card: Row, brands: typeof db.brands = [AOB, BAKERY]) { Object.assign(db, { card: { id: "v", upload: { id: V }, ...card }, brands, cardsDown: false, aiDown: false, plan: null, at: "2026-12-23T00:00:00Z", job: { status: "rendering" }, answer: { seen: "x", versions: [0, 1, 2].map(version) } }); }
+function reset(card: Row, brands: typeof db.brands = [AOB, BAKERY]) { Object.assign(db, { card: { id: "v", upload: { id: V }, ...card }, brands, cardsDown: false, aiDown: false, refusal: "busy", stop: "end_turn", asked: null, keywords: null, plan: null, at: "2026-12-23T00:00:00Z", job: { status: "rendering" }, answer: { seen: "x", versions: [0, 1, 2].map(version) } }); }
 const analyze = () => call({ action: "analyze", contentVideoId: V, title: "Ad", frames: ["data:image/png;base64,AAAA"], visuals: VISUALS, styles: STYLES, duration: 20 });
 const client = { projectType: "commercial", brandId: "b1", references: [{ note: "Offer: Free loaf" }] };
 const OURS = /Text PEEZ|Results vary|You are AOB/, NEVER = "Never write or suggest AOB's name";
@@ -104,4 +114,105 @@ test("if the second look fails, a client's render still loses AOB's graphics, an
 test("Fewer effects can't bring AOB's graphic back", async () => {
   reset(client); db.plan = { ...old(), audio: { transcript: "Order now", analyzedAt: "x" } }; db.job = { status: "completed", output_path: "x", output_url: "x" }; db.answer = { ...version(0), visuals: ["sticky", "counter"], summary: "Done" };
   const r = await call({ action: "revise", contentVideoId: V, versionIndex: 0, asks: ["fewer_effects"] }); assert.equal(r.status, 200, r.error); assert.deepEqual(db.plan.versions[0].visuals, []);
+});
+test("a refused or cut-off change says why, and changes nothing", async () => {
+  const start = () => { reset({}); db.plan = { ...old(), audio: { transcript: "Order now", analyzedAt: "x" } }; db.job = { status: "completed", output_path: "x", output_url: "x" }; db.answer = { ...version(0), summary: "Done" }; };
+  const revise = () => call({ action: "revise", contentVideoId: V, versionIndex: 0, note: "slower" });
+  start(); let before = JSON.stringify(db.plan); db.aiDown = true; db.refusal = "Your credit balance is too low to access the API."; let r = await revise();
+  assert.equal(r.status, 500); assert.match(r.error, /out of credit or at its spending limit\. Nothing was changed/); assert.equal(JSON.stringify(db.plan), before); assert.equal(db.job.status, "completed");
+  start(); db.aiDown = true; db.refusal = "messages.0: secret detail"; r = await revise(); assert.match(r.error, /\(400\)\. Nothing was changed/); assert.doesNotMatch(r.error, /secret detail/);
+  start(); before = JSON.stringify(db.plan); db.stop = "max_tokens"; r = await revise(); assert.match(r.error, /cut off/); assert.equal(JSON.stringify(db.plan), before);
+  start(); r = await revise(); assert.equal(r.status, 200, r.error); assert.ok(db.asked.max_tokens >= 16000);
+});
+test("a cut-off second look is reported as cut off, saves nothing, and has room for a long answer", async () => {
+  reset({}); db.plan = old(); db.stop = "max_tokens"; const before = JSON.stringify(db.plan);
+  const r = await call({ action: "audio-refine", jobId: J, transcript: "Order now", signals: { audioPresent: true }, cues: [{ start: 0, end: 9, text: "Order now" }] }, "service");
+  assert.equal(r.status, 500); assert.match(r.error, /cut off/); assert.equal(JSON.stringify(db.plan), before); assert.ok(db.asked.max_tokens >= 16000);
+});
+
+test("one mixed style: repeated or recent styles never cost a version, every setting is allowed, and no two versions look alike", async () => {
+  reset({}); const loud = { look: "punchy", captions: "word-pop", pace: "fast" };
+  db.answer.versions = [0, 1, 2].map(i => ({ ...version(0), archetype: "clean", recipe: loud, visuals: VISUALS.map(v => v.id) }));
+  const r = await analyze(); assert.equal(r.status, 200, r.error); assert.equal(db.prompts.length, 1); assert.match(db.prompts[0], /ONE MIXED STYLE/); assert.doesNotMatch(db.prompts[0], /must NOT pick/);
+  const v = db.plan.versions; assert.equal(new Set(v.map((x: Row) => x.styleId)).size, 3); assert.equal(new Set(v.map((x: Row) => x.renderFamily)).size, 3);
+  assert.equal(new Set(v.map((x: Row) => x.recipe.look + x.recipe.captions)).size, 3); assert.equal(v[0].recipe.look, "punchy"); assert.ok(v[0].visuals.length > 4 || v[0].visuals.length === VISUALS.length);
+});
+
+test("a script's plan comes back as known fields only, in its own lengths", async () => {
+  reset({ title: "Pay card two", hook: "Stop paying first", body: ["Pay the small one."] });
+  // The pretend database answers a script read with its card when asked by id.
+  db.answer = { props: ["Two plain cards", "A pen"], wardrobe: "Plain dark tee", cover: "x".repeat(90), approved: "yes", lighting: 4 };
+  const r = await call({ action: "plan-script", scriptId: "s1" }); assert.equal(r.status, 200, r.error);
+  assert.deepEqual(r.fields, { props: "Two plain cards\nA pen", wardrobe: "Plain dark tee", cover: "x".repeat(60) }); assert.match(db.prompts[0], /Stop paying first/);
+  db.aiDown = true; db.refusal = "Your credit balance is too low"; const no = await call({ action: "plan-script", scriptId: "s1" }); assert.match(no.error, /out of credit/);
+});
+
+// ---- Graphics that show a freebie being delivered need a keyword he marked Tested (Assets, Library) ----
+const GATED = ["commentthread", "email", "dm", "inbox"], ALL = [...GATED, "sticky", "counter"], offer = [...VISUALS, ...GATED.map(id => ({ id, name: id, what: "" }))];
+const UNTESTED = [null, "down", {}, { list: "x" }, { list: [null, { keyword: "LETTER" }, { keyword: "PEEZ", verified: false }] }], TESTED = { list: [{ keyword: "LETTER" }, { keyword: "PEEZ", verified: true }] };
+const plans = () => ({ analyzedAt: "x", catalog: { effects: [], visuals: offer }, versions: [0, 1, 2].map(i => ({ ...version(i), visuals: ["dm", "sticky"], moments: [{ at: 2, until: 4, visual: "dm" }, { at: 5, until: 7, visual: "sticky" }] })) });
+const refineIt = () => call({ action: "audio-refine", jobId: J, transcript: "Order now", signals: { audioPresent: true }, cues: [{ start: 0, end: 9, text: "Order now" }] }, "service");
+const done = () => { db.job = { status: "completed", output_path: "x", output_url: "x" }; };
+
+test("the first plan offers and keeps delivery graphics only with a tested keyword, and never fails over it", async () => {
+  const run = async (keywords: any) => { reset({}); db.keywords = keywords; db.answer.versions = [0, 1, 2].map(i => ({ ...version(i), visuals: ALL })); const r = await call({ action: "analyze", contentVideoId: V, title: "Ad", frames: ["data:image/png;base64,AAAA"], visuals: offer, styles: STYLES, duration: 20 }); assert.equal(r.status, 200, r.error); return r; };
+  for (const k of UNTESTED) { const r = await run(k); assert.doesNotMatch(db.prompts[0], /"id":"(commentthread|email|dm|inbox)"/); for (const v of db.plan.versions) assert.deepEqual(v.visuals, ["sticky", "counter"]); assert.deepEqual(r.suggest.picks[0].visuals, ["sticky", "counter"]); }
+  assert.ok(db.plan.catalog.visuals.some((x: Row) => x.id === "dm"), "the plan keeps the full list, for when a keyword is tested later");
+  await run(TESTED); assert.match(db.prompts[0], /"id":"dm"/); assert.deepEqual(db.plan.versions[0].visuals, ALL);
+});
+test("the second look takes them out of a plan never rendered, and later renders change nothing by themselves", async () => {
+  const start = (keywords: any) => { reset({}); db.keywords = keywords; db.plan = plans(); db.answer.versions = [0, 1, 2].map(i => ({ ...version(i), visuals: ["email", "sticky"] })); };
+  start(null); let r = await refineIt(); assert.equal(r.status, 200, r.error); assert.doesNotMatch(db.prompts[0], /"dm"|"email"/); assert.deepEqual(r.versions[0].visuals, ["sticky"]);
+  start(null); db.answer.versions = [0, 1, 2].map(i => ({ ...version(i), visuals: undefined })); r = await refineIt(); assert.deepEqual(r.versions[0].visuals, ["sticky"], "also when the Director names none");
+  start(null); db.aiDown = true; r = await refineIt(); assert.equal(r.status, 200, r.error); assert.deepEqual(r.versions[0].visuals, ["sticky"]); assert.equal(db.plan.audio, undefined);
+  start(null); db.plan.versions[0].revisions = [{ at: "x" }]; r = await refineIt(); assert.deepEqual(r.versions.map((v: Row) => v.visuals), [["dm", "sticky"], ["sticky"], ["sticky"]], "a version he changed keeps its own");
+  start(null); db.plan.audio = { analyzedAt: "x" }; r = await refineIt(); assert.equal(r.reused, true); assert.deepEqual(r.versions[0].visuals, ["dm", "sticky"]);
+  start(TESTED); r = await refineIt(); assert.deepEqual(r.versions[0].visuals, ["email", "sticky"]);
+});
+test("a requested change drops them and says so, or keeps them once a keyword is tested", async () => {
+  const run = async (keywords: any, asks: string[] = []) => { reset({}); db.keywords = keywords; db.plan = { ...plans(), audio: { transcript: "Order now", analyzedAt: "x" } }; done(); db.answer = { ...version(0), visuals: ["dm", "email", "sticky"], summary: "Slower." }; const r = await call({ action: "revise", contentVideoId: V, versionIndex: 0, note: "slower", asks }); assert.equal(r.status, 200, r.error); return r; };
+  let r = await run(null); assert.doesNotMatch(db.prompts[0], /"dm"|"email"/); assert.deepEqual(db.plan.versions[0].visuals, ["sticky"]); assert.match(r.summary, /Left out: email, dm\. .*need a keyword marked Tested/); assert.deepEqual(db.plan.versions[1].visuals, ["dm", "sticky"], "the other versions stay as they are");
+  await run("down", ["fewer_effects"]); assert.deepEqual(db.plan.versions[0].visuals, []);
+  r = await run(TESTED); assert.deepEqual(db.plan.versions[0].visuals, ["dm", "email", "sticky"]); assert.equal(r.summary, "Slower.");
+});
+const named = [...VISUALS, { id: "dm", name: "DM arrives" }, { id: "email", name: "Email arrives" }];
+/** One request on a version with only a sticky note. `say` is what the Director answers on top of the version as it is. */
+const request = async (say: Row, keywords: any = null, change?: (v: Row) => void, body: Row = {}) => {
+  reset({}); db.keywords = keywords; db.plan = { ...plans(), catalog: { effects: [], visuals: named }, audio: { transcript: "Order now", analyzedAt: "x" } }; const v = db.plan.versions[0];
+  Object.assign(v, { visuals: ["sticky"], moments: [{ at: 5, until: 7, visual: "sticky", why: "old reason" }], captionCues: [{ start: 0, end: 9, text: "Order now" }] }); change?.(v); done();
+  const { captionCues: _c, ...now } = structuredClone(v) as Row; db.answer = { ...now, ...say }; const before = JSON.stringify(db.plan);
+  const r = await call({ action: "revise", contentVideoId: V, versionIndex: 0, note: "Add the DM arrives graphic", ...body }); return { ...r, same: JSON.stringify(db.plan) === before } as Row;
+};
+test("asking only for a graphic that needs a tested keyword is refused before anything renders", async () => {
+  for (const say of [{ visuals: ["dm", "sticky"], summary: "Added the DM arrives graphic." }, { askedButUnavailable: ["dm"], summary: "Nothing changed." }, { summary: "Added the DM arrives graphic." },
+    { moments: [{ at: 2, until: 4, visual: "dm" }, { at: 5, until: 7, visual: "sticky", why: "new reason" }], summary: "Added it." }]) {
+    const r = await request(say); assert.equal(r.status, 400, JSON.stringify(say)); assert.match(r.error, /^Nothing was changed, and nothing is rendering\. Not available yet: DM arrives\. .*marked Tested under Assets, Library\.$/); assert.ok(r.same); assert.equal(db.job.status, "completed");
+  }
+  // However the Director words it, the same settings are never rendered again.
+  for (const say of [{ summary: "Added a DM card near the end." }, { askedButUnavailable: ["DM arrives"], summary: "Not available." }]) { const r = await request(say); assert.equal(r.status, 400, JSON.stringify(say)); assert.match(r.error, /^Nothing was changed, and nothing is rendering\..*marked Tested/); assert.ok(r.same); assert.equal(db.job.status, "completed"); }
+  const plain = await request({ summary: "Done." }, TESTED); assert.equal(plain.status, 400); assert.doesNotMatch(plain.error, /Tested/);
+  await request({ askedButUnavailable: ["dm"], summary: "x" });
+  assert.match(db.prompts[0], /CAN'T BE USED NOW: .*dm \(DM arrives\)/); assert.match(db.prompts[0], /never say it was added/);
+  const kept = await request({ visuals: ["dm", "sticky"], summary: "Moved it." }, null, v => { v.visuals = ["dm", "sticky"]; }); assert.equal(kept.status, 400); assert.ok(kept.same, "the one already in his video stays there");
+});
+test("with other changes the version renders, and the summary says what was left out and claims nothing", async () => {
+  let r = await request({ visuals: ["dm", "sticky"], pacing: "Fast and snappy.", summary: "Added the DM arrives graphic and sped it up." }); assert.equal(r.status, 200, r.error); assert.equal(db.job.status, "queued");
+  assert.equal(r.summary, "Changed: pace. Left out: DM arrives. Comment and delivery graphics need a keyword marked Tested under Assets, Library."); assert.deepEqual(r.version.visuals, ["sticky"]); assert.equal(db.plan.versions[0].revisions[0].summary, r.summary);
+  r = await request({ askedButUnavailable: ["dm"], summary: "Slower." }, null, undefined, { asks: ["slower"] }); assert.equal(r.status, 200, r.error); assert.match(r.summary, /^Changed: pace\. Left out: DM arrives\./);
+  r = await request({ askedButUnavailable: [], pacing: "Fast and snappy.", summary: "Sped it up." }); assert.equal(r.summary, "Sped it up.");
+  r = await request({ visuals: ["dm", "sticky"], summary: "Added the DM arrives graphic." }, TESTED); assert.equal(r.status, 200, r.error); assert.equal(r.summary, "Added the DM arrives graphic."); assert.deepEqual(r.version.visuals, ["dm", "sticky"]); assert.doesNotMatch(db.prompts[0], /CAN'T BE USED NOW|askedButUnavailable/);
+});
+test("an exact change can't bring one in without a tested keyword, but one already there can stay, move or go", async () => {
+  const run = async (keywords: any, body: Row, change?: (v: Row) => void) => { reset({}); db.keywords = keywords; db.plan = { ...plans(), audio: { transcript: "Order now", analyzedAt: "x" } }; change?.(db.plan.versions[0]); done(); return call({ action: "decide", contentVideoId: V, versionIndex: 0, stamp: stampOf(db.plan.versions[0]), ...body }); };
+  let r = await run(null, { changes: [{ id: "moment.1", visual: "email" }] }); assert.equal(r.status, 400); assert.match(r.error, /isn't available/);
+  r = await run(TESTED, { changes: [{ id: "moment.1", visual: "email" }] }); assert.equal(r.status, 200, r.error); assert.deepEqual(r.version.visuals, ["dm", "email"]);
+  r = await run(null, { changes: [{ id: "moment.1", at: 6 }] }); assert.equal(r.status, 200, r.error); assert.deepEqual(r.version.visuals, ["dm", "sticky"]);
+  r = await run(null, { changes: [{ id: "moment.0", at: 2.5 }] }); assert.equal(r.status, 200, r.error); assert.equal(r.version.moments[0].at, 2.5);
+  const was = (v: Row) => { v.revisions = [{ at: "x", before: { visuals: ["dm", "email", "sticky"], moments: [] } }]; };
+  r = await run(null, { putBack: true }, was); assert.deepEqual(r.version.visuals, ["dm", "sticky"]); assert.match(r.summary, /marked Tested/);
+  r = await run(TESTED, { putBack: true }, was); assert.deepEqual(r.version.visuals, ["dm", "email", "sticky"]); assert.doesNotMatch(r.summary, /Tested/);
+});
+test("the app is only offered what the server would accept now", async () => {
+  const run = async (keywords: any) => { reset({}); db.keywords = keywords; db.plan = { status: "ready", ...plans() }; db.path = `incoming/${V}/source.mov`; const r = await call({ action: "render-status", contentVideoId: V }); db.path = ""; assert.equal(r.status, 200, r.error); return r.decide.catalog.visuals.map((x: Row) => x.id); };
+  assert.ok(!(await run(null)).some((id: string) => GATED.includes(id))); assert.ok(GATED.every(id => db.plan.catalog.visuals.some((x: Row) => x.id === id))); assert.ok((await run(TESTED)).includes("dm"));
 });

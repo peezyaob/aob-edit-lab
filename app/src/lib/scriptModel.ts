@@ -14,9 +14,11 @@ export type Script = {
   prevText?: { hook?: string; hooks?: Hook[]; body?: unknown[]; cta?: string; onScreenHook?: string; cover?: string } | null;
   recheck?: boolean;
   // Script Studio (optional, additive). `setup` and `filming` are the classic location and filming plan.
-  setup?: string; favorite?: boolean; keyFacts?: string; delivery?: string; stressWords?: string[]; targetSec?: number | null;
+  setup?: string; favorite?: boolean; keyFacts?: string; /** Sometimes a code from the script agent. Readable notes are in `deliveryNotes`. */ delivery?: string; deliveryNotes?: string; stressWords?: string[]; targetSec?: number | null;
   cameraAngles?: string; props?: string; wardrobe?: string; lighting?: string; graphics?: string; interrupts?: string; editNotes?: string; caption?: string;
   sceneNotes?: SceneNote[];
+  /** What the Lab filled in by itself, by field (lib/scriptAuto.ts). */
+  autoFilled?: Record<string, string>;
   [k: string]: unknown;
 };
 

@@ -10,7 +10,7 @@ export function Designs({ onDesign }: { onDesign: (start?: DesignStart) => void 
   const [{ list, bad }] = useState(savedDesigns), [kind, setKind] = useState(""), favs = useFavorites();
   const kinds = KINDS.filter(k => list.some(d => d.kind === k.id)), shown = list.filter(d => !kind || d.kind === kind);
   return <section className="lib"><h2>Designs</h2>
-    <p className="meta">Kept in this browser only. Clearing its data removes them, and other phones and the team can't see them.</p>
+    <p className="meta">Kept in this browser only. Clearing its data deletes them.</p>
     <button className="btn wide" onClick={() => onDesign()}>New design</button>
     {bad ? <p className="meta warn">{bad} saved {bad === 1 ? "design" : "designs"} couldn't be read.</p> : null}<FavFull favs={favs} />
     {kinds.length > 1 ? <div className="chips scroll" role="group" aria-label="Kind of design">{[{ id: "", name: "All" }, ...kinds].map(k => <button key={k.id} className={"chip" + (kind === k.id ? " on" : "")} aria-pressed={kind === k.id} onClick={() => setKind(k.id)}>{k.name}</button>)}</div> : null}

@@ -31,7 +31,7 @@ export function Presets({ onDesign }: { onDesign: (start?: DesignStart) => void 
   }
   const look = (p: Partial<Look>) => setEdit(e => e && { ...e, look: { ...e.look, ...p } });
   return <><section className="lib"><h2>Design looks</h2>
-    <p className="meta">Colors, fonts, handle and logo under one name, to put on any design. Kept in this browser only.</p>
+    <p className="meta">Colors, fonts, handle and logo for any design. Kept in this browser only.</p>
     {warn ? <p className="warn" role="alert">{warn}</p> : null}
     {undo ? <p className="say undo-row" role="status"><span>{undo.label}</span><span className="lib-acts">{undo.open ? <button className="btn ghost" onClick={() => onDesign({ open: undo.open! })}>Open</button> : null}<button className="btn ghost" onClick={() => { if (undo.run()) setUndo(null); else setWarn(NOROOM); reload(); }}>Undo</button></span></p> : null}
     {edit ? <form className="lib-form" onSubmit={save}>

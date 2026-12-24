@@ -39,21 +39,17 @@ def assert_director_plan_fields(tempdir):
     print("PASS: Director caption style and executable editor guidance are consumed.")
 
 
-def assert_timed_visual_moments(tempdir):
-    hook = renderer._write_text(tempdir, "hook_test.txt", "TEST")
-    timed = renderer._visual_filters(["statement", "step"], tempdir, hook, 0,
-                                     [{"at": 4.2, "until": 7.5, "visual": "statement"},
-                                      {"at": 0.5, "until": 30, "visual": "step"},
-                                      {"at": "x", "until": 9, "visual": "statement"}])
-    joined = "\n".join(timed)
-    if "between(t,4.20,7.50)" not in joined:
-        raise AssertionError("Timed Director moment did not set the visual's window")
-    if "between(t,0.50,30.00)" in joined or "gte(t,2)" not in joined:
-        raise AssertionError("An over-long moment was not ignored, or the default start was lost")
-    plain = "\n".join(renderer._visual_filters(["statement"], tempdir, hook, 0))
-    if "gte(t,2)" not in plain or "between(" in plain:
-        raise AssertionError("Visuals without moments changed behavior")
-    print("PASS: Director moments time each visual; plans without moments render as before.")
+def assert_timed_visual_moments(_tempdir):
+    import director_visuals
+    timed = director_visuals.schedule({"visuals": ["statement", "step"], "moments": [
+        {"at": 4.2, "until": 7.5, "visual": "statement"}, {"at": 0.5, "until": 30, "visual": "step"},
+        {"at": "x", "until": 9, "visual": "statement"}]}, 30)
+    if ("statement", 4.2, 7.5) not in [row[:3] for row in timed]:
+        raise AssertionError(f"Timed Director moment did not set the visual's window: {timed}")
+    step = [row for row in timed if row[0] == "step"]
+    if len(step) != 1 or step[0][2] - step[0][1] > 4:
+        raise AssertionError(f"An over-long moment was not ignored, or the untimed visual was lost: {timed}")
+    print("PASS: Director moments time each visual; a visual without a moment shows once for a few seconds.")
 
 
 def assert_progress_never_blocks():

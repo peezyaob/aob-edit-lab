@@ -6,10 +6,10 @@ import { deleteVideoAndFiles, saveVideo, sendFeedback, type Patch, type Video } 
 import { loadCollection, loadDoc, updateDoc, restoreDoc } from "../lib/studioDocs";
 import { sb, SUPABASE_URL } from "../lib/supabase";
 import {
-  ASK, CBG, COLORS, CTEXT, HOOKFX, NOT_IN_RENDERS, VIS, activity, addWord, blobUrl, checklist, coverPatch, coverStart,
+  ASK, CBG, COLORS, CTEXT, HOOKFX, MIX, NOT_IN_RENDERS, VIS, VISUALS_MAX, activity, addWord, blobUrl, byHand, checklist, directed, coverPatch, coverStart,
   cutTotals, flipLine, followCheck, hexOf, mediaMap, isHttps, layName, layWhat, layouts, mmss, okDate, okId, parseTime, secName,
   snapPrev, sugEdits, sugLive, sugLoose, sugOf, sugState, sugTop, toggleVisual, visInfo, visName,
-  type Card, type CoverEdit, type Style,
+  styleLabel, type Card, type CoverEdit, type Style,
 } from "../lib/videoCard";
 import { loadBrands } from "../lib/brandStore";
 import type { Brand } from "../lib/brands";
@@ -22,9 +22,10 @@ import { addNote, dropNote, sameNote, type CutNote } from "../lib/project";
 const Media = createContext<(id: string) => string>(blobUrl);
 const PUB = SUPABASE_URL + "/storage/v1/object/public/reels/";
 
-type Props = { video: Video; onSaved: (v: Video) => void; onDeleted?: (msg: string) => void };
+/** `onDecisions` goes to the Director's list on the project page. */
+type Props = { video: Video; onSaved: (v: Video) => void; onDeleted?: (msg: string) => void; onDecisions?: () => void };
 
-export function VideoSettings({ video, onSaved, onDeleted }: Props) {
+export function VideoSettings({ video, onSaved, onDeleted, onDecisions }: Props) {
   const v = video as unknown as Card;
   const map = useMemo(() => mediaMap(v, PUB), [v]);
   const media = (id: string) => map[id] || blobUrl(id);
@@ -77,25 +78,28 @@ export function VideoSettings({ video, onSaved, onDeleted }: Props) {
     {v.stage === "dropped" && !personal ? <Seg label="Show me a draft first" value={v.draftFirst ? "on" : "off"}
       options={[["on", "Yes, draft first"], ["off", "No, go straight to 3 versions"]]} onPick={c => void save({ draftFirst: c === "on" })} /> : null}
     {drafted ? <div className="field"><span className="label">Draft {Number(v.draft.n) || 1} of up to 3</span>
-      <p className="para">This draft uses {String(v.draft.styleName || "your normal style")}{v.draft.fxName ? " with the " + String(v.draft.fxName) + " hook" : ""}. Swap the color, style or hook effect below, pin notes, then tap Redo the draft. Happy with it? Tap Looks good and the Editor makes your three versions.</p></div> : null}
+      <p className="para">This draft uses {String(v.draft.styleName || "your normal style")}{v.draft.fxName ? " with the " + String(v.draft.fxName) + " hook" : ""}. {directed(v) ? "Add notes" : "Change anything under Choose myself or add notes"}, then tap Redo the draft. Or tap Looks good and the Editor makes your three versions.</p></div> : null}
     <Suggestions v={v} styles={styles} save={save} applied={appliedMsg} />
     {!personal && !posted ? <Checklist v={v} styles={styles} /> : null}
 
-    <Field id={"sec-color-" + v.id} label="Color for this edit">
-      <Seg value={String(v.color || "")} options={COLORS} onPick={c => void save({ color: c })} />
-      <SugBox v={v} sec="color" styles={styles} save={save} apply={() => save({ color: String(sugOf(v)!.color) }, appliedMsg)} />
-    </Field>
-    <StyleField v={v} styles={styles} save={save} applied={appliedMsg} />
+    {directed(v) ? <Field label="Style and effects">
+      <p className="meta">The AI Director made these versions. {v.directorPlan.catalog ? "Change the look, hook effect or graphics in its list, and that version renders again. To add a graphic, use Request changes." : "Its list shows what can be changed, and a changed version renders again."}</p>
+      {onDecisions ? <button className="btn" onClick={onDecisions}>What the Director decided</button> : null}
+    </Field> : <Mix v={v} styles={styles} save={save}>
+      <Field id={"sec-color-" + v.id} label="Color for this edit">
+        <Seg value={String(v.color || "")} options={COLORS} onPick={c => void save({ color: c })} />
+        <SugBox v={v} sec="color" styles={styles} save={save} apply={() => save({ color: String(sugOf(v)!.color) }, appliedMsg)} />
+      </Field>
+      <StyleField v={v} styles={styles} save={save} applied={appliedMsg} />
+      {!personal && !posted ? <HookField v={v} styles={styles} save={save} applied={appliedMsg} /> : null}
+      {!personal && !posted ? <Visuals v={v} styles={styles} save={save} applied={appliedMsg} setSay={setSay} /> : null}
+    </Mix>}
     {!personal && !posted ? <Field id={"sec-date-" + v.id} label="Planned post date">
       <input type="date" aria-label="Planned post date" value={okDate(v.postDate) ? v.postDate : ""}
         onChange={e => { const d = e.target.value; if (d === "" || okDate(d)) void save({ postDate: d }); }} />
-      <p className="meta">Shows on your content calendar under Projects, Calendar. It is your plan, not a schedule: nothing posts from this date.</p>
+      <p className="meta">Shows on your calendar. Nothing posts from this date.</p>
     </Field> : null}
-    {!personal && !posted ? <HookField v={v} styles={styles} save={save} applied={appliedMsg} /> : null}
-    {!personal && !posted ? <Visuals v={v} styles={styles} save={save} applied={appliedMsg} setSay={setSay} /> : null}
-
     <Retest v={v} save={save} />
-    <Gate g={v.gate} />
     <Covers v={v} save={save} />
     <CoverStudio v={v} save={save} setSay={setSay} />
     <SugNotes v={v} sec="cover" />
@@ -131,7 +135,19 @@ function Seg({ label, value, options, onPick }: { label?: string; value: string;
   </div>;
   return label ? <div className="field"><span className="label">{label}</span>{row}</div> : row;
 }
-function jump(id: string) { document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" }); }
+function jump(id: string) {
+  const el = document.getElementById(id), shut = el?.closest<HTMLDetailsElement>("details.mix"); if (shut) shut.open = true;
+  el?.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
+}
+
+/** The Director mixes everything by itself; picking parts by hand stays possible, closed until wanted. */
+function Mix({ v, styles, save, children }: { v: Card; styles: Style[]; save: Save; children: ReactNode }) {
+  const { parts, back } = byHand(v);
+  return <div className="field"><span className="label">Style: {styleLabel(v, styles)}</span>
+    {parts.length ? <p className="meta">You chose the {parts.join(" and ")}. <button className="link" onClick={() => void save(back, "Back to the Director's mix.")}>Use {MIX}</button></p>
+      : <p className="meta">The AI Director uses whatever fits this video.</p>}
+    <details className="mix"><summary>Choose myself</summary><p className="meta">The Editor uses these. If the AI Director plans this video, it makes its own choices.</p>{children}</details></div>;
+}
 
 /** Who a commercial is for (`brandId`). None saved means AOB, as before. */
 function MadeFor({ v, save }: { v: Card; save: Save }) {
@@ -150,14 +166,14 @@ function MadeFor({ v, save }: { v: Card; save: Save }) {
     {brands === "bad" ? <p className="warn" role="alert">Your brands didn't load, so this can't be changed right now. <button className="link" onClick={() => setTries(n => n + 1)}>Try again</button></p> : !brands ? <p className="meta" role="status">Loading your brands…</p> : <>
       <select aria-label="Who this commercial is made for" disabled={busy} value={here ? id || "aob" : ""} onChange={e => { const to = list.find(b => b.id === e.target.value); if (to) void pick(to); }}>
         {here ? null : <option value="">A brand that was removed</option>}{list.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}</select>
-      <p className="meta">{here ? "The AI Director uses this brand's words, and the brief under References follows it." : "That brand is no longer saved, so the AI Director gets no brand words for this video. Pick who it is for."} Versions already made stay as they are.</p></>}
+      <p className="meta">{here ? "" : "That brand is no longer saved, so the AI Director gets no brand words for this video. Pick who it is for. "}Versions already made stay as they are.</p></>}
   </Field>;
 }
 
 function Checklist({ v, styles }: { v: Card; styles: Style[] }) {
   const c = checklist(v, styles);
   return <Field label="Checklist for this video">
-    <p className="meta">{sugOf(v) ? (c.open ? c.open + (c.open === 1 ? " suggestion" : " suggestions") + " still to look at. Tap a row to jump to it." : "Every suggestion is answered. Nothing is waiting on you here.") : "The Editor's suggestions land here once it has looked at your footage. Tap a row to jump to it."}</p>
+    <p className="meta">{sugOf(v) && !directed(v) ? (c.open ? c.open + (c.open === 1 ? " suggestion" : " suggestions") + " to look at. Tap a row to go to it." : "Every suggestion is answered.") : "Tap a row to change it."}</p>
     <ul className="vck">{c.rows.map(r => <li key={r.sec}><button type="button" className={r.isOpen ? "open" : ""}
       onClick={() => jump((r.sec === "hook" || r.sec === "word" ? "sec-hook-" : "sec-" + r.sec + "-") + v.id)}>
       <b>{r.label}: {r.value}</b>{r.status ? <span className="st">{r.status}</span> : null}</button></li>)}</ul>
@@ -198,14 +214,14 @@ function Suggestions({ v, styles, save, applied }: { v: Card; styles: Style[]; s
   return <Field label={g.by === "ai-director" ? "AI Director recommendations" : g.by === "lab" ? "AI picks from your upload" : "The Editor's picks for this footage"}>
     {g.seen ? <p className="para">{String(g.seen)}</p> : null}
     {picks.map((k: any, i: number) => {
-      const vis: string[] = (Array.isArray(k.visuals) ? k.visuals : []).filter((x: unknown) => typeof x === "string").slice(0, 6);
+      const vis: string[] = (Array.isArray(k.visuals) ? k.visuals : []).filter((x: unknown) => typeof x === "string").slice(0, VISUALS_MAX);
       const lay = String(k.layout || ""), fx = String(k.hookFx || "");
       const same = String(v.layout || "full") === lay && String(v.hookFx || "") === fx;
       return <div className="pb" key={i}>
         <b>{i + 1}. {String(k.styleName || layName(lay, styles) || "Style")}{k.fxName ? " with " + String(k.fxName) : ""}</b>
         {k.why ? <span className="meta">{String(k.why)}</span> : null}
         {vis.length ? <span className="meta">Visuals: {vis.map(visName).join(", ")}</span> : null}
-        {can ? <button className={i === 0 && !same ? "btn" : "btn ghost"} disabled={same} onClick={() => {
+        {can && !directed(v) ? <button className={i === 0 && !same ? "btn" : "btn ghost"} disabled={same} onClick={() => {
           const p: Record<string, unknown> = {}; if (lay) p.layout = lay; p.hookFx = fx; if (k.color) p.color = k.color; if (vis.length) p.visuals = vis;
           void save(p, applied);
         }}>{same ? "In use" : "Use this pick"}</button> : null}
@@ -222,12 +238,12 @@ function StyleField({ v, styles, save, applied }: { v: Card; styles: Style[]; sa
   const picks = sugLive(v) && g && Array.isArray(g.picks) ? g.picks.slice(1, 3).filter((k: any) => k && k.layout && String(k.layout) !== cur) : [];
   const w = layWhat(cur, styles);
   return <div className="field" id={"sec-style-" + v.id}>
-    <label className="label" htmlFor={"st-" + v.id}>Style ({list.length} to choose from)</label>
+    <label className="label" htmlFor={"st-" + v.id}>Style</label>
     <select id={"st-" + v.id} value={cur} onChange={e => void save({ layout: e.target.value })}>
-      {list.map(([k, n]) => <option key={k} value={k}>{n}</option>)}
+      {list.map(([k, n]) => <option key={k} value={k}>{k === "full" ? MIX : n}</option>)}
       {!list.some(l => l[0] === cur) ? <option value={cur}>{cur}</option> : null}
     </select>
-    {w ? <p className="meta">{w}</p> : null}
+    {w && cur !== "full" ? <p className="meta">{w}</p> : null}
     <SugBox v={v} sec="style" styles={styles} save={save} apply={() => save({ layout: String(t!.layout) }, applied)} />
     {picks.length ? <div className="actions"><span className="meta">Runner-up picks:</span>
       {picks.map((k: any, i: number) => <button key={i} className="btn ghost" onClick={() => void save({ layout: String(k.layout) })}>{String(k.styleName || layName(String(k.layout), styles))}</button>)}
@@ -244,9 +260,9 @@ function HookField({ v, styles, save, applied }: { v: Card; styles: Style[]; sav
     <span className="label">Hook effect, first 3 seconds</span>
     <div className="chips" role="group" aria-label="Hook effect">
       {HOOKFX.map(f => <button key={f[0]} type="button" className={cur === f[0] ? "chip on" : "chip"} aria-pressed={cur === f[0]}
-        onClick={() => void save({ hookFx: f[0] })}>{f[1]}</button>)}
+        onClick={() => void save({ hookFx: f[0] })}>{f[0] ? f[1] : MIX}</button>)}
     </div>
-    <p className="meta">{hit[2]} Your pick goes on the Original version. The other two versions get different effects so you can compare.</p>
+    {cur ? <p className="meta">{hit[2]}</p> : null}
     <form className="addnote" onSubmit={e => { e.preventDefault(); void save({ hookWord: word.trim().slice(0, 24) }, "Saved. The Editor uses that word."); }}>
       <label className="fxword">Your big word (optional)<input maxLength={24} placeholder="Like DENIED or STOP" value={word} onChange={e => setWord(e.target.value)} /></label>
       <button className="btn ghost" type="submit">Save</button>
@@ -268,25 +284,24 @@ function Visuals({ v, styles, save, applied, setSay }: { v: Card; styles: Style[
         const on = cur.includes(x[0]);
         return <button key={x[0]} type="button" className={on ? "chip on" : "chip"} aria-pressed={on} onClick={() => {
           setLast(x[0]); const c = toggleVisual(cur, x[0]);
-          if (!c) { setSay("Six visuals is plenty for one Reel. Take one off first."); return; }
+          if (!c) { setSay(`${VISUALS_MAX} visuals is the most for one video. Take one off first.`); return; }
           setSay(""); void save({ visuals: c });
         }}>{x[1] + (NOT_IN_RENDERS[x[0]] ? " (not in renders yet)" : "")}</button>;
       })}</div>
     </div>)}
-    <p className="meta">{info ? info[1] + ": " + info[2] : cur.length ? "The Editor uses the ones you picked where your words call for them." : "Pick up to six, or leave it empty and the Editor chooses up to four that fit."}</p>
-    <p className="meta">Comment thread and the three Delivered visuals only show once your keyword is marked Tested under Assets, Library.</p>
-    <p className="meta">Marked "not in renders yet": you can still pick it, but the rendered video skips it for now.</p>
+    <p className="meta">{info ? info[1] + ": " + info[2] : cur.length ? "The Editor uses them where your words call for them." : "None picked."}</p>
+    <p className="meta">The AI Director uses Comment thread and the Delivered visuals only once a keyword is marked Tested under Assets, Library.</p>
     <SugBox v={v} sec="visuals" styles={styles} save={save} apply={() => {
       const c = cur.slice(); for (const x of (tp?.visuals || [])) if (typeof x === "string" && !c.includes(x)) c.push(x);
-      return save({ visuals: c.slice(0, 6) }, applied);
+      return save({ visuals: c.slice(0, VISUALS_MAX) }, applied);
     }} />
   </div>;
 }
 
 function Follow({ v }: { v: Card }) {
   const f = followCheck(v); if (!f) return null;
-  return <Field label={f.isDraft ? "Does this draft match your picks?" : "Did the Editor use your picks?"}>
-    <p className="para">{f.diff.length ? (f.isDraft ? "Not yet. You changed these since the draft was made: " + f.diff.join(", ") + ". Tap Redo the draft and the Editor rebuilds it." : "These differ from what is on this card: " + f.diff.join(", ") + ".") : (f.isDraft ? "Yes. This draft uses every pick on this card." : "Yes. The versions use every pick on this card.")}</p>
+  return <Field label={directed(v) ? "What the Editor left out" : f.isDraft ? "Does this draft match your picks?" : "Did the Editor use your picks?"}>
+    {directed(v) ? null : <p className="para">{f.diff.length ? (f.isDraft ? "Not yet. You changed these since the draft was made: " + f.diff.join(", ") + ". Tap Redo the draft and the Editor rebuilds it." : "These differ from what is on this card: " + f.diff.join(", ") + ".") : (f.isDraft ? "Yes. This draft uses every pick on this card." : "Yes. The versions use every pick on this card.")}</p>}
     {f.skipped.length ? <ul className="try">{f.skipped.map((x, i) => <li key={i}>Left out: {String(x.what)}{x.why ? ". Why: " + String(x.why) : ""}</li>)}</ul> : null}
   </Field>;
 }
@@ -366,15 +381,6 @@ function Retest({ v, save }: { v: Card; save: Save }) {
       {r.approved ? <span className="pill done">Approved. Goes out as a Trial Reel</span> :
         isHttps(r.approveUrl) ? <a className="btn" href={r.approveUrl} target="_blank" rel="noopener" onClick={() => { void save({ retest: { approved: true } }, "", true); }}>Approve it as a Trial Reel</a> : null}
     </div>
-  </Field>;
-}
-
-function Gate({ g }: { g: any }) {
-  if (!g || typeof g !== "object") return null;
-  const fx: unknown[] = Array.isArray(g.fixes) ? g.fixes : [];
-  return <Field label="Safety check">
-    <p className={"para" + (g.verdict === "FIX" ? " warn" : "")}>{g.verdict === "FIX" ? "Needs a look before you film or post." : "Passed. No risky promises or unverified claims found."}</p>
-    {fx.length ? <ul className="fixes">{fx.map((f, i) => <li key={i}>{String(f)}</li>)}</ul> : null}
   </Field>;
 }
 

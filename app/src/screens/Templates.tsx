@@ -20,12 +20,12 @@ export function Templates({ onDesign, onBrand, onVideos }: { onDesign: (start?: 
     if (keepDesign(d)) onDesign({ open: d.id }); else setWarn("This browser has no room for another design. Delete one first.");
   }
   return <section className="lib"><h2>Design templates</h2>
-    <p className="meta">Tap one to start a new design with it, for {brand.name}. {state === "loading" ? "Loading your brands…" : state === "bad" ? <>Your saved brands didn't load, so these are the starting ones. <button className="link" onClick={retry}>Try again</button></> : null}</p>
+    <p className="meta">Tap one to start a design for {brand.name}. {state === "loading" ? "Loading your brands…" : state === "bad" ? <>Your saved brands didn't load, so these are the starting ones. <button className="link" onClick={retry}>Try again</button></> : null}</p>
     {warn ? <p className="warn" role="alert">{warn}</p> : null}
     <div className="chips scroll" role="group" aria-label="Kind of template">{kinds.map(k => <button key={k.id} className={"chip" + (kind === k.id ? " on" : "")} aria-pressed={kind === k.id} onClick={() => setKind(k.id)}>{k.name}</button>)}</div>
     <ul className="ds-list">{list.map(({ t, d }) => <li key={t.id}><button className="ds-thumb" disabled={state === "loading"} onClick={() => start(t.id)}><Preview d={d} /><b>{t.name}</b>{d.pages.length > 1 ? <small>{d.pages.length} pages</small> : null}</button></li>)}</ul>
     <h2>Video styles</h2>
-    <p className="meta">What the AI Director chooses from when it plans a video. To use one yourself, open a video, then Edit settings and notes, then Style.</p>
+    <p className="meta">What the AI Director picks from.</p>
     <div className="chips"><button className="chip" onClick={onVideos}>Go to your videos</button><button className="chip" onClick={onBrand}>Mix a new style</button></div>
     {bad ? <p className="warn" role="alert">Your saved styles didn't load. <button className="link" onClick={() => setTries(n => n + 1)}>Try again</button></p> : !styles ? <p className="meta" role="status">Loading your saved styles…</p> : null}
     <ul className="lib-rows">{[...BASE_LAYOUTS.map(([id, name]) => ({ id, name, what: BASE_WHAT[id] || "", film: [] as string[], rules: [] as string[], mix: false })), ...(styles || []).map(s => ({ id: s.id, name: String(s.name || "Saved style"), what: String(s.what || ""), film: words(s.film), rules: words(s.rules), mix: s.from === "mix" }))].map(s => <li key={s.id}>

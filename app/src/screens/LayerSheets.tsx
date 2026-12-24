@@ -32,7 +32,7 @@ const TEXTS: { label: string; cls: string; l: Partial<Layer>; s: number }[] = [
 ];
 export function TextSheet({ add, onClose }: { add: Add; onClose: () => void }) {
   return <Sheet title="Add text" onClose={onClose}><div className="tiles">{TEXTS.map(t => <button key={t.label} className={"tile t-" + t.cls} onClick={() => add({ kind: "text", x: 0.5, color: "#FFF8ED", ...t.l }, t.s)}><b>{t.label}</b></button>)}</div>
-    <p className="meta">Lands at the playhead. Drag it on the picture to place it.</p></Sheet>;
+    <p className="meta">Drag it on the picture to place it.</p></Sheet>;
 }
 export function EffectSheet({ add, onClose, colorOk }: { add: Add; onClose: () => void; colorOk: boolean }) {
   const len: Record<Effect, number> = { zoom: 1.2, shake: 0.5, flash: 0.15, mono: 2, vignette: 4, grain: 4, glitch: 0.6, leak: 3, bars: 4 };
@@ -62,7 +62,7 @@ export function GraphicSheet({ add, onClose }: { add: Add; onClose: () => void }
     <div className="ed-tools two"><button className="btn" disabled={f.busy} onClick={() => f.pick("picture", "broll")}><Icon n="video" size={20} /> {f.busy ? "Adding…" : "B-roll"}</button><button className="btn ghost" disabled={f.busy} onClick={() => f.pick("picture", "image")}><Icon n="image" size={20} /> Photo or logo</button></div>
     {f.err ? <p className="warn" role="alert">{f.err}</p> : null}
     <div className="tiles">{SHAPES.filter(s => s !== "image").map(s => <button key={s} className={"tile s-" + s} onClick={() => add({ kind: "graphic", shape: s, x: 0.5, y: s === "progress" ? 0.95 : 0.5, color: "#E32661", animIn: s === "progress" ? "none" : "pop", animOut: s === "progress" ? "none" : "fade" }, s === "progress" ? 1e6 : 2.5, s === "progress" ? 0 : undefined)}><i aria-hidden="true" /><b>{SHAPE_NAME[s]}</b></button>)}</div>
-    <p className="meta">Files stay on this device. They aren't uploaded.</p></Sheet>;
+    <p className="meta">Files stay on this device.</p></Sheet>;
 }
 const NO_MIC: Record<string, string> = {
   NotAllowedError: "The microphone is off for this site. Turn it on in your browser settings, then try again.",
@@ -153,7 +153,7 @@ export function CueSheet({ doc, id, e, onClose, burned }: { doc: EditDoc; id: st
   const q = doc.captions.find(c => c.id === id); if (!q) return null;
   return <Sheet title="Caption" onClose={onClose}>
     <textarea rows={2} aria-label="Caption words" value={q.text} onFocus={e.begin} onChange={ev => e.live(setCue(doc, id, ev.target.value))} onBlur={e.end} />
-    {burned ? <p className="meta">The captions in this finished version are part of the picture. Changing words here affects the caption file and any styled captions you turn on.</p> : null}
+    {burned ? <p className="meta">These captions are part of the picture. Changes here only reach the caption file and styled captions.</p> : null}
     <button className="btn ghost" onClick={() => { e.apply(setCue(doc, id, null), "Caption removed. Undo brings it back."); onClose(); }}>Remove this caption</button>
   </Sheet>;
 }

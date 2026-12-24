@@ -22,11 +22,11 @@ export function Followers({ list, onSent }: { list: Reading[] | null | undefined
     setBusy(false);
   }
   return <div className="gr-card" id="followers"><h3>Followers</h3>
-    {list === undefined ? <p className="meta" role="status">Loading…</p> : list === null ? <p className="warn">Couldn't load your recorded counts. Check your connection.</p> : !last ? <p>No follower count is recorded in the Lab yet, so there is no progress to show.</p> : <>
+    {list === undefined ? <p className="meta" role="status">Loading…</p> : list === null ? <p className="warn">Couldn't load your recorded counts. Check your connection.</p> : !last ? <p>No follower count recorded yet.</p> : <>
       <p className="gr-hero"><b>{num(last.count)}</b> of {num(GOAL)}</p>
       <Bar share={toGoal(last.count).share} />
       <p>{toGoal(last.count).left ? `${num(toGoal(last.count).left)} to go. ${toGoal(last.count).share.toFixed(1)}% of the goal.` : "You reached the goal."}</p>
-      <p className="meta">Recorded {day(last.day)}, from your note to Joan.{first && first !== last ? ` ${last.count >= first.count ? "Up" : "Down"} ${num(Math.abs(last.count - first.count))} since ${day(first.day)}.` : ""}</p>
+      <p className="meta">Recorded {day(last.day)}.{first && first !== last ? ` ${last.count >= first.count ? "Up" : "Down"} ${num(Math.abs(last.count - first.count))} since ${day(first.day)}.` : ""}</p>
       {list.length > 1 ? <details className="gr-fold"><summary>Every recorded count · {list.length}</summary><ul className="gr-bars">{list.slice().reverse().map((r, i, a) => {
         const was = a[i + 1], diff = was ? r.count - was.count : 0;
         return <li key={r.day}><span>{day(r.day)}</span><b>{num(r.count)} {was ? <small>{diff > 0 ? "+" : diff < 0 ? "−" : ""}{num(Math.abs(diff))}</small> : null}</b><Bar share={toGoal(r.count).share} /></li>;
@@ -36,7 +36,7 @@ export function Followers({ list, onSent }: { list: Reading[] | null | undefined
       <input id="gr-count" inputMode="numeric" autoComplete="off" maxLength={13} value={typed} placeholder="The full number" aria-describedby="gr-hint" onChange={e => setTyped(e.target.value)} />
       <button className="btn" type="submit" disabled={busy || n === null}>{busy ? "Saving…" : "Record it"}</button>
     </form>
-    <p className="meta" id="gr-hint">{typed.trim() && n === null ? "Use the full number, like 12,480. Rounded ones like 12.4K don't count." : "This sends Joan a normal note with the number, and this page reads it back. Made a typo? Record it again the same day and the last one counts."}</p>
+    <p className="meta" id="gr-hint">{typed.trim() && n === null ? "Use the full number, like 12,480. Rounded ones like 12.4K don't count." : "This sends Joan a note with the number. To fix a typo, record it again the same day."}</p>
     <p className="gr-say" role="status">{say}</p>
   </div>;
 }
@@ -46,7 +46,7 @@ export function Steps({ steps, videos, onOpen }: { steps: Step[]; videos: Video[
     {steps.length ? <ol className="gr-steps">{steps.map(x => {
       const v = x.videoId ? videos.find(y => y.id === x.videoId) : null;
       return <li key={x.key}><b>{x.do}</b><p>{x.why}</p>{v ? <button className="btn ghost" onClick={() => onOpen(v)}>Open {x.key === "missing" ? "the first one" : "the video"}</button> : null}</li>;
-    })}</ol> : <p className="meta">Nothing yet. Steps show here once the recorded numbers say something.</p>}
+    })}</ol> : <p className="meta">Nothing yet. There aren't enough recorded numbers.</p>}
   </div>;
 }
 
@@ -69,7 +69,7 @@ export function Common({ found, videos, left, from, to, where, partial }: { foun
   const best = Math.max(0.01, ...found.flatMap(d => d.kinds.map(k => k.rate)));
   return <div className="gr-card"><h3>What your better videos share</h3>
     <p className="meta">{videos ? `${videos} video${videos === 1 ? "" : "s"} with views, saves and shares recorded${from ? `, read ${day(from)}${to !== from ? " to " + day(to) : ""}` : ""}. ${where}` : "No video has a date, views, saves and shares recorded yet."}
-      {left ? ` ${left} left out: undated, a number missing, or from another platform or time window.` : ""} Better means more saves and shares for its views. This shows what went together, not why.</p>
+      {left ? ` ${left} left out: undated, a number missing, or from another platform or time window.` : ""} Better means more saves and shares for its views. It doesn't say why.</p>
     {partial ? <p className="warn">Your scripts didn't load, so pillars and hooks may be missing here.</p> : null}
     {found.map(d => <div key={d.key} className="gr-dim"><h4>{d.label}</h4>
       <p className={d.finding ? "" : "meta"}>{d.finding ? sayFinding(d.finding) : d.note}</p>
@@ -81,10 +81,10 @@ export function Common({ found, videos, left, from, to, where, partial }: { foun
 export function Leads({ keywords, reports }: { keywords: Record<string, unknown> | null | undefined; reports: Doc[] | null | undefined }) {
   const x = leadsOf(keywords || null, reports || []), failed = keywords === undefined || reports === undefined;
   return <div className="gr-card"><h3>Leads</h3>
-    <p>The Lab doesn't record leads per video, so none are shown per video.</p>
+    <p>Leads per video aren't recorded.</p>
     {failed ? <p className="warn">Some lead records didn't load.</p> : null}
     {x.list.length ? <><ul className="gr-bars" aria-label="Leads per keyword">{x.list.map(k => <li key={k.keyword}><span>{k.keyword}</span><b>{num(k.leads)}</b><Bar share={k.leads / Math.max(1, x.list[0].leads) * 100} /></li>)}</ul>
-      <p className="meta">Leads so far per comment keyword, from your keywords list.{x.at ? ` List last changed ${day(x.at)}.` : " The list has no date."}</p></> : failed ? null : <p className="meta">No keyword has a lead count recorded.</p>}
+      <p className="meta">Leads so far per comment keyword.{x.at ? ` List last changed ${day(x.at)}.` : " The list has no date."}</p></> : failed ? null : <p className="meta">No keyword has a lead count recorded.</p>}
     {x.report?.lines.length ? <><h4>From the weekly report</h4><p className="meta">{x.report.title}</p><ul>{x.report.lines.map((l, i) => <li key={i}>{l}</li>)}</ul></> : null}
   </div>;
 }

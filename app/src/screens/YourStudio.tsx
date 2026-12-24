@@ -5,10 +5,10 @@ import { SourceCheck } from "./SourceCheck";
 import { StyleMixer } from "./StyleMixer";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { catalog } from "../lib/catalog";
-import { loadVideos, type Video } from "../lib/labDocs";
+import { loadVideos } from "../lib/labDocs";
 import { ago } from "../lib/inbox";
 import {
-  changeDoc, loadCollection, loadDoc, rowsOf, saveClipSnapshot, addDoc, deleteDoc, restoreDoc, loadStyleHistory, today, type Doc,
+  changeDoc, loadCollection, loadDoc, rowsOf, saveClipSnapshot, addDoc, deleteDoc, restoreDoc, today, type Doc,
 } from "../lib/studioDocs";
 
 // "Your studio", moved from the classic page (index.html stHouse / stRot / stTeam / stLearn / stGuides / stAi).
@@ -19,7 +19,7 @@ import {
 type Rule = { label?: string; value?: string; group?: string; added?: string; edited?: string; [k: string]: unknown };
 const GROUPS = ["Style and look", "Hooks", "Captions", "Cutting and pacing", "Sound", "Versions and posting", "Hard rules", "Your rules"];
 const same = (a?: Rule | null, b?: Rule | null) => !!a && !!b && String(a.label) === String(b.label) && String(a.value) === String(b.value);
-const TABS = [["house", "House style"], ["rot", "Style rotation"], ["team", "Your team"], ["learn", "Learned"], ["guides", "Guides"], ["ai", "AI clips"]] as const;
+const TABS = [["house", "House style"], ["rot", "Director's mix"], ["team", "Your team"], ["learn", "Learned"], ["guides", "Guides"], ["ai", "AI clips"]] as const;
 type Tab = typeof TABS[number][0];
 const arr = (x: unknown) => Array.isArray(x) ? x.filter((y): y is Record<string, unknown> => !!y && typeof y === "object") : [];
 const s = (x: unknown) => x == null ? "" : String(x);
@@ -29,12 +29,12 @@ export function YourStudio({ only, title, note }: { only: Tab[]; title: string; 
   const [say, setSay] = useState("");
   return <section className="your-studio">
     <h2>{title}</h2>
-    <p className="meta">{note}</p>
+    {note ? <p className="meta">{note}</p> : null}
     {only.length > 1 ? <div className="st-tabs" role="tablist" aria-label={title}>
       {TABS.filter(t => only.includes(t[0])).map(([id, label]) => <button key={id} role="tab" aria-selected={tab === id} className={tab === id ? "on" : ""} onClick={() => { setTab(id); setSay(""); }}>{label}</button>)}
     </div> : null}
     {say ? <p className="say" role="status">{say}</p> : null}
-    {tab === "house" ? <House say={setSay} /> : tab === "rot" ? <Rotation /> : tab === "team" ? <Team /> : tab === "learn" ? <Learned />
+    {tab === "house" ? <House say={setSay} /> : tab === "rot" ? <Mix /> : tab === "team" ? <Team /> : tab === "learn" ? <Learned />
       : tab === "guides" ? <Guides /> : <AiClips say={setSay} />}
   </section>;
 }
@@ -112,49 +112,26 @@ function RuleForm({ rule, busy, onSave, onCancel }: { rule?: Rule; busy: boolean
   </div>;
 }
 
-function Rotation() {
-  const data = useLoad(async () => {
-    const [hist, videos, styles] = await Promise.all([loadStyleHistory().catch(() => []), loadVideos(), loadCollection("styles").catch(() => [] as Doc[])]);
-    return { hist, videos, styles };
-  });
+/** What the AI Director can draw from in every version. The numbers are the real lists it is sent. */
+function Mix() {
+  const data = useLoad(() => loadCollection("styles"));
   if (!data.v) return <Loading err={data.err} />;
-  const { hist, videos, styles } = data.v;
-  const all: [string, string][] = [...catalog.base.map(b => [b.id, b.name] as [string, string]), ...styles.map(x => [x.id, s(x.name) || "Saved style"] as [string, string])];
-  const name = (id: string) => all.find(l => l[0] === id)?.[1] || id;
-  // classic stRecent(): style history plus the styles recorded on each video card, newest first
-  const seen: Record<string, { ref: string; at?: string; styles: string[] }> = {}, out: { ref: string; at?: string; styles: string[] }[] = [];
-  for (const r of hist) { const k = String(r.video_ref); if (!seen[k]) { seen[k] = { ref: k, at: r.created_at, styles: [] }; out.push(seen[k]); } if (!seen[k].styles.includes(r.style_id)) seen[k].styles.push(String(r.style_id)); }
-  for (const v of videos as (Video & Record<string, any>)[]) {
-    const ids: string[] = [];
-    [v.layout, v.used?.layout, v.draft?.layout, ...(Array.isArray(v.suggest?.picks) ? v.suggest.picks : []).map((p: any) => p?.layout),
-      ...(Array.isArray(v.variants) ? v.variants : []).map((x: any) => x?.style?.id)].forEach(id => { if (id && !ids.includes(String(id))) ids.push(String(id)); });
-    if (!ids.length) continue;
-    const k = String(v.id);
-    if (seen[k]) { ids.forEach(id => { if (!seen[k].styles.includes(id)) seen[k].styles.push(id); }); continue; }
-    seen[k] = { ref: k, at: v.updatedAt || v.createdAt, styles: ids }; out.push(seen[k]);
-  }
-  out.sort((a, b) => String(b.at || "").localeCompare(String(a.at || "")));
-  const last = out.slice(0, 5), blocked = new Set(last.flatMap(v => v.styles)), ever = new Set(out.flatMap(v => v.styles));
-  const open = all.filter(l => !blocked.has(l[0])), fresh = all.filter(l => !ever.has(l[0]));
+  const styles = data.v, many = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
+  const ideas: [string, string[]][] = [["Opening effects", catalog.effects.map(x => x.name)], ["Visuals", catalog.visuals.map(x => x.name)],
+    ["Layouts", catalog.base.map(x => x.name)], ["Your saved styles", styles.map(x => s(x.name) || "Saved style")]];
   return <div className="st-body">
-    <p className="meta">Your team never repeats a style from your last 5 videos, and Full frame, Split and Raw are never the default. {all.length} styles in your library, {open.length} open for your next video.</p>
-    <h3>Blocked for your next video</h3>
-    <div className="st-chips">{blocked.size ? [...blocked].map(id => <span key={id} className="st-chip off">{name(id)}</span>) : <span className="meta">Nothing yet. Styles show up here once videos are edited.</span>}</div>
-    <h3>Never tried yet ({fresh.length})</h3>
-    <div className="st-chips">{fresh.length ? fresh.map(l => <span key={l[0]} className="st-chip new">{l[1]}</span>) : <span className="meta">You've tried every style. New ones come from Learn from this.</span>}</div>
-    <h3>Your last 5 videos</h3>
-    {!last.length ? <p className="meta">No edited videos yet.</p> : last.map(v => {
-      const card = (videos as (Video & Record<string, any>)[]).find(x => x.id === v.ref || x.engineId === v.ref || x.upload?.id === v.ref);
-      return <div key={v.ref} className="st-rule"><b>{card ? card.title || "Untitled video" : "A video"}</b><span>{v.styles.map(name).join(", ")}</span>{v.at ? <span className="meta">{ago(v.at)}</span> : null}</div>;
-    })}
+    <p>There is one style: the AI Director mixes everything and uses what fits each moment. It can draw on {many(catalog.effects.length, "opening effect")}, {many(catalog.visuals.length, "visual")}{styles.length ? `, ${many(catalog.base.length, "layout")} and ${many(styles.length, "saved style")}` : ` and ${many(catalog.base.length, "layout")}`}.</p>
+    <details className="st-grp"><summary>What it can use</summary>
+      {ideas.map(([t, l]) => l.length ? <div key={t}><h4>{t} ({l.length})</h4><div className="st-chips">{l.map((x, i) => <span key={i} className="st-chip">{x}</span>)}</div></div> : null)}
+      <p className="meta">Comment thread, Email arrives, DM arrives and Inbox fan-out are used only once a keyword is marked Tested under Assets, Library.</p></details>
     <StyleMixer styles={styles} onSaved={data.reload} />
   </div>;
 }
 
 const STALE: Record<string, number> = { don: 30, editor: 16, coach: 30, stan: 192, joan: 192 };
 const TEAM: [string, string, string, string[], string][] = [
-  ["editor", "Editor", "Edits every clip you drop into 3 versions, each in its own style.", ["Your house style rules", "Editing lessons you saved", "Style rotation, never your last 5"], "10:17am and 5:17pm"],
-  ["", "AI Director", "Looks at your clip the moment you upload it in the app and picks 3 styles.", ["Your whole style library", "What you kept or changed before", "Style rotation, never your last 5"], "Right after each upload"],
+  ["editor", "Editor", "Edits every clip you drop into 3 versions.", ["Your house style rules", "Editing lessons you saved"], "10:17am and 5:17pm"],
+  ["", "AI Director", "Plans 3 versions right after you upload, mixing whatever fits.", ["Every effect and visual", "All your saved styles", "What you kept or changed before"], "Right after each upload"],
   ["don", "Don", "Writes 5 scripts a day with hooks, filming plans and captions.", ["Your content pillars rules", "Your growth playbook (GROWTHN)", "Hooks and script lessons you saved"], "6:47pm daily"],
   ["coach", "Coach", "Learns from your edits, picks and results every night, and keeps your saved lessons safe.", ["Every edit and pick you make", "Your results and leads per post", "Lessons you saved (never dropped)"], "10:13pm daily"],
   ["stan", "Stan and Peggy", "Turns your Reels into carousels and a Reel from each carousel.", ["Your carousel playbook", "Carousel lessons you saved"], "Wednesdays 1:13pm"],
@@ -167,7 +144,6 @@ function Team() {
   if (!data.v) return <Loading err={data.err} />;
   const growthN = Array.isArray(data.v.growth?.list) ? (data.v.growth!.list as unknown[]).length : 0;
   return <div className="st-body">
-    <p className="meta">Who does what, what each one reads before working, and how their last run went.</p>
     {TEAM.map(t => {
       const d = t[0] ? data.v!.health.find(x => x.id === t[0]) : undefined;
       const bad = d?.ok === false, stale = !!d && !!STALE[t[0]] && hoursSince(d.at) > STALE[t[0]];
@@ -198,7 +174,7 @@ function Learned() {
   const rules = (list: unknown) => arr(list).map((r, i) => <div key={i} className="st-learn-item"><span>{s(r.rule)}<Level l={r.level} /></span>
     {r.why ? <span className="meta">Why: {s(r.why)}</span> : null}{r.evidence ? <span className="meta">Based on: {s(r.evidence)}</span> : null}</div>);
   return <div className="st-body">
-    <p className="meta">The Coach learns from what you keep, change and pick, and from your numbers. Don and the Editor read this before every script and edit. Testing means one data point, not a fact yet.</p>
+    <p className="meta">Testing means one data point, not a fact yet.</p>
     {pb.updatedAt ? <p className="meta">Updated {ago(s(pb.updatedAt))}{pb.run ? ` (night ${s(pb.run)})` : ""}.</p> : null}
     {last?.line ? <p><b>Latest: </b>{s(last.line)}</p> : null}
     <Group title="For your edits" note="What the Editor does differently now.">{rules(pb.editor)}</Group>
@@ -210,7 +186,7 @@ function Learned() {
         <span className="meta">{top.length ? top.map(t => `${s(t.option)} (${s(t.result)})`).join("; ") : "Not enough posts to compare."}</span></div>;
     })}</Group>
     <Group title="Testing next" note="One change at a time, so each result teaches something.">{arr(pb.tests).map((t, i) => <div key={i} className="st-learn-item"><span>{s(t.what)}</span>{t.how ? <span className="meta">{s(t.how)}</span> : null}</div>)}</Group>
-    <Group title="Ideas the team will try" note="Options used fewer than 2 times. The Editor mixes these in so your edits don't repeat.">{arr(pb.explore).map((x, i) => <div key={i} className="st-learn-item"><span>{s(x.option)}{x.part ? ` (${s(x.part)})` : ""}</span>{x.why ? <span className="meta">{s(x.why)}</span> : null}</div>)}</Group>
+    <Group title="Ideas the team will try" note="Used fewer than 2 times so far.">{arr(pb.explore).map((x, i) => <div key={i} className="st-learn-item"><span>{s(x.option)}{x.part ? ` (${s(x.part)})` : ""}</span>{x.why ? <span className="meta">{s(x.why)}</span> : null}</div>)}</Group>
     <Group title="Retired rules" note="Rules the Coach dropped, and why.">{arr(pb.retired).map((r, i) => <div key={i} className="st-learn-item"><span>{s(r.rule)}</span>{r.why ? <span className="meta">{s(r.why)}</span> : null}</div>)}</Group>
     <Group title="Night by night">{log.slice(-7).reverse().map((l, i) => <div key={i} className="st-learn-item"><span className="meta">{l.at ? ago(s(l.at)) : ""}</span><span>{s(l.line)}</span></div>)}</Group>
   </div>;

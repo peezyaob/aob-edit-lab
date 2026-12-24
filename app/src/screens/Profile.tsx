@@ -29,14 +29,12 @@ export function Profile() {
     <details className="box-s"><summary>Your creator profile</summary>{voice === null ? <p className="meta">Loading…</p> : voice === "failed" ? <Failed what="profile" again={readVoice} /> : <Voice v={voice} say={setSay} />}</details>
     <details className="box-s"><summary>Your story bank</summary><Stories list={stories} setList={setStories} again={readStories} say={setSay} /></details>
     <details className="box-s"><summary>{hooks.length || 20} hook templates</summary>
-      <p className="meta">Fill in the blanks and say it like you are talking to a friend. Put a short version on screen. Don uses these too. The ones marked "needs your real story" only work with something that really happened to you.</p>
       {!hooks.length ? <p className="meta">Nothing here yet.</p> : hooks.map((x, i) => <div key={i} className="st-learn-item">
         <b>{i + 1}. {s(x.name)}</b><span className="meta">{s(x.type)}{x.yours ? " · needs your real story" : ""}</span>
         <p>{s(x.template)}</p>{x.example ? <p className="meta">Like: {s(x.example)}</p> : null}
         <div className="st-row"><button className="btn ghost" onClick={() => navigator.clipboard?.writeText(s(x.template)).then(() => setSay("Copied."), () => setSay("Copy did not work here."))}>Copy</button></div>
       </div>)}</details>
     <details className="box-s"><summary>{formats.length || 3} formats to film</summary>
-      <p className="meta">Green screen, walk and talk, and B-roll with text. Don labels each script with the one that fits.</p>
       {!formats.length ? <p className="meta">Nothing here yet.</p> : formats.map((x, i) => <div key={i} className="st-learn-item">
         <b>{s(x.name)}</b><p>{s(x.what)}</p>{x.bestFor ? <span className="meta">Best for: {s(x.bestFor)}</span> : null}
         {(Array.isArray(x.rules) ? x.rules : []).map((r: unknown, k: number) => <p key={k} className="meta">• {s(r)}</p>)}
@@ -62,14 +60,12 @@ function Voice({ v, say }: { v: Record<string, unknown>; say: (m: string) => voi
     setBusy(false);
   }
   return <div className="stack">
-    <p className="meta">The team writes closer to you when it has your real words. This goes along with every script you send Don from the builder.</p>
-    <label>Lines you wrote yourself<textarea maxLength={1500} rows={4} value={samples} placeholder="Paste 3 to 5 captions or lines you wrote yourself, exactly how you wrote them." onChange={e => setSamples(e.target.value)} /></label>
+    <label>Lines you wrote yourself<textarea maxLength={1500} rows={4} value={samples} placeholder="Paste 3 to 5, exactly how you wrote them." onChange={e => setSamples(e.target.value)} /></label>
     <label>Words and phrases you use<input maxLength={300} value={uses} placeholder="real talk, run it up, listen" onChange={e => setUses(e.target.value)} /></label>
     <label>Words you never use<input maxLength={300} value={never} placeholder="journey, unlock, game-changer" onChange={e => setNever(e.target.value)} /></label>
-    <label>Your level<select value={level} onChange={e => setLevel(e.target.value)}><option value="new">New to filming myself</option><option value="ok">Comfortable on camera</option><option value="pro">I film all the time</option></select>
-      <span className="meta">The team keeps shots simpler or more ambitious to match.</span></label>
+    <label>Your level<select value={level} onChange={e => setLevel(e.target.value)}><option value="new">New to filming myself</option><option value="ok">Comfortable on camera</option><option value="pro">I film all the time</option></select></label>
     <label>Your filming spots<input maxLength={300} value={spots} placeholder="desk, couch, car, kitchen, front door" onChange={e => setSpots(e.target.value)} />
-      <span className="meta">Separate them with commas. They show up as choices when you plan a shoot.</span></label>
+      <span className="meta">Separate them with commas.</span></label>
     <button className="btn" disabled={busy} onClick={() => void save()}>Save my profile</button>
   </div>;
 }
@@ -86,13 +82,13 @@ function Stories({ list: got, setList, again, say }: { list: Story[] | "failed" 
     setBusy(false); return ok;
   }
   return <div className="stack">
-    <p className="meta">Only things that really happened to you. Don pulls your stories from here and never makes one up. No client names, no account details.</p>
-    <label>Add a story<textarea maxLength={1200} rows={4} value={t} placeholder="What happened, what was at stake, what you learned. Messy is fine." onChange={e => setT(e.target.value)} /></label>
+    <p className="meta">Only things that really happened. No client names or account details.</p>
+    <label>Add a story<textarea maxLength={1200} rows={4} value={t} placeholder="What happened, what was at stake, what you learned." onChange={e => setT(e.target.value)} /></label>
     <label>What kind<select value={k} onChange={e => setK(e.target.value)}>{STKIND.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
     <button className="btn" disabled={busy || !ready} onClick={() => { const x = t.trim(); if (!x) { say("Type the story first."); return; }
       const one = { id: (code() + code()).toLowerCase(), text: x.slice(0, 1200), kind: k, at: new Date().toISOString() };
       void put(now => now.concat([one]).slice(-60), "Saved to your story bank.").then(ok => { if (ok) setT(""); }); }}>Save this story</button>
-    {got === "failed" ? <Failed what="story bank" again={again} /> : !got ? <p className="meta">Loading your stories…</p> : !list.length ? <p className="meta">Nothing saved yet. Start with why you got into credit.</p> : <>
+    {got === "failed" ? <Failed what="story bank" again={again} /> : !got ? <p className="meta">Loading your stories…</p> : !list.length ? <p className="meta">Nothing saved yet.</p> : <>
       <p className="label">Saved ({list.length})</p>
       {list.slice().reverse().map((x, i) => { const nm = (STKIND.find(o => o[0] === x.kind) || ["", ""])[1]; return <div key={x.id || i} className="st-learn-item">
         {nm ? <span className="meta">{nm}</span> : null}<span>{s(x.text)}</span>

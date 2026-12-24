@@ -36,12 +36,12 @@ def _director_ai_url(render_url):
 AI_DIRECTOR_API = API
 
 
-def request(payload, token=TOKEN, endpoint=API):
+def request(payload, token=TOKEN, endpoint=API, timeout=90):
     data = json.dumps(payload).encode()
     req = urllib.request.Request(endpoint, data=data, headers={
         "Authorization": f"Bearer {token}", "Content-Type": "application/json"
     })
-    with urllib.request.urlopen(req, timeout=90) as response:
+    with urllib.request.urlopen(req, timeout=timeout) as response:
         return json.loads(response.read().decode())
 
 
@@ -107,7 +107,7 @@ def verify_render(path, *, expect_audio):
     try:
         metadata = json.loads(subprocess.check_output([
             "ffprobe", "-v", "error", "-show_entries",
-            "stream=codec_type,codec_name,width,height,duration,nb_frames",
+            "stream=codec_type,codec_name,width,height,sample_aspect_ratio,duration,nb_frames",
             "-of", "json", path,
         ], text=True, stderr=subprocess.PIPE, timeout=60))
         streams = metadata.get("streams", [])
@@ -115,6 +115,8 @@ def verify_render(path, *, expect_audio):
         audio = next((s for s in streams if s.get("codec_type") == "audio"), {})
         if video.get("codec_name") != "h264" or (video.get("width"), video.get("height")) != (W, H):
             raise ValueError("Expected a vertical 1080 × 1920 H.264 video.")
+        if video.get("sample_aspect_ratio", "1:1") not in ("1:1", "0:1", "N/A"):
+            raise ValueError("The pixels are not square, so iPhones may refuse the video.")
         duration = float(video.get("duration", 0))
         if not math.isfinite(duration) or duration <= 0:
             raise ValueError("Video duration is unavailable.")
@@ -247,7 +249,7 @@ def _hook_filters(effect, hook_file, idx):
         return [_drawtext(hook_file, size=104, y="h*0.20+abs(sin(t*8))*18", border=5)]
     if effect == "burst":
         return [
-            "drawbox=x=0:y=0:w=iw:h=ih:color=white@0.82:t=fill:enable='lt(mod(t,1.15),0.055)'",
+            "drawbox=x=0:y=0:w=iw:h=ih:color=white@0.82:t=fill:enable='lt(t,2.5)*lt(mod(t,0.5),0.055)'",
             _drawtext(hook_file, size=76, y="h*0.32", enable="lt(t,2.5)"),
         ]
     if effect == "card":
@@ -298,103 +300,14 @@ def _hook_filters(effect, hook_file, idx):
     ]
 
 
-def _visual_windows(moments):
-    """Director moments -> {visual id: [(start, end), ...]}. Only sane windows are kept."""
-    out = {}
-    for m in moments or []:
-        if not isinstance(m, dict):
-            continue
-        vid = str(m.get("visual") or "").lower()
-        try:
-            a, b = float(m.get("at")), float(m.get("until"))
-        except (TypeError, ValueError):
-            continue
-        if vid and 0 <= a < b and b - a <= 12:
-            out.setdefault(vid, []).append((a, b))
-    return out
+def _shorter_hook(filters, until):
+    """The hook title leaves when the first graphic comes in, so the two never share the top of the frame."""
+    if not until:
+        return filters
+    return [re.sub(r"lt\(t,([\d.]+)\)", lambda m: f"lt(t,{min(float(m.group(1)), until):.2f})", f) for f in filters]
 
 
-def _visual_filters(visuals, tempdir, hook_file, idx, moments=None):
-    """Render safe graphic interpretations of the Edit Lab visual IDs.
-
-    These are design overlays, not fabricated screenshots, testimonials, client records,
-    report data, emails, or proof. Visual concepts needing real assets are intentionally
-    represented by neutral labels rather than invented content.
-
-    When the Director supplies timed moments, each visual shows only in its windows
-    (while the matching words are said). Without moments it appears from its default
-    start to the end, as before.
-    """
-    ids = {str(x).lower() for x in (visuals or []) if isinstance(x, (str, int))}
-    windows = _visual_windows(moments)
-
-    def en(group, default):
-        spans = [w for v in sorted(group & ids) for w in windows.get(v, [])]
-        if not spans:
-            return default
-        return "+".join(f"between(t,{a:.2f},{b:.2f})" for a, b in sorted(spans))
-
-    out = []
-    if "step" in ids or "checklist" in ids:
-        e = en({"step", "checklist"}, "gte(t,2)")
-        label = _write_text(tempdir, "visual_step.txt", "STEP 01")
-        out += [
-            f"drawbox=x=65:y=1480:w=310:h=112:color=0x191919@0.82:t=fill:enable='{e}'",
-            _drawtext(label, size=38, color="0xF3EBDD", x="92", y="1515", enable=e),
-        ]
-    if "sticky" in ids or "pinned" in ids:
-        e = en({"sticky", "pinned"}, "gte(t,1.2)")
-        out += [
-            f"drawbox=x=760:y=190:w=245:h=190:color=0xB89A55@0.92:t=fill:enable='{e}'",
-            _drawtext(hook_file, size=24, color="0x191919", x="780", y="260", enable=e, border=0),
-        ]
-    if "statement" in ids or "board" in ids or "equation" in ids:
-        e = en({"statement", "board", "equation"}, "gte(t,2)")
-        out += [
-            f"drawbox=x=55:y=1570:w=970:h=5:color=0xB89A55@0.95:t=fill:enable='{e}'",
-            _drawtext(hook_file, size=46, color="0xF3EBDD", y="1600", enable=e),
-        ]
-    if "scribble" in ids:
-        e = en({"scribble"}, "gte(t,1.5)")
-        out += [
-            f"drawbox=x=145:y=520:w=790:h=7:color=0xB89A55@0.95:t=fill:enable='{e}'",
-            f"drawbox=x=145:y=520:w=7:h=130:color=0xB89A55@0.95:t=fill:enable='{e}'",
-        ]
-    if "chatframe" in ids or "chat" in ids:
-        e = en({"chatframe", "chat"}, "gte(t,2)")
-        out += [
-            f"drawbox=x=48:y=1280:w=380:h=240:color=0x191919@0.78:t=fill:enable='{e}'",
-            f"drawbox=x=48:y=1280:w=380:h=5:color=0xB89A55@0.95:t=fill:enable='{e}'",
-        ]
-    if "commentbar" in ids or "keywordpill" in ids:
-        e = en({"commentbar", "keywordpill"}, "gte(t,2)")
-        label = _write_text(tempdir, "visual_comment.txt", "JOIN THE CONVERSATION")
-        out += [
-            f"drawbox=x=90:y=1660:w=900:h=100:color=0x6B2438@0.92:t=fill:enable='{e}'",
-            _drawtext(label, size=30, color="white", y="1690", enable=e),
-        ]
-    if "phonefan" in ids or "pullback" in ids:
-        e = en({"phonefan", "pullback"}, "gte(t,2)")
-        out += [
-            f"drawbox=x=770:y=650:w=185:h=300:color=0xF3EBDD@0.72:t=8:enable='{e}'",
-            f"drawbox=x=820:y=610:w=185:h=300:color=0xB89A55@0.78:t=8:enable='{e}'",
-        ]
-    if "papercut" in ids:
-        out += [
-            "drawbox=x=0:y=0:w=28:h=ih:color=0xF3EBDD@0.85:t=fill",
-            "drawbox=x=iw-28:y=0:w=28:h=ih:color=0xF3EBDD@0.85:t=fill",
-        ]
-    if "magazine" in ids or "window" in ids or "walkthrough" in ids or "click" in ids:
-        e = en({"magazine", "window", "walkthrough", "click"}, "gte(t,1.5)")
-        label = _write_text(tempdir, "visual_window.txt", "AOB  /  KEY POINT")
-        out += [
-            f"drawbox=x=55:y=220:w=970:h=110:color=0x191919@0.82:t=fill:enable='{e}'",
-            _drawtext(label, size=34, color="0xF3EBDD", y="255", enable=e),
-        ]
-    return out
-
-
-def _caption_filter(plan, tempdir, idx, placement=None, colors=None):
+def _caption_filter(plan, tempdir, idx, placement=None, colors=None, title_until=0):
     """Burn timed transcript cues using the Director's explicit caption treatment."""
     cues = plan.get("captionCues")
     if not isinstance(cues, list) or not cues:
@@ -456,9 +369,10 @@ def _caption_filter(plan, tempdir, idx, placement=None, colors=None):
             cs = int((value % 1) * 100)
             total = int(value)
             return f"{total // 3600}:{(total % 3600) // 60:02d}:{total % 60:02d}.{cs:02d}"
+        low = "{\\an2\\pos(540,1700)}" if alignment == 8 else ""  # the opening title has the top of the frame until it leaves
         for start, end, line in rows:
             safe = line.replace("\\", r"\\").replace("{", r"\{").replace("}", r"\}")
-            f.write(f"Dialogue: 0,{stamp(start)},{stamp(end)},Director,,0,0,0,,{safe}\n")
+            f.write(f"Dialogue: 0,{stamp(start)},{stamp(end)},Director,,0,0,0,,{low if start < title_until else ''}{safe}\n")
     return f"subtitles=filename='{ass}':fontsdir='/usr/share/fonts/truetype/dejavu'"
 
 
@@ -726,6 +640,7 @@ def render(source, output, job, tempdir):
     crop_y = "(in_h-out_h)/2+cos(t*0.31)*18"
     if rec:
         crop_x, crop_y = "(in_w-out_w)/2", "(in_h-out_h)/2"
+    subject_crop = None
     if os.getenv("DIRECTOR_SUBJECT_FRAMING", "1").strip().lower() not in ("0", "false", "no"):
         try:
             from director_subject_framing import detect_subject_crop
@@ -756,20 +671,33 @@ def render(source, output, job, tempdir):
         if "grain" in direction or "analog texture" in direction:
             vf.append("noise=alls=3:allf=t+u")
     vf.extend(director_brand.paint(base, colors))
-    effect = str(plan.get("hookFx") or "")
-    if effect.lower() == "behind" and job.get("_behind_source"):
-        effect = ""  # the word is already behind the head in the source copy
-    else:
-        vf.extend(director_brand.paint(_hook_filters(effect, hook_file, idx), colors))
-    vf.extend(director_brand.paint(_visual_filters(plan.get("visuals"), tempdir, hook_file, idx, plan.get("moments")), colors))
     placement = None
     try:
         from director_cloud import caption_placement
         placement = caption_placement(analysis)
     except Exception:
         placement = None
-    captions = dr.caption_file(plan, rec, tempdir, placement, colors) if rec else _caption_filter(plan, tempdir, idx, placement, colors)
+    effect, burned = str(plan.get("hookFx") or "").lower(), bool(job.get("_behind_source"))
+    spot = {"analysis": analysis, "source": source, "zoom": zoom, "tracked": bool(subject_crop)}
+    shown, opener = {"filters": [], "windows": [], "first": None}, None
+    try:
+        import director_visuals
+        spot.update(duration=duration, placement=placement, rec=rec, idx=idx, grade=look if rec else [f"eq=contrast={contrast}:saturation={saturation}"])
+        shown = director_visuals.graphics(plan, tempdir, colors=colors, **spot)
+        if not (effect == "behind" and burned):
+            opener = director_visuals.hook_opener(effect, plan, tempdir, colors, until=shown["first"], **spot)
+    except Exception as exc:
+        print(f"Graphics unavailable; rendering without them: {str(exc)[:200]}")
+    if not (effect == "behind" and burned):  # else the word is already behind the head in the source copy
+        vf.extend(opener or director_brand.paint(_shorter_hook(_hook_filters(effect, hook_file, idx), shown["first"]), colors))
+    vf.extend(shown["filters"])
+    title_until = min(3.2, shown["first"] or 3.2) if hook else 0
+    captions = (dr.caption_file(plan, rec, tempdir, placement, colors, title_until) if rec
+                else _caption_filter(plan, tempdir, idx, placement, colors, title_until))
     if captions:
+        if shown["windows"] or opener:  # a popped word never lands on a graphic or on the opening title
+            title = [("hook", 0, title_until, opener.area)] if opener else []
+            director_visuals.clear_pops(os.path.join(tempdir, "captions.ass"), {"windows": title + shown["windows"], "head": shown.get("head") or opener.head})
         vf.append(captions)
 
     af = _audio_filters(plan, idx, speed, music=_is_music(job))
@@ -825,6 +753,9 @@ def render(source, output, job, tempdir):
             vf.append("fade=t=in:st=0:d=0.22")
             vf.append(f"fade=t=out:st={max(0.1, duration - 0.24):.3f}:d=0.22")
         vf.append(f"setpts=PTS/{speed}")
+        # Filling a 9:16 frame from another shape leaves pixels a hair off square (11008:11007). Every version
+        # made that way refused to load on Peezy's iPhone (Rain - Ju, 2026-12-24); the square ones play.
+        vf.append("setsar=1")
         # Sound that stops before the picture is filled with silence, so -shortest cannot cut the video there.
         video_args = ["-vf", ",".join(vf), "-af", f"apad=whole_dur={duration:.3f},{af}",
                       "-map", "0:v:0", "-map", "0:a?"]
@@ -832,7 +763,7 @@ def render(source, output, job, tempdir):
     print(f"Encoding at preset {preset} with a {limit}s limit.")
     settings = [
         "-c:v", "libx264", "-preset", preset, "-crf", FINAL_CRF, "-profile:v", "high",
-        "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k",
+        "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k", "-ar", "48000",  # leveling leaves the sound at 192 kHz
         "-movflags", "+faststart", "-shortest", output,
     ]
     try:
@@ -1018,7 +949,7 @@ def _render_each(jobs, settled, audio_refined, analyses, joined, join_dir):
                             "transcript": audio.get("transcript", ""),
                             "signals": {**audio.get("signals", {}), **({"footage": footage} if footage else {})},
                             "cues": audio.get("cues", []),
-                        }, job["workerToken"], endpoint=AI_DIRECTOR_API)
+                        }, job["workerToken"], endpoint=AI_DIRECTOR_API, timeout=170)  # a long answer needs about 2 minutes
                         versions = refined.get("versions", [])
                         if len(versions) == 3:
                             for sibling in jobs:

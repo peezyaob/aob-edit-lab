@@ -44,7 +44,7 @@ export function StyleMixer({ styles, onSaved }: { styles: Doc[]; onSaved: () => 
     {extra ? <option value="">Nothing extra</option> : null}{opts.map(l => <option key={l[0]} value={l[0]}>{l[1]}</option>)}</select>;
   return <form className="mixer" onSubmit={save}>
     <h3>Mix your own style</h3>
-    <p className="meta">Take the layout from one style, the captions from another and the extras from a third. It saves as a new style you can pick on any video.</p>
+    <p className="meta">Saves as a new style you can pick on any video.</p>
     <label>Name your style<input maxLength={40} placeholder="Like Peezy street glass" value={name} onChange={e => setName(e.target.value)} /></label>
     <label>Layout from{sel(a, setA)}</label>
     <label>Captions from{sel(b, setB)}</label>

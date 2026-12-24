@@ -1,7 +1,7 @@
 // The six project phases and the pipeline. Run with: npm test
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { PHASES, phaseOf, phaseMarks, pipeline } from "../../app/src/lib/phases.ts";
+import { PHASES, choosingNext, nextActions, notInVideo, phaseOf, phaseMarks, pipeline, versionState } from "../../app/src/lib/phases.ts";
 const v = (x: object) => ({ id: "v", ...x }) as never;
 
 test("a video's phase comes from its real status", () => {
@@ -32,4 +32,32 @@ test("an idea, its script and its video are one project", () => {
     [{ id: "s1", title: "One" }, { id: "s2", title: "Two", approved: true }, { id: "s3" }, { id: "s4", status: "filmed" }, { id: "s5", status: "skipped" }],
     [{ id: "i1", scriptId: "s1", text: "One" }, { id: "i2", text: "New", status: "new" }, { id: "i3", status: "done" }]);
   assert.deepEqual(cards.map(c => [c.key, c.phase]), [["vv1", "capture"], ["ss2", "capture"], ["ss3", "plan"], ["ii2", "plan"]]);
+});
+
+const row = (version_index: number, status: string) => ({ version_index, status, output_url: status === "completed" ? "https://x.test/a" : null });
+test("each version says what it is in plain words", () => {
+  const list = [row(0, "completed"), row(1, "rendering"), row(2, "failed"), row(3, "queued")], say = (i: number, pick: number | null = null) => versionState(i, list, pick).label;
+  assert.deepEqual([0, 1, 2, 3, 4].map(i => say(i)), ["Ready to watch", "Rendering, 25–40 min", "Failed", "In line to render", "Not rendered yet"]);
+  assert.equal(say(0, 0), "Your choice"); assert.equal(say(1, 1), "Your choice, rendering, 25–40 min"); assert.equal(say(2, 2), "Your choice, failed");
+  assert.equal(versionState(0, null, null).label, "");
+});
+
+test("the next step follows the versions, and a pick never promises a new video", () => {
+  const n = ["A", "B", "C"], done = [row(0, "completed"), row(1, "completed"), row(2, "rendering")];
+  assert.equal(choosingNext(n, null, null), "");
+  assert.match(choosingNext(n, [row(0, "queued")], null), /^Nothing to do: the versions are rendering/);
+  assert.equal(choosingNext(n, done, null), "Watch the 2 finished versions, then choose one.");
+  assert.match(choosingNext(n, [row(0, "completed"), row(1, "queued")], null), /choose it now or wait/);
+  assert.equal(choosingNext(n, done, 0), "A is chosen and finished. Post it, edit it or change something."); assert.doesNotMatch(choosingNext(n, done, 0, true), /Post/);
+  assert.match(choosingNext(n, done, 2), /^Nothing to do: C is rendering again/); assert.match(choosingNext(n, [row(0, "failed")], 0), /didn't render/);
+});
+
+test("the next actions are the real ones, in order, and personal videos are not posted", () => {
+  assert.deepEqual(nextActions(false).map(a => a.label), ["Post it", "Edit it myself", "Change something", "Save to phone"]);
+  assert.deepEqual(nextActions(true).map(a => a.id), ["edit", "change", "save"]); assert.match(nextActions(true)[1].hint, /25–40 minutes/);
+});
+
+test("changes that are not in the video yet are said out loud", () => {
+  assert.equal(notInVideo(0, false), null); assert.equal(notInVideo(2, false)!.go, "decisions"); assert.match(notInVideo(1, true)!.text, /^1 change isn't applied yet.*isn't sent either/);
+  assert.deepEqual([notInVideo(0, true)!.go, notInVideo(0, true)!.button], ["change", "Finish the request"]);
 });

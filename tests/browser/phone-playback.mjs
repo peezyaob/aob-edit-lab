@@ -40,6 +40,30 @@ async function editor() {
   });
   ok("footage that keeps stopping is waited for, not jumped over", r.stalls > 3 && r.seeks === 0 && r.back < 0.02 && r.jump < 0.15 && r.moved > 2, r); await c.close();
 }
+async function music() {
+  // The same slow footage with a song added. The song has to stop and come back with the picture, never run on alone or start the edit over.
+  const c = await b.newContext({ viewport: { width: 390, height: 844 } }), p = await c.newPage(); p.on("pageerror", e => ok("no page errors", false, e.message));
+  await p.addInitScript(() => { const m = HTMLMediaElement.prototype, play = m.play, pause = m.pause, at = Object.getOwnPropertyDescriptor(m, "currentTime"), on = new Set(); window.seeks = 0; window.songs = []; window.on = on;
+    m.play = function () { on.add(this); return play.call(this); }; m.pause = function () { on.delete(this); return pause.call(this); };
+    Object.defineProperty(m, "currentTime", { ...at, set(t) { if (window.go) window.seeks++; at.set.call(this, t); } });
+    window.stall = ms => { for (const v of [...on]) { pause.call(v); setTimeout(() => { if (on.has(v)) void play.call(v).catch(() => 0); }, ms); } };
+    const s = AudioBufferSourceNode.prototype, start = s.start, stop = s.stop;
+    s.start = function (when, off, len) { if (len > 1) window.songs.push({ at: performance.now(), off, end: 0, node: this }); return start.apply(this, arguments); };
+    s.stop = function () { const x = window.songs.find(x => x.node === this); if (x && !x.end) x.end = performance.now(); return stop.apply(this, arguments); }; });
+  await p.goto(`http://localhost:${PORT}/dev/editor.html`); await p.waitForSelector(".tl-clip"); await p.waitForTimeout(3000);
+  await p.getByRole("button", { name: "Music video", exact: true }).last().click(); await p.locator(".mv input[type=file]").first().setInputFiles("app/dev/beat.wav"); await p.getByText(/Master track/).first().waitFor();
+  await p.getByRole("button", { name: "Close Music video" }).click(); await p.waitForTimeout(800);
+  const r = await p.evaluate(async () => {
+    const t = () => { const [m, s] = document.querySelector(".ws-time b").textContent.split(":"); return m * 60 + +s; }, nap = n => new Promise(r => setTimeout(r, n)), playing = () => window.songs.filter(x => !x.end).length;
+    document.querySelector('[aria-label="Play"]').click(); await nap(700); const first = playing(); window.seeks = 0; window.go = true;
+    let last = t(), back = 0; const from = last, end = performance.now() + 7000; let silent = 0, most = 0, stalled = false; const t0 = performance.now();
+    while (performance.now() < end) { await new Promise(requestAnimationFrame); const e = performance.now() - t0; if (!stalled && e > 500) { stalled = true; window.stall(1200); } if (e > 1000 && e < 1600 && !playing()) silent++; const x = t(); back = Math.max(back, last - x); last = x; most = Math.max(most, playing()); }
+    const v = [...window.on][0], song = window.songs[window.songs.length - 1]; window.go = false;
+    return { first, silent, most, back, moved: last - from, seeks: window.seeks, laid: window.songs.length, now: playing(), apart: Math.abs(song.off + (performance.now() - song.at) / 1000 - v.currentTime) };
+  });
+  ok("a song stops with stuck footage, then both go on together", r.first === 1 && r.silent > 5 && r.now === 1 && r.most === 1 && r.laid === 2 && r.apart < 0.25, r);
+  ok("and nothing jumps or starts over", r.seeks === 0 && r.back < 0.02 && r.moved > 4, r); await c.close();
+}
 async function link() {
   // A finished personal video whose only link is the file itself.
   const { p, c } = await open(390, 844, { docs: [vid("video-aaaa", "Night drive", { source: "personal", stage: "review", link: LINK + "edit-v2.mp4", upload: { done: false } }, 1)] });
@@ -50,4 +74,4 @@ async function link() {
   ok("and closing it leaves you on the same project", await p.locator(".film").count() === 0 && await p.locator(".review-head").isVisible()); await c.close();
 }
 
-await Promise.all([project(), editor(), link()]); await b.close(); console.log(failed() ? failed() + " failed" : "all passed"); process.exit(failed() ? 1 : 0);
+await Promise.all([project(), editor(), music(), link()]); await b.close(); console.log(failed() ? failed() + " failed" : "all passed"); process.exit(failed() ? 1 : 0);

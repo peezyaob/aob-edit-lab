@@ -9,13 +9,14 @@ import {
 import { tool, isReady } from "../lib/registry";
 import { statusOf, nextOf } from "./Projects";
 import { stageOf } from "../lib/stage";
+import { RENDER_TIME, choosingNext, notInVideo, versionState } from "../lib/phases";
 import { forget } from "../lib/cache";
 import { retryDirector } from "../lib/upload";
 import { loadVideos } from "../lib/labDocs";
 import { clientCard } from "../lib/library";
 import { recoverPlan } from "../lib/recover";
 import { addDoc, loadDoc } from "../lib/studioDocs";
-import { ROLE_LABEL, clipRequest, recipeRows, timeline, clock } from "../lib/recipeView";
+import { ROLE_LABEL, clipRequest, recipeRows, timeline, clock, tipOf } from "../lib/recipeView";
 import { keepPending, savedPending, type Pending } from "../lib/decisions";
 import { keepWords, keptWords } from "../lib/words";
 import { DirectorDecisions } from "./DirectorDecisions";
@@ -27,7 +28,7 @@ import { Campaign, type DesignAsk } from "./Campaign";
 import { Done } from "./Brand";
 import { PhaseTrack } from "./PhaseTrack";
 import { ProjectPlan, type Planned } from "./ProjectPlan";
-import { ReviewTheater } from "./ReviewTheater";
+import { Chosen, ReviewTheater } from "./ReviewTheater";
 import { addNote, dropNote, finished, uploadLands } from "../lib/project.ts";
 import type { EditorStart } from "../lib/editorStart";
 import { ProjectClips } from "./ProjectClips";
@@ -38,7 +39,7 @@ function problems(t: Treatment): string[] {
   const out: string[] = [];
   const fx = tool("hookfx", t.hookFx);
   if (t.hookFx && !isReady(fx)) out.push(`Hook effect "${t.fxName || t.hookFx}" won't render`);
-  else if (fx?.status === "approximate") out.push(`"${fx.name}" renders as a simpler version`);
+  else if (fx?.status === "approximate") out.push(`"${fx.name}" is drawn with plain text and shapes, so it looks simpler than its name`);
   for (const id of t.visuals || []) {
     const v = tool("visual", id);
     if (!isReady(v)) out.push(`Visual "${v?.name || id}" won't render`);
@@ -62,7 +63,7 @@ function ProjectDetail({ video: initial, onBack, onScript, onUpload, onHealth, o
   // The card keeps the first plan; the server's copy has the second look and every change since. Show that one when it's here.
   const [live, setLive] = useState<LivePlan | null>(null);
   const versions = (plan?.versions || []).map((v, i) => live?.versions[i] ? { captionCues: v.captionCues, ...live.versions[i].version } : v);
-  const uploadId = video.upload?.id;
+  const uploadId = video.upload?.id, names = versions.map((v, i) => SHORT[v.name || ""] || v.name || `Version ${i + 1}`);
   const [chosen, setChosen] = useState<number>(Number.isInteger(plan?.recommended) ? Number(plan?.recommended) : 0);
   const [picked, setPicked] = useState(!!plan?.chosenAt), pickedHere = useRef(false);
   const [tab, setTab] = useState(chosen);
@@ -85,11 +86,11 @@ function ProjectDetail({ video: initial, onBack, onScript, onUpload, onHealth, o
   const [asks, setAsks] = useState<string[]>(() => savedAsk(uploadId, tab).asks);
   const [note, setNote] = useState(() => { const was = savedAsk(uploadId, tab).note; return (words && was && !was.includes(words) ? was + "\n" + words : words || was).slice(0, 600); }); // words typed in the Lab search arrive here; sending them is still the button below
   const [working, setWorking] = useState("");
-  const [say, setSay] = useState(""), [good, setGood] = useState(""), was = useRef<RenderRow[]>([]); // good: the message that is good news
-  const [liked, setLiked] = useState<Record<string, boolean>>({});
+  const [say, setSay] = useState(""), [good, setGood] = useState(""), was = useRef<RenderRow[]>([]), latest = useRef(versions); latest.current = versions; // good: the message that is good news
+  const [liked, setLiked] = useState<Record<string, boolean>>({}), [other, setOther] = useState(false); // other: he asked to choose a different version
   const player = useRef<HTMLVideoElement>(null);
   const [editing, setEditing] = useState<"" | "timeline" | "post" | "campaign">(onCampaign ? "campaign" : ""), [cut, setCut] = useState<{ start: EditorStart; from: "" | "campaign" }>({ start: {}, from: "" });
-  const [gone, setGone] = useState("");
+  const [gone, setGone] = useState(""), [everything, setEverything] = useState(0); // everything: how often he asked for the Director's full list
 
   // The AI Director may have finished after the phone lost the answer: pick that plan up first.
   useEffect(() => {
@@ -115,7 +116,12 @@ function ProjectDetail({ video: initial, onBack, onScript, onUpload, onHealth, o
           if (asked !== at) { asked = at; loadSavedPlan(id).then(x => { if (current) setLive(x || cardPlan(plan!, false)); }, () => { if (current) { asked = null; setLive(x => x || cardPlan(plan!, true)); } }); }
         }
         const next = review.renders.filter(x => x.status === "completed" && was.current.some(o => o.id === x.id && busy(o))); was.current = review.renders;
-        if (next.length) { const m = `${next.map(x => x.version_name || `Version ${x.version_index + 1}`).join(" and ")} finished rendering.`; setSay(m); setGood(m); }
+        if (next.length) {
+          const m = next.map(x => {
+            const v = review.live?.versions[x.version_index]?.version || latest.current[x.version_index], did = v?.revisions?.[v.revisions.length - 1]?.summary, name = x.version_name || `Version ${x.version_index + 1}`;
+            return did ? `${name} is done, and this is the new video. What changed: ${did}` : `${name} finished rendering.`;
+          }).join(" "); setSay(m); setGood(m);
+        }
         setRenders(steady(review.renders)); setAssessment(review.assessment); setTranscript(review.transcript); setRErr("");
         if (review.renders.some(busy)) timer = setTimeout(load, 15000);
       } catch (e) { if (current) { setRErr(e instanceof Error ? e.message : "Could not check the renders."); setLive(x => x || cardPlan(plan!, true)); } }
@@ -124,11 +130,16 @@ function ProjectDetail({ video: initial, onBack, onScript, onUpload, onHealth, o
     return () => { current = false; clearTimeout(timer); };
   }, [uploadId, plan, refresh]);
 
-  // The pick is kept with the plan on the server, not on the card, so it is asked for once each time the project opens.
-  const open = useRef(""); open.current = working || asks.length || note ? "busy" : String(tab);
+  // The server's copy of the pick is the one that counts, also when the card has an older one, so it is asked for once each time the
+  // project opens. A card that differs is put right without a word, unless he chose here in the meantime.
+  const open = useRef(""); open.current = working || asks.length || note || editing ? "busy" : String(tab);
   useEffect(() => {
-    if (!uploadId || !plan || picked) return; let live = true; const first = String(tab);
-    loadSavedPlan(uploadId).then(x => { if (!live || pickedHere.current || x?.pick === undefined || !versions[x.pick]) return; setChosen(x.pick); setPicked(true); if (open.current === first) selectTab(x.pick); }, () => {});
+    if (!uploadId || !plan) return; let live = true; const first = String(tab);
+    loadSavedPlan(uploadId).catch(() => loadSavedPlan(uploadId)).then(x => {
+      if (!live || pickedHere.current || x?.pick === undefined || !versions[x.pick]) return;
+      const pick = x.pick, chosenAt = x.pickedAt; setChosen(pick); setPicked(true); if (open.current === first) selectTab(pick);
+      if (plan.recommended !== pick || !plan.chosenAt) void saveVideo(video.id, card => card.directorPlan && !pickedHere.current ? { directorPlan: { ...card.directorPlan as object, recommended: pick, chosenAt } } : {}, true).catch(() => undefined);
+    }, () => {});
     return () => { live = false; };
   }, [uploadId, !!plan]); // eslint-disable-line react-hooks/exhaustive-deps
   // A change being written stays on this device, for each version, until it is sent.
@@ -169,7 +180,7 @@ function ProjectDetail({ video: initial, onBack, onScript, onUpload, onHealth, o
     drafts.current.set(tab, { asks, note, liked });
     player.current?.pause();
     const saved = drafts.current.get(i) || { ...savedAsk(uploadId, i), liked: {} };
-    setTab(i); setAsks(saved.asks); setNote(saved.note); setSay(""); setLiked(saved.liked);
+    setTab(i); setAsks(saved.asks); setNote(saved.note); setSay(""); setLiked(saved.liked); setOther(false);
   }
   function toggleAsk(id: string) {
     const tap = CHANGE_TAPS.find(x => x.id === id);
@@ -204,7 +215,11 @@ function ProjectDetail({ video: initial, onBack, onScript, onUpload, onHealth, o
       await chooseCut(uploadId, tab);
       pickedHere.current = true; setChosen(tab); setPicked(true);
       void sendFeedback(video.id, {}, { layout: t.styleId || "" }, "accepted_version");
-      const m = `${t.name || "This cut"} is your pick. The Editor uses it for this video.`; setSay(m); setGood(m);
+      setOther(false); setGood("");
+      // The card keeps the pick too, so the lists stop asking for it. The server's copy is the one that counts.
+      const at = new Date().toISOString(), pick = tab;
+      void saveVideo(video.id, card => card.directorPlan ? { directorPlan: { ...card.directorPlan as object, recommended: pick, chosenAt: at } } : {})
+        .catch(() => setSay(`${names[pick]} is chosen. Your project list didn't get it, so it may show the old choice until you open this project again.`));
     } catch (e) { setSay(e instanceof Error ? e.message : "That didn't save."); }
     setWorking("");
   }
@@ -224,7 +239,7 @@ function ProjectDetail({ video: initial, onBack, onScript, onUpload, onHealth, o
       const out = await reviseCut(uploadId, tab, note.trim(), asks);
       changed(out.version);
       setAsks([]); setNote("");
-      setSay(`${out.summary} It's rendering again now (about 25–40 minutes). You can leave this screen.`);
+      setSay(`${out.summary} It's rendering again now, ${RENDER_TIME}. The new video replaces the old one here when it's done. You can leave this screen.`);
     } catch (e) { setSay(e instanceof Error ? e.message : "The revision didn't go through."); }
     setWorking("");
   }
@@ -264,7 +279,7 @@ function ProjectDetail({ video: initial, onBack, onScript, onUpload, onHealth, o
   }
 
   if (gone) return <section className="review"><button className="link back" onClick={onBack}><Icon n="left" size={20} />All videos</button><p className="say" role="status">{gone}</p></section>;
-  const vName = t ? SHORT[t.name || ""] || t.name || `Version ${tab + 1}` : "";
+  const vName = t ? names[tab] : "";
   // Times handed to the editor are always of the file it opens: this version's player, or the original footage.
   const edit = (start: EditorStart = {}, from: "" | "campaign" = "") => { player.current?.pause(); setCut({ start, from }); setEditing("timeline"); };
   const editHere = () => { const at = moment(); // watched to the end: start as usual
@@ -282,32 +297,37 @@ function ProjectDetail({ video: initial, onBack, onScript, onUpload, onHealth, o
     onBack={() => setEditing("")} />;
 
   const sid = (video as Planned).scriptId, lands = uploadLands(video), canUse = !canPost && !video.pickedVariant && (tab !== chosen || !picked) && !!ready;
+  const personal = video.source === "personal", pick = picked ? chosen : null, choosing = !canPost && !video.pickedVariant && video.stage !== "posted", mine = picked && tab === chosen;
+  const waiting = ready ? notInVideo(pending[tab]?.changes.length || 0, !!asks.length || !!note.trim()) : null;
+  const toPost = () => { player.current?.pause(); window.scrollTo(0, 0); setEditing("post"); };
+  const next = choosing && !canRetry && video.directorStatus === "ready" ? choosingNext(names, rErr ? null : renders, pick, personal) : "";
   const noFootage = video.engineId ? "The Editor has your footage." : "No footage yet. " + (!lands ? "" : sid ? "Add it from Create, and pick this video's script there." : `Add it from Create under the same title, "${video.title || ""}", and it lands here.`);
   return (
     <section className="review">
-      {theater !== null ? <ReviewTheater title={video.title || "Untitled video"} names={versions.map((v, i) => SHORT[v.name || ""] || v.name || `Version ${i + 1}`)} renders={renders || []} tab={tab} start={theater}
+      {theater !== null ? <ReviewTheater title={video.title || "Untitled video"} names={names} renders={renders || []} tab={tab} start={theater}
         notes={(video as { notes?: unknown }).notes} working={working} say={say} onTab={selectTab} onClose={at => { back.current = at; setTheater(null); }} onFresh={freshLinks}
         onNote={n => changeNotes(l => addNote(l, n))} onRemoveNote={n => changeNotes(l => dropNote(l, n))} onUse={canUse ? () => void useThisCut() : undefined}
-        picked={video.pickedVariant ? `Picked to post: ${video.pickedVariant}.` : canPost ? "The Editor's finished versions are ready. Pick one to post on the project page." : tab === chosen && picked ? "This is your pick." : ""}
+        picked={video.pickedVariant ? `Picked to post: ${video.pickedVariant}.` : canPost ? "The Editor's finished versions are ready. Pick one to post on the project page." : picked ? mine ? "" : `${names[chosen]} is your choice.` : ""}
+        chosen={mine && choosing} personal={personal} onNext={(id, at) => { back.current = at; setTheater(null); if (id === "post") toPost(); else edit(at > 0.1 ? { at } : {}); }}
         asks={asks} onAsk={toggleAsk} change={note} onChange={setNote} onRedo={() => void redo()} /> : null}
       <button className="link back" onClick={onBack}><Icon n="left" size={20} />All videos</button>
       <div className="review-head">
         <h2>{video.title || "Untitled video"}</h2>
         <span className={`state ${s.tone} stamp st-${stageOf(s)}`}>{s.label}</span>
       </div>
-      <NextStep text={nextOf(now)} target={canRetry ? "retry" : canPost ? "post" : versions.length ? "watch" : ""} />
+      <NextStep text={next || nextOf(now)} target={canRetry ? "retry" : canPost ? "post" : next && picked ? "choice" : versions.length ? "watch" : ""} />
       <PhaseTrack video={now} onScript={onScript} acts={{
         capture: { note: video.upload?.done ? `Footage is in${video.upload.name ? ": " + video.upload.name : ""}.` : noFootage, acts: [
           { label: "Plan and checklist", go: () => jumpTo("plan") }, ...(!video.upload?.done && lands && onUpload ? [{ label: "Upload footage", go: () => onUpload(video) }] : [])] },
         create: { note: video.directorStatus === "analyzing" ? "The AI Director is planning the cuts." : versions.length ? `${versions.length} version${versions.length === 1 ? "" : "s"} planned.` : "Not edited yet.", acts: [
           ...(ready ? [{ label: "Edit timeline", go: editHere }] : []),
           ...(versions.length ? [{ label: "Request changes", go: () => jumpTo("change") }] : []), { label: "Settings", go: () => jumpTo("vset-" + video.id) }] },
-        review: { note: !versions.length ? "Nothing to watch yet." : picked ? "You picked a cut." : "Watch the versions, then use one.", acts: [
+        review: { note: !versions.length ? "Nothing to watch yet." : picked ? `${names[chosen]} is your choice.` : "Watch the versions, then choose one.", acts: [
           ...(watchable.length ? [{ label: "Full-screen review", go: openTheater }] : []),
           ...(versions.length ? [{ label: "Watch", go: () => jumpTo("watch") }] : []), { label: "Compare and notes", go: () => jumpTo("more") }] },
         publish: { note: video.stage === "posted" ? "Posted." : video.pickedVariant ? `Picked: ${video.pickedVariant}. It posts at the next slot.` : canPost ? "The finished versions are ready to post." : video.source === "personal" ? "Personal videos aren't posted from here." : "Not ready to post yet.", acts: [
           ...(canPost ? [{ label: "Pick one to post", go: () => jumpTo("post") }] : []),
-          ...(ready && video.source !== "personal" ? [{ label: "Prepare to post", go: () => { player.current?.pause(); setEditing("post"); } }] : []),
+          ...(ready && video.source !== "personal" ? [{ label: "Prepare to post", go: toPost }] : []),
           ...campaign] },
         grow: { note: video.debrief ? "Results are recorded." : video.stage === "posted" ? "No results recorded yet. They're read about 48 hours after posting." : "Results show here after it's posted.", acts: [...(video.debrief ? [{ label: "See results", go: () => { jumpTo("more"); setTimeout(() => jumpTo("results"), 60); } }] : []), ...campaign] },
       }} />
@@ -342,7 +362,7 @@ function ProjectDetail({ video: initial, onBack, onScript, onUpload, onHealth, o
             onSeeking={e => { if (Math.abs(e.currentTarget.currentTime - peek.current) > 0.05) peek.current = -1; }} onError={() => setPlayErr("This version didn't load on this device. Reload to get a fresh link.")} /> :
             <p className="meta">{rErr ? "Can't reach the renders right now." : renders === null ? "Checking the renders…" :
               r?.status === "failed" ? "This version didn't render: " + (r.error || "unknown error") :
-              busy(r) ? renderLine(r) + "…" : "Not rendered yet."}</p>}
+              busy(r) ? (r!.status === "queued" ? "In line to render" : renderLine(r)) + "…" : "Not rendered yet."}</p>}
           {r?.status === "failed" && onHealth ? <button className="btn ghost" onClick={onHealth}>See it in Health</button> : null}
         </div>
 
@@ -350,38 +370,44 @@ function ProjectDetail({ video: initial, onBack, onScript, onUpload, onHealth, o
           {expanded ? "Exit full screen" : "Full screen"}
         </button>
         <div className="cuts" role="tablist" aria-label="Versions">
-          {versions.map((v, i) => {
-            const row = (renders || []).find(x => x.version_index === i);
-            const sub = i === chosen ? (picked ? "Your pick" : "AI pick") : busy(row) ? "Rendering" : row?.status === "failed" ? "Failed" : "";
-            return <button key={i} role="tab" disabled={!!working} aria-selected={tab === i} className={tab === i ? "cut on" : "cut"} onClick={() => selectTab(i)}>
-              <span>{SHORT[v.name || ""] || v.name || `Version ${i + 1}`}</span>{sub ? <small>{sub}</small> : null}
+          {versions.map((_, i) => {
+            const st = versionState(i, renders, pick);
+            return <button key={i} role="tab" disabled={!!working} aria-selected={tab === i} className={`cut is-${st.id}${tab === i ? " on" : ""}`} onClick={() => selectTab(i)}>
+              <span>{names[i]}</span><small>{st.label}</small>
             </button>;
           })}
         </div>
 
         </div>
-        {ready ? <div className="ed-tools two">
-          <button className="btn ghost" onClick={editHere}>Edit timeline</button>
-          {video.source !== "personal" ? <button className="btn ghost" onClick={() => { player.current?.pause(); setEditing("post"); }}>Prepare to post</button> : null}
-        </div> : null}
-
-        {t ? <p className="meta why">{lastRevision?.summary ? "Last change: " + lastRevision.summary : t.why || [t.styleName, t.renderFamily].filter(Boolean).join(" · ")}</p> : null}
+        {say ? say === good ? <Done key={say}>{say}</Done> : <p className="say" role="status">{say}</p> : null}
+        {waiting ? <div className="not-yet" role="status"><p>{waiting.text}</p><button className="btn" onClick={() => jumpTo(waiting.go)}>{waiting.button}</button></div> : null}
+        {busy(r) && !say ? <p className="say" role="status">{lastRevision?.summary ? `${vName} is rendering with your change: ${lastRevision.summary} ` : `${vName} is rendering. `}{lastRevision?.summary ? "The new video replaces the old one here when it's done" : "It shows here when it's done"}, {RENDER_TIME}.</p> : null}
 
         {canPost ? <div className="post" id="post">
           <h3>Ready to post</h3>
-          <p className="meta">The Editor's finished versions of this video. Tap one to post it.</p>
+          <p className="meta">The Editor's finished versions. Tap one to post it.</p>
           {variants.map(x => {
             const key = String(x.name || x.label || "");
             return <a key={key} className={x.rec ? "btn primary wide" : "btn ghost wide"} href={x.pickUrl} target="_blank" rel="noopener"
               onClick={() => { void post(key); }}>{(x.rec ? "Post " : "Post ") + (x.label || x.name)}{x.rec ? " (recommended)" : ""}</a>;
           })}
         </div> : video.pickedVariant ? <p className="done-line">Picked: {video.pickedVariant}. It posts at the next slot.</p> :
-          canUse ? <button className="btn primary wide" disabled={!!working} onClick={useThisCut}>{working === "choose" ? "Saving…" : "Use this cut"}</button> : null}
-
-        {say ? say === good ? <Done key={say}>{say}</Done> : <p className="say" role="status">{say}</p> : null}
+          !choosing ? null : mine && ready ? <div id="choice">
+            <Chosen name={vName} url={r!.output_url!} personal={personal} onAct={id => id === "post" ? toPost() : id === "edit" ? editHere() : jumpTo("change")} />
+            {versions.length < 2 ? null : other ? <p className="meta" role="status">Tap another version above to watch it. {vName} stays your choice until you choose another. <button className="link" onClick={() => setOther(false)}>Keep {vName}</button></p>
+              : <button className="link" onClick={() => { setOther(true); document.querySelector<HTMLButtonElement>(".cuts [aria-selected=true]")?.focus(); }}>Choose a different version</button>}
+          </div> : <div id="choice">
+            {canUse ? <><button className="btn primary wide" disabled={!!working} onClick={useThisCut}>{working === "choose" ? "Saving…" : `Choose ${vName}${picked ? " instead" : ""}`}</button>
+              <p className="meta">{picked ? `${names[chosen]} is your choice now.` : "Choosing marks this version as the one to use. The video itself doesn't change."}</p></> : picked && !mine ? <p className="meta">{names[chosen]} is your choice.</p> : null}
+          </div>}
+        {ready && !(mine && choosing) ? <div className="ed-tools two">
+          <button className="btn ghost" onClick={editHere}>Edit timeline</button>
+          {personal ? null : <button className="btn ghost" onClick={toPost}>Prepare to post</button>}
+        </div> : null}
+        {t && (lastRevision?.summary || t.why) ? <p className="meta why">{lastRevision?.summary ? busy(r) ? "" : "Last change: " + lastRevision.summary : (!picked && tab === chosen ? "The AI Director's pick. " : "") + t.why}</p> : null}
         </div>
 
-        {t && uploadId ? <DirectorDecisions uploadId={uploadId} index={tab} t={t} live={live} working={working} setWorking={setWorking} duration={duration} cues={transcript?.cues}
+        {t && uploadId ? <DirectorDecisions openAll={everything} uploadId={uploadId} index={tab} t={t} live={live} working={working} setWorking={setWorking} duration={duration} cues={transcript?.cues}
           said={[transcript?.text, ...(transcript?.cues || []).map(c => c.text), plan?.audio?.transcript].filter(Boolean).join(" ")}
           client={!!client} music={live?.music ?? / and the song: /.test(video.upload?.name || "")}
           wait={renders === null ? "Checking the renders…" : rErr ? "Can't reach the renders right now." : !r ? "This version hasn't been queued yet." : busy(r) ? "This version is rendering. Change it when it's done." : ""}
@@ -399,24 +425,24 @@ function ProjectDetail({ video: initial, onBack, onScript, onUpload, onHealth, o
           <label className="sr-only" htmlFor="change-note">Or say what to change</label>
           <textarea id="change-note" value={note} maxLength={600} placeholder="Or say it: punchier opening, gold captions, no grade"
             onChange={e => setNote(e.target.value)} />
-          {words && note === words.slice(0, 600) ? <p className="meta">Your words are filled in for {t?.name || "this version"}. Nothing is sent until you press Redo this version.</p> : null}
+          {words && note === words.slice(0, 600) ? <p className="meta">Your words are filled in for {vName || "this version"}. Tap Redo this version to send them.</p> : null}
+          <p className="meta">Only {vName} renders again, {RENDER_TIME}. The new video replaces this one here.</p>
           <button className="btn ghost wide" disabled={!!working || busy(r) || !ready} onClick={redo}>
             {working === "revise" ? "Revising…" : busy(r) ? "Rendering — change it when it's done" : "Redo this version"}</button>
-          {r?.status === "failed" ? <p className="meta">Redo works on a version that has rendered. This one failed: Health says why, and offers to render it again when that can help. Your words stay here.</p> : null}
+          {r?.status === "failed" ? <p className="meta">Redo works on a version that has rendered. This one failed. Health says why. Your words stay here.</p> : null}
         </details>
 
         {ready ? <div className="liked">
           <span className="meta">Liked:</span>
           {LIKE_TAPS.map(l => <button key={l.id} className={liked[l.id] ? "chip on" : "chip"} aria-pressed={!!liked[l.id]} onClick={() => like(l.id)}>{l.label}</button>)}
-          {Object.keys(liked).length ? <span className="meta">The Director keeps doing this.</span> : null}
         </div> : null}
       </>}
 
-        <AssessmentPanel assessment={assessment && Object.keys(assessment).length ? assessment : plan?.assessment} />
+        <Tip assessment={assessment && Object.keys(assessment).length ? assessment : plan?.assessment} />
         {t ? <Details version={tab} uploadId={uploadId} t={t} videoId={video.id} /> : null}
         {uploadId ? <ProjectClips videoId={video.id} uploadId={uploadId} onUse={ready ? clip => edit({ clip }) : undefined} /> : null}
         {uploadId ? <details className="more"><summary>Cinematic effects · Paid</summary><CinematicEffects uploadId={uploadId} /></details> : null}
-      <VideoSettings video={video} onSaved={setVideo} onDeleted={setGone} />
+      <VideoSettings video={video} onSaved={setVideo} onDeleted={setGone} onDecisions={versions.length && uploadId ? () => { setEverything(n => n + 1); jumpTo("decisions"); } : undefined} />
 
       <details className="more" id="more" onToggle={e => setMoreOpen(e.currentTarget.open)}>
         <summary>Compare, notes and transcript</summary>
@@ -496,7 +522,7 @@ function Details({ version, t, videoId, uploadId }: { version: number; uploadId?
     </> : null}
     {uploadId && t.higgsfield?.length ? <>
       <h4>Performer effects · Higgsfield</h4>
-      <p className="meta">Ideas only. Asking adds it to AI clips; your team prices it, and nothing is made or spent until you approve.</p>
+      <p className="meta">Asking adds it to AI clips with a price. Nothing is spent until you approve.</p>
       {t.higgsfield.map((_, i) => { const h = sourceIdea(i); if (!h) return null; return <div key={i} className="clip-idea">
         <p><b>{h.idea}</b> · {h.seconds || 5} s at {clock(Number(h.at) || 0)}{h.why ? ` · ${h.why}` : ""}</p>
         <PromptEditor value={drafts[at(i)] ?? direction(h.prompt)} reset={direction(h.prompt)} disabled={asked[at(i)] === "busy" || asked[at(i)] === "done"} change={value => setDrafts(d => ({ ...d, [at(i)]: value }))} />
@@ -536,26 +562,8 @@ function Compare({ renders }: { renders: RenderRow[] }) {
   </details>;
 }
 
-function AssessmentPanel({ assessment }: { assessment?: Assessment }) {
-  const categories = [["hook", "Hook clarity"], ["retention", "Retention potential"], ["visual", "Visual engagement"], ["audio", "Audio quality"], ["cta", "Call to action"]];
-  const supported = categories.flatMap(([key, label]) => {
-    const item = assessment?.[key];
-    if (!item || typeof item.score !== "number" || !Number.isInteger(item.score) || item.score < 0 || item.score > 100 ||
-        typeof item.evidence !== "string" || !item.evidence.trim() || typeof item.next !== "string" || !item.next.trim()) return [];
-    return [{ label, score: item.score, evidence: item.evidence, next: item.next }];
-  });
-  if (!supported.length) return null;
-  const average = Math.round(supported.reduce((sum, item) => sum + item.score, 0) / supported.length);
-  const priority = supported.reduce((a,b) => a.score <= b.score ? a : b);
-  return <details className="transcript-review scorecard">
-    <summary>AI Director · {average}/100</summary>
-    <p className="meta">Average of {supported.length} scored {supported.length === 1 ? "category" : "categories"}. These are editing estimates.</p>
-    <div className="priority"><b>Start with {priority.label.toLowerCase()}</b><p>{priority.next}</p></div>
-    {supported.map(item => <details key={item.label}>
-      <summary><span>{item.label} · {item.score}/100</span>
-        <span className="meter" aria-hidden="true"><span style={{width: item.score + "%"}} /></span>
-      </summary>
-      <p>{item.evidence}</p><p className="meta">Next edit: {item.next}</p>
-    </details>)}
-  </details>;
+/** The one next edit worth reading, from the lowest scored part of the plan. The scores themselves stay in the saved data. */
+function Tip({ assessment }: { assessment?: Assessment }) {
+  const tip = tipOf(assessment);
+  return tip ? <p className="meta tip"><b>Tip:</b> {tip}</p> : null;
 }

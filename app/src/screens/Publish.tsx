@@ -80,18 +80,18 @@ export function Publish(p: Props) {
   return <section className="publish">
     <button className="link back" onClick={p.onBack}><Icon n="left" size={20} />Back to the versions</button>
     <h2>Prepare to post</h2>
-    <p className="meta">{p.versionName} · planning only. Nothing here posts, schedules or approves.</p>
+    <p className="meta">{p.versionName} · Nothing here posts or schedules.</p>
     <div className="seg" role="radiogroup" aria-label="Where it goes">
       {DESTS.map(x => <button key={x.id} role="radio" aria-checked={dest === x.id} className={dest === x.id ? "on" : ""} onClick={() => setDest(x.id)}>{x.label}</button>)}
     </div>
     <p className={"state-line " + state.replace(/\s/g, "-").toLowerCase()} role="status"><b>{state}</b>
-      {state === "Draft" ? (stale ? " · the checks were for another version or destination. Run them again." : " · run the checks when the words are ready.")
-        : state === "Needs fixes" ? " · fix the items marked ✕." : state === "Ready for review" ? " · ready for you to review and post yourself." : ""}</p>
+      {state === "Draft" ? (stale ? " · run the checks again for this version." : " · run the checks next.")
+        : state === "Needs fixes" ? " · fix the items marked ✕." : state === "Ready for review" ? " · you post it yourself." : ""}</p>
     {storeErr ? <p className="warn" role="alert">{storeErr}</p> : null}
 
     <div className="phone-preview" aria-label={`${rules.label} preview`}>
       <video ref={player} src={p.url} controls playsInline preload="metadata" onError={() => setSay("This version's file couldn't be played here.")} />
-      <div className="pp-cap"><b>{!p.client ? "aobcapitalgroup" : brand?.handle.trim().replace(/^@/, "") || brand?.name || p.client.name || "The client"}</b> {cap.length > 125 ? cap.slice(0, 125) + "… more" : cap || <span className="meta">Your caption shows here</span>}</div>
+      <div className="pp-cap"><b>{!p.client ? "AOB Capital Group" : brand?.handle.trim().replace(/^@/, "") || brand?.name || p.client.name || "The client"}</b> {cap.length > 125 ? cap.slice(0, 125) + "… more" : cap || <span className="meta">Your caption shows here</span>}</div>
     </div>
     <button className="btn ghost wide" onClick={() => { if (player.current) set({ coverAt: +player.current.currentTime.toFixed(2) }); }}>
       Use this frame as the cover {d.coverAt ? `(now ${d.coverAt.toFixed(1)} s)` : ""}</button>
@@ -104,9 +104,9 @@ export function Publish(p: Props) {
         <span className="meta">{tagList(d.hashtags).length} of {rules.tags}</span></label>
       <label>Alt text<input value={d.alt} placeholder={p.client ? "What happens in the video, in one line" : "Peezy explains how to dispute a late payment"} onChange={e => set({ alt: e.target.value })} /></label>
       <label>First comment (optional)<input value={d.firstComment} onChange={e => set({ firstComment: e.target.value })} /></label>
-      <label>Planned time (your notes only)<input type="datetime-local" value={d.when} onChange={e => set({ when: e.target.value })} />
-        <span className="meta">{d.tz}. Not scheduled anywhere.</span></label>
-      <p className="meta">{cap.length} of {rules.caption} characters with the call to action and hashtags.</p>
+      <label>Planned time (a note, not scheduled)<input type="datetime-local" value={d.when} onChange={e => set({ when: e.target.value })} />
+        <span className="meta">{d.tz}</span></label>
+      <p className="meta">{cap.length} of {rules.caption} characters, with the call to action and hashtags</p>
     </div>
 
     <button className="btn primary wide" disabled={busy} onClick={() => void run()}>{busy ? "Checking…" : list ? "Check again" : "Run the checks"}</button>

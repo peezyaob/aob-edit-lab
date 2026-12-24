@@ -37,7 +37,7 @@ export function Favorites({ onDesign, onPhone, onPart }: { onDesign: (start?: De
   const mine = LABEL.map(([k, label, icon]) => ({ k, label, icon, rows: favs.list.filter(f => f.kind === k).map((f): Row => all[k]?.find(r => r.id === f.id) || { ...f, note: !all[k] && !failed(k) ? "Loading…" : failed(k) ? "Couldn't be checked just now" : "No longer there" }) })).filter(g => g.rows.length);
   const now = LABEL.find(l => l[0] === tab), rows = tab ? all[tab] : null, hits = (rows || []).filter(r => !t || (r.name + " " + r.note).toLowerCase().includes(t));
   return <section className="lib"><h2>Favorites</h2>
-    <p className="meta">Kept in this browser only, so another phone has its own list. Tap the bookmark to add or remove one.</p>
+    <p className="meta">Kept in this browser only.</p>
     <FavFull favs={favs} />{say ? <p className="warn" role="alert">{say}</p> : null}
     <div className="chips scroll" role="group" aria-label="Show">{[["", "Favorites"] as const, ...LABEL].map(([k, l]) => <button key={k} className={"chip" + (tab === k ? " on" : "")} aria-pressed={tab === k} onClick={() => { setTab(k); setQ(""); }}>{l}</button>)}</div>
     {!now ? mine.length ? mine.map(g => <div key={g.k}><h3>{g.label}</h3><ul className="lib-list">{g.rows.map(r => line(r, g.icon))}</ul></div>) : <p className="empty">No favorites yet. Pick a kind above and tap a bookmark.</p>

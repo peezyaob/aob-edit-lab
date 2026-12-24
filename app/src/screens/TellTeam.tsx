@@ -30,7 +30,7 @@ export function TellTeam() {
   return (
     <section className="tell">
       <h2>Tell your team</h2>
-      <p className="meta">A note or a change. They read it at the start of their next run.</p>
+      <p className="meta">They read it at the start of their next run.</p>
       <div className="msg-actions">{QUICK.map(([who, line]) =>
         <button key={who} className="btn ghost" type="button" onClick={() => { setTo(who); setText(line); box.current?.focus(); }}>{line}</button>)}</div>
       <form className="msg-form" onSubmit={submit}>

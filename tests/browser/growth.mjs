@@ -28,12 +28,12 @@ const saved = writes => writes.map(x => JSON.parse(x));
 
 async function growth() {
   const { p, c, writes } = await go(390, 844, ""); await card(p, "What to do next").waitFor(); const f = card(p, "Followers");
-  ok("no follower count is said plainly, with no progress shown", /No follower count is recorded/.test(await f.innerText()) && !await f.locator(".gr-bar").count(), await f.innerText());
+  ok("no follower count is said plainly, with no progress shown", /No follower count recorded/.test(await f.innerText()) && !await f.locator(".gr-bar").count(), await f.innerText());
   const box = p.getByLabel("Followers on Instagram today"), rec = p.getByRole("button", { name: "Record it" });
   await box.fill("12.4K"); ok("a rounded count is refused with the reason", await rec.isDisabled() && /Use the full number/.test(await f.innerText()));
   await box.fill("5,000"); await rec.click(); await f.getByText("of 20,000").waitFor(); const w = saved(writes);
   ok("recording sends one normal note to Joan", w.length === 1 && w[0].collection === "notes" && w[0].data.to === "joan" && w[0].data.text === "Followers: 5,000 on Instagram." && w[0].data.status === "new" && Object.keys(w[0].data).length === 4, w);
-  ok("and progress comes from it", /5,000 of 20,000/.test(await f.innerText()) && /15,000 to go\. 25\.0%/.test(await f.innerText()) && /Recorded .*from your note to Joan/.test(await f.innerText()), await f.innerText());
+  ok("and progress comes from it", /5,000 of 20,000/.test(await f.innerText()) && /15,000 to go\. 25\.0%/.test(await f.innerText()) && /Recorded \w+ \d+, \d{4}/.test(await f.innerText()), await f.innerText());
   const each = card(p, "Each video"), rows = () => each.locator(".gr-bars li").allInnerTexts().then(l => l.map(t => t.replace(/\s+/g, " ")));
   ok("saves per video, highest first, with the rate", (await rows()).slice(0, 2).join("|") === "Two dates 80 4.0%|Read this first 60 6.0%" && (await rows()).length === 6, await rows());
   await each.getByRole("radio", { name: "Comments" }).click(); ok("a missing number is counted, not drawn as zero", (await rows()).length === 5 && /1 video has no comments recorded/.test(await each.innerText()), await each.innerText());
@@ -41,7 +41,7 @@ async function growth() {
   ok("a pattern gives both rates and both counts", same.includes("Read Your Report: 6.5% of views saved or shared, against 1.2% for the rest. 3 videos against 3, and 3 of the 3 beat the middle one of those 6."), same);
   ok("hook and length too, and version says there isn't enough", /Warning: 6\.5%/.test(same) && /Under 30 seconds: 6\.5%/.test(same) && /Not enough videos yet\. 0 of 7 have a picked version/.test(same), same);
   const next = await card(p, "What to do next").innerText(); ok("next steps follow from the records", /Reuse “Read this first”/.test(next) && /1 posted video has no numbers/.test(next) && !/Record your follower count/.test(next), next);
-  const leads = await card(p, "Leads").innerText(); ok("leads are per keyword and from the report, never per video", /doesn't record leads per video/.test(leads) && /LETTER\s*12/.test(leads) && !/PLAN/.test(leads) && /9 new people wrote in/.test(leads), leads);
+  const leads = await card(p, "Leads").innerText(); ok("leads are per keyword and from the report, never per video", /Leads per video aren't recorded/.test(leads) && /LETTER\s*12/.test(leads) && !/PLAN/.test(leads) && /9 new people wrote in/.test(leads), leads);
   await p.getByText("Where each number comes from").click(); ok("every video lists its source and date", (await p.locator(".gr-src li").allInnerTexts()).every(t => /From Instagram · 48h window · read \w+ \d+, \d{4}/.test(t)) && await p.locator(".gr-src li").count() === 7);
   const all = await text(p, ".results"); ok("everything Results showed is still here", ["Save rate", "Share rate", "Follow rate", "Views per post, oldest to newest", "Next experiment.", "vs usual", "SCOREBOARD", "7 days", "90 days"].every(t => all.toLowerCase().includes(t.toLowerCase())), all.slice(0, 600));
   if (out) await p.screenshot({ path: out + "/growth.png", fullPage: true });
@@ -52,7 +52,7 @@ async function empty() {
   const { p, c, writes } = await go(320, 568, "", { docs: [] }); await card(p, "What to do next").waitFor(); const t = await text(p, ".results");
   ok("an empty Lab shows no numbers and no findings", /No recorded results/.test(t) && (t.match(/Not enough videos yet/g) || []).length === 4 && !/\d%/.test(t), t); ok("and writes nothing", !writes.length); await c.close();
   const e = await go(390, 844, "", { docs }); await e.c.route(/lab_docs.*collection=eq\.(notes|scripts)/, r => r.abort()); await e.p.reload(); await card(e.p, "What to do next").waitFor({ timeout: 20000 });
-  const s = await text(e.p, ".results"); ok("a failed load is not shown as nothing recorded", /Couldn't load your recorded counts/.test(s) && !/No follower count is recorded/.test(s) && /scripts didn't load/.test(s), s.slice(0, 500)); await e.c.close();
+  const s = await text(e.p, ".results"); ok("a failed load is not shown as nothing recorded", /Couldn't load your recorded counts/.test(s) && !/No follower count recorded/.test(s) && /scripts didn't load/.test(s), s.slice(0, 500)); await e.c.close();
 }
 async function campaign() {
   const { p, c, writes, calls } = await go(390, 844, "?video=v-main"); await p.locator(".cp-count").waitFor(); const says = id => piece(p, id).locator(".cp-state").innerText().then(t => t.replace(/\s+/g, " "));
@@ -63,8 +63,8 @@ async function campaign() {
   ok("picks save one new field and keep the rest", w.every(x => x.collection === "videos" && x.id === "v-main") && last.data.campaignPieces.join() === "quote,cover" && last.data.other === "keep me" && last.data.stage === "variants" && last.data.turn === undefined, last);
   ok("the count follows", /You want 2 of 8 pieces\. 1 is made\./.test(await text(p, ".cp-count")), await text(p, ".cp-count"));
   const q = piece(p, "quote"); await q.locator("summary").click(); const l = await q.locator(".cp-quote").allInnerTexts();
-  ok("lines come from the transcript by the shown rules", /not by AI/.test(await q.innerText()) && l.includes("Never pay a collection before you check both of them.") && !l.some(x => /^And|LETTER/.test(x)), l);
-  ok("a line that could be a promise is flagged and last", /guarantee/.test(l[l.length - 1]) && await q.locator(".cp-warn").count() === 1, l);
+  ok("lines come from the transcript, and it says to check them", /saved transcript, so check/.test(await q.innerText()) && l.includes("Never pay a collection before you check both of them.") && !l.some(x => /^And|LETTER/.test(x)), l);
+  ok("a line that could be a promise comes last", /guarantee/.test(l[l.length - 1]), l);
   await c.grantPermissions(["clipboard-read", "clipboard-write"]); await q.getByRole("button", { name: "Copy" }).first().click(); await q.getByRole("button", { name: "Copied" }).waitFor(); ok("Copy copies that line", await p.evaluate(() => navigator.clipboard.readText()) === l[0]);
   await q.getByRole("button", { name: "Design this" }).first().click(); const de = JSON.parse((await p.title()).slice(7)); ok("Design gets the line and its time", de.kind === "quote" && de.text === l[0] && de.videoId === "v-main" && de.end > de.start, de);
   const cut = piece(p, "cutdown"); await cut.locator("summary").click(); await cut.getByRole("button", { name: "Open in editor" }).first().click(); const ed = JSON.parse((await p.title()).slice(5)); ok("the editor gets a 12 to 30 second range", ed.end - ed.start >= 12 && ed.end - ed.start <= 30 && cues.some(x => x.start === ed.start) && cues.some(x => x.end === ed.end), ed);
@@ -95,7 +95,7 @@ async function odd() {
   await a.c.route(/lab_docs/, r => r.request().method() === "GET" ? r.fallback() : r.abort()); await a.p.getByRole("button", { name: "I want this: Cover" }).click(); await a.p.getByText("That didn't save").waitFor({ timeout: 20000 });
   ok("a pick that didn't save is put back", await piece(a.p, "cover").getByRole("button", { pressed: true }).count() === 0 && await piece(a.p, "story").getByRole("button", { pressed: true }).count() === 1);
   await piece(a.p, "cover").getByRole("button", { name: /^Ask/ }).click(); await piece(a.p, "cover").getByRole("button", { name: /^Send to/ }).click(); await a.p.getByText("That did not send").waitFor({ timeout: 20000 }); ok("a note that didn't send keeps its words and isn't called sent", (await piece(a.p, "cover").locator("textarea").inputValue()).length > 5 && !/Note sent/.test(await text(a.p, ".campaign"))); await a.c.close();
-  const h = await go(390, 844, "?video=v-home"); ok("a personal video gets no campaign", /personal video/.test(await text(h.p, ".campaign")) && !await h.p.locator(".cp-piece").count()); await h.c.close();
+  const h = await go(390, 844, "?video=v-home"); ok("a personal video gets no campaign", /Personal videos are never posted/.test(await text(h.p, ".campaign")) && !await h.p.locator(".cp-piece").count()); await h.c.close();
 }
 async function fits(w, h) {
   for (const [name, q] of [["growth", ""], ["campaign", "?video=v-main"], ["campaign-bare", "?video=v-bare"]]) {

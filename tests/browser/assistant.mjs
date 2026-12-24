@@ -7,7 +7,7 @@ const shot = (p, n) => out ? p.screenshot({ path: `${out}/ask-${n}.png` }) : nul
 
 { // reading: examples, answers and places
   const { p, writes, calls } = await start(390, 844, { answer: a => a.action === "render-status" && a.contentVideoId === "up-video-aaaa" ? { ok: true, renders: [{ id: "j", version_index: 0, version_name: "Signature", status: "rendering", stage: "rendering", stage_at: ago(0.05), attempts: 1 }] } : null });
-  ok("it says it is word matching, not AI", (await p.locator("#lab-how").innerText()).includes("not AI"));
+  ok("it says nothing is sent without a press", (await p.locator("#lab-how").innerText()).includes("Nothing is sent or changed until you press"));
   const tries = await p.locator(".ask-tries button").allInnerTexts();
   ok("the examples name real things in this Lab", tries.some(t => t.includes("Your credit is your street rep")) && tries.some(t => t.includes("Pay before the statement date") || t.includes("The myth about")), tries); await shot(p, "start");
   await p.getByRole("button", { name: "What needs me?" }).click(); await p.waitForTimeout(80);
@@ -34,7 +34,7 @@ const shot = (p, n) => out ? p.screenshot({ path: `${out}/ask-${n}.png` }) : nul
   const { p, writes, calls } = await start(); await ask(p, "make the captions bigger on street rep"); await shot(p, "change"); await p.keyboard.press("Enter");
   await p.waitForSelector("#change[open]", { timeout: 8000 }); await p.waitForTimeout(300);
   ok("the change box is open with the words in it", await p.locator("#change-note").inputValue() === "make the captions bigger" && await p.evaluate(() => document.activeElement.id) === "change-note");
-  ok("it says nothing is sent yet", (await p.locator("#change").innerText()).includes("Nothing is sent until you press")); await shot(p, "change-open");
+  ok("it says nothing is sent yet", (await p.locator("#change").innerText()).includes("Tap Redo this version to send them")); await shot(p, "change-open");
   ok("and nothing was", !writes.length && !calls.some(c => /revise|render-start|queue/.test(String(c.action))), [writes, calls.map(c => c.action)]);
   ok("the button for it is ready", await p.locator("#change button.wide").isEnabled()); await p.context().close();
 }

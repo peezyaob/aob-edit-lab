@@ -272,7 +272,7 @@ export class Player {
     this.run++; this.playing = false; cancelAnimationFrame(this.raf);
     this.els.forEach(e => e.pause()); this.clips.forEach(e => e.pause());
     this.gains.forEach(g => g.gain.cancelScheduledValues(0)); this.hush();
-    this.ahead = []; this.tail = null; this.side = -1; this.want = null; // a scrub still settling must not pull the playhead back later
+    this.parted = false; this.ahead = []; this.tail = null; this.side = -1; this.want = null; // a scrub still settling must not pull the playhead back later
   }
   private hush() { const now = this.ac?.currentTime || 0; for (const { src, g } of this.live) { g.gain.cancelScheduledValues(now); g.gain.setTargetAtTime(0, now, 0.005); try { src.stop(now + 0.03); } catch { /* not started */ } } this.live = []; }
   /** The sound clock, or the page's while sound is off. When it changes over, `t0` moves with it, so the playhead stays where it is. */
@@ -282,6 +282,7 @@ export class Player {
     return on ? sound : page;
   }
   private sawAt = -1; private sawWhen = 0; private held = false; // when the footage last moved, and whether the screen says it is waiting for it
+  private parted = false; private partedAt = 0; private strikes = 0; private moving = 0; // added sound stopped because the footage fell behind it
   private bySound = false; private relay = false; // relay: sound woke up mid-play, so the added sounds have to be laid again
   private clock(): Ticks { return Math.round((this.time() - this.t0) * TB); }
   private level(i: number, g: number) {
@@ -323,7 +324,7 @@ export class Player {
     if (run !== this.run) return;
     const seq = Math.max(t, l.seqStart + offAt(l.clip, Math.round(v.currentTime * TB)));
     this.t0 = this.time() - sec(seq); this.relay = false;
-    this.onState("playing"); this.lay(d, seq); this.t = seq; this.sawAt = -1; this.held = false; this.frame();
+    this.onState("playing"); this.lay(d, seq); this.t = seq; this.sawAt = -1; this.sawWhen = this.moving = performance.now(); this.held = false; this.frame();
   }
   private lay(doc: EditDoc, from: Ticks) {
     const ac = this.ac; if (!ac || !this.bus) return;
@@ -341,12 +342,13 @@ export class Player {
   private frame = () => {
     const d = this.doc; if (!this.playing || !d || this.dead) return;
     const now = this.clock(), total = totalLen(d);
-    if (this.relay) { this.relay = false; this.hush(); this.lay(d, Math.max(0, now)); }
+    if (this.relay) { this.relay = false; if (!this.parted) { this.hush(); this.lay(d, Math.max(0, now)); } }
     // A recording ends on its last frame: one drawn at the end would show footage from past the cut.
     if (now >= total) { this.t = total; if (this.rec) this.onTick(total, []); else this.draw(); this.halt(); this.onState("paused"); this.onEnd(); return; }
     const l = locate(d, Math.max(0, now)), was = this.t; this.t = Math.max(0, now);
     if (!l) {
       if (this.index < d.clips.length) { this.index = d.clips.length; this.ahead = []; this.tail = null; this.side = -1; this.els.forEach((e, i) => { this.level(i, 0); e.pause(); }); }
+      if (this.parted) { this.parted = false; this.lay(d, this.t); } // only the music is left: nothing to wait for
       this.roll(true); this.draw(); this.raf = requestAnimationFrame(this.frame); return;
     }
     if (l.index !== this.index) {
@@ -361,19 +363,30 @@ export class Player {
     const v = this.els[this.on], drift = v.currentTime - sec(srcAt(l.clip, l.offset)), speed = speedAt(l.clip, srcAt(l.clip, l.offset));
     // The clip's own sound is all there is to keep time with, so the playhead waits for the footage. Stopping, jumping and
     // starting again each time it fell a third of a second behind played as a stutter on an iPhone (2026-12-23).
-    if (!this.rec && !this.live.length && !this.tail && !this.ahead.some(a => a.rolling) && !crossing(d, l) && rampGain(l.clip, l.offset) >= 1) {
+    const alone = !this.rec && !this.tail && !this.ahead.some(a => a.rolling) && !crossing(d, l) && rampGain(l.clip, l.offset) >= 1;
+    // Added music leads while the footage keeps up. When it can't, the music stops with it and comes back once the footage
+    // runs steadily, instead of the whole edit jumping and starting again. Each stop close to the last waits longer.
+    if (alone && this.live.length && !v.ended && (Math.abs(drift) > 0.35 || (v.readyState < 3 && drift < -0.15))) {
+      const cut = performance.now(); this.strikes = cut - this.partedAt < 8000 ? Math.min(3, this.strikes + 1) : 0;
+      this.hush(); this.parted = true; this.partedAt = this.moving = cut;
+    }
+    // Followed on every frame, through dissolves and changing speeds too, so neither reads as footage that stopped.
+    const page = performance.now(); if (v.currentTime !== this.sawAt || v.ended) { if (page - this.sawWhen > 200) this.moving = page; this.sawAt = v.currentTime; this.sawWhen = page; }
+    const still = page - this.sawWhen, steady = this.parted && still < 100 && v.readyState >= 3 && page - this.moving > 300 * 2 ** this.strikes;
+    if (alone && !this.live.length) {
       this.rate(v, speed);
-      const page = performance.now(); if (v.currentTime !== this.sawAt || v.ended) { this.sawAt = v.currentTime; this.sawWhen = page; }
-      const still = page - this.sawWhen;
       if (still > 4000) { this.sawWhen = page; void this.again(this.t); return; }
       if (still > 400 !== this.held) { this.held = !this.held; this.onState(this.held ? "waiting" : "playing"); }
       if (!v.ended && Math.abs(drift) > 0.06) {
         const at = Math.min(l.seqStart + clipLen(l.clip) - 1, Math.max(was, l.seqStart + offAt(l.clip, Math.round(v.currentTime * TB)))); // never backwards
         this.t0 = this.time() - sec(at); this.t = at;
-      }
+      } else if (steady) { this.parted = false; this.partedAt = page; this.lay(d, this.t); }
       this.side = -1;
     } else if (!v.ended && (Math.abs(drift) > 0.35 || (v.readyState < 3 && drift < -0.15))) { void this.again(this.t); return; }
-    else this.pace(v, l.clip, l.offset, drift, speed);
+    else {
+      this.pace(v, l.clip, l.offset, drift, speed);
+      if (steady && !this.rec && !this.live.length && Math.abs(drift) < 0.06) { this.parted = false; this.partedAt = page; this.lay(d, this.t); }
+    }
     // The second clip of a dissolve. If it isn't really rolling there, stop and line both up rather than show the wrong frame.
     const x = crossing(d, l), slot = !x ? -1 : x.leaving ? this.tail?.index === x.index ? this.tail.slot : -1 : this.ahead.find(a => a.index === x.index && a.rolling)?.slot ?? -1;
     if (x) {

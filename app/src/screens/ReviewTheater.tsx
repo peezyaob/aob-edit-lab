@@ -1,12 +1,13 @@
 import { useEffect, useLayoutEffect, useRef, useState, type MutableRefObject } from "react";
 import { CHANGE_TAPS, renderLine, type RenderRow } from "../lib/labDocs";
 import { finished, makeNote, nextFinished, notesFor, notReady, NOTE_MAX, sameMoment, stamp, tag, type CutNote, type Row, type ShownNote } from "../lib/project.ts";
+import { nextActions, type NextAction } from "../lib/phases";
 import { Icon } from "./icons";
 import "./production.css";
 
 // Full-screen review of the finished versions. It is a modal dialog, so the browser keeps focus inside, the page behind is
 // out of reach and Escape closes it. It never asks for real full screen, which an iPhone gives only to its own player.
-// Everything it saves goes through the project page: notes on the video card, "Use this cut" and "Request changes".
+// Everything it saves goes through the project page: notes on the video card, "Choose <version>" and "Request changes".
 export type TheaterProps = {
   title: string; names: string[]; renders: RenderRow[]; tab: number; start: number; notes: unknown; working: string; say: string;
   onTab: (i: number) => void; onClose: (at: number) => void;
@@ -15,8 +16,20 @@ export type TheaterProps = {
   onNote: (n: CutNote) => Promise<void>; onRemoveNote: (n: CutNote) => Promise<void>;
   /** Missing when this version is already the pick, or a pick no longer applies. `picked` says why. */
   onUse?: () => void; picked: string;
+  /** This version is his choice: show the same next steps as the project page. `at` is the second being watched. */
+  chosen: boolean; personal: boolean; onNext: (id: "post" | "edit", at: number) => void;
   asks: string[]; onAsk: (id: string) => void; change: string; onChange: (t: string) => void; onRedo: () => void;
 };
+/** The real next steps once a version is chosen, the same on the project page and in the review. */
+export function Chosen({ name, url, personal, onAct }: { name: string; url: string; personal: boolean; onAct: (id: Exclude<NextAction["id"], "save">) => void }) {
+  const acts = nextActions(personal);
+  return <div className="chosen">
+    <p><b>You chose {name}.</b> This is the finished video, so it looks the same as what you just watched.</p>
+    <ul className="next-acts">{acts.map((a, i) => { const look = "btn" + (i ? " ghost" : " primary"), id = a.id; return <li key={id}>
+      {id === "save" ? <a className={look} href={url} download target="_blank" rel="noopener"><b>{a.label}</b><small>{a.hint}</small></a>
+        : <button className={look} onClick={() => onAct(id)}><b>{a.label}</b><small>{a.hint}</small></button>}</li>; })}</ul>
+  </div>;
+}
 type Clock = MutableRefObject<number>;
 const WIDE = "(min-width:700px)";
 function useWide() {
@@ -87,6 +100,11 @@ export function ReviewTheater(x: TheaterProps) {
     if (t.length > 600) setMsg("Your notes are too long for one request. Type the main ones."); else x.onChange(t);
   }
   const close = () => { pause(); if (draft.text.trim()) { setPanel("note"); setMsg("Save or cancel your note first."); return; } box.current?.close(); };
+  function next(id: "post" | "edit" | "change") {
+    pause(); if (id === "change") { setPanel("change"); return; }
+    if (draft.text.trim()) { setPanel("note"); setMsg("Save or cancel your note first."); return; }
+    x.onNext(id, clock.current);
+  }
   const slotKeys: (0 | 1)[] = both ? [0, 1] : [on];
   const near = mine.find(n => Math.abs(n.note.t - time) < 1.2);
 
@@ -129,12 +147,12 @@ export function ReviewTheater(x: TheaterProps) {
           <label className="field">Or say it<textarea rows={2} maxLength={600} value={x.change} placeholder="Punchier opening, gold captions, no grade" onChange={e => x.onChange(e.target.value)} /></label>
           {mine.some(n => !n.note.done) ? <button className="chip" onClick={useNotes}>Add my notes on this version</button> : null}
           <div className="rt-acts"><button className="btn" disabled={locked || (!x.asks.length && !x.change.trim())} onClick={x.onRedo}>{x.working === "revise" ? "Revising…" : "Redo this version"}</button><button className="btn ghost" onClick={() => setPanel("")}>Not now</button></div>
-        </div> : ready ? <div className="rt-acts">
+        </div> : ready ? <>{x.chosen && row ? <Chosen name={name} url={row.output_url!} personal={x.personal} onAct={next} /> : null}<div className="rt-acts">
           <button className="btn ghost" disabled={busy} onClick={leaveNote}>Note at {stamp(time)}</button>
-          <button className="btn ghost" disabled={locked} onClick={() => { pause(); setPanel("change"); }}>Request changes</button>
+          {x.chosen ? null : <button className="btn ghost" disabled={locked} onClick={() => { pause(); setPanel("change"); }}>Request changes</button>}
           {wide && done > 1 ? <button className="btn ghost" aria-pressed={both} disabled={locked} onClick={compare}>{both ? "Show one" : "Side by side"}</button> : null}
-          {x.onUse ? <button className="btn" disabled={locked} onClick={x.onUse}>{x.working === "choose" ? "Saving…" : both ? `Use ${name}` : "Use this cut"}</button> : null}
-        </div> : null}
+          {x.onUse ? <button className="btn" disabled={locked} onClick={x.onUse}>{x.working === "choose" ? "Saving…" : `Choose ${name}`}</button> : null}
+        </div></> : null}
         {!x.onUse && x.picked && ready && !x.say ? <p className="meta">{x.picked}</p> : null}
         {mine.length || general.length ? <details className="rt-notes"><summary>Notes ({mine.length + general.length})</summary>
           <Notes list={mine} go={ready ? t => { pause(); seek(t); } : undefined} />

@@ -64,7 +64,7 @@ function Scopes({ eye }: { eye: Eye }) {
     <Seg label="Scope" value={kind} onPick={setKind} options={[{ v: "wave", label: "Waveform" }, { v: "hist", label: "RGB histogram" }]} />
     {dead ? <p className="meta">This file's pixels can't be read here, so there is nothing to measure.</p> : null}
     <canvas ref={ref} width={320} height={96} hidden={dead} role="img" data-kind={kind} aria-label={kind === "wave" ? "Brightness across this frame, dark at the bottom" : "How much of this frame is dark to light, for red, green and blue"} />
-    <p className="meta">{kind === "wave" ? "Left to right is the picture. Bottom is black, top is white." : "Left is dark, right is light."} Measured on this frame, without captions or layers.</p>
+    <p className="meta">{kind === "wave" ? "Bottom is black, top is white." : "Left is dark, right is light."}</p>
   </div>;
 }
 function paint(el: HTMLCanvasElement, px: ImageData, kind: "wave" | "hist") {
@@ -96,7 +96,7 @@ function Curve({ value, none, e, on, reset }: { value?: Curves; none: boolean; e
         onKeyDown={ev => { const by = { ArrowUp: 0.02, ArrowRight: 0.02, ArrowDown: -0.02, ArrowLeft: -0.02 }[ev.key]; if (!by) return; ev.preventDefault(); if (!ev.repeat) e.begin(); put(i, v + by); }} onKeyUp={e.end} onBlur={e.end}>
         <i style={{ top: 100 - v * 100 + "%", background: color }} /></button>)}
     </div>
-    <div className="lab-under"><p className="meta">Dark on the left, light on the right. Drag a point up to brighten that part.</p><button className="chip" disabled={!value} onClick={reset}>Reset curve</button></div>
+    <div className="lab-under"><p className="meta">Drag a point up to brighten that part. Dark is on the left.</p><button className="chip" disabled={!value} onClick={reset}>Reset curve</button></div>
   </>;
 }
 
@@ -140,13 +140,13 @@ function Lut({ doc, fx, none, e, set, have }: { doc: EditDoc; fx: ClipFx; none: 
   }
   return <>
     <input ref={pick} type="file" hidden onChange={ev => { const f = ev.target.files?.[0]; ev.target.value = ""; if (f) void add(f); }} />
-    {gone ? <p className="warn" role="alert">{plain(fx.lut!.name)} isn't on this device, so its color doesn't show and the video can't be saved with it. Import the file again or remove it.</p> : null}
+    {gone ? <p className="warn" role="alert">{plain(fx.lut!.name)} isn't on this device. Import it again or remove it, or the video can't be saved.</p> : null}
     <button className="btn ghost" disabled={none || busy} onClick={() => pick.current?.click()}><Icon n="plus" size={18} /> {busy ? "Checking the file…" : "Import a .cube file"}</button>
     {err ? <p className="warn" role="alert">{err}</p> : null}
     {list.length ? <div className="chips" role="group" aria-label="LUTs on this device">{list.map(a => <button key={a.id} className={fx.lut?.id === a.id ? "chip on" : "chip"} aria-pressed={fx.lut?.id === a.id} disabled={none} onClick={() => e.apply(set({ lut: { id: a.id, name: a.name }, lutAmount: fx.lutAmount ?? 1 }))}>{plain(a.name).slice(0, 28)}</button>)}</div> : null}
     {fx.lut ? <><Slider label="LUT strength" min={0} max={1} step={0.02} value={fx.lutAmount ?? 1} fmt={pct} e={e} disabled={none} onLive={v => e.live(set({ lutAmount: v }))} />
       <button className="chip" onClick={() => e.apply(set({ lut: undefined, lutAmount: undefined }), "LUT removed from this color.")}>Remove the LUT</button></> : null}
-    <p className="meta">A .cube file is a color recipe from another editor. It goes on after the sliders, curve and balance, and stays on this device.</p>
+    <p className="meta">A .cube file is a color recipe from another editor.</p>
   </>;
 }
 

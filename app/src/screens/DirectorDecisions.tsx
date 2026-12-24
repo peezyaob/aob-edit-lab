@@ -2,15 +2,18 @@ import "./directorDecisions.css";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { decideCut, reviseCut, type LivePlan, type Treatment } from "../lib/labDocs";
 import { isReady, tool } from "../lib/registry";
-import { MODES, NOTE_LIMIT, applyDecisions, clockAt, contextOf, decisionsOf, edit, keepMode, missed, noteFor, playAt, savedMode, split, stampOf, summary,
+import { MODES, NOTE_LIMIT, applyDecisions, clockAt, contextOf, decisionsOf, edit, keepMode, lengthOf, missed, noteFor, playAt, savedMode, split, stampOf, summary,
   type Change, type Decision, type Mode, type Pending } from "../lib/decisions";
 import { LIMITS, WORDS, canPutBack, endOf, saysAob } from "../../../supabase/functions/aob-ai-director/decide.ts";
+import { RENDER_TIME } from "../lib/phases";
 import { Icon } from "./icons";
 
 const why = (e: unknown, other: string) => e instanceof Error ? e.message : other;
-const AGAIN = "It's rendering again now (about 25–40 minutes). You can leave this screen.";
+const AGAIN = `It's rendering again now, ${RENDER_TIME}. The new video replaces the old one when it's done. You can leave this screen.`;
 
 type Props = {
+  /** Goes up each time Edit settings sends him here for every setting. */
+  openAll?: number;
   uploadId: string; index: number; t: Treatment;
   /** The plan the server holds. null while it's being checked. */
   live: LivePlan | null; said: string; music: boolean; /** The video is a client's commercial, so graphics with AOB's name are not offered. */ client?: boolean; duration: number; cues?: { start: number; end: number; text: string }[];
@@ -26,6 +29,7 @@ export function DirectorDecisions(p: Props) {
   const { t, live, index, pending } = p, row = live?.versions[index], exact = !!live?.exact && !!row?.stamp;
   const [mode, setMode] = useState<Mode>(savedMode), [open, setOpen] = useState(""), [review, setReview] = useState(false), [say, setSay] = useState(""), [sure, setSure] = useState(false);
   const lock = useRef(false);
+  useEffect(() => { if (p.openAll) setMode("pro"); }, [p.openAll]);
   useEffect(() => { setOpen(""); setReview(false); setSay(""); setSure(false); }, [index]);
   const base = useMemo(() => row?.stamp || stampOf(t), [row?.stamp, t]);
   // The end of the clip in the plan's own time. A finished "fast" video is shorter than the clip it came from.
@@ -100,9 +104,10 @@ export function DirectorDecisions(p: Props) {
       <p>{summary(list)}</p>
       {!changes.length && !old.length && !unsure ? <button className="btn ghost wide" onClick={() => { setMode("assisted"); keepMode("assisted"); }}>Go through the decisions</button> : null}
     </> : <>
-      <p className="meta">{mode === "assisted" ? "Keep each one or turn it off. Professional has every other setting." : p.onSeek && timed.length ? "Tap a time to see that moment. Where pauses were cut, graphics can land a little earlier than their time here." : "Times are from your original clip."}</p>
+      <p className="meta">{mode === "assisted" ? "Professional has every other setting." : p.onSeek && timed.length ? "Tap a time to see that moment. Where pauses were cut, graphics can land a little earlier than their time here." : "Times are from your original clip."}</p>
       {!t.recipe ? <p className="meta">This plan is from before exact settings. For captions, pace or camera, use Request changes.</p> : null}
       <h4>Whole video</h4><ul className="dd-list">{whole.map(item)}</ul>
+      {ctx.visuals ? <p className="meta">Graphics here can be swapped, moved or turned off. To add one, use Request changes.</p> : null}
       <h4>At a set time</h4>{timed.length ? <ul className="dd-list">{timed.map(item)}</ul> : <p className="meta">No timed edits, animations or graphics in this version.</p>}
     </>}
 
@@ -119,7 +124,7 @@ export function DirectorDecisions(p: Props) {
         <ul className="dd-diff">{lines.map(x => <li key={x.id}><span>{x.what}: <del>{x.before}</del> <Icon n="right" size={14} /><span className="sr-only"> changes to </span> <ins>{x.after}</ins></span>
           <button className="icon-btn" disabled={locked} aria-label={`Take out this change: ${x.what}, ${x.after}`} onClick={() => x.d ? change(x.d, null) : clear()}><Icon n="close" size={18} /></button></li>)}</ul>
         {result?.bad ? <p className="dd-bad" role="alert">{result.bad}</p> : null}
-        <p className="meta">{exact ? "Applied exactly as listed. You can put the old settings back afterwards." : "This goes to the AI Director as a note. It will interpret it, so the result can differ from this list. There's no one-tap way back afterwards; you'd ask for the old settings."} Only this version renders again. Your footage stays as it is.</p>
+        <p className="meta">{exact ? "Applied exactly as listed. You can put the old settings back afterwards." : "This goes to the AI Director as a note. It will interpret it, so the result can differ from this list. There's no one-tap way back afterwards; you'd ask for the old settings."} Only this version renders again, {RENDER_TIME}.</p>
         {over > 0 ? <p className="dd-bad" role="alert">That's too much for one note: {note.length} of {NOTE_LIMIT} letters. Take out a change or two and send the rest after this render.</p> : null}
         {p.wait ? <p className="meta">{p.wait}</p> : null}
         <button className="btn primary wide" disabled={locked || !!p.wait || !result?.ok || over > 0} onClick={() => void apply()}>{p.working === "decide" ? "Applying…" : exact ? "Apply and render again" : "Send to the Director"}</button>
@@ -138,7 +143,7 @@ const isOff = (d: Decision, c?: Change) => !!c && !!d.off && (d.off.change.off ?
 
 function Controls({ d, c, end, locked, change }: { d: Decision; c?: Change; end: number; locked: boolean; change: (x: Partial<Change> | null) => void }) {
   const field = d.field || "value", value = String(c?.[field] ?? d.value ?? ""), type = field === "type" ? value : "", limit = !d.time ? undefined : field === "type" ? LIMITS[type] : d.time;
-  const len = d.until !== undefined ? Math.round((d.until - d.at!) * 100) / 100 : 0, now = limit?.len ? c?.len ?? Math.min(limit.len[1], Math.max(limit.len[0], len)) : 0, off = !!c?.off;
+  const len = lengthOf(d, c), off = !!c?.off;
   const label = d.id.startsWith("edit") ? "Type and strength" : d.id.startsWith("anim") ? "Animation" : d.name;
   return <div className="dd-form">
     {d.options && !off ? <div><label htmlFor={"dd-" + d.id}>{label}</label><select id={"dd-" + d.id} value={value} disabled={locked} onChange={e => change({ [field]: e.target.value })}>
@@ -146,7 +151,7 @@ function Controls({ d, c, end, locked, change }: { d: Decision; c?: Change; end:
     {type === "word-pop" && !off ? <div><label htmlFor={"dd-w-" + d.id}>Word, as you say it</label><input id={"dd-w-" + d.id} maxLength={24} value={c?.text ?? d.word ?? ""} disabled={locked} onChange={e => change({ text: e.target.value })} /></div> : null}
     {limit && !off ? <div className="dd-pair">
       <Num id={"dd-a-" + d.id} label="Starts at (seconds)" value={c?.at ?? d.at!} min={limit.from} max={end || 3600} step={0.5} locked={locked} set={at => change({ at })} />
-      {limit.len ? <Num id={"dd-l-" + d.id} label="Lasts (seconds)" value={now} min={limit.len[0]} max={limit.len[1]} step={limit.len[1] > 3 ? 0.5 : 0.1} locked={locked} set={x => change({ len: x })} /> : <p className="meta">A flash is always about a tenth of a second.</p>}
+      {len ? <Num id={"dd-l-" + d.id} label="Lasts (seconds)" value={len.now} min={len.min} max={len.max} step={len.max > 3 ? 0.5 : 0.1} locked={locked} set={x => change({ len: x })} /> : <p className="meta">A flash is always about a tenth of a second.</p>}
     </div> : null}
     {d.note ? <p className="meta">{d.note}</p> : null}
     <div className="dd-acts">

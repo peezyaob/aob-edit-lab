@@ -87,7 +87,7 @@ export function CinematicEffects({ uploadId }: { uploadId: string }) {
   return (
     <div className="card extras">
       <h3>Add a cinematic effect</h3>
-      <p className="meta">Paid. You see the price first, and nothing runs until you tap.{budget ? ` This month: ${money(budget.spent)} of ${money(budget.cap)} used.` : ""}</p>
+      <p className="meta">Paid. Nothing runs until you approve the price.{budget ? ` This month: ${money(budget.spent)} of ${money(budget.cap)} used.` : ""}</p>
       {opts === null ? <p className="meta">{err || "Loading effects…"}</p> : !opts.length ? <p className="meta">No paid effects are set up yet.</p> : (
         <>
           <fieldset className="effect-inputs" disabled={busy}>
@@ -115,7 +115,7 @@ export function CinematicEffects({ uploadId }: { uploadId: string }) {
             <div className="quote">
               {opt?.provider === "higgsfield" && <SourceCheck key={quote.quoteId} start={start} seconds={secs} id={uploadId} checked={!needsReview} confirm={ok => setCheckedQuote(ok ? quote.quoteId : "")} />}
               <p><b>{money(quote.usd)}</b> for {secs} seconds starting at {start}s · {opt?.label}. {quote.fitsBudget ? "" : "This would go over your monthly budget."}</p>
-              {opt?.provider === "higgsfield" && <p className="meta">Running sends the prompt and a silent excerpt to Higgsfield via a temporary link. Anyone with the link can view the excerpt. Original audio is added back locally.</p>}
+              {opt?.provider === "higgsfield" && <p className="meta">Running sends your words and a silent clip to Higgsfield. Anyone with its temporary link can watch the clip.</p>}
               <div className="two">
                 <button className="btn" disabled={busy || !quote.fitsBudget || needsReview} onClick={confirm}>Run it for {money(quote.usd)}</button>
                 <button className="btn ghost" disabled={busy} onClick={cancel}>Cancel</button>
@@ -153,12 +153,12 @@ export function OpenInResolve({ uploadId }: { uploadId: string }) {
   return (
     <div className="card extras">
       <h3>Finish in DaVinci Resolve</h3>
-      <p className="meta">Optional. A timeline with the pauses already cut and markers for the hook and zoom spots.</p>
+      <p className="meta">A timeline with the pauses cut and the hook and zooms marked.</p>
       {!links ? <button className="btn ghost" disabled={busy} onClick={load}>Get Resolve files</button> : (
         <ol className="steps">
           <li><a className="btn ghost" href={links.timelineUrl}>Download timeline</a></li>
           {links.clipUrl ? <li><a className="btn ghost" href={links.clipUrl}>Download your clip</a></li> : null}
-          <li className="meta">In Resolve: File, Import, Timeline, pick the timeline. When it asks for media, point it to the clip you downloaded.</li>
+          <li className="meta">In Resolve: File, Import, Timeline. When it asks for media, pick the clip you downloaded.</li>
         </ol>
       )}
       {err ? <p className="warn">{err}</p> : null}

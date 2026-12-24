@@ -6,7 +6,7 @@
 #   RUNWAYML_API_SECRET / HF_KEY only if paid effects are on
 FROM python:3.12-slim
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      ffmpeg blender curl fonts-dejavu-core libgl1 libegl1 libglib2.0-0 \
+      ffmpeg blender curl fonts-dejavu-core fonts-inter libgl1 libegl1 libglib2.0-0 \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY worker/requirements.txt worker/requirements.txt
@@ -15,7 +15,7 @@ COPY worker/ worker/
 COPY scripts/render_director_jobs.py scripts/director_cloud.py scripts/director_scenes.py \
      scripts/director_subject_framing.py scripts/director_transcription.py \
      scripts/director_join.py scripts/director_music.py scripts/director_recipe.py scripts/director_grade.py \
-     scripts/director_brand.py scripts/
+     scripts/director_brand.py scripts/director_visuals.py scripts/
 RUN sh worker/fetch_models.sh
 ENV DIRECTOR_AUTO_CAPTIONS=1 DIRECTOR_WHISPER_MODEL=small DIRECTOR_WHISPER_DEVICE=cpu \
     DIRECTOR_WHISPER_COMPUTE_TYPE=int8 DIRECTOR_WHISPER_CPU_THREADS=2 \

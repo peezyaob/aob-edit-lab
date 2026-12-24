@@ -93,7 +93,7 @@ export function ControlSheet(p: { doc: EditDoc; sel?: Clip; peaks: number[] | nu
         onLive={v => e.live(fxSet({ focalX: v }))} />
       <Slider label="Focus top–bottom" min={0} max={1} step={0.01} value={fx.focalY ?? 0.5} fmt={pct} e={e} disabled={none || fx.fit === "fit"}
         onLive={v => e.live(fxSet({ focalY: v }))} />
-      <Off why="Face tracking isn't available yet, so set the focus by hand." />
+      <Off why="No face tracking yet, so set the focus by hand." />
     </div> : null}
 
     {tab === "Motion" ? <div className="ctl">
@@ -126,8 +126,8 @@ export function ControlSheet(p: { doc: EditDoc; sel?: Clip; peaks: number[] | nu
           <i className="swatch" style={{ background: c }} />{n}</button>)}</div>
       <button className="chip" onClick={resetTab}>Reset captions</button>
       <Seg label="Highlight" value={doc.capStyle?.words ? "word" : "phrase"} onPick={v => e.apply(setCapStyle(doc, { words: v === "word" }))} options={[{ v: "phrase", label: "Whole phrase" }, { v: "word", label: "Word by word" }]} />
-      {doc.capStyle?.words ? <Off why="Phrases are timed from the sound. Single words are estimated from their length, so one may light up slightly early or late." /> : null}
-      {p.burned ? <Off why="This finished version already has captions in the picture, so styled ones sit on top of them. To replace them, start from the original footage (AI Tools)." /> : null}
+      {doc.capStyle?.words ? <Off why="Single-word timing is an estimate, so a word may light up slightly early or late." /> : null}
+      {p.burned ? <Off why="Captions are already in this picture. To replace them, edit the original footage (AI Tools)." /> : null}
     </div>) : null}
 
     {tab === "Audio" ? <div className="ctl">
@@ -146,10 +146,8 @@ export function ControlSheet(p: { doc: EditDoc; sel?: Clip; peaks: number[] | nu
       <Seg<Into | "dissolve"> label="Transition" value={sel.dissolve ? "dissolve" : sel.into || "cut"} onPick={v => e.apply(v === "dissolve" ? setDissolve(doc, sel.id, sel.dissolve || DISSOLVE.usual) : setFx(doc, [sel.id], sel.fx ? {} : null, { into: v, dissolve: undefined }))}
         options={[{ v: "cut", label: "Cut" }, { v: "dissolve", label: "Dissolve", off: sel.dissolve ? undefined : noDissolve }, { v: "dip", label: "Dip to black" }, { v: "flash", label: "Flash" }, { v: "zoom", label: "Zoom" }]} />
       {sel.dissolve ? <><Slider label="Length" min={0.2} max={sec(DISSOLVE.most)} step={0.1} value={sec(sel.dissolve)} fmt={v => v.toFixed(1) + " s"} e={e} onLive={v => e.live(setDissolve(doc, sel.id, ticks(v)))} />
-        {!room ? null : room.why ? <p className="warn" role="status">It plays as a plain cut right now. {NO_DISSOLVE[room.why]}</p> : room.before + room.after < room.want - ticks(0.04) ? <p className="warn" role="status">{room.short ? <>One of these clips is short, and a dissolve uses at most half of a clip, so it lasts {sec(room.before + room.after).toFixed(1)} s.</> : <>There is only {sec(room.before + room.after).toFixed(1)} s of spare footage at this cut, so the dissolve lasts {sec(room.before + room.after).toFixed(1)} s. Trim either clip to give it more.</>}</p> : null}
-        <Off why="Both clips play at once around the cut, using footage you trimmed off, and their sound crosses over. The cut, captions, music and length don't move." /></>
+        {!room ? null : room.why ? <p className="warn" role="status">It plays as a plain cut right now. {NO_DISSOLVE[room.why]}</p> : room.before + room.after < room.want - ticks(0.04) ? <p className="warn" role="status">{room.short ? <>One of these clips is short, so the dissolve lasts {sec(room.before + room.after).toFixed(1)} s.</> : <>The dissolve only lasts {sec(room.before + room.after).toFixed(1)} s here. Trim either clip to give it more.</>}</p> : null}</>
         : noDissolve ? <Off why={"No dissolve here: " + noDissolve} /> : null}
-      <Off why="Transitions never change how long the video is, so the sound stays lined up." />
       </>}
     </div> : null}
 
@@ -161,8 +159,8 @@ export function ControlSheet(p: { doc: EditDoc; sel?: Clip; peaks: number[] | nu
       <div className="chips" role="group" aria-label="Speed curves">{(Object.keys(RAMP_NAME) as RampKind[]).map(k => { const on = !!sel?.ramp && !all && JSON.stringify(rampPreset(sel, k)) === JSON.stringify(sel.ramp);
         return <button key={k} className={on ? "chip on" : "chip"} aria-pressed={on} disabled={none} onClick={() => e.apply(setRamp(doc, target, k), RAMP_NAME[k] + ".")}>{RAMP_NAME[k]}</button>; })}</div>
       {sel?.ramp && !all && p.pro !== false ? <Curve key={sel.id} doc={doc} c={sel} e={e} at={here} /> : null}
-      {sel && !all ? <p className="meta">This clip now lasts {sec(clipLen(sel)).toFixed(1)} s. {sel.ramp ? "" : "The voice keeps its pitch."}</p> : null}
-      {sel?.ramp || (all && doc.clips.some(c => c.ramp)) ? <Off why="While the speed is changing, the clip's own sound is muted, because it wouldn't stretch cleanly. It plays where the speed holds. Music and added sound play on." /> : null}
+      {sel && !all ? <p className="meta">This clip now lasts {sec(clipLen(sel)).toFixed(1)} s.</p> : null}
+      {sel?.ramp || (all && doc.clips.some(c => c.ramp)) ? <Off why="The clip's own sound is muted while its speed is changing." /> : null}
     </div> : null}
 
     {tab === "Color" ? <ColorLab doc={doc} fx={fx} target={target} none={none} e={e} pro={p.pro !== false} colorOk={p.colorOk !== false} eye={p.eye} /> : null}
@@ -205,12 +203,12 @@ export function RevisionPanel(p: { doc: EditDoc; peaks: number[] | null; onTrial
       <button className="ed-icon" aria-label="Close revisions" onClick={() => { p.onTrial(null); p.onClose(); }}>✕</button></div>
     <div className="chips">{REVISIONS.map(r => <button key={r.id} className={prop?.id === r.id ? "chip on" : "chip"} onClick={() => pick(r.id)}>{r.label}</button>)}</div>
     {prop ? ("none" in prop ? <p className="meta">{prop.none}</p> : <>
-      <p className="meta">Previewing “{prop.label}”. Nothing is saved until you accept. Locked clips are left alone.</p>
+      <p className="meta">Previewing “{prop.label}”. Nothing is saved until you accept.</p>
       <ul className="changes">{prop.changes.map((c, i) => <li key={i}><button className="link" onClick={() => p.onSeek(c.at)}>{clock(c.at)}</button> {c.text}</li>)}</ul>
       <div className="ed-tools two">
         <button className="btn ghost" onClick={() => { setProp(null); p.onTrial(null); }}>Reject</button>
         <button className="btn" onClick={() => { p.onAccept(prop.doc, prop.label); setProp(null); }}>Accept</button>
       </div>
-    </>) : moved ? <p className="warn" role="alert">Your edit changed, so that preview was closed. Pick it again to see it on the new edit.</p> : <p className="meta">Pick one to see exactly what it would change. Undo takes back an accepted one.</p>}
+    </>) : moved ? <p className="warn" role="alert">Your edit changed. Pick it again to see it on the new edit.</p> : <p className="meta">Pick one to preview it.</p>}
   </div>;
 }

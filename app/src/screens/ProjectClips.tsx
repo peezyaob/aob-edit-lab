@@ -35,9 +35,9 @@ function Clip({ c, uploadId, onUse }: { c: ProjectClip; uploadId: string; onUse?
   useEffect(() => { if (!c.url) return; let live = true; setOk(null); void playable(c.url, () => live).then(x => { if (live) setOk(x); }); return () => { live = false; }; }, [c.url, n]);
   return <li><b>{c.name}</b>
     {c.start !== null && c.seconds ? <span className="meta">Covers {clock(c.start)} to {clock(c.start + c.seconds)} of the original footage.</span> : null}
-    {!c.url ? <p className="meta">Marked done, but no clip link was saved, so there is nothing to play or add.</p> : ok === null ? <p className="meta" role="status">Checking the file…</p>
+    {!c.url ? <p className="meta">Marked done, but no clip link was saved, so it can't be played.</p> : ok === null ? <p className="meta" role="status">Checking the file…</p>
       : ok === "yes" ? <>{c.start !== null && c.seconds ? <CompareEffect id={uploadId} start={c.start} seconds={c.seconds} result={c.url} /> : <><video src={c.url} controls playsInline preload="metadata" /><p className="meta">No start second was saved, so it can't be lined up with the original.</p></>}
         {onUse ? <button className="btn" onClick={() => onUse({ name: c.name, url: c.url })}>Put it in the edit</button> : <p className="meta">It can go in the edit once a version is finished.</p>}</>
-      : <><p className="meta">{ok === "slow" ? "The file didn't load in time, so it can't go in the edit yet. Check your connection." : "This link isn't a video the editor can open here, so it can't go in the edit yet."}</p><div className="chips"><a className="btn ghost" href={c.url} target="_blank" rel="noopener">Open the link</a><button className="btn ghost" onClick={() => again(n + 1)}>Check again</button></div></>}
+      : <><p className="meta">{ok === "slow" ? "The file didn't load, so it can't go in the edit yet." : "The editor can't open this link, so it can't go in the edit yet."}</p><div className="chips"><a className="btn ghost" href={c.url} target="_blank" rel="noopener">Open the link</a><button className="btn ghost" onClick={() => again(n + 1)}>Check again</button></div></>}
   </li>;
 }

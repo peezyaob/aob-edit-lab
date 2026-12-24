@@ -42,7 +42,7 @@ Peezy explicitly approved these additions on Dec 16 2026.
 - On Add, items are appended (never replacing existing items) to: `profile/hooks2027.list`, `profile/playbook.don|editor|film` (with `level: "testing"`), `profile/growth.list` (new doc, marketing and Instagram growth), `profile/hookfx.more`, `profile/visuals.more`, `profile/formats.list`, `profile/carousel.design` (plain strings), `profile/style.rules`, and new docs in `styles` (`from: "learn"`). Every object item carries `learnedId`.
 - New collection `learned` logs each save (`at, link, source, kind, summary, items[]`) so "Remove what this added" can take it back out. Keep `learnedId` on items and never rename these fields.
 - The Style profile has an "Add a rule" form and a Remove button per rule. Both write `profile/style.rules` in the existing `{label, value}` shape.
-- Style rotation: `aob-ai-director` and the upload picker avoid styles used on the last 5 videos (table `lab_style_history` plus the video cards) and never default to the Full frame / Split / Raw set.
+- One mixed style (Peezy, 2026-12-24, replaces the rotation that blocked styles): the Director picks any graphic, effect, edit or caption that fits each moment. Styles from recent videos (table `lab_style_history` plus the video cards) are only a hint, never blocked. No two versions of a video share both look and captions.
 
 ## Approved Your studio (2026-12-16)
 Peezy approved a "Your studio" box at the top of the Plan tab: House style (edit, add and remove the rules in `profile/style.rules`), Style rotation (read-only: blocked styles from the last 5 videos, never-tried styles, last 5 videos) and Your team (what each teammate reads and its last `health` run).
@@ -95,7 +95,7 @@ Peezy asked for a simpler Studio: upload, let the AI edit, then revise easily. B
 - Dashboard groups videos into Needs you, Being edited, Waiting for footage and Done, from existing fields only.
 - Review screen: one player, three version tabs, one main action, "Change something" and "Liked" taps. Everything else sits under More.
 - The new app's first write path is `saveVideo` in `app/src/lib/labDocs.ts`: "Post this one" saves exactly what the classic post button saves (`pickedVariant`, `turn: "editor"`, `approved.variants`), the same way (fresh read, top-level merge, upsert), and the link opens the same content-engine pick page.
-- "Use this cut" calls `aob-ai-director` action `choose`, which sets `content_videos.director_plan.recommended` (the field the Editor already reads) and `chosenAt`.
+- "Use this cut" calls `aob-ai-director` action `choose`, which sets `content_videos.director_plan.recommended` (the field the Editor already reads) and `chosenAt`. Since 2026-12-24 the button says Choose, and the choice is also saved on the video card. Choosing renders nothing by itself.
 - "Change something" calls action `revise`: the Director revises that one treatment (same style, effects only from the saved catalog), keeps the last 5 changes in `versions[i].revisions`, and re-queues only that render. Quick taps are guaranteed in `supabase/functions/aob-ai-director/revise.ts`.
 - "Liked" taps send `liked_style` feedback through the existing `feedback` action.
 - The second look runs once per video; a re-render reuses the saved plan so a revision is not undone.

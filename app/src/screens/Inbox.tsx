@@ -91,7 +91,7 @@ export function Inbox({ onUnread, onOpen }: { onUnread: (n: number) => void; onO
     <section className="inbox">
       {decide}
       <h2>From your team {unread.length ? <span className="count">{unread.length} new</span> : null}</h2>
-      <p className="meta">{msgs.length ? (unread.length ? "Updates from your team after each run." : "You're caught up.") : "Your team's updates land here after each run."}</p>
+      {unread.length ? null : <p className="meta">{msgs.length ? "You're caught up." : "No messages yet."}</p>}
       {say ? <p className="say" role="status">{say}</p> : null}
       {undo ? <p className="say" role="status">Message deleted. <button className="link" onClick={putBack}>Undo</button></p> : null}
       <ul className="list">{shown.map(m => <li key={m.id}><Msg m={m} onPatch={patch} onDelete={remove} /></li>)}</ul>

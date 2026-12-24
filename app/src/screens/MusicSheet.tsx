@@ -54,7 +54,7 @@ export function MusicSheet({ doc, e, latest, findBeats, sel, fresh, onClose }: {
       const l = masterOf(latest()!)!, [a, b] = await Promise.all([getAsset(l.media!).then(x => x?.blob), clip.media ? getAsset(clip.media).then(x => x?.blob) : mainFile(doc.base.url, fresh)]);
       if (!a || !b) throw new Error("One of the files isn't on this device any more. Add it again.");
       const sa = await soundOf(a), sb = await soundOf(b); await new Promise(r => setTimeout(r, 30)); const f = findInSong(sa, sb), d = latest(), now = d && masterOf(d); if (!d || !now || now.media !== l.media) return;
-      if (!f.sure) { setErr("Not sure where this one goes: its sound doesn't match one place in the song clearly. Nothing was changed. Line it up by hand, or leave it as B-roll."); return; }
+      if (!f.sure) { setErr("Not sure where this one goes, so nothing was changed. Line it up by hand, or leave it as B-roll."); return; }
       const r = setSync(d, key, (now.mediaIn || 0) - ticks(f.at)); e.apply(r, `Lined up by sound: this take starts ${f.at < 0 ? `${(-f.at).toFixed(1)} s before the song` : `${f.at.toFixed(1)} s into the song`}. Play it to check.${missed(r.missed)}`);
     } catch (x) { setErr(msg(x, "The sound couldn't be compared. Line it up by hand.")); } finally { setBusy(""); }
   }
@@ -62,12 +62,12 @@ export function MusicSheet({ doc, e, latest, findBeats, sel, fresh, onClose }: {
   return <Sheet title="Music video" onClose={onClose}><div className="mv">
     <input ref={pick} type="file" hidden accept={accepts("sound")} onChange={ev => { const f = ev.target.files?.[0]; ev.target.value = ""; if (f) void addSong(f); }} />{add.input}
     {!song ? <>
-      <p className="meta">Set a song as the master track and it never moves. The edit runs exactly as long as the song.</p>
-      {songs.map(l => <button key={l.id} className="rowbtn" onClick={() => e.apply(setMaster(doc, l.id), "The song is the master track. The edit is now as long as it is.")}><Icon n="music" /><span><b>Use {(l.name || "this song").slice(0, 40)}</b><small>Makes it the master track</small></span></button>)}
+      <p className="meta">With a master track, the edit runs exactly as long as the song.</p>
+      {songs.map(l => <button key={l.id} className="rowbtn" onClick={() => e.apply(setMaster(doc, l.id), "The song is the master track. The edit is now as long as it is.")}><Icon n="music" /><span><b>Use {(l.name || "this song").slice(0, 40)}</b><small>As the master track</small></span></button>)}
       <button className="btn" disabled={!!busy} onClick={() => pick.current?.click()}><Icon n="plus" size={18} /> {busy === "song" ? "Copying the song…" : "Add the song"}</button>
     </> : <>
       <Song key={song.id + song.mediaIn + song.end} l={song} e={e} doc={doc} />
-      {gap > ticks(0.05) ? <p className="warn" role="status">The clips stop {s1(gap)} before the song does. That part saves as black unless you add footage.</p>
+      {gap > ticks(0.05) ? <p className="warn" role="status">The clips stop {s1(gap)} before the song does. That part saves as black.</p>
         : gap < -ticks(0.05) ? <><p className="meta">The clips run {s1(-gap)} past the song. That part isn't saved.</p><button className="chip" onClick={() => e.apply(fitToSong(doc), "Footage cut at the end of the song.")}>Cut the footage at the song's end</button></> : null}
     </>}
 
@@ -81,7 +81,7 @@ export function MusicSheet({ doc, e, latest, findBeats, sel, fresh, onClose }: {
         {song && open === f.key ? <>
           <button className="btn ghost" disabled={!!busy} onClick={() => void listen(f.key, f.clip)}>{busy === "hear:" + f.key ? "Listening to both…" : "Line it up by its sound"}</button>
           <div className="mv-nudge" role="group" aria-label="Move the picture against the song, in milliseconds">{MS.map(m => <button key={m} className="chip" aria-label={`Show the picture ${Math.abs(m)} milliseconds ${m < 0 ? "earlier" : "later"}`} onClick={() => { const r = nudge(doc, here.id, ticks(m / 1000)); e.apply(r, `Picture ${Math.abs(m)} ms ${m < 0 ? "earlier" : "later"}.${missed(r.missed)}`); }}>{m > 0 ? "+" : "−"}{Math.abs(m)}</button>)}</div>
-          <p className="meta">Milliseconds. Minus shows the picture earlier, plus later. The song never moves. {!steady(here) ? "This clip isn't at normal speed, so it can't stay in time." : ""}</p>
+          <p className="meta">Milliseconds. Minus shows the picture earlier, plus later. {!steady(here) ? "This clip isn't at normal speed, so it can't stay in time." : ""}</p>
           {synced ? <button className="chip" onClick={() => e.apply(setSync(doc, f.key, null), "Treated as B-roll now. Its pieces stay where they are.")}>Treat as B-roll</button> : null}</> : null}
       </li>; })}</ul>
     <button className="btn ghost" disabled={!!add.busy} onClick={add.pick}><Icon n="plus" size={18} /> {add.busy || "Add clips from this device"}</button>
@@ -95,7 +95,7 @@ export function MusicSheet({ doc, e, latest, findBeats, sel, fresh, onClose }: {
         <Seg label="How often to cut" value={every} onPick={v => { setEvery(v); if (Number(first) >= Number(v)) setFirst("0"); }} options={SPACING.map(n => ({ v: String(n), label: EVERY[n] }))} />
         {every !== "1" ? <Seg label="Start counting from" value={first} onPick={setFirst} options={Array.from({ length: Math.min(4, Number(every)) }, (_, i) => ({ v: String(i), label: `From beat ${i + 1}` }))} /> : null}
         <button className="btn" disabled={cuts < 2 || !use.length} onClick={() => { const r = cutOnBeats(doc, use, Number(every), Number(first)); e.apply(r, `${r.pieces} pieces placed.${r.loose ? ` ${r.loose} had no lined-up footage there, so they won't match the words.` : ""} Undo brings the old cut back.`); }}>Cut into {cuts} on the beat</button>
-        <p className="meta">Replaces the footage on the timeline with pieces of the ticked clips. 4 beats is one bar in most songs. It counts the marks, so check them against the song first.</p></> : null}</> : null}
+        <p className="meta">Replaces the footage on the timeline. Check the beat marks against the song first.</p></> : null}</> : null}
   </div></Sheet>;
 }
 

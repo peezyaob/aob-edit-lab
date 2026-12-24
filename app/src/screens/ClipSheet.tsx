@@ -15,7 +15,7 @@ export function givenClip(c: unknown): Given | null {
 }
 async function fetched(c: Given, signal: AbortSignal): Promise<File> {
   let b = c.blob;
-  if (!b) { const r = await fetch(c.url!, { signal }).catch(() => null); if (!r?.ok) throw new Error("That clip couldn't be loaded. Its link may have run out, or its site won't let this page read it. Go back and open it again, or save it to this device and use Add clips."); b = await r.blob(); }
+  if (!b) { const r = await fetch(c.url!, { signal }).catch(() => null); if (!r?.ok) throw new Error("That clip couldn't be loaded. Open it again, or save it to this device and use Add clips."); b = await r.blob(); }
   const type = /^(video|image)\//.test(b.type) ? b.type : /\.webm(\?|$)/i.test(c.url || c.name) ? "video/webm" : "video/mp4"; // some servers don't say what a file is
   return new File([b], c.name, { type });
 }

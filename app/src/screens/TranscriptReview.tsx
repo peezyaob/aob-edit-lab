@@ -48,7 +48,7 @@ export function TranscriptReview({ video, latest }: { video: Video; latest?: Sou
   return <details className="transcript-review">
     <summary>Review source transcript</summary>
     {cues.length && upload ? <>
-      <p className="meta">Timestamps follow your original upload. Tap a phrase to seek the original.</p>
+      <p className="meta">Times are from your original upload. Tap a phrase to jump to it.</p>
       {source && <video ref={player} src={source} controls playsInline preload="metadata"
         onLoadedMetadata={() => setReady(true)} onTimeUpdate={e => setTime(e.currentTarget.currentTime)}
         onError={() => { setReady(false); setError("Original playback failed. Refresh the link to retry."); }} />}

@@ -42,3 +42,47 @@ export function pipeline(videos: Video[], scripts: Doc[], ideas: Doc[]): Card[] 
       key: "i" + i.id, phase: "plan" as Phase, title: String(i.text || i.link || "Idea").slice(0, 90), note: i.status === "working" ? "Idea, Don is on it" : "Idea, waiting for Don", ideaId: i.id })),
   ];
 }
+
+// Choosing a version. A pick only marks the version: the finished video is already final, and only a change renders again.
+export const RENDER_TIME = "about 25–40 minutes";
+type Render = { version_index: number; status: string; output_url?: string | null };
+export type VersionState = { id: "chosen" | "ready" | "rendering" | "line" | "failed" | "none"; label: string };
+/** What a version's tab says under its name. `renders` is null while they are being checked. */
+export function versionState(i: number, renders: Render[] | null, pick: number | null): VersionState {
+  const r = renders?.find(x => x.version_index === i), mine = pick === i;
+  const at = (id: VersionState["id"], label: string) => ({ id, label: mine ? `Your choice, ${label[0].toLowerCase()}${label.slice(1)}` : label });
+  if (r?.status === "rendering") return at("rendering", "Rendering, 25–40 min");
+  if (r?.status === "queued") return at("line", "In line to render");
+  if (r?.status === "failed") return at("failed", "Failed");
+  if (mine) return { id: "chosen", label: "Your choice" };
+  if (r?.status === "completed" && r.output_url) return { id: "ready", label: "Ready to watch" };
+  return { id: "none", label: renders ? "Not rendered yet" : "" };
+}
+/** The project page's next step while versions are being watched and chosen. "" when the video's own status says it better. */
+export function choosingNext(names: string[], renders: Render[] | null, pick: number | null, personal = false): string {
+  if (!renders) return "";
+  const s = names.map((_, i) => versionState(i, renders, pick).id), busy = (x: string) => x === "rendering" || x === "line";
+  if (pick !== null && names[pick]) {
+    if (busy(s[pick])) return `Nothing to do: ${names[pick]} is rendering again. The new video shows here when it's done.`;
+    if (s[pick] === "failed") return `${names[pick]} didn't render. Choose another version, or see why in Health.`;
+    return s[pick] === "chosen" ? `${names[pick]} is chosen and finished. ${personal ? "Save it" : "Post it"}, edit it or change something.` : "";
+  }
+  const n = s.filter(x => x === "ready").length;
+  if (!n) return s.some(busy) ? "Nothing to do: the versions are rendering. You can leave this screen." : "";
+  return n > 1 ? `Watch the ${n} finished versions, then choose one.` : `Watch the finished version${names.length > 1 && s.some(busy) ? ". You can choose it now or wait for the others." : ", then choose it."}`;
+}
+export type NextAction = { id: "post" | "edit" | "change" | "save"; label: string; hint: string };
+/** What can really be done with a chosen, finished version, in order. Personal videos aren't posted from here. */
+export function nextActions(personal: boolean): NextAction[] {
+  return [
+    ...(personal ? [] : [{ id: "post" as const, label: "Post it", hint: "Opens caption and checks. Nothing posts by itself." }]),
+    { id: "edit", label: "Edit it myself", hint: "Opens this video in the editor." },
+    { id: "change", label: "Change something", hint: `You say what. It renders again, ${RENDER_TIME}.` },
+    { id: "save", label: "Save to phone", hint: "Opens the finished MP4." },
+  ];
+}
+/** Changes made on this screen that are not in the video yet. */
+export function notInVideo(changes: number, typed: boolean): { text: string; go: "decisions" | "change"; button: string } | null {
+  if (changes > 0) return { text: `${changes === 1 ? "1 change isn't" : `${changes} changes aren't`} applied yet, so this is still the old version.${typed ? " Your typed request isn't sent either." : ""}`, go: "decisions", button: "Review and apply" };
+  return typed ? { text: "Your request isn't sent yet, so this is still the old version.", go: "change", button: "Finish the request" } : null;
+}

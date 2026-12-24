@@ -132,8 +132,8 @@ export const dropLook = (id: string) => put(LOOKS, savedLooks().filter(x => x.id
 // ---- Fonts, by where each one really draws ----
 /** What the finished-video renderer has installed (worker/Dockerfile). The app can't show it, because it doesn't load it. */
 export const VIDEO_FONTS = [
-  { name: "DejaVu Sans", where: "Captions, titles and the big word behind your head in videos the AI Director makes" },
-  { name: "DejaVu Serif", where: "The film subtitle caption style in videos the AI Director makes" },
+  { name: "DejaVu Sans", where: "Captions, titles and the big word behind your head" },
+  { name: "DejaVu Serif", where: "The film subtitle caption style" },
 ];
 const EDITOR: Partial<Record<FontId, string>> = { display: "Text layers in the editor", body: "Text layers and captions in the editor", mono: "Text layers in the editor" };
 export const APP_FONTS = FONTS.map(f => ({ ...f, where: ["Designs", "Brand fonts", ...(EDITOR[f.id] ? [EDITOR[f.id]!] : [])] }));
