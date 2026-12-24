@@ -2,10 +2,10 @@ import { useState, type FormEvent } from "react";
 import { sb } from "../lib/supabase";
 import { Mark } from "./Brand";
 
-export function SignIn() {
+export function SignIn({ ended = false }: { ended?: boolean }) {
   const [email, setEmail] = useState("");
   const [pw, setPw] = useState("");
-  const [say, setSay] = useState("Sign in to open your Lab.");
+  const [say, setSay] = useState(ended ? "You were signed out. Sign in again to open your Lab." : "Sign in to open your Lab.");
 
   async function submit(e: FormEvent) {
     e.preventDefault();
