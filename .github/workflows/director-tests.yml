@@ -34,7 +34,7 @@ jobs:
       - name: Synthetic AI Director render regression
         run: |
           sudo apt-get update
-          sudo apt-get install -y ffmpeg fonts-dejavu-core espeak-ng
+          sudo apt-get install -y ffmpeg fonts-dejavu-core espeak-ng python3-numpy
           python3 scripts/test_director_transcription.py
           python3 scripts/test_director_audio.py
           python3 -m venv /tmp/aob-director-speech-test
@@ -50,4 +50,5 @@ jobs:
           python3 scripts/test_director_join.py
           /tmp/aob-director-speech-test/bin/pip install --disable-pip-version-check numpy
           /tmp/aob-director-speech-test/bin/python scripts/test_director_music.py
+          /tmp/aob-director-speech-test/bin/python scripts/test_director_mv.py
           /tmp/aob-director-speech-test/bin/python scripts/test_director_grade.py

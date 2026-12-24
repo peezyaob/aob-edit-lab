@@ -172,14 +172,16 @@ def punch_graph(spans, center=(0.5, 0.4)):
     return ",".join(parts)
 
 
-def timed_filters(plan, recipe, music, analysis):
+def timed_filters(plan, recipe, music, analysis, parts=None):
     """Mono moments, flashes and gold sweeps from the plan, plus the role's automatic flashes."""
     out = []
     mono = _spans(plan.get("edits"), {"mono"})
     if mono and recipe["look"] != "mono":
         out.append(f"hue=s=0:enable='{_enable(mono)}'")
     flashes = [(a, max(b, a + 0.08)) for a, b, *_ in _spans(plan.get("animations"), {"flash"}, max_len=3)]
-    if music and recipe["transition"] == "flash":
+    if parts is not None:  # the song's own new parts; a flash on every cut was a strobe
+        flashes += parts
+    elif music and recipe["transition"] == "flash":
         shots = sorted(float(s) for s in ((analysis or {}).get("shots") or []) if float(s) > 0.5)
         flashes += [(s, s + 0.08) for s in shots[:60]]
     if flashes:
@@ -209,6 +211,7 @@ def shakes(plan):
 COLORS = {"white": "&H00FFFFFF", "cream": "&H00DDEBF3", "gold": "&H00559AB8"}
 SIZES = {
     "lower-clean": {"small": 42, "medium": 50, "large": 60},
+    "lyric-line": {"small": 56, "medium": 64, "large": 74},
     "word-pop": {"small": 70, "medium": 84, "large": 104},
     "top-box": {"small": 40, "medium": 48, "large": 58},
     "film-subtitle": {"small": 40, "medium": 46, "large": 54},
@@ -275,6 +278,9 @@ def caption_file(plan, recipe, tempdir, placement=None, colors=None, title_until
     if style == "lower-clean":
         line = f"Style: Cap,DejaVu Sans,{size},{color},&H000000FF,&H00191919,&H64000000,0,0,1,2,1,2,90,90,{lift},1"
         events = [(a, b, "Cap", "{\\fad(140,100)}" + _safe(t)) for a, b, t in cues]
+    elif style == "lyric-line":
+        line = f"Style: Cap,DejaVu Sans,{size},&H00FFFFFF,&H000000FF,&H00000000,&H80000000,-1,0,1,5,2,2,80,80,{lift + 60},1"
+        events = [(a, b, "Cap", _safe(t.upper())) for a, b, t in cues]
     elif style == "word-pop":
         line = f"Style: Cap,DejaVu Sans,{size},{color},&H000000FF,&H00000000,&H80000000,-1,0,1,6,2,2,60,60,{lift + 260},1"
         for a, b, t in cues:

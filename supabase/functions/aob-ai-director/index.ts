@@ -315,6 +315,20 @@ async function aboutProject(admin: any, contentVideoId: unknown): Promise<{ writ
     return { written: "", client: { id: "", name: "" } }; // it could be a client's, so the wording stays neutral
   }
 }
+/** A video uploaded with a song is a music video (owner, 2026-12-24): it was being planned as a talking Reel. "" for any other video. */
+async function musicNotes(admin: any, contentVideoId: unknown): Promise<string> {
+  const id = String(contentVideoId || "");
+  if (!/^[0-9a-f-]{36}$/i.test(id)) return "";
+  const { data, error } = await admin.from("content_videos").select("song_path").eq("id", id).maybeSingle();
+  if (error) console.warn("[aob-ai-director] could not check for a song", String(error.message || error).slice(0, 160));
+  return data?.song_path ? MUSIC_RULE : "";
+}
+const MUSIC_RULE = `THIS IS A MUSIC VIDEO, not a talking Reel. This comes before every other rule here.
+- The song is the sound from start to finish and is never cut. The renderer lines every take up with it, cuts on the beat, balances every clip to match and frames each shot on the performer. Don't plan pause cuts, voice clean-up, speed changes or lines to camera, and don't say audio is missing: the song is attached.
+- Choose the color look for the mood of the song and the places in the frames, and say why. Give each version a clearly different look.
+- No quote cards, stickers, lists, keyword pills, call to action or other talking-Reel graphics: return "visuals", "moments", "edits" and "animations" as []. hookWord is "" unless it is a word from the title or the lyrics.
+- Captions are the typed lyrics or nothing. Still describe captionStyle, pacing, transitions, sound, motion and cover in a full sentence each, for a music video.
+- Score retention and visual as a music video: performance, places, light and pace. Leave out cta.`;
 /** What a graphic may be picked from: never one that writes AOB's own words when the video is, or may be, a client's. */
 const visualsFor = (client: Client | null, list: any): any[] => (Array.isArray(list) ? list : []).filter((x: any) => !client || !saysAob(x?.id));
 /** Whether a keyword is marked Tested in the Lab (Assets, Library). When that can't be read, none counts as tested; it never stops a plan. */
@@ -442,7 +456,7 @@ Deno.serve(async (req: Request) => {
       let current = video?.director_plan;
       if (!current || !Array.isArray(current.versions) || current.versions.length !== 3) return reply({ error: "A complete three-treatment plan is required" }, 409);
       // Every render passes here, so a client picked after the plan was made is respected too. If nobody can say whose it is, it stays neutral.
-      const { client } = await aboutProject(admin, job.content_video_id);
+      const [{ client }, music] = await Promise.all([aboutProject(admin, job.content_video_id), musicNotes(admin, job.content_video_id)]);
       if (client) current = { ...current, versions: current.versions.map(forClient) };
       // The second look runs once per video (owner, 2026-12-19). A later render of the same video, such as
       // one he asked for with "Change something", keeps the saved plan so his revision is not overwritten.
@@ -476,6 +490,7 @@ Deno.serve(async (req: Request) => {
       const prompt = [
         (client ? "You are an AI Director" : "You are AOB's AI Director") + " taking a second look at three short-form video treatments, now with the real transcript (timed lines), measured audio and measured footage. The first plan was made from six still frames only.",
         ...(client ? [clientRule(client)] : []),
+        ...(music ? [music] : []),
         "Use the Whisper transcript and measured source-waveform signals as evidence. Do not invent words, claims, music, instruments, genre, sound effects, speakers, or emotions. A BPM value is only an approximate repeating-pulse estimate; do not treat it as certain when confidence is low. Use loudness, dynamic range, silence count, and the opening/middle/ending energy profile to shape sound treatment and pacing. If the transcript is empty, do not invent dialogue or a hook word.",
         "Never change styleId, renderFamily, color, cover, archetype, recipe or higgsfield. Refine sound, captionStyle, pacing, transitions, motion, hookWord and audioRationale from the evidence.",
         "EDITS AND ANIMATIONS: each treatment that has an archetype gets its timed edits [{\"at\":seconds,\"until\":seconds,\"type\":\"punch-in|hard-punch|mono\",\"why\":\"the words said then\"}] and animations [{\"at\":seconds,\"until\":seconds,\"type\":\"flash|shake|word-pop|gold-sweep\",\"text\":\"word-pop only: one or two words said at that moment\",\"why\":\"...\"}] placed on the real words, emphasisHits and shotChanges. Never in the first second, edits never overlap. hype: a punch-in or hard-punch every 2 to 4 seconds on stressed words, word-pops on the key words, flashes and shakes on the biggest hits. clean: two to four gentle punch-ins and one or two gold-sweeps on key points. cinematic: at most two slow moments (a mono beat or one punch-in), no flashes. Keep the three treatments clearly different.",
@@ -1063,7 +1078,7 @@ Deno.serve(async (req: Request) => {
     for (const r of libRows ?? []) styleMapIn.set(String(r.id), { id: String(r.id), ...(r.data ?? {}) });
     for (const x of (Array.isArray(body.styles) ? body.styles.slice(0, 80) : [])) if (x?.id) styleMapIn.set(String(x.id), { ...(styleMapIn.get(String(x.id)) ?? {}), ...x });
     const styles = [...styleMapIn.values()];
-    const [registry, { written, client }, tested] = await Promise.all([toolRegistry(), aboutProject(admin, body.contentVideoId), keywordTested(admin)]);
+    const [registry, { written, client }, tested, music] = await Promise.all([toolRegistry(), aboutProject(admin, body.contentVideoId), keywordTested(admin), musicNotes(admin, body.contentVideoId)]);
     const everyVisual = registryFilter(visualsFor(client, visuals).map((x: any) => ({ id: String(x.id), name: String(x.name || x.id), what: String(x.what || "").slice(0, 150) })), "visual", registry);
     const catalog = {
       layouts: layouts.map((x: any) => ({ id: String(x.id), name: String(x.name || x.id), what: String(x.what || "").slice(0, 180) })),
@@ -1091,7 +1106,7 @@ Deno.serve(async (req: Request) => {
       .from("app_secrets").select("value").eq("name", "anthropic").single();
     if (secretError || !secret?.value) throw new Error("The server-side AI provider key is not configured.");
     const prompt = (extra: string) => `${client ? `You are an autonomous short-form video creative director. ${clientRule(client)}` : "You are AOB's autonomous short-form video creative director for AOB Capital Group."} Analyze the supplied ordered still frames from a real uploaded vertical video, the optional script, and creator feedback. Make the creative decisions automatically. The user should not need to choose anything.
-
+${music ? `\n${music}\n` : ""}
 VIDEO
 Title: ${title}
 Duration seconds: ${duration || "unknown"}

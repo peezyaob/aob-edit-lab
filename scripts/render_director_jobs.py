@@ -597,7 +597,15 @@ def render(source, output, job, tempdir):
     colors = director_brand.colors_of(job)  # a client's own colors; None for AOB's videos, which stay as they are
     plan = director_brand.without_aob(dict(job.get("plan_snapshot") or {}), colors)
     analysis = job.get("_analysis")
-    _prepare_automatic_captions(plan, source)
+    cut = None
+    if _is_music(job):
+        import director_mv
+        info = job["source"]
+        plan = director_mv.own_words(plan, info.get("lyrics"), info.get("title"), job.get("_lyric_cues"))
+        cut = director_mv.read_notes(source)
+        print(f"Music video edit: {len(cut['shots'])} shots." if cut else "Music video edit: no shot list in this file.")
+    else:
+        _prepare_automatic_captions(plan, source)
     idx = int(job.get("version_index", 0))
     idx = max(0, min(2, idx))
     duration = probe_duration(source)
@@ -661,12 +669,17 @@ def render(source, output, job, tempdir):
     if duration / speed < 1 or _is_music(job):
         speed = 1.0  # a music video plays at the song's own speed
 
-    shake_spans = dr.shakes(plan) if rec else []
+    shake_spans, part_flashes = (dr.shakes(plan) if rec else []), []
+    if rec and cut:
+        extra, part_flashes = director_mv.hits(cut, role)
+        shake_spans = sorted(shake_spans + extra)
     if rec:
         zoom = max(dr.ZOOM[rec["camera"]], 1.07 if shake_spans else 1.0)
         speed = dr.speed_of(rec, music, duration)
         base = dr.frame_filters(rec["frame"])
         look = dr.look_filters(rec["look"], graded=bool(music and (job.get("source") or {}).get("graded")))
+        if music:
+            look = director_mv.look_filters(rec["look"], tempdir)
         move_x, move_y = dr.camera_offsets(rec["camera"], shake_spans)
         print(f"Recipe: {role} {rec}")
     crop_x = "(in_w-out_w)/2+sin(t*0.42)*30"
@@ -674,7 +687,12 @@ def render(source, output, job, tempdir):
     if rec:
         crop_x, crop_y = "(in_w-out_w)/2", "(in_h-out_h)/2"
     subject_crop = None
-    if os.getenv("DIRECTOR_SUBJECT_FRAMING", "1").strip().lower() not in ("0", "false", "no"):
+    tall = 1920 - 2 * dr.LETTERBOX if rec and cut and rec["frame"] == "letterbox" else 1920
+    if cut:
+        from director_join import display_size
+        crop_x, crop_y = director_mv.framing(cut, *display_size(source), zoom, tall)
+        subject_crop = True  # every shot sits on its own face
+    elif os.getenv("DIRECTOR_SUBJECT_FRAMING", "1").strip().lower() not in ("0", "false", "no"):
         try:
             from director_subject_framing import detect_subject_crop
             subject_crop = detect_subject_crop(source, zoom=zoom)
@@ -685,18 +703,22 @@ def render(source, output, job, tempdir):
     if rec:
         crop_x, crop_y = f"{crop_x}+{move_x}", f"{crop_y}+{move_y}"
     vf = [
-        f"scale=trunc(1080*{zoom}/2)*2:trunc(1920*{zoom}/2)*2:force_original_aspect_ratio=increase:flags=lanczos",
-        f"crop=1080:1920:{crop_x}:{crop_y}",
-        *_upscale_sharpen(source, zoom),
+        f"scale=trunc(1080*{zoom}/2)*2:trunc({tall}*{zoom}/2)*2:force_original_aspect_ratio=increase:flags=lanczos",
+        f"crop=1080:{tall}:{crop_x}:{crop_y}",
+        *_upscale_sharpen(source, zoom * tall / 1920),
     ]
+    if tall < 1920:  # the letterbox shows more of a wide shot instead of covering its top and bottom
+        vf.append(f"pad=1080:1920:0:{dr.LETTERBOX}:color=black")
     if rec:
         face = ((analysis or {}).get("face") or {}).get("median") or {}
         center = (face.get("centerX") or 0.5, face.get("centerY") or 0.4)
         vf.extend(look)
-        punch = dr.punch_graph(dr.edit_punches(plan) + dr.auto_punches(role, rec, plan, analysis, music), center)
+        if cut:
+            center = (0.5, 0.36)
+        punch = dr.punch_graph(dr.edit_punches(plan) + (director_mv.punches(cut, role) if cut else dr.auto_punches(role, rec, plan, analysis, music)), center)
         if punch:
             vf.append(punch)
-        vf.extend(director_brand.paint(dr.timed_filters(plan, rec, music, analysis), colors))
+        vf.extend(director_brand.paint(dr.timed_filters(plan, rec, music, analysis, part_flashes if cut else None), colors))
     else:
         vf.append(f"eq=contrast={contrast}:saturation={saturation}")
         if "monochrome" in direction or "black and white" in direction:
@@ -704,6 +726,10 @@ def render(source, output, job, tempdir):
         if "grain" in direction or "analog texture" in direction:
             vf.append("noise=alls=3:allf=t+u")
     vf.extend(director_brand.paint(base, colors))
+    if rec and music and rec["captions"] == "word-pop":
+        rec["captions"] = "lyric-line"  # one guessed word at a time never lands on the voice; a whole line does
+    if rec and music and rec["captionSize"] == "small":
+        rec["captionSize"] = "medium"  # lyrics are read over moving pictures
     placement = None
     try:
         from director_cloud import caption_placement
@@ -993,6 +1019,7 @@ def _render_each(jobs, settled, audio_refined, analyses, joined, join_dir):
                 except Exception as cloud_exc:
                     print(f"Cloud additions unavailable: {str(cloud_exc)[:200]}")
                 job["_analysis"] = analysis
+                job["_lyric_cues"] = analyses.get(video_id + ":lyrics")
                 if video_id and video_id not in audio_refined:
                     audio_refined.add(video_id)
                     try:
@@ -1004,6 +1031,8 @@ def _render_each(jobs, settled, audio_refined, analyses, joined, join_dir):
                             from director_transcription import lyric_cues
                             timed = lyric_cues(audio.get("words", []), lyrics)
                             if timed:
+                                # Kept here too: when the AI's second look fails, his own words still go on screen.
+                                analyses[video_id + ":lyrics"] = job["_lyric_cues"] = timed
                                 audio = {**audio, "cues": timed, "transcript": " ".join(lyrics.split())[:12000]}
                                 print(f"Captions use the typed lyrics: {len(timed)} timed lines.")
                         report_stage(job, "directing")

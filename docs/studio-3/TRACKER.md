@@ -253,3 +253,21 @@ Five reviews (data, editor, server, everyday steps, design) gave 52 findings. Al
 **Decided by Peezy, 2026-12-23:** a commercial made for a client uses the client's brand. Built; `aob-ai-director` v44 is deployed. The graphics that write "AOB / KEY POINT" or "JOIN THE CONVERSATION" are never used for a client, and first plans have no gold sweep, burgundy caption box or cream border. Still AOB's colors in the finished video: the renderer's fixed gold, cream and burgundy in hook cards, sticky notes, statement, board and equation cards, scribbles, chat frame, phone outlines and paper strips. That needs a change in `scripts/render_director_jobs.py`. If a client is picked after the first plan and the render can't reach `aob-ai-director` at all, that render still uses the old plan.
 
 **Peezy decides:** whether gold should be for selection only.
+
+## Music videos: real grade, real edit (2026-12-24)
+
+Owner: "How come my edit lab still doesn't color grade or edit music videos correctly". Then: "Don't re-edit the videos just make sure it's working for the next upload". No existing video is remade or queued.
+
+Why it was wrong: every version got one contrast and saturation filter and the clips were never matched; the crop followed one slow face track across all cuts; the clips took turns in the same order every two bars; a take that matched the song at 0.244 (limit 0.25) played as unsynced filler; the plan was a talking-Reel plan (stickers, quote cards, zooms at round seconds); the typed lyrics were lost when the AI's second look failed; and the renderer never read the owner's color and music video notes.
+
+- [x] `scripts/director_mv.py` (new): balance per clip on skin and exposure, a real look per version, a shot list on the beat (about 1 to 1.6 seconds a shot, bursts into new parts, longer holds on calm bars), the crop set per shot
+- [x] `director_music.py`: a clear match counts as a take, so lips stay in sync. The shot list travels in the joined file's comment tag
+- [x] Music videos show only typed lyrics, never guessed words, stickers or quote cards. Changes he asks for himself stay
+- [x] `aob-ai-director`: told when an upload is a music video. Type check passed; not yet run with the live AI
+- [x] Tests: `test_director_mv.py`, plus the existing renderer tests and full local renders of real footage
+- [ ] Merge, then Deploy on the render worker (owner), then update `aob-ai-director` (verify_jwt true)
+- [ ] Check the first new music video upload
+
+Limits: one song file has to be attached at upload, otherwise the video is treated as a normal Reel. Older joined files have no shot list and keep their old cut. No app change, so no Netlify build.
+
+Also: Save to phone has been published since 2026-12-24.

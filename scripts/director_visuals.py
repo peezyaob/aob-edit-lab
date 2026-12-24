@@ -284,6 +284,8 @@ def caption_band(plan, rec, placement, a, b, idx=0):
         lift = (int(placement[1]) if placement[0] == 2 else 220) if placement else 200
         if style == "word-pop":
             return (H - lift - 260 - size * 1.3, H - lift - 260 + 10)
+        if style == "lyric-line":
+            lift += 60
         if style == "film-subtitle" and rec["frame"] == "letterbox":
             return None  # inside the black bar, below everything
         side, top = (2, 0) if style != "top-box" else (8, 330)
