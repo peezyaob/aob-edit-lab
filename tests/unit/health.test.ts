@@ -2,6 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { candidates, checkIns, plainWhy, readClip, readPlan, readRender, span, type Row } from "../../app/src/lib/health.ts";
+import { wentQuiet } from "../../supabase/functions/aob-director-render/retry.ts";
 
 const now = Date.parse("2026-12-23T12:00:00Z"), ago = (min: number) => new Date(now - min * 60000).toISOString();
 const row = (x: Partial<Row>): Row => ({ id: "r", version_index: 0, status: "rendering", stage: "rendering", stage_at: ago(5), attempts: 1, ...x });
@@ -67,3 +68,13 @@ test("clip costs are the recorded numbers or none", () => {
   assert.equal(readClip({ id: "c", status: "quoted", credits: 0 }, now).cost, "Price on record: 0 credits");
 });
 test("spans", () => assert.deepEqual([0, 5, 60, 130, 3000].map(m => span(m * 60000)), ["less than a minute", "5 min", "1 hr", "2 hr 10 min", "2 days"]));
+
+test("a killed worker's render is taken back once its check-ins stop, and never while they continue", () => {
+  const r = (heard: number, step: number, status = "rendering") => wentQuiet({ status, stage_at: ago(step), updated_at: ago(heard) }, now);
+  assert.equal(r(16, 40), true);
+  assert.equal(r(14, 40), false);
+  assert.equal(r(1, 100), false); // a long export that still reports in
+  assert.equal(r(60, 60), false); // an older worker never reports in: the three-hour rule stands
+  assert.equal(r(16, 40, "completed"), false);
+  assert.equal(wentQuiet({ status: "rendering", stage_at: null, updated_at: ago(60) }, now), false);
+});

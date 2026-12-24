@@ -285,6 +285,22 @@ class Reliability(unittest.TestCase):
             director_cloud.loop(None, lambda _: {"queue": {"fxConfirmed": 1}}, None)
         self.assertEqual(done, [1])
 
+    def test_a_working_worker_reports_in_and_never_fails_a_render(self):
+        """A killed worker left versions at "rendering" for hours (2026-12-24)."""
+        heard, settled = [], {"done"}
+
+        def request(payload, token, timeout=None):
+            heard.append((payload["jobId"], payload["stage"], payload["beat"]))
+            raise urllib.error.URLError("no answer")
+        with patch.object(worker, "request", request), \
+                worker.heartbeat([{**job("a"), "_stage": "rendering"}, job("done")], settled, every=0.02):
+            time.sleep(0.2)
+        count = len(heard)
+        self.assertGreater(count, 2)
+        self.assertEqual(set(heard), {("a", "rendering", True)})
+        time.sleep(0.1)
+        self.assertLessEqual(len(heard), count + 1)  # it stops with the batch
+
     def test_an_idle_worker_asks_for_lost_jobs(self):
         def looped(queue, turns):
             batches, left = [], [turns]
