@@ -696,7 +696,7 @@ def render(source, output, job, tempdir):
                 else _caption_filter(plan, tempdir, idx, placement, colors, title_until))
     if captions:
         if shown["windows"] or opener:  # a popped word never lands on a graphic or on the opening title
-            title = [("hook", 0, title_until, opener.area)] if opener else []
+            title = list(opener.windows) if opener else []
             director_visuals.clear_pops(os.path.join(tempdir, "captions.ass"), {"windows": title + shown["windows"], "head": shown.get("head") or opener.head})
         vf.append(captions)
 

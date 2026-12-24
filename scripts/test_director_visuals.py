@@ -242,7 +242,12 @@ def test_steps_and_swaps():
     swap = lambda text: dv._swap(dv.Words({"text": text}, {}, 0, 0))
     for word in ("only", "just", "simply", "merely"):
         assert swap(f"It is not {word} fast but safe") is None, word
-    assert swap("Not luck, but proof") == ("luck", "proof") and swap("Stop waiting, start asking") == ("waiting", "asking")
+    assert swap("Stop waiting, start asking") == ("waiting", "asking") and swap("A letter instead of a call") == ("a call", "A letter")
+    for text in ("I'm not a lawyer but I know this works", "This is not legal advice but it got my file fixed", "Do not stop posting, start batching", "Don't stop posting, start batching", "Never stop posting, start batching"):
+        assert swap(text) is None, text
+    with tempfile.TemporaryDirectory() as td:
+        end = lambda effect: quiet(dv.hook_opener, effect, {"hookWord": "BREAD"}, td)[0].windows
+        assert end("zoom") == [("hook", 0, 1.5, (0, 1920))] and end("slam")[0][2] == 3.2, "a popped word is free again once the opening is over"
 
 
 def main():

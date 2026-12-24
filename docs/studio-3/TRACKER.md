@@ -224,6 +224,9 @@ PR #98 was published 2026-12-24 00:55 UTC. All six waiting renders finished; nob
 - Comment, email, DM and inbox graphics are used only when a keyword is marked Tested. Request changes says so, and never renders the same video again for nothing.
 - A title at the start no longer collides with captions placed at the top.
 
+**Tests, 2026-12-24:** 365 app tests, all Python render tests except the transcription model one (its speech tool isn't installed here), and every browser suite except export pass. In export, only the "beats" case fails, on and off, and it does the same on the version live now: the last cut of a video cut on the beat can land about half a second late when saved from the editor. Open, not caused by this batch.
+**Not checked:** a real iPhone, real DaVinci Resolve, a live AI answer, the worker's Docker build.
+
 **Order to go live:** 1. storage setting (migration), 2. merge to `main`, 3. Peezy deploys the render worker on DigitalOcean, 4. deploy `aob-ai-director`, 5. site build, 6. Peezy presses Publish. The worker goes before the function: the old worker still prints "AOB / KEY POINT" on graphics a client video may now use. Then re-render the 7 versions that don't load, after asking.
 
 ## Final review, 2026-12-23 (PR #92)

@@ -1122,11 +1122,12 @@ def equation(s):
 
 
 def _swap(w):
-    """(old, new) when the plan sent both, or the words really say which one replaces the other."""
+    """(old, new) when the plan sent both, or the words really say which one replaces the other.
+    "Not X but Y" is no such sign: "I'm not a lawyer but I know this works" crosses nothing out."""
     if len(w.items) >= 2:
         return w.items[0], w.items[1]
     line = w.text or w.line
-    for pattern, flip in ((r"\bstop\s+(.+?)[,.;]\s*(?:and\s+)?start\s+(.+)", False), (r"\bnot\s+(?!(?:only|just|simply|merely)\b)(.+?),?\s+but\s+(.+)", False), (r"(.+?)\s+instead of\s+(.+)", True)):
+    for pattern, flip in ((r"(?<!not )(?<!n't )(?<!n’t )(?<!never )\bstop\s+(.+?)[,.;]\s*(?:and\s+)?start\s+(.+)", False), (r"(.+?)\s+instead of\s+(.+)", True)):
         m = re.search(pattern, line, re.I)
         if m:
             a, b = (short(re.split(r"[.!?]", x)[0].strip(" ,;:"), 40) for x in m.groups())
@@ -1589,7 +1590,8 @@ def _split(s):
         open_at, mid = min(0.85, s.d * 0.4), 860
         rows, em = _biggest(s.words.hook.upper(), "heavy", WIDE, 700, 4, 330)
         y = mid - _mid(rows, em)
-        for half, color, ink in ((-1, d["deep"], d["text"]), (1, d["accent"], d["on_accent"])):
+        # The dark half is the lower one: the captions sit there, and gold words on gold can't be read.
+        for half, color, ink in ((-1, d["accent"], d["on_accent"]), (1, d["deep"], d["text"])):
             move = (lambda h: lambda t: {"dy": h * (H * 0.62) * clamp((t - open_at) / 0.42) ** 2.2, "a": 1 if t < open_at + 0.42 else 0})(half)
             s.box(0, -40 if half < 0 else mid, W, mid + 40 if half < 0 else H - mid + 40, 0, color, move)
             s.clip = (0, -40, W, mid, True) if half < 0 else (0, mid, W, H + 40, True)
@@ -1670,6 +1672,7 @@ def _replay(s):
     s.enter = "none"
     until = round(min(1.4, s.d * 0.5) * 30) / 30
     w, h, x, y = 720, 860, 180, 300
+    s.busy = until
     s.film = [_film(_clips(s, [at], until + 0.1, w, h, "hook-later.mp4"), x, y, until)]
     on, wipe = _between(0, until), min(0.3, until * 0.25)
     s.box(0, 0, W, H, 0, c["deep"], on, hole=[(x, y, w, h, 34)])
@@ -1923,8 +1926,8 @@ def _title_band(plan, rec, placement, end, idx):
 
 
 class Opener(list):
-    """The opening's filters. `area` is the (top, bottom) its words use and `head` the face, for clear_pops."""
-    area, head = (0, H), (290, 430, 790, 960)
+    """The opening's filters. `area` is the (top, bottom) its words use, `windows` when each area is taken, and `head` the face, for clear_pops."""
+    area, head, windows = (0, H), (290, 430, 790, 960), ()
 
 
 def hook_opener(effect, plan, tempdir, colors=None, *, analysis=None, source=None, zoom=1.0, tracked=False, until=None, duration=None, grade=(), rec=None, placement=None, idx=0):
@@ -1945,6 +1948,8 @@ def hook_opener(effect, plan, tempdir, colors=None, *, analysis=None, source=Non
             out.area = (s.place.top, max(s.place.head[3], s.place.below[1] if s.place.below else 0))
         elif effect not in ("zoom", "split") and not (effect == "replay" and s.film):
             out.area = _room(s)
+        busy = getattr(s, "busy", 0)  # a replay fills the frame only until its card leaves
+        out.windows = [("hook", 0, busy, (0, H)), ("hook", busy, end, _room(s))] if busy else [("hook", 0, end, out.area)]
         _works(out)
         return out
     except Exception as exc:
