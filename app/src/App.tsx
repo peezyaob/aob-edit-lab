@@ -48,8 +48,8 @@ const Health = lazy(() => import("./screens/Health").then(m => ({ default: m.Hea
 const TellTeam = lazy(() => import("./screens/TellTeam").then(m => ({ default: m.TellTeam })).catch(() => ({ default: ScreenUnavailable })));
 
 export function App() {
-  const [session, setSession] = useState<Session | null | undefined>(undefined);
-
+  const [session, setSession] = useState<Session | null | undefined>(undefined), was = useRef(false);
+  if (session) was.current = true; // signed in earlier on this page, so the sign-in screen says why it is back
 
   useEffect(() => {
     sb.auth.getSession().then(({ data }) => setSession(data.session));
@@ -60,7 +60,7 @@ export function App() {
   // Stills of private footage belong to one person: a different sign-in on this browser starts clean.
   const uid = session?.user.id;
   useEffect(() => { if (!uid) return; try { const was = localStorage.getItem("studio.lastUser"); if (was && was !== uid) void dropStills(); localStorage.setItem("studio.lastUser", uid); } catch { /* private mode */ } }, [uid]);
-  return <><Opening ready={session !== undefined} />{session === undefined ? null : session ? <AccountWorkspace key={session.user.id} /> : <SignIn />}</>;
+  return <><Opening ready={session !== undefined} />{session === undefined ? null : session ? <AccountWorkspace key={session.user.id} /> : <SignIn ended={was.current} />}</>;
 }
 
 function Offline() {
