@@ -1,7 +1,7 @@
 // What went wrong on Peezy's iPhone on 2026-12-23, each kept fixed by a check. Run: node tests/browser/phone-playback.mjs
 // Needs `npx vite --port 5199` (or LAB_PORT). The Lab's answers are pretend. Chromium copies the phone's faults; it is not an iPhone.
 import { readFileSync } from "node:fs";
-import { b, failed, LINK, ok, open, plan, PORT, vid } from "./lab.mjs";
+import { b, failed, LINK, ok, open, out, plan, PORT, vid } from "./lab.mjs";
 
 async function project() {
   let n = 0;
@@ -74,4 +74,24 @@ async function link() {
   ok("and closing it leaves you on the same project", await p.locator(".film").count() === 0 && await p.locator(".review-head").isVisible()); await c.close();
 }
 
-await Promise.all([project(), editor(), music(), link()]); await b.close(); console.log(failed() ? failed() + " failed" : "all passed"); process.exit(failed() ? 1 : 0);
+/** Save to phone. The pretend iPhone refuses its share sheet unless a tap has just happened, which is how the real one behaves. */
+async function saving() {
+  const docs = [vid("video-aaaa", "Keep me", { stage: "review", turn: "you", directorStatus: "ready", directorPlan: { ...plan, recommended: 0, chosenAt: new Date().toISOString() }, link: LINK + "a.mp4" }, 1)];
+  let links = 0; const answer = a => a.action === "render-status" ? { ok: true, renders: [{ id: "r0", version_index: 0, version_name: plan.versions[0].name, status: "completed", output_url: `${LINK}keep.mp4?k=${++links}`, completed_at: "2026-12-23T21:50:00Z" }] } : undefined;
+  const { p, c } = await open(390, 844, { docs, answer }), clip = readFileSync("app/dev/clip.webm"), pages = c.pages().length; let mode = "ok"; const got = [];
+  await p.route("https://media.test/**", async q => { const u = q.request().url(); if (q.request().resourceType() !== "fetch") return q.fulfill({ status: 200, contentType: "video/webm", body: clip });
+    got.push(u); if (mode === "down" || (mode === "old" && u === got[0])) return q.fulfill({ status: 400, headers: { "access-control-allow-origin": "*" }, body: "expired" });
+    await new Promise(r => setTimeout(r, 400)); return q.fulfill({ status: 200, headers: { "access-control-allow-origin": "*" }, contentType: "video/mp4", body: clip }); });
+  await p.evaluate(() => { window.shared = []; window.tap = 0; window.end = ""; addEventListener("click", () => { window.tap = performance.now(); }, true); navigator.canShare = d => d.files?.length === 1 && d.files[0].type === "video/mp4";
+    navigator.share = async d => { if (performance.now() - window.tap > 200) throw new DOMException("no tap", "NotAllowedError"); if (window.end) throw new DOMException("closed", window.end); window.shared.push([d.files[0].name, d.files[0].type, d.files[0].size]); }; });
+  await p.getByRole("button", { name: "Projects" }).first().click(); await p.getByText("Keep me").first().click(); const box = p.locator("#choice"), btn = t => box.getByRole("button", { name: t }), at = p.url();
+  await btn(/^Save to phone/).waitFor(); mode = "down"; await btn(/^Save to phone/).click(); await btn(/^Try again/).waitFor(); ok("a failed save says so and offers Files", await box.getByRole("link", { name: "Download to Files instead" }).count() === 1 && !(await p.evaluate(() => window.shared.length)));
+  mode = "old"; got.length = 0; await btn(/^Try again/).click(); await btn(/^Save it now/).waitFor(); ok("a link that stopped working is replaced by itself", got.length === 2 && got[0] !== got[1], got);
+  if (out) await p.screenshot({ path: `${out}/save-ready.png` });
+  await p.evaluate(() => { window.end = "AbortError"; }); await btn(/^Save it now/).click(); await p.waitForTimeout(100); ok("closing the share sheet keeps the video ready", await btn(/^Save it now/).count() === 1);
+  await p.evaluate(() => { window.end = ""; }); const n = got.length; await btn(/^Save it now/).click(); await btn(/^Save it again/).waitFor();
+  const sent = await p.evaluate(() => window.shared); ok("Save hands the whole video file to the share sheet", sent.length === 1 && sent[0][1] === "video/mp4" && sent[0][2] === clip.length && /^keep-me-.*\.mp4$/.test(sent[0][0]), sent);
+  ok("without loading it twice, opening a player or leaving the Lab", got.length === n && c.pages().length === pages && p.url() === at); await c.close();
+}
+
+await Promise.all([project(), editor(), music(), link(), saving()]); await b.close(); console.log(failed() ? failed() + " failed" : "all passed"); process.exit(failed() ? 1 : 0);

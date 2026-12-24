@@ -259,6 +259,7 @@ function ProjectDetail({ video: initial, onBack, onScript, onUpload, onHealth, o
     if (!watchable.includes(tab)) selectTab(watchable[0]);
     setTheater(at);
   }
+  const newLink = async (rid: string) => { const u = uploadId && (await loadRenderReview(uploadId)).renders.find(x => x.id === rid)?.output_url; if (!u) throw new Error("No link for this version."); return u; };
   async function freshLinks() {
     if (!uploadId) throw new Error("No upload.");
     const list = (await loadRenderReview(uploadId)).renders; links.current.clear(); setRenders(steady(list)); return list;
@@ -291,7 +292,7 @@ function ProjectDetail({ video: initial, onBack, onScript, onUpload, onHealth, o
   if (editing === "campaign") return <Campaign video={video} onBack={() => setEditing("")} onEdit={watchable.length && (!working || watchable.includes(tab)) ? editFinished : undefined} onEditPart={uploadId && watchable.length && (!working || watchable.includes(tab)) ? editPart : undefined} onDesign={onDesign ? ask => onDesign(ask, video) : undefined} onCarousel={onCarousel} onScript={onScript ? id => onScript(id, video.stage === "posted" || !!video.upload?.done) : undefined} />;
   if (editing === "timeline" && ready && t && r) return <Suspense fallback={<p className="screen-loading" role="status">Opening the editor…</p>}><Editor videoId={video.id} versionIndex={tab} versionName={vName}
     renderId={r.id} url={r.output_url!} uploadId={uploadId || undefined} captions={t.captionCues} edits={t.edits} animations={t.animations} {...cut.start} onBack={() => setEditing(cut.from)} /></Suspense>;
-  if (editing === "post" && ready && t && r) return <Publish videoId={video.id} title={video.title || "Untitled video"} versionName={vName}
+  if (editing === "post" && ready && t && r) return <Publish fresh={() => newLink(r.id)} videoId={video.id} title={video.title || "Untitled video"} versionName={vName}
     renderId={r.id} url={r.output_url!} posted={video.stage === "posted"} cues={t.captionCues || []} client={client || undefined}
     suggestedCaption={(video.variants || []).find(x => x && typeof x.caption === "string" && x.caption.trim())?.caption}
     onBack={() => setEditing("")} />;
@@ -305,7 +306,7 @@ function ProjectDetail({ video: initial, onBack, onScript, onUpload, onHealth, o
   return (
     <section className="review">
       {theater !== null ? <ReviewTheater title={video.title || "Untitled video"} names={names} renders={renders || []} tab={tab} start={theater}
-        notes={(video as { notes?: unknown }).notes} working={working} say={say} onTab={selectTab} onClose={at => { back.current = at; setTheater(null); }} onFresh={freshLinks}
+        notes={(video as { notes?: unknown }).notes} working={working} say={say} onTab={selectTab} onClose={at => { back.current = at; setTheater(null); }} onFresh={freshLinks} onLink={newLink}
         onNote={n => changeNotes(l => addNote(l, n))} onRemoveNote={n => changeNotes(l => dropNote(l, n))} onUse={canUse ? () => void useThisCut() : undefined}
         picked={video.pickedVariant ? `Picked to post: ${video.pickedVariant}.` : canPost ? "The Editor's finished versions are ready. Pick one to post on the project page." : picked ? mine ? "" : `${names[chosen]} is your choice.` : ""}
         chosen={mine && choosing} personal={personal} onNext={(id, at) => { back.current = at; setTheater(null); if (id === "post") toPost(); else edit(at > 0.1 ? { at } : {}); }}
@@ -393,7 +394,7 @@ function ProjectDetail({ video: initial, onBack, onScript, onUpload, onHealth, o
           })}
         </div> : video.pickedVariant ? <p className="done-line">Picked: {video.pickedVariant}. It posts at the next slot.</p> :
           !choosing ? null : mine && ready ? <div id="choice">
-            <Chosen name={vName} url={r!.output_url!} personal={personal} onAct={id => id === "post" ? toPost() : id === "edit" ? editHere() : jumpTo("change")} />
+            <Chosen name={vName} title={video.title || "Video"} url={r!.output_url!} fresh={() => newLink(r!.id)} personal={personal} onAct={id => id === "post" ? toPost() : id === "edit" ? editHere() : jumpTo("change")} />
             {versions.length < 2 ? null : other ? <p className="meta" role="status">Tap another version above to watch it. {vName} stays your choice until you choose another. <button className="link" onClick={() => setOther(false)}>Keep {vName}</button></p>
               : <button className="link" onClick={() => { setOther(true); document.querySelector<HTMLButtonElement>(".cuts [aria-selected=true]")?.focus(); }}>Choose a different version</button>}
           </div> : <div id="choice">

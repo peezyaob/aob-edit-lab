@@ -3,6 +3,7 @@ import { CHANGE_TAPS, renderLine, type RenderRow } from "../lib/labDocs";
 import { finished, makeNote, nextFinished, notesFor, notReady, NOTE_MAX, sameMoment, stamp, tag, type CutNote, type Row, type ShownNote } from "../lib/project.ts";
 import { nextActions, type NextAction } from "../lib/phases";
 import { Icon } from "./icons";
+import { SaveVideo } from "./SaveVideo";
 import "./production.css";
 
 // Full-screen review of the finished versions. It is a modal dialog, so the browser keeps focus inside, the page behind is
@@ -13,6 +14,8 @@ export type TheaterProps = {
   onTab: (i: number) => void; onClose: (at: number) => void;
   /** Asks for new links. Signed links stop working after an hour. */
   onFresh: () => Promise<RenderRow[]>;
+  /** A new link to one finished version, for saving it. The players keep theirs. */
+  onLink: (renderId: string) => Promise<string>;
   onNote: (n: CutNote) => Promise<void>; onRemoveNote: (n: CutNote) => Promise<void>;
   /** Missing when this version is already the pick, or a pick no longer applies. `picked` says why. */
   onUse?: () => void; picked: string;
@@ -21,12 +24,12 @@ export type TheaterProps = {
   asks: string[]; onAsk: (id: string) => void; change: string; onChange: (t: string) => void; onRedo: () => void;
 };
 /** The real next steps once a version is chosen, the same on the project page and in the review. */
-export function Chosen({ name, url, personal, onAct }: { name: string; url: string; personal: boolean; onAct: (id: Exclude<NextAction["id"], "save">) => void }) {
+export function Chosen({ name, title, url, fresh, personal, onAct }: { name: string; title: string; url: string; fresh?: () => Promise<string>; personal: boolean; onAct: (id: Exclude<NextAction["id"], "save">) => void }) {
   const acts = nextActions(personal);
   return <div className="chosen">
     <p><b>You chose {name}.</b> This is the finished video, so it looks the same as what you just watched.</p>
     <ul className="next-acts">{acts.map((a, i) => { const look = "btn" + (i ? " ghost" : " primary"), id = a.id; return <li key={id}>
-      {id === "save" ? <a className={look} href={url} download target="_blank" rel="noopener"><b>{a.label}</b><small>{a.hint}</small></a>
+      {id === "save" ? <SaveVideo key={url.split("?")[0]} className={look} url={url} title={title} version={name} label={a.label} hint={a.hint} fresh={fresh} />
         : <button className={look} onClick={() => onAct(id)}><b>{a.label}</b><small>{a.hint}</small></button>}</li>; })}</ul>
   </div>;
 }
@@ -147,7 +150,7 @@ export function ReviewTheater(x: TheaterProps) {
           <label className="field">Or say it<textarea rows={2} maxLength={600} value={x.change} placeholder="Punchier opening, gold captions, no grade" onChange={e => x.onChange(e.target.value)} /></label>
           {mine.some(n => !n.note.done) ? <button className="chip" onClick={useNotes}>Add my notes on this version</button> : null}
           <div className="rt-acts"><button className="btn" disabled={locked || (!x.asks.length && !x.change.trim())} onClick={x.onRedo}>{x.working === "revise" ? "Revising…" : "Redo this version"}</button><button className="btn ghost" onClick={() => setPanel("")}>Not now</button></div>
-        </div> : ready ? <>{x.chosen && row ? <Chosen name={name} url={row.output_url!} personal={x.personal} onAct={next} /> : null}<div className="rt-acts">
+        </div> : ready ? <>{x.chosen && row ? <Chosen name={name} title={x.title} url={row.output_url!} fresh={() => x.onLink(row.id)} personal={x.personal} onAct={next} /> : null}<div className="rt-acts">
           <button className="btn ghost" disabled={busy} onClick={leaveNote}>Note at {stamp(time)}</button>
           {x.chosen ? null : <button className="btn ghost" disabled={locked} onClick={() => { pause(); setPanel("change"); }}>Request changes</button>}
           {wide && done > 1 ? <button className="btn ghost" aria-pressed={both} disabled={locked} onClick={compare}>{both ? "Show one" : "Side by side"}</button> : null}
