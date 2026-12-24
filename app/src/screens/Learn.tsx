@@ -77,7 +77,7 @@ export function Learn() {
 
   return <details className="box-s learn" open>
     <summary><h2>Learn from this</h2></summary>
-    <p className="meta">Send a post, Reel, YouTube video or tutorial you want your system to learn from: hook lists, CapCut or editing tips, script and storytelling, marketing and Instagram growth, carousels, filming tips, or a video whose look you want copied. It reads it, sorts every lesson into the right place, and you tap Add.</p>
+    <p className="meta">Send a post, video or tutorial for your team to learn from. You pick what gets added.</p>
     <form className="lr-form" onSubmit={read}>
       <label>Link (Instagram, TikTok, YouTube or any page)<input type="url" inputMode="url" placeholder="https://www.instagram.com/reel/..." value={url} onChange={e => setUrl(e.target.value)} /></label>
       <label>Or a screen recording or screenshots<span className="lr-files"><input ref={fileIn} type="file" accept="video/*,image/*" multiple onChange={e => setFiles(Array.from(e.target.files || []))} /><span className="btn ghost" aria-hidden="true">{files.length > 1 ? `${files.length} files picked` : files[0]?.name || "Choose files"}</span></span></label>
@@ -90,9 +90,9 @@ export function Learn() {
     <div ref={out}>{r ? <div className="lr-out">
       <p><b>{r.kind ? r.kind + ". " : ""}</b>{r.summary || ""}</p>
       {rf?.platform ? <p className="meta">Read from {PLATFORM[rf.platform] || rf.platform}: the caption{rf.transcript ? ", everything said in the video" : ""}{rf.images ? " and " + rf.images + " stills" : ""}.{rf.transcript ? "" : " No spoken words came back, so paste them if it's a talking tutorial."}{rf.note ? " " + rf.note : ""}</p> : null}
-      {rf?.blocked ? <p className="meta">{rf.note || "The link was blocked."} Add a screen recording or screenshots next time to get everything.</p> : null}
+      {rf?.blocked ? <p className="meta">{rf.note || "The link was blocked."} Add a screen recording or screenshots to get everything.</p> : null}
       {!r.items.length ? <>
-        <p>Nothing new to add. It's already in your Lab, or the post had no lesson I could use.</p>
+        <p>Nothing new to add.</p>
         <button className="btn ghost" onClick={done}>OK</button>
       </> : <>
         <p className="meta">{r.items.length} lesson{r.items.length === 1 ? "" : "s"} found. Untick anything you don't want.</p>

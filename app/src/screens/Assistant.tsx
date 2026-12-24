@@ -95,6 +95,6 @@ export function Assistant({ words = "", sending, onVideo, onScript, onCarousel, 
     <div className="lab-results" id="lab-found" role="listbox" aria-label="Matches" ref={list} hidden={!!form || !options.length}>{form ? null : options.map(row)}</div>
     {!q.trim() && !form ? tries.length ? <div className="ask-tries"><span className="meta" id="ask-try">Try</span><ul aria-labelledby="ask-try">{tries.map(t => <li key={t}><button type="button" className="chip" onClick={() => { type(t); box.current?.focus(); }}>{t}</button></li>)}</ul></div> : err ? null : <p className="meta">Loading…</p> : null}
     {q.trim() && !data && !err ? <p className="meta">Loading…</p> : null}
-    <p className="meta ask-how" id="lab-how">Plain word matching, not AI. Nothing is sent or changed until you press the button for it.</p>
+    <p className="meta ask-how" id="lab-how">Nothing is sent or changed until you press its button.</p>
   </div>;
 }

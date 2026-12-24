@@ -2,7 +2,7 @@
 // decisions it showed; this file checks each one against what the renderer really does and either applies them all
 // or refuses with a plain reason. It never drops or adjusts a change quietly. No network here, so it is tested in
 // node (tests/unit/decisions.test.ts), and the Studio runs the same code to show before and after.
-import { CHOICES, anyRecipe, cleanAnimations, cleanEdits, type Recipe } from "./recipe.ts";
+import { CHOICES, COVERS, COVER_MAX, VISUALS_MAX, anyRecipe, cleanAnimations, cleanEdits, type Recipe } from "./recipe.ts";
 
 /** What each recipe value looks like, in plain words. The Studio reads these too (app/src/lib/recipeView.ts). */
 export const WORDS: Record<string, Record<string, string>> = {
@@ -22,22 +22,27 @@ export const TYPES: Record<string, string> = {
 export const NAMES: Record<string, string> = { look: "Look", frame: "Frame", captions: "Captions", captionSize: "Caption size", captionColor: "Caption color",
   pace: "Pace", camera: "Camera", transition: "Transitions", color: "Color" };
 
-/** What scripts/render_director_jobs.py really draws for a graphic. IDs in one group draw the same thing; `from` is
- *  when it appears if no moment times it. Paper cut-outs ignore moments and stay on for the whole video. */
-export const GRAPHICS: { ids: string[]; draws: string; from: number; always?: true; aob?: true }[] = [
-  { ids: ["step", "checklist"], draws: "\"Step 01\" label", from: 2 },
-  { ids: ["sticky", "pinned"], draws: "Sticky note with the hook word", from: 1.2 },
-  { ids: ["statement", "board", "equation"], draws: "Hook word on a line at the bottom", from: 2 },
-  { ids: ["scribble"], draws: "Marker lines", from: 1.5 },
-  { ids: ["chatframe", "chat"], draws: "Dark chat panel", from: 2 },
-  { ids: ["commentbar", "keywordpill"], draws: "\"Join the conversation\" bar", from: 2, aob: true },
-  { ids: ["phonefan", "pullback"], draws: "Two phone outlines", from: 2 },
-  { ids: ["papercut"], draws: "Strips down both sides", from: 0, always: true },
-  { ids: ["magazine", "window", "walkthrough", "click"], draws: "\"AOB / Key point\" bar at the top", from: 1.5, aob: true },
-];
+/** What scripts/director_visuals.py draws for each graphic. Since 2026-12-24 every ID is its own picture. `from` 0: no fixed
+ *  time, because with no moment the renderer finds a free place and shows it once, for about 3.5 seconds. `max`: it hides the picture, so the renderer ends it there.
+ *  `always` and `aob` have no graphic now: nothing stays on for the whole video and nothing prints AOB's name. */
+export const GRAPHICS: { ids: string[]; draws: string; from: number; max?: number; always?: true; aob?: true }[] = ([
+  ["pinned", "Paper notes that pin up"], ["window", "Report window with a moving highlight"], ["magazine", "Magazine cover title and teasers"],
+  ["checklist", "Checklist that ticks off"], ["step", "Numbered step label"], ["sticky", "Sticky note"],
+  ["chat", "Chat with a question and answers"], ["click", "Web page with a click"], ["walkthrough", "Scrolling page"],
+  ["commentbar", "Comment box that types your word"], ["commentthread", "Comment thread with a reply"], ["keywordpill", "Big keyword pill"],
+  ["email", "Email notification"], ["dm", "Message with a link card"], ["inbox", "Email with pages that fan out"],
+  ["statement", "Full-screen line with a highlight"], ["equation", "A plus B equals C, full screen"], ["beforeafter", "Old way crossed out, new way below"],
+  ["board", "Lesson board with you in a small frame"], ["papercut", "Torn paper around the frame"], ["phonefan", "Phones that fan out"],
+  ["scribble", "Hand-drawn circle, underline and arrow"], ["chatframe", "Your video inside a chat window"], ["pullback", "Wall of small screens"],
+] as [string, string][]).map(([id, draws]) => ({ ids: [id], draws, from: 0, ...(COVERS.includes(id) ? { max: COVER_MAX } : {}) }));
 export const graphicOf = (id: unknown) => GRAPHICS.find((g) => g.ids.includes(String(id)));
-/** The renderer writes fixed words in this graphic, AOB's name or a call to action that isn't the client's, so a client's commercial never gets it. */
+/** A graphic with AOB's own fixed words, which a client's commercial never gets. None has them now; the check stays for the next one. */
 export const saysAob = (id: unknown) => !!graphicOf(id)?.aob;
+/** Graphics that show a comment being answered or a freebie arriving. They are picked only once he has tested a keyword himself. */
+export const needsKeyword = (id: unknown) => ["commentthread", "email", "dm", "inbox"].includes(String(id));
+/** The saved keywords (profile/keywords) hold one marked Tested, read the way the Plan screen reads it. */
+// deno-lint-ignore no-explicit-any
+export const hasTested = (keywords: any): boolean => (Array.isArray(keywords?.list) ? keywords.list : []).some((k: any) => !!k?.verified);
 
 /** The shortest and longest the renderer (and the plan's cleaners) allow, and the earliest start. No `len`: the length is fixed. */
 export const LIMITS: Record<string, { from: number; len?: [number, number] }> = {
@@ -57,9 +62,11 @@ export type Plan = {
   moments?: Item[]; edits?: Item[]; animations?: Item[]; captionStyle?: string; pacing?: string; transitions?: string; motion?: string; sound?: string;
   revisions?: { at: string; note?: string; asks?: string[]; summary?: string; before?: unknown }[];
 };
-/** A version for a client's commercial: the same, without any graphic that writes AOB's own words. */
-export function forClient<T extends Plan>(v: T): T {
-  const visuals = (v.visuals || []).filter((x) => !saysAob(x)), moments = (v.moments || []).filter((m) => !saysAob(m?.visual));
+/** A version for a client's commercial: the same, without any graphic that writes AOB's own words, and without changing one that has none. */
+export const forClient = <T extends Plan>(v: T): T => without(v, saysAob);
+/** A version without the graphics `drop` names, or the same version when it has none of them. */
+export function without<T extends Plan>(v: T, drop: (id: unknown) => boolean): T {
+  const visuals = (v.visuals || []).filter((x) => !drop(x)), moments = (v.moments || []).filter((m) => !drop(m?.visual));
   return visuals.length === (v.visuals || []).length && moments.length === (v.moments || []).length ? v : { ...v, visuals, moments };
 }
 export class DecideError extends Error {}
@@ -68,7 +75,8 @@ const stop = (message: string): never => { throw new DecideError(message); };
 const round = (n: number) => Math.round(n * 100) / 100;
 /** 64.25 reads "1:04.25"; whole seconds read "1:04". */
 export const clockAt = (s: number) => { const n = round(s), rest = n % 60; return `${Math.floor(n / 60)}:${rest < 10 ? "0" : ""}${Number(rest.toFixed(2))}`; };
-const lengthOf = (x: Item) => round(Number(x.until) - Number(x.at));
+/** How long it really shows: the renderer ends a full-screen graphic early, whatever an older plan says. */
+const lengthOf = (x: Item) => { const len = Number(x.until) - Number(x.at), max = x.visual ? graphicOf(x.visual)?.max : undefined; return round(max ? Math.min(max, len) : len); };
 
 // ---- Settings, and a stamp of them ----
 const SETTINGS = ["recipe", "hookFx", "fxName", "hookWord", "color", "visuals", "moments", "edits", "animations", "captionStyle", "pacing", "transitions", "motion", "sound"] as const;
@@ -129,10 +137,13 @@ function oneItem(old: Item, c: Change, kind: "edit" | "anim" | "moment", ctx: Ct
     const visual = String(c.visual ?? old.visual ?? "");
     if (visual !== old.visual) {
       if (!ctx.visuals?.some((x) => x.id === visual) || !graphicOf(visual)) stop("That graphic isn't available for this video.");
-      if (graphicOf(visual)!.always) stop("Those strips stay on for the whole video, so they can't be timed.");
-      if (graphicOf(visual) === graphicOf(old.visual)) stop("Those two graphics look the same in the finished video.");
     }
-    return { ...old, visual, ...timed(old, c, "moment", ctx.end) };
+    const when = timed(old, c, "moment", ctx.end), max = graphicOf(visual)?.max;
+    if (max && when.until - when.at > max) {
+      if (c.len !== undefined) stop(`That graphic hides the picture, so it can last ${max} seconds at most.`);
+      when.until = round(when.at + max);
+    }
+    return { ...old, visual, ...when };
   }
   const type = String(c.type ?? old.type ?? "");
   if (!(kind === "edit" ? ["punch-in", "hard-punch", "mono"] : ["flash", "shake", "word-pop", "gold-sweep"]).includes(type)) stop("That effect isn't one the renderer makes.");
@@ -169,10 +180,8 @@ export function applyDecisions<T extends Plan>(original: T, raw: unknown, ctx: C
   const lists: Record<string, (Item | null)[]> = { edit: [...(v.edits || [])], anim: [...(v.animations || [])], moment: [...(v.moments || [])] };
   let visuals = [...(v.visuals || [])];
   // The renderer skips a moment whose graphic isn't in `visuals`, so those stay unseen and don't count here.
-  const seen = (m: Item | null) => !!m && visuals.includes(String(m.visual)), timedBefore = new Set((v.moments || []).filter(seen).map((m) => graphicOf(m.visual))), added = new Set<string>();
-  // Names that draw the same thing are one graphic on screen, so they leave together.
-  const twin = (a: unknown, b: unknown) => a === b || (!!graphicOf(a) && graphicOf(a) === graphicOf(b));
-  const stays = (x: string) => { const g = graphicOf(x); return `${g?.draws || "Graphic"} ${g && !g.always ? `from ${clockAt(g.from)} to the end` : "for the whole video"}`; };
+  const seen = (m: Item | null) => !!m && visuals.includes(String(m.visual)), timedBefore = new Set((v.moments || []).filter(seen).map((m) => graphicOf(m.visual))), added = new Set<string>(), moved = new Set<Item>();
+  const once = (x: string) => `${graphicOf(x)?.draws || "Graphic"}, once for a few seconds`;
   const row = (id: string, what: string, before: string, after: string) => { rows.push({ id, what, before, after }); };
   for (const c of changes) {
     const dot = c.id.indexOf("."), kind = dot < 0 ? c.id : c.id.slice(0, dot), key = c.id.slice(dot + 1);
@@ -197,17 +206,17 @@ export function applyDecisions<T extends Plan>(original: T, raw: unknown, ctx: C
       v.hookFx = id; v.fxName = id ? String(fx!.name || "") : "";
     } else if (kind === "visual") {
       if (!visuals.includes(key)) stop("That graphic isn't in this version any more.");
-      const before = stays(key);
+      const before = once(key);
       if (c.off) {
-        visuals = visuals.filter((x) => !twin(x, key)); lists.moment = lists.moment.map((m) => twin(m?.visual, key) ? null : m);
+        visuals = visuals.filter((x) => x !== key); lists.moment = lists.moment.map((m) => m?.visual === key ? null : m);
         row(c.id, "Graphic", before, "Off");
       } else {
         const id = String(c.visual || "");
         if (!ctx.visuals?.some((x) => x.id === id) || !graphicOf(id)) stop("That graphic isn't available for this video.");
-        if (graphicOf(id) === graphicOf(key)) stop("Those two graphics look the same in the finished video.");
-        if (visuals.some((x) => graphicOf(x) === graphicOf(id))) stop("That graphic is already in this version.");
-        visuals = visuals.map((x) => x === key ? id : x).filter((x) => !twin(x, key)); lists.moment = lists.moment.map((m) => twin(m?.visual, key) ? null : m);
-        row(c.id, "Graphic", before, stays(id));
+        if (id === key) stop("The graphic is already set to that.");
+        if (visuals.includes(id)) stop("That graphic is already in this version.");
+        visuals = visuals.map((x) => x === key ? id : x); lists.moment = lists.moment.map((m) => m?.visual === key ? null : m);
+        row(c.id, "Graphic", before, once(id));
       }
     } else {
       const list = lists[kind], old = list[Number(key)], what = kind === "edit" ? "Edit" : kind === "anim" ? "Animation" : "Graphic";
@@ -217,8 +226,8 @@ export function applyDecisions<T extends Plan>(original: T, raw: unknown, ctx: C
       const next = oneItem(old!, c, kind as "edit" | "anim" | "moment", ctx);
       if (same(next, old)) stop(`${itemWords(old!)} is already set like that.`);
       if (kind === "moment" && next.visual !== old!.visual && !timedBefore.has(graphicOf(next.visual)) && visuals.some((x) => graphicOf(x) === graphicOf(next.visual)))
-        stop("That graphic is already on screen for the whole video.");
-      if (kind === "moment" && next.visual !== old!.visual) added.add(String(next.visual));
+        stop("That graphic is already in this version.");
+      if (kind === "moment") { moved.add(next); if (next.visual !== old!.visual) added.add(String(next.visual)); }
       list[Number(key)] = next; row(c.id, what, itemWords(old!), itemWords(next));
     }
   }
@@ -231,11 +240,18 @@ export function applyDecisions<T extends Plan>(original: T, raw: unknown, ctx: C
   if (any("anim")) v.animations = inOrder(lists.anim);
   if (any("moment") || any("visual")) {
     v.moments = inOrder(lists.moment);
+    // Only one graphic shows at a time. Older plans may overlap already; just the ones changed here are held to it.
+    const shown = v.moments.filter((m) => visuals.includes(String(m.visual)) || added.has(String(m.visual)));
+    for (const m of lists.moment) {
+      const ends = (x: Item) => round(Number(x.at) + lengthOf(x));
+      const hit = m && moved.has(m) && shown.find((x) => x !== m && Number(x.at) < ends(m) && ends(x) > Number(m.at));
+      if (hit) stop(`Two graphics overlap: ${itemWords(hit)}, and ${itemWords(m!)}. Move or shorten one.`);
+    }
     for (const x of added) if (!visuals.includes(x)) visuals.push(x);
-    // A graphic with no timed moment left would stay on screen to the end, so it leaves with its last moment.
+    // A graphic with no timed moment left would show once at a time nobody chose, so it leaves with its last moment.
     const now = new Set(v.moments.filter(seen).map((m) => graphicOf(m.visual)));
-    visuals = visuals.filter((x) => now.has(graphicOf(x)) || !timedBefore.has(graphicOf(x)) || has("visual." + x) || graphicOf(x)?.always);
-    if (visuals.length > 4) stop("A version can have four different graphics at most. Turn one off first.");
+    visuals = visuals.filter((x) => now.has(graphicOf(x)) || !timedBefore.has(graphicOf(x)) || has("visual." + x));
+    if (visuals.length > VISUALS_MAX) stop(`A version can have ${VISUALS_MAX} different graphics at most. Turn one off first.`);
     v.visuals = visuals;
   }
   // The sentences are read by people and the scheduled Editor, so they follow the exact values.
@@ -274,6 +290,14 @@ export function putBack<T extends Plan>(v: T): { version: T; summary: string } {
   const next = structuredClone(v) as Record<string, unknown>;
   for (const k of SETTINGS) delete next[k];
   return { version: { ...next, ...settingsOf(before as Plan) } as T, summary: "Put back the settings from before the last change." };
+}
+const PARTS: [string, (keyof Plan)[]][] = [["opening", ["hookFx", "hookWord"]], ["color", ["color"]], ["captions", ["captionStyle"]], ["pace", ["pacing"]], ["transitions", ["transitions"]],
+  ["movement", ["motion"]], ["sound", ["sound"]], ["graphics", ["visuals", "moments"]], ["timed edits", ["edits"]], ["animations", ["animations"]]];
+/** What differs between two versions, in plain words. A reworded reason on a timed item is no difference: it never shows in the video. */
+export function changedParts(a: Plan, b: Plan): string[] {
+  const bare = (x: unknown) => Array.isArray(x) ? x.map((e) => e && typeof e === "object" ? { ...e, why: undefined } : e) : x;
+  const recipe = Object.keys(NAMES).filter((k) => !same(a.recipe?.[k as keyof Recipe], b.recipe?.[k as keyof Recipe])).map((k) => NAMES[k].toLowerCase());
+  return [...new Set([...recipe, ...PARTS.filter(([, keys]) => keys.some((k) => !same(bare(a[k]), bare(b[k])))).map(([name]) => name)])];
 }
 /** For prompts: the history without the saved settings, so it can't crowd out the plan itself. */
 export const slim = <T extends Plan>(v: T): T => Array.isArray(v.revisions) ? { ...v, revisions: v.revisions.map(({ before: _b, ...x }) => x) } : v;

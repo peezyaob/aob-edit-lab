@@ -1,7 +1,8 @@
 import { looks, performerPrompt } from "../_shared/performer.ts";
 // Exact recipes for the three versions (owner, 2026-12-22: "I want each of the 3 versions to be very unique
-// and different from each other"). Each version has one fixed role, and each role may only use its own looks,
-// caption styles and pacing, so no two versions can come out alike. The renderer
+// and different from each other"). Each version starts from one role. Since 2026-12-24 (owner: "not limited to just a few
+// styles or effects") any version may use any look, caption style, pace, camera and transition; keepApart() only makes
+// sure no two versions end up with the same look and captions. The renderer
 // (scripts/director_recipe.py) follows these values exactly; the sentences in the plan are for people.
 
 export const ROLES = ["clean", "hype", "cinematic"] as const;
@@ -20,7 +21,7 @@ export const CHOICES = {
 } as const;
 export type Recipe = { [K in keyof typeof CHOICES]: typeof CHOICES[K][number] };
 
-// What each role may choose. Looks, caption styles and pace never overlap between roles.
+// Where each role starts. The first value is used when the Director gives none.
 export const ALLOWED: Record<Role, { [K in keyof Recipe]: readonly Recipe[K][] }> = {
   clean: { look: ["natural", "warm"], frame: ["border", "full"], captions: ["lower-clean", "top-box"], captionSize: ["small", "medium"],
     captionColor: ["cream", "white"], pace: ["steady"], camera: ["drift", "steady"], transition: ["cut", "fade"] },
@@ -33,18 +34,31 @@ export const ALLOWED: Record<Role, { [K in keyof Recipe]: readonly Recipe[K][] }
 export const EDIT_TYPES = ["punch-in", "hard-punch", "mono"] as const;
 export const ANIMATION_TYPES = ["flash", "shake", "word-pop", "gold-sweep"] as const;
 
-const pick = <T extends string>(value: unknown, allowed: readonly T[]): T =>
-  (allowed as readonly string[]).includes(String(value)) ? String(value) as T : allowed[0];
+const pick = <T extends string>(value: unknown, allowed: readonly T[], other: T): T =>
+  (allowed as readonly string[]).includes(String(value)) ? String(value) as T : other;
 
-/** The role's own recipe, keeping only the Director's choices that role allows. */
+/** The Director's own choices, any the renderer knows; the role fills the gaps. */
 export function roleRecipe(role: Role, raw: any): Recipe {
   const a = ALLOWED[role];
   const r = raw && typeof raw === "object" ? raw : {};
+  const get = <K extends keyof Recipe>(k: K): Recipe[K] => pick(r[k], CHOICES[k] as unknown as readonly Recipe[K][], a[k][0]);
   return {
-    look: pick(r.look, a.look), frame: pick(r.frame, a.frame), captions: pick(r.captions, a.captions),
-    captionSize: pick(r.captionSize, a.captionSize), captionColor: pick(r.captionColor, a.captionColor),
-    pace: pick(r.pace, a.pace), camera: pick(r.camera, a.camera), transition: pick(r.transition, a.transition),
+    look: get("look"), frame: get("frame"), captions: get("captions"), captionSize: get("captionSize"),
+    captionColor: get("captionColor"), pace: get("pace"), camera: get("camera"), transition: get("transition"),
   };
+}
+
+/** No two versions with the same look and the same captions: the later one goes back to its role's start, or the nearest free pair. */
+export function keepApart(list: Recipe[], roles: readonly Role[]): Recipe[] {
+  const taken = new Set<string>(), key = (look: string, captions: string) => look + "/" + captions;
+  return list.map((r, i) => {
+    const a = ALLOWED[roles[i]];
+    const tries: [Recipe["look"], Recipe["captions"]][] = [[r.look, r.captions], [a.look[0], r.captions], [r.look, a.captions[0]], [a.look[0], a.captions[0]],
+      ...CHOICES.look.map((look): [Recipe["look"], Recipe["captions"]] => [look, r.captions])];
+    const [look, captions] = tries.find(([l, c]) => !taken.has(key(l, c))) || tries[0];
+    taken.add(key(look, captions));
+    return { ...r, look, captions };
+  });
 }
 
 /** The first recipe for a client's commercial. The renderer's cream, gold and burgundy are AOB's colors, so it starts with white captions,
@@ -114,6 +128,29 @@ export function cleanAnimations(raw: unknown, clipEnd: number, transcript: strin
     .slice(0, 16);
 }
 
+/** How many graphics one version may choose, and how many times they may appear. */
+export const VISUALS_MAX = 8, MOMENTS_MAX = 12;
+/** Graphics that hide the picture, and the longest the renderer keeps them on (COVERS in scripts/director_visuals.py). */
+export const COVERS: readonly string[] = ["statement", "equation", "beforeafter"], COVER_MAX = 4;
+const plain = (v: unknown) => String(v ?? "").toLowerCase().replace(/[\u2018\u2019]/g, "'").replace(/[^\p{L}\p{N}'$%]+/gu, " ").trim();
+/** The words, when every one of them was really said; otherwise nothing. */
+export function saidOnly(text: unknown, said: Set<string>, max: number): string {
+  const t = String(text ?? "").replace(/\s+/g, " ").trim();
+  return t && t.length <= max && plain(t) && plain(t).split(" ").every((w) => said.has(w)) ? t : "";
+}
+/** Timed graphics: only chosen ones, after the hook, inside the clip, one on screen at a time, with words that were said. */
+export function cleanMoments(raw: unknown, visuals: string[], clipEnd: number, transcript: string) {
+  const allowed = new Set(visuals.map(String)), said = new Set(plain(transcript).split(" ")), limit = clipEnd > 0 ? clipEnd + 0.5 : 3600;
+  const out: { at: number; until: number; visual: string; why: string; text?: string; items?: string[] }[] = [];
+  const list = (Array.isArray(raw) ? raw : []).slice(0, 40).map((m: any) => {
+    const text = saidOnly(m?.text, said, 60), items = (Array.isArray(m?.items) ? m.items : []).slice(0, 3).map((x: unknown) => saidOnly(x, said, 28)).filter(Boolean);
+    return { at: num(m?.at), until: num(m?.until), visual: String(m?.visual || ""), why: String(m?.why || "").slice(0, 120), ...(text ? { text } : {}), ...(items.length ? { items } : {}) };
+  }).filter((m) => allowed.has(m.visual) && m.at >= 1.5 && m.until - m.at >= 1 && m.until - m.at <= 8 && m.until <= limit).sort((a, b) => a.at - b.at)
+    .map((m) => COVERS.includes(m.visual) && m.until - m.at > COVER_MAX ? { ...m, until: num(m.at + COVER_MAX) } : m);
+  for (const m of list) if (out.length < MOMENTS_MAX && (!out.length || out[out.length - 1].until <= m.at)) out.push(m);
+  return out;
+}
+
 /** Higgsfield AI clip ideas: a prompt only. Nothing is made or spent until he asks for it and approves the price. */
 export function cleanHiggsfield(raw: unknown, clipEnd: number) {
   const end = clipEnd > 0 ? clipEnd : 3600;
@@ -138,14 +175,14 @@ export function structured(role: Role, v: any, clipEnd: number, transcript: stri
   };
 }
 
-export const RECIPE_PROMPT = `THREE FIXED ROLES. Each version takes a different role, one of each, in any order (version 1 is still the best fit):
-- "clean" (Clean & premium): natural or warm color, small or medium captions in the lower part or a top box, steady pacing, slow drift or steady camera, cuts or soft fades. Calm and expensive.
-- "hype": punchy or cool color, one big word at a time popping on screen, fast pacing with pauses cut, zoom punch-ins on emphasis, flashes, whip or flash transitions. Loud and kinetic.
-- "cinematic": film or black-and-white look with grain and black letterbox bars, film subtitles in the lower bar, calm pacing that keeps pauses, handheld or drift camera, fades through black. Moody and slow.
+export const RECIPE_PROMPT = `THREE STARTING POINTS. Each version starts from a different one, in any order (version 1 is still the best fit). They set the mood, not a limit: any version may use any setting, graphic, edit or animation when that moment calls for it.
+- "clean" (Clean & premium): calm and expensive. Usually natural or warm color, smaller captions, steady pacing.
+- "hype": loud and kinetic. Usually punchy color, one big word at a time, fast pacing with pauses cut.
+- "cinematic": moody and slow. Usually film or black-and-white color, film subtitles, pacing that keeps pauses.
 For each version also return:
 - "archetype": "clean" | "hype" | "cinematic".
-- "recipe": the exact settings the renderer follows. Only these values exist: ${JSON.stringify(CHOICES)}. Each role may use only: ${JSON.stringify(ALLOWED)}.
-- "edits": timed cuts and zooms [{"at":seconds,"until":seconds,"type":"punch-in|hard-punch|mono","why":"what happens then"}], never in the first second, never overlapping. Hype uses many (one every few seconds), clean a few, cinematic one or none.
-- "animations": timed motion [{"at":seconds,"until":seconds,"type":"flash|shake|word-pop|gold-sweep","text":"for word-pop only: a word actually said","why":"..."}]. Hype uses many, clean one or two gold sweeps, cinematic almost none.
+- "recipe": the exact settings the renderer follows. Only these values exist, and every version may use any of them: ${JSON.stringify(CHOICES)}. No two versions may share both look and captions.
+- "edits": timed cuts and zooms [{"at":seconds,"until":seconds,"type":"punch-in|hard-punch|mono","why":"what happens then"}], never in the first second, never overlapping. Use as many as the delivery earns: many for fast emphatic speech, few for calm speech.
+- "animations": timed motion [{"at":seconds,"until":seconds,"type":"flash|shake|word-pop|gold-sweep","text":"for word-pop only: a word actually said","why":"..."}]. Mix types; put each on a real beat, never on a timer.
 - "higgsfield": Only if you clearly see the original performer at that time, suggest up to two edits of THAT performer. Choose idea verbatim from ${looks.join(", ")}. Format [{"idea":"Slow push-in","at":0,"seconds":5,"why":"Explain the visual cue"}]. Keep the same person visible throughout, preserve voice, appearance and timing. No additional people, stock shots, cutaways, clients, documents, logos or results. Return [] if unclear. No generation or spending.
 Without a transcript, place timed edits and animations from the duration and frames only, and keep them few; they are re-timed to the real words later.`;

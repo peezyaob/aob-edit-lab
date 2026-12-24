@@ -70,7 +70,7 @@ function Offline() {
     addEventListener("online", on); addEventListener("offline", down);
     return () => { removeEventListener("online", on); removeEventListener("offline", down); };
   }, []);
-  return off ? <p className="banner" role="alert">You're offline. Your drafts are kept on this device; anything that needs the Lab waits until you're back online.</p> : null;
+  return off ? <p className="banner" role="alert">You're offline. Your drafts are kept on this device.</p> : null;
 }
 
 type Place = "home" | "projects" | "assets" | "mind";
@@ -203,19 +203,19 @@ function AccountWorkspace() {
         {uploading ? <Upload music={uploading === "music"} into={into} onBack={() => { setUploading(""); if (into) setOpen(into); }} onDone={openById} />
           : designing ? <Design ask={designing.ask} start={designing.start} onBack={endDesign} />
           : open ? <Project key={again} video={open} words={wish} campaign={campaign} onBack={() => setOpen(null)} onUpload={v => upload("clip", v)} onHealth={() => { setOpenRaw(null); setPlace("mind"); setMind("health"); }} onDesign={(ask, now) => { setOpenRaw(now); setCampaign(true); if (ask.open) designAt({ open: ask.open }); else design(ask); }} onCarousel={id => { setOpenRaw(null); toCarousel(id); }} onScript={(id, filmed) => { setOpenRaw(null); toScript(id, filmed); }} />
-          : place === "home" ? <Today waiting={unread} onUpload={() => upload("clip")} onFlag={id => toScript(id)} go={go} />
+          : place === "home" ? <Today waiting={unread} onUpload={() => upload("clip")} go={go} />
           : place === "projects" ? projects === "videos" ? <Projects onScript={id => id ? toScript(id) : toProjects("scripts")} onOpen={setOpen} onUpload={() => upload("clip")} filter={filter} onFilter={setFilter} onResults={() => { setPlace("mind"); setMind("results"); }} />
             : projects === "scripts" ? <><Scripts focus={focus} write={write} onWritten={() => setWrite(0)} /><Ideas /></>
             : projects === "designs" ? <Designs onDesign={designAt} />
             : <Plan key={projects} part={projects} focus={carFocus} />
-          : place === "assets" ? assets === "brand" ? <><YourStudio only={["house", "rot", "guides"]} title="Your brand" note="How your team edits and writes for you. Change a rule here and every teammate follows it from the next video." /><Brands /><Profile /></>
+          : place === "assets" ? assets === "brand" ? <><YourStudio only={["house", "rot", "guides"]} title="Your brand" note="A rule you change here applies from the next video." /><Brands /><Profile /></>
             : assets === "library" ? <Plan key="library" part="library" /> : assets === "effects" ? <Effects />
             : assets === "favorites" ? <Favorites onDesign={designAt} onPhone={setPhone} onPart={setAssets} /> : assets === "templates" ? <Templates onDesign={designAt} onBrand={() => setAssets("brand")} onVideos={() => toProjects("videos")} />
             : assets === "presets" ? <Presets onDesign={designAt} /> : assets === "fonts" ? <Fonts /> : <PhoneFiles onEdit={setPhone} />
           : mind === "decide" ? <><Inbox onUnread={onUnread} onOpen={d => { if (d.videoId) void openById(d.videoId); else if (d.kind === "scripts") toProjects("scripts"); else toCarousel(d.carouselId); }} /><TellTeam /></>
           : mind === "results" ? resultsErr ? <section><p className="warn">Results didn't load. Check your connection.</p><button className="btn ghost" onClick={() => setTries(n => n + 1)}>Try again</button></section> : results ? <Results videos={results} onOpen={setOpen} /> : <Loading />
           : mind === "health" ? <Health onOpen={id => void openById(id)} />
-          : mind === "team" ? <><Plan key="team" part="team" /><YourStudio only={["team", "learn"]} title="Your team" note="Who does what, and what they have learned from you." /></>
+          : mind === "team" ? <><Plan key="team" part="team" /><YourStudio only={["team", "learn"]} title="Your team" note="" /></>
           : <YourStudio only={["ai"]} title="AI clips" note="Nothing is made or charged until you approve its price." />}
         </div>
       </Suspense>

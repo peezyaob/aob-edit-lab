@@ -15,6 +15,7 @@
 .ss-tabs button{min-height:46px;padding:0 4px;border:0;border-radius:13px;background:none;color:var(--silver);font:700 .98rem var(--body);cursor:pointer}
 .ss-tabs button[aria-pressed=true]{background:linear-gradient(180deg,#3b3b48,#2a2a34);color:var(--ivory);box-shadow:var(--rim),0 3px 10px #0007}
 .shell .ss .label{color:var(--champ);font-size:.88rem;text-transform:none;letter-spacing:0}.ss .label small{color:var(--silver);font-weight:500}
+.ss .label .ss-auto{margin-left:6px;font-size:.78rem;white-space:nowrap}.ss-ai{gap:6px}
 .ss .field{min-width:0;align-content:start}
 .ss textarea,.shell .ss input:not([type=date]){box-sizing:border-box;width:100%;min-width:0;min-height:48px;padding:11px 13px;border:1px solid var(--line2);background:var(--field);color:var(--ink);font:16px/1.45 var(--body)}
 .ss textarea{resize:vertical}.ss textarea.ss-big{min-height:260px}

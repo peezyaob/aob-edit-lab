@@ -44,14 +44,14 @@ export function Carousels({ focus }: { focus?: { id: string; n: number } | null 
   return <div className="box-s carousels"><h2>Carousels</h2>
     {say ? <p className="say" role="status">{say}</p> : null}
     {undo ? <p className="say">Deleted. <button className="link" onClick={() => { const u = undo; setUndo(null); void restoreDoc("carousels", u.id, u.data).then(reload, () => setSay("Couldn't put it back.")); }}>Undo</button></p> : null}
-    {!list.length ? <p className="meta">No carousels in the Lab yet. Stan's next ones land here on Wednesday, each in three versions to swipe and pick.</p> : list.map(c => {
+    {!list.length ? <p className="meta">No carousels yet.</p> : list.map(c => {
       const vs = Array.isArray(c.versions) ? c.versions as Record<string, any>[] : [];
       const i = Math.min(sel[c.id] || 0, Math.max(0, vs.length - 1)), cur = vs[i] || {};
       const slides = (Array.isArray(cur.slides) ? cur.slides : []).filter((x: unknown) => okId(x) || isHttps(x)) as string[];
       const cap = s(cur.caption), key = s(cur.label) || "Version " + (i + 1), picked = !!c.pickedVersion;
-      const gate = c.gate as Record<string, any> | undefined, reel = c.reel as Record<string, any> | undefined;
+      const reel = c.reel as Record<string, any> | undefined;
       return <article key={c.id} id={"car-" + c.id} className="car">
-        <div className="st-row"><span className={"pill " + (picked ? "done" : "you")}>{picked ? "Picked" : "Your move"}</span>{gate?.verdict === "FIX" ? <span className="pill you">Needs a look</span> : null}</div>
+        <div className="st-row"><span className={"pill " + (picked ? "done" : "you")}>{picked ? "Picked" : "Your move"}</span></div>
         <b className="title">{s(c.title) || "Carousel"}</b>
         {c.from ? <span className="meta">From your Reel: {s(c.from)}</span> : c.why ? <span className="meta">{s(c.why)}</span> : null}
         {vs.length > 1 ? <div className="seg" role="radiogroup" aria-label="Version">{vs.map((x, k) =>
@@ -59,8 +59,6 @@ export function Carousels({ focus }: { focus?: { id: string; n: number } | null 
         {slides.length ? <div className="slides" tabIndex={0} role="group" aria-label="Slides. Swipe to see them.">{slides.map((id, k) =>
           <figure key={k}><img src={img(id)} alt={`Slide ${k + 1}`} loading="lazy" onError={e => { (e.target as HTMLImageElement).style.display = "none"; }} /><figcaption className="meta">{k + 1} of {slides.length}</figcaption></figure>)}</div>
           : <p className="meta">Slides are on the review page.</p>}
-        {gate ? <div><p className="label">Safety check</p><p className={gate.verdict === "FIX" ? "warn" : ""}>{gate.verdict === "FIX" ? "Needs a look before you film or post." : "Passed. No risky promises or unverified claims found."}</p>
-          {Array.isArray(gate.fixes) && gate.fixes.length ? <ul>{gate.fixes.map((f: unknown, k: number) => <li key={k}>{s(f)}</li>)}</ul> : null}</div> : null}
         {cap ? <p className="cap">{cap}</p> : null}
         {reel && (okId(reel.id) || isHttps(reel.url)) ? <div><p className="label">Reel made from this carousel</p>
           {isHttps(reel.url) ? <video className="player" src={reel.url} controls playsInline preload="metadata" /> : null}

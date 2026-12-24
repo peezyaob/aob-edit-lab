@@ -240,10 +240,11 @@ def _words(start, end, text):
     return out
 
 
-def caption_file(plan, recipe, tempdir, placement=None, colors=None):
+def caption_file(plan, recipe, tempdir, placement=None, colors=None, title_until=0):
     """An ASS file with the role's caption style and any word-pop animations, or None.
 
-    `colors` (director_brand) are a client's: they replace AOB's burgundy box and gold popped word."""
+    `colors` (director_brand) are a client's: they replace AOB's burgundy box and gold popped word.
+    `title_until`: the opening title holds the top of the frame until then, so captions at the top start at the bottom."""
     box, on_box, popped = "&H0038246B", "&H00FFFFFF", "&H00559AB8"
     if colors:
         from director_brand import ass
@@ -281,7 +282,8 @@ def caption_file(plan, recipe, tempdir, placement=None, colors=None):
                 events.append((wa, wb, "Cap", "{\\fscx140\\fscy140\\t(0,90,\\fscx100\\fscy100)}" + _safe(w.upper())))
     elif style == "top-box":
         line = f"Style: Cap,DejaVu Sans,{size},{on_box},&H000000FF,{box},{box},-1,0,3,14,0,8,90,90,330,1"
-        events = [(a, b, "Cap", "{\\fad(120,80)}" + _safe(t)) for a, b, t in cues]
+        low = f"{{\\an2\\pos(540,{1920 - lift})}}"
+        events = [(a, b, "Cap", (low if a < title_until else "") + "{\\fad(120,80)}" + _safe(t)) for a, b, t in cues]
     elif style == "film-subtitle":
         # In the lower letterbox bar, serif italic, like a film's subtitles.
         bar = LETTERBOX // 2 - size // 2 if recipe["frame"] == "letterbox" else lift

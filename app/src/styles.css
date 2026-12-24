@@ -297,6 +297,7 @@ a.btn{display:flex;align-items:center;justify-content:center;text-decoration:non
 .st-rule{display:flex;flex-direction:column;gap:4px;padding:8px 0}
 .st-rule b{font-size:.8rem;letter-spacing:.03em;text-transform:uppercase;color:var(--muted)}
 .st-rule.form label{display:grid;gap:4px}
+.your-studio>.meta:empty{display:none}
 .st-rule textarea,.st-rule select,.your-studio textarea,.your-studio select{width:100%;min-height:48px;border-radius:12px;border:1px solid var(--line);background:var(--field);color:var(--ink);padding:8px 12px;font:16px var(--body)}
 .st-row{display:flex;gap:8px;flex-wrap:wrap}.st-row .btn{min-height:44px;padding:0 14px}
 .st-chips{display:flex;flex-wrap:wrap;gap:6px}
@@ -582,12 +583,6 @@ body:has(.tp){overflow:hidden}
 .library-filters b{color:var(--gold)}
 .library-filters [aria-pressed=true]{border-color:var(--gold);background:#3b2724}
 .video-library .row{border-radius:0;border-width:0 0 1px;background:transparent;padding:9px 2px}
-.scorecard .priority{border-left:3px solid var(--gold);padding:10px 14px;background:var(--note)}
-.scorecard p{margin:6px 0 12px}
-.scorecard details summary{padding:12px 0;cursor:pointer}
-.scorecard .meter,.scorecard .meter span{display:block;height:5px;border-radius:8px}
-.scorecard .meter{margin-top:8px;background:var(--line)}
-.scorecard .meter span{background:linear-gradient(90deg,#c55b7f,var(--gold))}
 .review .extras,.extras .effect-inputs,.extras .two,.extras label,.extras :is(input,select,textarea){min-width:0;width:100%;overflow-wrap:anywhere}
 .extras .effect-inputs{display:grid;grid-template-columns:minmax(0,1fr);border:none;margin:0;padding:0;gap:12px}
 .extras .two{grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -787,3 +782,21 @@ body{background:radial-gradient(ellipse 630px 390px at 60% 0,#52132e,transparent
 .film{position:fixed;inset:0;width:100%;max-width:none;height:100dvh;max-height:none;margin:0;border:0;background:#09090D;color:#FFF8ED;padding:max(8px,env(safe-area-inset-top)) 8px max(8px,env(safe-area-inset-bottom))}
 .film[open]{display:grid;grid-template-rows:auto minmax(0,1fr);gap:8px;justify-items:center}
 .film .icon-btn{justify-self:end}.film video{width:100%;height:100%;min-height:0;object-fit:contain;background:#000}
+
+/* Choosing a version: what each one is, what the button does, and what comes next */
+.review .cuts .cut{min-height:60px;align-content:start;padding:9px 4px}
+.review .cut small{line-height:1.25}.review .cut.is-chosen small{color:var(--gold);font-weight:700}.review .cut.is-failed small{color:var(--danger)}
+.not-yet{margin:10px 0;padding:12px 14px;border-radius:16px;background:var(--note);border-left:3px solid var(--gold)}.not-yet p{margin:0 0 8px}.not-yet .btn{min-height:44px}
+#choice{margin:10px 0;scroll-margin-top:20px}#choice>.link{min-height:44px}#choice .meta{margin:4px 2px}#choice .meta .link{display:inline;width:auto;min-height:44px}
+.chosen p{margin:0 0 10px;overflow-wrap:anywhere}
+.next-acts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:0;padding:0;list-style:none}
+.next-acts .btn{box-sizing:border-box;display:grid;grid-template-columns:minmax(0,1fr);justify-items:start;gap:2px;width:100%;min-height:56px;margin:0;padding:9px 16px;text-align:left;text-decoration:none;white-space:normal}
+.next-acts small{font-weight:400;font-size:.82rem;line-height:1.3;opacity:.85}
+.next-acts li:has(.primary){grid-column:1/-1}.next-acts li .btn{height:100%;align-content:start}
+.next-acts li:last-child:nth-child(4){grid-column:1/-1}.rt .next-acts li:not(#_){grid-column:auto}
+/* A short page ends 40px above the window's edge; a column that fits above that never gets pushed up. */
+@media(min-width:1100px) and (min-height:501px){.shell .review:not(:has(.expanded.screening))>.watch-col{max-height:calc(100dvh - 76px)}
+.review .watch-col:has(.chosen) .screening:not(.expanded) .stage-player video{max-height:calc(100dvh - 560px);min-height:240px}}
+.review .mix[open]>.field{margin-top:16px}
+.review .mix>summary{min-height:44px;display:flex;align-items:center;cursor:pointer;color:var(--link);font-weight:600}
+.tip{margin:14px 2px}

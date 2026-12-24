@@ -134,8 +134,8 @@ export function Health({ onOpen }: { onOpen: (videoId: string) => void }) {
       {l.r.detail ? <p>{l.r.detail}</p> : null}
       {l.r.raw ? <p className="hl-raw">{l.r.raw}</p> : null}
       {l.r.next ? <p>{l.r.next}</p> : null}
-      {l.r.state === "failed" && l.row && !retry ? <p>{l.check?.why || (kit === "no" ? "Rendering it again from here needs a server update that isn't live yet. You can tell the team under Decisions." : "The Lab couldn't ask whether it can render again. Check again in a moment.")}</p> : null}
-      {retry ? <p>Rendering again uses the same plan and the saved footage. No AI credits are used.</p> : null}
+      {l.r.state === "failed" && l.row && !retry ? <p>{l.check?.why || (kit === "no" ? "This can't be rendered again from here yet. Tell the team under Decisions." : "Couldn't check if it can render again. Try in a moment.")}</p> : null}
+      {retry ? <p>Rendering again uses the same plan. No AI credits are used.</p> : null}
       {sent[l.key] && !busy ? <p role="alert" className="warn">{sent[l.key]}</p> : null}
       <div className="hl-row">{retry ? <button className="btn" disabled={busy || checking} onClick={() => void again(l)}>{busy ? "Sending…" : "Render again"}</button> : null}
         <button className="btn ghost" onClick={() => onOpen(l.v.id)}>Open the video</button></div>
@@ -154,20 +154,19 @@ export function Health({ onOpen }: { onOpen: (videoId: string) => void }) {
       {checking ? <button className="btn ghost" onClick={stop}>Stop checking</button> : <button className="btn ghost" onClick={() => void start(true)}>Check again</button>}
       {!checking && rest.length && videos ? <button className="btn ghost" onClick={more}>Check {Math.min(BATCH, rest.length)} more</button> : null}
     </div>
-    {idle && idleSince && now - idleSince >= IDLE ? <p className="say">Nothing in line has been picked up since {clock(idleSince)}. The worker looks for work about every 20 seconds, so it may be off, or busy with a video not checked here.</p> : null}
+    {idle && idleSince && now - idleSince >= IDLE ? <p className="say">Nothing in line has been picked up since {clock(idleSince)}. The renderer may be off, or busy with another video.</p> : null}
     {missed.length ? <section className="hl-group"><h3>Couldn't check <span className="count">{missed.length}</span></h3><ul>{missed.map(v => <li key={v.id} className="hl-item unsure"><b>{v.title || "Untitled video"}</b><p>{seen[v.id].rows ? "The last look didn't get an answer, so what's shown here may be old." : "The Lab couldn't get this one's renders."}</p><p className="hl-raw">{seen[v.id].err}</p>
       <div className="hl-row"><button className="btn ghost" disabled={checking} onClick={() => void check([v])}>Try this one again</button></div></li>)}</ul></section> : null}
     {group("Failed", failed)}{group("Stuck", stuck)}{group("Can't tell", unsure)}{group("Rendering now", rendering)}{group("Waiting", waiting)}
     {videos?.length && !checking && at && !failed.length && !stuck.length && !unsure.length && !missed.length ? <p className="hl-none">{checked < videos.length ? `Nothing failed or stuck in the ${checked} checked so far.` : `Nothing failed or stuck in ${checked === 1 ? "the 1 video" : `the ${checked} videos`} checked.`}</p> : null}
-    {removed.length ? <p className="meta">{removed.length} {removed.length === 1 ? "version was" : "versions were"} removed on purpose. Nothing to fix.</p> : null}
+    {removed.length ? <p className="meta">{removed.length} {removed.length === 1 ? "version was" : "versions were"} removed on purpose.</p> : null}
 
-    {checking && !at ? <p className="meta wait">Team check-ins and AI clips show once this is done.</p> : null}
     <section className="hl-group"><h3>Team check-ins</h3>
       {team === "err" ? <p className="warn">Couldn't load the check-ins.</p> : !team ? <p className="meta">Loading…</p> : <ul className="hl-list">{checkIns(team, now).map(t => <li key={t.id}><span><b>{t.name}</b>{t.note ? <small>{t.note}</small> : null}</span><i className={"hl-tag " + t.tone}>{t.word}</i></li>)}</ul>}
     </section>
     <section className="hl-group"><h3>AI clip requests</h3>
       {clips === "err" ? <p className="warn">Couldn't load the AI clips.</p> : !clips ? <p className="meta">Loading…</p> : <>
-        <p className="meta">{clips.balance === null ? "No credit balance recorded." : `Last recorded balance: ${clips.balance} credits.`} Prices and approvals are under AI clips.</p>
+        <p className="meta">{clips.balance === null ? "No credit balance recorded." : `Last recorded balance: ${clips.balance} credits.`}</p>
         {clips.list.length ? <ul className="hl-list">{clips.list.slice(0, 12).map(d => readClip(d, now)).map(c => <li key={c.id}><span><b>{c.title}</b><small>{c.cost}</small>{c.detail ? <small>{c.detail}</small> : null}</span><i className={"hl-tag " + c.tone}>{c.word}</i></li>)}</ul> : <p className="meta">No clips asked for yet.</p>}
         {clips.list.length > 12 ? <p className="meta">Showing the newest 12 of {clips.list.length}.</p> : null}</>}
     </section>

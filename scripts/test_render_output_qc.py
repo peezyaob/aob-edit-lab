@@ -39,6 +39,30 @@ class RenderOutputQC(unittest.TestCase):
     def test_intentionally_silent(self):
         self.assertEqual(worker.verify_render(self.silent, expect_audio=False), 5)
 
+    def test_pixels_that_are_not_square_are_refused(self):
+        odd = Path(self.directory.name) / "odd.mp4"
+        subprocess.run(["ffmpeg", "-nostdin", "-loglevel", "error", "-y", "-i", str(self.valid), "-vf", "setsar=11008/11007:max=20000",
+                        "-c:v", "libx264", "-c:a", "copy", str(odd)], check=True)
+        with self.assertRaisesRegex(ValueError, "not square"):
+            worker.verify_render(odd, expect_audio=True)
+
+    def test_a_sideways_song_video_comes_out_square(self):
+        """Rain - Ju, 2026-12-24: 16:9 music videos came out 11008:11007 and never loaded on the iPhone."""
+        root = Path(self.directory.name)
+        source, out = root / "wide.mp4", root / "wide-out.mp4"
+        subprocess.run(["ffmpeg", "-nostdin", "-loglevel", "error", "-y",
+                        "-f", "lavfi", "-i", "testsrc2=size=640x360:rate=30",
+                        "-f", "lavfi", "-i", "sine=frequency=440", "-t", "1.2",
+                        "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", str(source)], check=True)
+        job = {"version_index": 0, "plan_snapshot": {"renderFamily": "signature"}, "source": {"music": True}}
+        with tempfile.TemporaryDirectory() as work, patch.dict(os.environ, {
+                "DIRECTOR_FINAL_PRESET": "ultrafast", "DIRECTOR_AUTO_CAPTIONS": "0", "DIRECTOR_SUBJECT_FRAMING": "0"}):
+            worker.render(str(source), str(out), job, work)
+        self.assertGreater(worker.verify_render(out, expect_audio=True), 30)
+        rate = subprocess.check_output(["ffprobe", "-v", "error", "-select_streams", "a:0", "-show_entries",
+                                        "stream=sample_rate", "-of", "csv=p=0", str(out)], text=True).strip()
+        self.assertEqual(rate, "48000")
+
     def test_missing_required_audio(self):
         with self.assertRaisesRegex(ValueError, "no audio track"):
             worker.verify_render(self.silent, expect_audio=True)

@@ -22,12 +22,11 @@ test("videos waiting on you, retries and retests become decisions; posted and dr
   assert.equal(d[0].title, "A");
 });
 
-test("carousels and scripts", () => {
+test("carousels and scripts; an old safety check asks for nothing", () => {
   const d = decisionsOf([], [{ id: "1", title: "C1" }, { id: "2", pickedVersion: "Bold" }, { id: "3", status: "posted" }],
     [{ id: "s1", status: "new", gate: { verdict: "FIX" } }, { id: "s2", status: "new", approved: true }, { id: "s3", status: "filmed" }]);
   assert.deepEqual(d.map(x => [x.kind, x.title, x.what]), [
     ["carousel", "C1", "Pick a carousel version"],
-    ["scripts", "1 script", "Read the suggested fixes"],
     ["scripts", "1 script", "Approve to film"],
   ]);
 });

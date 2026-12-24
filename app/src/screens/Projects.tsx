@@ -23,7 +23,7 @@ export function statusOf(v: Video): { label: string; tone: Tone; group: Group } 
   if (!personal && v.stage === "variants") return { label: "Ready to post", tone: "ok", group: "needs" };
   if (v.directorStatus === "analyzing") return { label: "AI Director planning", tone: "busy", group: "working" };
   if (!v.upload?.done) return { label: "Waiting for footage", tone: "idle", group: "footage" };
-  if (v.directorStatus === "ready" && v.directorPlan?.chosenAt) return { label: "Picked · with the Editor", tone: "busy", group: "working" };
+  if (v.directorStatus === "ready" && v.directorPlan?.chosenAt) return personal ? { label: "Version chosen", tone: "ok", group: "done" } : { label: "Version chosen, not posted yet", tone: "ok", group: "needs" };
   if (v.directorStatus === "ready") return { label: "Review the cuts", tone: "ok", group: "needs" };
   return { label: v.stage ? v.stage[0].toUpperCase() + v.stage.slice(1) : "Uploaded", tone: "busy", group: "working" };
 }
@@ -31,11 +31,11 @@ export function statusOf(v: Video): { label: string; tone: Tone; group: Group } 
 /** The one thing to do next, in plain words (from the same real fields as the status). */
 export function nextOf(v: Video): string {
   const s = statusOf(v);
-  if (s.label === "Review the cuts") { const n = v.directorPlan?.versions?.length || 0; return n > 1 ? `Watch the ${n} versions and pick one` : "Watch the cut and pick it"; }
+  if (s.label === "Review the cuts") { const n = v.directorPlan?.versions?.length || 0; return n > 1 ? `Watch the ${n} versions and choose one` : "Watch the version and choose it"; }
   if (s.label === "Ready to post") return "Pick the version to post";
   if (s.label === "Needs attention") return "Try the AI Director again";
   if (s.group === "footage") return "Upload the clips";
-  if (s.group === "working" && v.directorStatus === "ready") return "Nothing to do: you picked a cut, and the Editor is finishing it";
+  if (s.label.startsWith("Version chosen")) return v.source === "personal" ? "Save it, edit it or change something" : "Post it, edit it or change something";
   if (s.group === "working") return "Nothing to do: it's being edited";
   return "";
 }
@@ -193,7 +193,7 @@ function Organize({ rows, onOpen, onSaved, archive, upcoming }: { upcoming: unkn
     } catch { setWarn("That video couldn't be checked, so nothing was archived. Try again."); setBusy(""); return; }
     setBusy(""); if (why.length) setAsk({ id: v.id, why }); else await hide(v, true);
   }
-  return <><p className="meta">Archiving only hides a project from this list. Nothing is deleted, no edit or post stops, and Home, Decisions, search and the calendar can still show it. You can put it back any time.</p>
+  return <><p className="meta">Archiving only hides a project from this list. Edits and posts still go on.</p>
     {archive && upcoming === null ? <p className="warn" role="alert">The calendar didn't load, so planned posts are not named below.</p> : null}{warn ? <p className="warn" role="alert">{warn}</p> : null}
     {undo ? <p className="say undo-row" role="status"><span>{undo.v.title || "Untitled video"} {undo.on ? "is archived" : "is back in the list"}.</span><button className="btn ghost" disabled={!!busy} onClick={() => void once(() => hide(undo.v, !undo.on, false))}>Undo</button></p> : null}
     {!rows.length ? <p role="status">{archive ? "Nothing is archived." : "No videos here."}</p> : <ul className="org">{rows.map(v => { const s = statusOf(v), away = isArchived(v), name = v.title || "Untitled video"; return <li key={v.id}>

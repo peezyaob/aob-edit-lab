@@ -37,7 +37,6 @@ export function Create({ write = 0, onWritten, scripts, voice: voiceIn, onTp, on
     <details className="opt"><summary>Plan the shoot for a script</summary><Planner scripts={scripts} voice={voice} tell={setSay} onSaved={onSaved} /></details>
     <details className="opt"><summary>Shoot day kit</summary><Kit /></details>
     <details className="opt"><summary>Hook starters</summary><Hooks tell={setSay} /></details>
-    <details className="opt"><summary>Five checks before you film</summary><Precheck /></details>
   </div>;
 }
 
@@ -75,48 +74,36 @@ function Builder({ voice, tell, onTp, onSaved }: { voice: Voice; tell: Tell; onT
     catch { tell("That did not send. Check your connection and try again."); } finally { setBusy(false); }
   }
 
-  const total = sb.beats.reduce((a, b) => a + words(b), 0), secs = Math.round(total / 2.6), warns: string[] = [];
-  if (n === 3) {
-    if (words(sb.beats[0]) > 14) warns.push("Your first line is " + words(sb.beats[0]) + " words. Get it under 14 so it lands in 3 seconds.");
-    if (!words(sb.beats[0])) warns.push("Your first line is empty. Go back to step 3.");
-    sb.beats.forEach((b, i) => { if (words(b) > 40) warns.push("Part " + (i + 1) + " is " + words(b) + " words. Cut it to one idea."); });
-    if (secs > 75) warns.push("About " + secs + " seconds when spoken. Aim for under 60.");
-    if (!words(sb.beats[4])) warns.push("There is no next step at the end. Tell them one thing to do.");
-  }
+  const total = sb.beats.reduce((a, b) => a + words(b), 0), secs = Math.round(total / 2.6);
   return <div className="sbw">
     <Dots n={n} of={5} />
     <p className="meta">Step {n + 1} of 5: {SB_STEPS[n]}</p>
     {n === 0 ? <>
-      <Field label="Who is this for?" hint="One kind of person, not everybody."><input maxLength={80} placeholder="people who keep getting denied for apartments" value={sb.who} onChange={e => up({ who: e.target.value })} /></Field>
-      <Field label="What is the one thing they should walk away knowing?" hint="If you need the word and, it is two Reels."><input maxLength={140} placeholder="the landlord sees collections before your score" value={sb.point} onChange={e => up({ point: e.target.value })} /></Field>
-      <p className="say">{sb.who.trim() && sb.point.trim() ? "This Reel shows " + sb.who.trim() + " that " + sb.point.trim().replace(/\.$/, "") + "." : "Fill both boxes to see your one sentence."}</p>
+      <Field label="Who is this for?"><input maxLength={80} placeholder="people who keep getting denied for apartments" value={sb.who} onChange={e => up({ who: e.target.value })} /></Field>
+      <Field label="What is the one thing they should walk away knowing?"><input maxLength={140} placeholder="the landlord sees collections before your score" value={sb.point} onChange={e => up({ point: e.target.value })} /></Field>
+      {sb.who.trim() && sb.point.trim() ? <p className="say">This Reel shows {sb.who.trim()} that {sb.point.trim().replace(/\.$/, "")}.</p> : null}
     </> : null}
     {n === 1 ? <>
-      <Field label="Pick a structure" hint="Six shapes that keep people watching. Pick the one that fits your point.">
+      <Field label="Pick a structure">
         <select aria-label="Structure" value={sb.st} onChange={e => up({ st: e.target.value })}>{STRUCT.map(x => <option key={x[0]} value={x[0]}>{x[1]}</option>)}</select></Field>
       <ol>{S[2].map(b => <li key={b}>{b}</li>)}</ol>
     </> : null}
     {n === 2 ? <>
-      <p className="meta">Write each part the way you would say it to a friend. Messy is fine. Don't make it pretty.</p>
       {S[2].map((b, i) => <Field key={i} label={(i + 1) + ". " + b}><textarea maxLength={400} placeholder={b} value={sb.beats[i] || ""}
         onChange={e => { const v = e.target.value; setSb(s => ({ ...s, beats: s.beats.map((x, j) => j === i ? v : x) })); }} /></Field>)}
     </> : null}
     {n === 3 ? <>
       <p className="say">{total} words, about {secs} seconds out loud.</p>
-      {warns.length ? warns.map(w => <p key={w} className="warn">{w}</p>) : <p className="meta">Length and first line look good.</p>}
-      <Field label="What question stays open until the end?" hint="Raise it in your first line. Answer it in part 4, not before.">
+      <Field label="What question stays open until the end?" hint="Raise it in your first line, answer it in part 4.">
         <input maxLength={140} placeholder="what the landlord actually looks at" value={sb.loop} onChange={e => up({ loop: e.target.value })} /></Field>
-      <ul>{["Cut any sentence that repeats the one before it.", "Move your best line earlier. Never save it for the end.", "End each part on something that makes the next part necessary."].map(t => <li key={t}>{t}</li>)}</ul>
     </> : null}
     {n === 4 ? <>
       <Field label="Name this script"><input maxLength={80} placeholder="What landlords really check" value={sb.title} onChange={e => up({ title: e.target.value })} /></Field>
-      <ul>{["Read it out loud once. Change every line you trip on.", "Swap any word you would never say for one you would.", "Short sentences. One breath each.", "Learn the first line by heart so your eyes are on the lens."].map(t => <li key={t}>{t}</li>)}</ul>
       <div className="msg-actions">
         <button className="btn" onClick={() => { if (!sc.hook) { tell("Write your first line in step 3 first."); return; } onTp([{ id: "builder", ...sc } as Script]); }}>Practice in the teleprompter</button>
         <button className="btn ghost" disabled={busy || saved} onClick={() => void save()}>{saved ? "Saved to To film" : "Save to my scripts"}</button>
         <button className="btn ghost" disabled={busy || sent} onClick={() => void send()}>{sent ? "Sent to Don" : "Send to Don to polish"}</button>
       </div>
-      <p className="meta">Finish line: a script that sounds like you and gives the viewer a reason to stay to the last line.</p>
     </> : null}
     <div className="msg-actions">
       {n > 0 ? <button className="btn ghost" onClick={() => up({ step: n - 1 })}>Back</button> : null}
@@ -153,7 +140,7 @@ export function planPatch(beats: Beat[]) {
 function Planner({ scripts, voice, tell, onSaved }: { scripts: Script[]; voice: Voice; tell: Tell; onSaved: () => void }) {
   const live = scripts.filter(x => x.status !== "filmed" && x.status !== "skipped");
   const [sid, setSid] = useState(""), [step, setStep] = useState(0), [beats, setBeats] = useState<Beat[]>([]), [busy, setBusy] = useState(false);
-  if (!live.length) return <p className="meta">No scripts to plan yet. Save one from the builder above, or wait for Don's next five.</p>;
+  if (!live.length) return <p className="meta">No scripts to plan yet. Write one above.</p>;
   const sc = live.find(x => x.id === sid);
   const spots = ["Any spot"]; String(voice?.spots || "").split(",").forEach(x => { x = x.trim(); if (x && !spots.includes(x)) spots.push(x); });
   const setB = (i: number, p: Partial<Beat>) => setBeats(bs => bs.map((b, j) => j === i ? { ...b, ...p } : b));
@@ -174,8 +161,7 @@ function Planner({ scripts, voice, tell, onSaved }: { scripts: Script[]; voice: 
     {sc ? <>
       <Dots n={step} of={4} />
       <p className="meta">Step {step + 1} of 4: {PL_STEPS[step]}</p>
-      {step === 0 ? <p className="meta">One thought per beat. Fix any beat that holds two thoughts, or clear a beat to drop it.</p> : null}
-      {step === 1 ? <p className="meta">Stay on camera for the hook, the point and the ask. Use B-roll where you describe a thing people can see.</p> : null}
+      {step === 0 ? <p className="meta">Clear a beat to drop it.</p> : null}
       {beats.map((b, i) => <div key={i} className="pb">
         {step === 0 ? <input maxLength={240} aria-label={"Beat " + (i + 1)} value={b.text} onChange={e => setB(i, { text: e.target.value })} /> : <span>{(i + 1) + ". " + b.text}</span>}
         {step === 1 ? <div className="hookpick filmhook" role="group" aria-label={"Beat " + (i + 1) + " shot"}>
@@ -190,7 +176,7 @@ function Planner({ scripts, voice, tell, onSaved }: { scripts: Script[]; voice: 
         </> : null}
       </div>)}
       {step === 1 ? <><p className="label">Sequence bank</p><ul>{SEQ.map(q => <li key={q[0]}>{q[0]}. {q[1]}</li>)}</ul></> : null}
-      {step === 3 ? <p className="meta">{gather.length ? "Gather before you film: " + gather.join(", ") + "." : "Add a visual to any beat and it lands on your gather list."}</p> : null}
+      {step === 3 && gather.length ? <p className="meta">Gather before you film: {gather.join(", ")}.</p> : null}
       <div className="msg-actions">
         {step > 0 ? <button className="btn ghost" onClick={() => setStep(step - 1)}>Back</button> : null}
         {step < 3 ? <button className="btn" onClick={() => { if (step === 0) setBeats(bs => bs.filter(b => String(b.text || "").trim())); setStep(step + 1); }}>Next: {PL_STEPS[step + 1]}</button>
@@ -207,7 +193,7 @@ const KIT: [string, string[]][] = [["Make a talking video feel like a show", ["P
 function Kit() {
   return <div className="kit">
     {KIT.map(([h, items]) => <div key={h}><h3>{h}</h3>{items.map(t => <label key={t} className="kitrow"><input type="checkbox" /><span>{t}</span></label>)}</div>)}
-    <p className="meta">Blur or keep out of frame anything with a real name, address or account number. Note BROLL in the Drop Box to add clips to your B-roll library.</p>
+    <p className="meta">Keep real names, addresses and account numbers out of frame.</p>
   </div>;
 }
 
@@ -218,28 +204,7 @@ const HOOKBANK: [string, string[]][] = [["That's me", ["Can we talk about what g
 function Hooks({ tell }: { tell: Tell }) {
   async function copy(t: string) { try { await navigator.clipboard.writeText(t); tell("Copied. Paste it into your script."); } catch { tell("Copy did not work here. Press and hold the text instead."); } }
   return <div className="hookpick">
-    <p className="meta">Fill in the brackets with something real from your world. Tap one to copy it.</p>
+    <p className="meta">Tap one to copy it, then fill in the brackets.</p>
     {HOOKBANK.map(([g, list]) => <div key={g} className="hookpick"><p className="label">{g}</p>{list.map(t => <button key={t} className="cut" onClick={() => void copy(t)}>{t}</button>)}</div>)}
-    <p className="meta">Only fill these with things that are true for you. Never a made-up client or a promised result.</p>
-  </div>;
-}
-
-function Precheck() {
-  return <div>
-    <ul>
-      <li><b>One clear topic.</b> Can you say what this video is about in one line? If not, it is two videos.</li>
-      <li><b>Specific words.</b> Swap "fix your credit" for the exact thing: "get a paid collection off your report".</li>
-      <li><b>Problem, insight, takeaway.</b> What is going wrong, what most people miss, what to do about it. In that order.</li>
-      <li><b>Something they can do today.</b> One step, not a pep talk.</li>
-      <li><b>A strong last line.</b> End on the point or the ask. Never trail off.</li>
-    </ul>
-    <p className="meta"><b>Camera angles tell part of the story.</b> Before you set the phone down, ask what you want them to feel.</p>
-    <ul>
-      <li><b>Eye level:</b> your normal spot. Feels like a straight conversation.</li>
-      <li><b>Depth shot:</b> set the phone back with something close to the lens in front (a plant, a doorway). Feels like they walked in on a real moment. Good for storytimes.</li>
-      <li><b>Wide, standing:</b> shows the room and your whole body. Good for the opening line or a big statement.</li>
-      <li><b>Close:</b> step in for the one line that matters most.</li>
-    </ul>
-    <p className="meta">Two spots is enough. A second angle also unlocks more of your saved styles.</p>
   </div>;
 }

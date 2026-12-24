@@ -26,7 +26,7 @@ export function AddVideo({ onAdded }: { onAdded: (v: Video) => void }) {
   }
   return <details className="opt addvid">
     <summary>Add a video card first (Drop Box)</summary>
-    <p className="meta">Add the card first. You get a short code to type in the Drop Box note, so the editor ties your clip to these choices.</p>
+    <p className="meta">You get a short code to type in the Drop Box note.</p>
     <form className="field" onSubmit={add}>
       <label className="field">What is it about?<input maxLength={90} required placeholder="Why your dispute got denied" autoComplete="off" value={title} onChange={e => setTitle(e.target.value)} /></label>
       <label className="field">What kind of video?<select value={kind} onChange={e => setKind(e.target.value)}>

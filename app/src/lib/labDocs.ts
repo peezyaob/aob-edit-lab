@@ -134,19 +134,20 @@ export async function sendFeedback(videoId: string, before: Record<string, unkno
 /** Exactly what the classic page's save() does: re-read the card, merge top-level fields, write it back.
  *  A patch that changes part of a list is a function of the fresh card, so what the team added since stays. */
 export type Patch = Record<string, unknown> | ((fresh: Record<string, unknown>) => Record<string, unknown>);
-export function saveVideo(id: string, patch: Patch): Promise<Video> {
+/** `keepDate`: the page is putting the card right by itself, so the card keeps its date too. */
+export function saveVideo(id: string, patch: Patch, keepDate = false): Promise<Video> {
   // One at a time: each save writes the whole card, so two at once from this page would undo each other.
-  const mine = lastSave.then(() => writeVideo(id, patch)); lastSave = mine.catch(() => undefined); return mine;
+  const mine = lastSave.then(() => writeVideo(id, patch, keepDate)); lastSave = mine.catch(() => undefined); return mine;
 }
 let lastSave: Promise<unknown> = Promise.resolve();
 // Sorting a card changes nothing about the work on it, so it keeps the date that "waiting 3 days" and the stuck checks count from.
 const SORTING = ["projectType", "archivedAt"];
-async function writeVideo(id: string, what: Patch): Promise<Video> {
+async function writeVideo(id: string, what: Patch, keepDate: boolean): Promise<Video> {
   const { data, error } = await sb.from("lab_docs").select("data").eq("collection", "videos").eq("id", id).maybeSingle();
   if (error) throw error;
   if (!data) throw new Error("That record no longer exists.");
   const before = (data.data || {}) as Record<string, unknown>, patch = typeof what === "function" ? what(before) : what;
-  const next = { ...before, ...patch, ...(before.updatedAt && Object.keys(patch).every(k => SORTING.includes(k)) ? {} : { updatedAt: new Date().toISOString() }) };
+  const next = { ...before, ...patch, ...(before.updatedAt && (keepDate || Object.keys(patch).every(k => SORTING.includes(k))) ? {} : { updatedAt: new Date().toISOString() }) };
   const { error: writeError } = await sb.from("lab_docs").upsert({ collection: "videos", id, data: next }, { onConflict: "collection,id" });
   if (writeError) throw writeError;
   forget();
@@ -164,9 +165,14 @@ async function director<T>(body: Record<string, unknown>): Promise<T> {
   return data as T;
 }
 
-/** "Use this cut": his choice becomes the plan's recommended treatment, which the Editor reads. */
+/** "Choose <version>": his choice becomes the plan's recommended treatment, which the Editor reads. Nothing renders and the video stays the same. */
 export function chooseCut(contentVideoId: string, versionIndex: number) {
   return director<{ recommended: number }>({ action: "choose", contentVideoId, versionIndex });
+}
+
+/** Fills in a script's filming plan (props, angles, wardrobe, lighting) and gives back the filled fields. */
+export function planScript(scriptId: string): Promise<{ fields: Record<string, string> }> {
+  return director<{ fields: Record<string, string> }>({ action: "plan-script", scriptId });
 }
 
 /** "Change something": the Director revises one version and only that version renders again. */

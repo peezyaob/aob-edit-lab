@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { register } from "node:module";
 import { applyDecisions, canPutBack, endOf, graphicOf, putBack, settingsOf, slim, stampOf, summaryOf, withRevision, DecideError, GRAPHICS } from "../../supabase/functions/aob-ai-director/decide.ts";
 import { catalog } from "../../app/src/lib/catalog.ts";
-import { contextOf, decisionsOf, edit, missed, noteFor, playAt, savedPending, split, summary } from "../../app/src/lib/decisions.ts";
+import { contextOf, decisionsOf, edit, lengthOf, missed, noteFor, playAt, savedPending, split, summary } from "../../app/src/lib/decisions.ts";
 
 const cat = { effects: [{ id: "slam", name: "Big word slam" }, { id: "bar", name: "Highlight bar" }], visuals: ["step", "sticky", "scribble", "papercut", "window", "click"].map(id => ({ id, name: id })) };
 const cues = [{ start: 0, end: 4, text: "Your credit is your street rep" }, { start: 4, end: 20, text: "Pay it before the statement date" }];
@@ -34,7 +34,7 @@ test("one bad change refuses them all, with the reason", () => {
   no([{ id: "edit.0", at: 4.5 }], /overlap/); no([{ id: "edit.7", off: true }], /any more/); no([{ id: "edit.0", at: 3 }, { id: "edit.0", off: true }], /twice/);
   no([{ id: "edit.0", type: "flash" }], /renderer makes/); no([{ id: "anim.0", type: "shake", len: 2 }], /0.2 to 1.2/);
   no([{ id: "anim.1", text: "guaranteed" }], /isn't in what you say/); no([{ id: "anim.0", type: "word-pop" }], /Type the word/);
-  no([{ id: "moment.0", visual: "window", at: 1 }], /1.5|0:01/); no([{ id: "moment.0", visual: "email" }], /isn't available/); no([{ id: "moment.0", visual: "papercut" }], /whole video/);
+  no([{ id: "moment.0", visual: "window", at: 1 }], /1.5|0:01/); no([{ id: "moment.0", visual: "email" }], /isn't available/); no([{ id: "moment.0", visual: "papercut" }], /already in this version/);
   no([{ id: "color", value: "grade" }], /look decides/);
 });
 test("moving keeps the length, and a new kind keeps it when it fits", () => {
@@ -42,7 +42,7 @@ test("moving keeps the length, and a new kind keeps it when it fits", () => {
   assert.deepEqual(go([{ id: "anim.1", type: "gold-sweep" }]).version.animations[1], { at: 4, until: 5, type: "gold-sweep", text: "", why: "" });
   assert.equal(go([{ id: "anim.1", type: "flash" }]).version.animations[1].until, 4.12);
 });
-test("a graphic leaves with its last moment, so it can't stay on to the end", () => {
+test("a graphic leaves with its last moment", () => {
   assert.deepEqual(go([{ id: "moment.0", off: true }]).version.visuals, ["papercut"]);
   assert.deepEqual(go([{ id: "moment.0", visual: "window" }]).version.visuals, ["papercut", "window"]);
   const two = { ...make(), moments: [...make().moments, { at: 12, until: 14, visual: "step", why: "" }] };
@@ -50,14 +50,33 @@ test("a graphic leaves with its last moment, so it can't stay on to the end", ()
   assert.deepEqual(go([{ id: "visual.papercut", off: true }]).version.visuals, ["step"]);
   assert.deepEqual(go([{ id: "visual.papercut", visual: "sticky" }]).version.visuals, ["step", "sticky"]);
   const always = { ...make(), visuals: ["step", "sticky"] };
-  no([{ id: "moment.0", visual: "sticky" }], /already on screen/, always);
+  no([{ id: "moment.0", visual: "sticky" }], /already in this version/, always);
 });
-test("names that draw the same graphic are one decision, and turning it off really takes it away", () => {
-  const twins = { ...make(), visuals: ["window", "click"], moments: [] as ReturnType<typeof make>["moments"] };
-  assert.deepEqual(decisionsOf(twins, ctx, false).filter(d => d.name === "Graphic").map(d => d.id), ["visual.window"]);
-  const off = go([{ id: "visual.window", off: true }], twins); assert.deepEqual(off.version.visuals, []); assert.match(off.rows[0].before, /from 0:01.5 to the end/);
-  assert.deepEqual(go([{ id: "visual.window", visual: "sticky" }], twins).version.visuals, ["sticky"]);
-  const timedTwin = { ...make(), visuals: ["step", "checklist"] }; assert.deepEqual(decisionsOf(timedTwin, ctx, false).filter(d => d.name === "Graphic").map(d => d.id), ["moment.0"]);
+test("every graphic is its own decision, and one without a time shows once", () => {
+  const two = { ...make(), visuals: ["window", "click"], moments: [] as ReturnType<typeof make>["moments"] };
+  assert.deepEqual(decisionsOf(two, ctx, false).filter(d => d.name === "Graphic").map(d => d.id), ["visual.window", "visual.click"]);
+  const off = go([{ id: "visual.window", off: true }], two); assert.deepEqual(off.version.visuals, ["click"]); assert.match(off.rows[0].before, /once for a few seconds/);
+  assert.deepEqual(go([{ id: "visual.window", visual: "sticky" }], two).version.visuals, ["sticky", "click"]);
+  no([{ id: "visual.window", visual: "click" }], /already in this version/, two); no([{ id: "visual.window", visual: "window" }], /already set/, two);
+  assert.deepEqual(go([{ id: "moment.0", visual: "papercut" }], { ...make(), visuals: ["step"] }).version.visuals, ["papercut"]);
+});
+test("two graphics can't share the screen, and a full-screen one stays short", () => {
+  const two = { ...make(), visuals: ["step", "sticky"], moments: [...make().moments, { at: 12, until: 14, visual: "sticky", why: "" }] };
+  no([{ id: "moment.0", at: 11 }], /Two graphics overlap/, two); assert.equal(go([{ id: "moment.0", at: 9 }], two).version.moments[0].until, 12);
+  const old = { ...two, moments: [...two.moments, { at: 13, until: 16, visual: "step", why: "" }] };
+  assert.equal(go([{ id: "moment.0", at: 7 }], old).version.moments.length, 3); // an overlap an older plan already had doesn't block another change
+  const wide = { ...ctx, visuals: [...cat.visuals, { id: "statement", name: "Statement" }] }, long = { ...make(), moments: [{ at: 6, until: 12, visual: "step", why: "" }] };
+  const out = applyDecisions(long, [{ id: "moment.0", visual: "statement" }], wide); assert.equal(out.version.moments[0].until, 10); assert.match(out.rows[0].after, /for 4 s/);
+  assert.throws(() => applyDecisions(long, [{ id: "moment.0", visual: "statement", len: 6 }], wide), /4 seconds at most/);
+});
+test("a full-screen graphic an older plan saved too long is over after 4 seconds, for the overlap check too", () => {
+  const v = { ...make(), visuals: ["statement", "step"], moments: [{ at: 4, until: 10, visual: "statement", why: "" }, { at: 12, until: 15, visual: "step", why: "" }] };
+  assert.deepEqual(go([{ id: "moment.1", at: 8.5 }], v).version.moments.map(m => m.at), [4, 8.5]); assert.equal(go([{ id: "moment.1", at: 8 }], v).version.moments[1].at, 8);
+  no([{ id: "moment.1", at: 7.5 }], /Two graphics overlap/, v);
+});
+test("words sent for a graphic stay with it", () => {
+  const v = { ...make(), moments: [{ at: 6, until: 9, visual: "step", why: "", text: "Pay it", items: ["before"] }] };
+  assert.deepEqual(go([{ id: "moment.0", at: 7 }], v).version.moments[0], { at: 7, until: 10, visual: "step", why: "", text: "Pay it", items: ["before"] });
 });
 test("a moment the renderer skips stays unseen when another one changes", () => {
   const v = { ...make(), visuals: ["step"], moments: [...make().moments, { at: 12, until: 14, visual: "sticky", why: "" }] };
@@ -73,7 +92,8 @@ test("broken data doesn't take the page or the render check down", () => {
 });
 test("every graphic the app offers is one the renderer draws, listed once", () => {
   for (const v of catalog.visuals) assert.ok(graphicOf(v.id), v.id);
-  const ids = GRAPHICS.flatMap(g => g.ids); assert.equal(new Set(ids).size, ids.length);
+  const ids = GRAPHICS.flatMap(g => g.ids); assert.equal(new Set(ids).size, ids.length); assert.deepEqual([...ids].sort(), catalog.visuals.map(v => v.id).sort());
+  assert.equal(new Set(GRAPHICS.map(g => g.draws)).size, GRAPHICS.length); assert.ok(!GRAPHICS.some(g => g.aob || g.always));
 });
 test("the stamp ignores key order and history, and moves with any setting", () => {
   const v = make(), flipped = Object.fromEntries(Object.entries(v).reverse()) as typeof v;
@@ -99,7 +119,7 @@ test("the list holds every decision and offers only what renders", () => {
   const t = make(), c = contextOf(cat, 20, ctx.said, (_k, id) => id !== "click"), list = decisionsOf(t, c, false), of = (id: string) => list.find(d => d.id === id)!;
   assert.deepEqual(list.map(d => d.id), ["recipe.look", "recipe.frame", "recipe.captions", "recipe.captionSize", "recipe.captionColor", "recipe.pace", "recipe.camera", "recipe.transition", "hook", "visual.papercut", "edit.0", "edit.1", "anim.0", "anim.1", "moment.0"]);
   assert.equal(of("hook").off, undefined); assert.equal(of("anim.0").time!.len, undefined); assert.equal(of("recipe.frame").off, undefined);
-  assert.ok(!of("moment.0").options!.some(o => o.value === "papercut" || o.value === "click"));
+  assert.ok(!of("moment.0").options!.some(o => o.value === "click"));
   assert.deepEqual(split(list).timed.map(d => d.id), ["anim.0", "edit.0", "anim.1", "edit.1", "moment.0"]);
   assert.equal(summary(list), "Punchy, bright color. One big word at a time. Fast, pauses cut and a little quicker. Handheld sway. Opens with: Big word slam. 2 timed edits, 2 animations, 2 graphics.");
 });
@@ -115,6 +135,13 @@ test("tapping back to the plan's own value takes the change out", () => {
   const d = decisionsOf(make(), ctx, false).find(x => x.id === "edit.0")!; let l = edit([], d, { at: 2.5 });
   assert.deepEqual(l, [{ id: "edit.0", at: 2.5 }]); l = edit(l, d, { type: "mono" }); assert.deepEqual(l, [{ id: "edit.0", at: 2.5, type: "mono" }]);
   assert.deepEqual(edit(edit(l, d, { at: 2 }), d, { type: "punch-in" }), []); assert.deepEqual(edit(l, d, { off: true }), [{ id: "edit.0", off: true }]); assert.deepEqual(edit(l, d, null), []);
+});
+test("the length box shows how long a full-screen graphic really lasts, and one tap on Less works", () => {
+  const v = { ...make(), visuals: ["statement"], moments: [{ at: 4, until: 10, visual: "statement", why: "" }] }, d = decisionsOf(v, ctx, false).find(x => x.id === "moment.0")!;
+  assert.deepEqual(lengthOf(d), { now: 4, min: 1, max: 4 }); const less = edit([], d, { len: 3.5 }); assert.equal(go(less, v).version.moments[0].until, 7.5); assert.deepEqual(edit(less, d, { len: 4 }), [], "back to what it shows is no change");
+  const step = { ...make(), moments: [{ at: 6, until: 9, visual: "step", why: "" }] }, s = decisionsOf(step, ctx, false).find(x => x.id === "moment.0")!; assert.deepEqual(lengthOf(s), { now: 3, min: 1, max: 8 });
+  const swap = edit(edit([], s, { len: 6 }), s, { visual: "statement" }); assert.deepEqual(swap, [{ id: "moment.0", visual: "statement" }]); assert.deepEqual(lengthOf(s, swap[0]), { now: 3, min: 1, max: 4 });
+  assert.equal(lengthOf(decisionsOf(make(), ctx, false).find(x => x.id === "anim.0")!), null);
 });
 test("the note names each change in the renderer's own words", () => {
   const ch = [{ id: "recipe.look", value: "film" }, { id: "edit.0", off: true }, { id: "anim.1", at: 6 }, { id: "moment.0", off: true }], out = go(ch);

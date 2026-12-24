@@ -21,6 +21,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.parse
 import urllib.request
 
 WORKER_DIR = pathlib.Path(__file__).resolve().parent.parent / "worker"
@@ -135,12 +136,33 @@ def _remap_plan(plan: dict, keep: list) -> dict:
         if b - a >= 1.0:
             moments.append({**m, "at": a, "until": b})
     if plan.get("moments") is not None:
+        # A graphic that lost its moment goes with it. Left in `visuals`, it would come up at some other time without its words.
+        shows = lambda rows: {str(m.get("visual") or "").lower() for m in rows if isinstance(m, dict)}
+        gone = shows(plan["moments"]) - shows(moments)
+        if gone and isinstance(plan.get("visuals"), list):
+            plan["visuals"] = [v for v in plan["visuals"] if str(v).lower() not in gone]
         plan["moments"] = moments
+    total = sum(b - a for a, b in keep)
+    for key in ("edits", "animations"):  # zooms, flashes, shakes and popped words follow the words they were set for
+        if not isinstance(plan.get(key), list):
+            continue
+        rows = []
+        for x in plan[key]:
+            try:
+                a0, b0 = float(x["at"]), float(x["until"])
+            except (KeyError, TypeError, ValueError):
+                continue
+            a, b = remap_time(a0, keep), remap_time(b0, keep)
+            if b - a < 0.02:  # all of it was in a cut pause
+                continue
+            b = min(total, max(b, a + min(0.3, b0 - a0)))  # a flash or shake clipped by a cut still shows
+            rows.append({**x, "at": a, "until": round(b, 3)})
+        plan[key] = rows
     return plan
 
 
 def pause_cut(job: dict, render_source: str, tempdir: str, analysis) -> str:
-    """Cut long pauses from this treatment's source and re-time its captions and visual moments.
+    """Cut long pauses from this treatment's source and re-time its captions, visual moments, edits and animations.
 
     Returns the source to render (the tightened copy, or the original when nothing should be cut).
     Never raises: any problem leaves the render exactly as before.
@@ -201,11 +223,16 @@ def upload_resolve(job: dict, analysis, source: str, upload_fn) -> None:
         return
     try:
         from aob_worker.resolve_export import write_fcpxml
-        ext = pathlib.Path(source).suffix or ".mp4"
+        info, plan = job.get("source") or {}, job.get("plan_snapshot") or {}
+        # Named like the clip the Lab hands out (a .mov stays a .mov); the working copy here is always source.mp4.
+        ext = pathlib.Path(urllib.parse.urlsplit(str(info.get("url") or "")).path).suffix.lower() or pathlib.Path(source).suffix or ".mp4"
+        # Cut only what the render cuts: a music video, and a plan that keeps its pauses, stay whole.
+        if info.get("music") or _keep_pauses(plan):
+            analysis = {**analysis, "keep": None}
         out = os.path.join(os.path.dirname(source), "resolve.fcpxml")
-        hook = str((job.get("plan_snapshot") or {}).get("hookWord") or "") or None
+        hook = str(plan.get("hookWord") or "") or None
         write_fcpxml(analysis, source, out, hook=hook, media_uri=f"file:///AOB/aob-source{ext}",
-                     title=str((job.get("source") or {}).get("title") or "AOB Reel")[:80])
+                     title=str(info.get("title") or "AOB Reel")[:80])
         upload_fn(resolve["uploadUrl"], out, "application/xml")
         print("DaVinci Resolve timeline uploaded.")
     except Exception as exc:

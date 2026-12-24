@@ -135,7 +135,7 @@ export function Upload({ onBack, onDone, music = false, into = null }: { music?:
       if (input.current) input.current.value = "";
       if (songInput.current) songInput.current.value = "";
     } catch (err) {
-      setSay(`The upload did not finish: ${String((err as Error)?.message || err).slice(0, 160)} Nothing was marked as sent. Tap Upload to pick up where it stopped. If this page closed, pick the same clips first.`);
+      setSay(`The upload did not finish: ${String((err as Error)?.message || err).slice(0, 160)} Tap Upload to pick up where it stopped. If this page closed, pick the same clips first.`);
     }
     setBusy(false);
   }
@@ -147,7 +147,7 @@ export function Upload({ onBack, onDone, music = false, into = null }: { music?:
       <h2>{saved.title}</h2>
       <p role="status">{saved.analyzed ? say : "Your footage is saved. Open the project to retry AI Director without uploading again."}</p>
       {!saved.analyzed && say ? <details><summary>Analysis details</summary><p className="meta">{say}</p></details> : null}
-      {openError ? <p className="warn" role="alert">The project didn’t load. Check your connection and try opening it again. Your upload is saved.</p> : null}
+      {openError ? <p className="warn" role="alert">The project didn’t load, but your upload is saved. Check your connection and try again.</p> : null}
       <button className="btn primary wide" disabled={opening} onClick={openSaved}>
         {opening ? "Opening…" : openError ? "Try opening again" : "Open project"}
       </button>
@@ -161,7 +161,7 @@ export function Upload({ onBack, onDone, music = false, into = null }: { music?:
     <section className={over ? "upload over" : "upload"}>
       <button className="link back" onClick={back} disabled={busy || opening}><Icon n="left" size={20} />Back</button>
       <h2>{song ? "New music video" : "New edit"}</h2>
-      <p className="meta">Choose up to 10 clips. AI Director plans three cuts for review.</p>
+      <p className="meta">Up to 10 clips. The AI Director makes three cuts for you to review.</p>
       <form onSubmit={go} className={files.length ? "has-clips" : ""}>
         <label className="pickbox">
           <input ref={input} type="file" accept="video/*,.mov,.mp4,.m4v" multiple disabled={busy} onChange={e => pick(e.target.files)} />
@@ -220,9 +220,9 @@ export function Upload({ onBack, onDone, music = false, into = null }: { music?:
               }} />
               <span className="btn wide">{songFile ? `Song: ${songFile.name}` : "Pick the song file (optional)"}</span>
             </label>
-            {songFile && <p className="meta">The Lab matches each clip to the song by its sound, so takes filmed with the song playing stay in sync. Clips without the song become B-roll. The video runs the full song, with the song as the sound.</p>}
+            {songFile && <p className="meta">Takes filmed with the song playing stay in sync. Other clips become B-roll.</p>}
             <label className="field">Song title<input value={songTitle} maxLength={90} disabled={busy} onChange={e => setSongTitle(e.target.value)} /></label>
-            <label className="field"><span>Lyrics <span className="meta">(the captions use these exact words, timed to the song)</span></span>
+            <label className="field"><span>Lyrics <span className="meta">(the captions use these exact words)</span></span>
               <textarea rows={4} value={lyrics} maxLength={6000} disabled={busy} onChange={e => setLyrics(e.target.value)} />
             </label>
           </div>

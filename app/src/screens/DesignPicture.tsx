@@ -32,18 +32,17 @@ export function PicturePicker({ videos, onPick, onClose }: { videos?: Video[]; o
       {!vids ? <p className="meta">Loading…</p> : !list.length ? <p className="empty">No finished or uploaded videos yet.</p> : <ul className="ds-videos">{list.map(v => <li key={v.id}><button disabled={busy} onClick={() => void fromLab(v)}><Icon n="video" /><span><b>{v.title || "Untitled"}</b><small>{clip(v.link) ? "Finished video" : "Your footage"}</small></span><Icon n="right" size={18} /></button></li>)}</ul>}
     </> : <>
       <div className="ds-sources"><button onClick={() => file.current?.click()} disabled={busy}><Icon n="image" /><b>{busy ? "Adding…" : "From this device"}</b><small>A photo, or a video to take a frame from</small></button>
-        <button onClick={() => setLab(true)}><Icon n="video" /><b>From a Lab video</b><small>A real frame from your footage</small></button></div>
+        <button onClick={() => setLab(true)}><Icon n="video" /><b>From a Lab video</b><small>A frame from your footage</small></button></div>
       <input ref={file} type="file" hidden accept="image/*,video/*,.mov,.mp4" onChange={e => { const f = e.target.files?.[0]; e.target.value = ""; picked(f); }} />
-      {old.length ? <><p className="label">Already on this device</p><ul className="ds-old">{old.map(o => <li key={o.id}><button aria-label={"Use " + o.name} onClick={() => void loadPic(o.id).then(p => p ? give(o.id, p) : setSay("This device can't read that picture."), e => setSay(plainError(e)))}><img src={o.url} alt="" loading="lazy" /></button></li>)}</ul></> : null}
-      <p className="meta">Pictures stay on this device. Nothing is uploaded.</p></>}
+      {old.length ? <><p className="label">Already on this device</p><ul className="ds-old">{old.map(o => <li key={o.id}><button aria-label={"Use " + o.name} onClick={() => void loadPic(o.id).then(p => p ? give(o.id, p) : setSay("This device can't read that picture."), e => setSay(plainError(e)))}><img src={o.url} alt="" loading="lazy" /></button></li>)}</ul></> : null}</>}
   </Modal>;
 }
 function Frames({ src, busy, onTake, onBack, fail }: { src: Source; busy: boolean; onTake: (f: File) => void; onBack: () => void; fail: (m: string) => void }) {
   const v = useRef<HTMLVideoElement>(null), want = useRef(-1), [len, setLen] = useState(0), [t, setT] = useState(0), [ready, setReady] = useState(false);
   const go = (s: number) => { const e = v.current; if (!e || !len) return; const to = Math.min(Math.max(0, s), Math.max(0, len - 0.05)); setT(to); setReady(false); want.current = to; e.currentTime = to; };
   // Some hosts only play from the start. Show the time the picture is really from, and say so.
-  const landed = () => { const e = v.current; if (!e || want.current < 0) return; if (Math.abs(e.currentTime - want.current) > 0.3) { setT(e.currentTime); fail("This video's host doesn't allow skipping, so only the start can be used. For another frame, save the video to your phone and pick it under From this device."); } setReady(true); };
-  const bad = () => { fail(src.own ? "This device can't open that video. Try an MP4 or MOV." : "No frame could be copied from that video. Its host may not allow it, or this browser can't play the file. Save the video to your phone, then pick it under From this device."); onBack(); };
+  const landed = () => { const e = v.current; if (!e || want.current < 0) return; if (Math.abs(e.currentTime - want.current) > 0.3) { setT(e.currentTime); fail("Only the start of this video can be used here. For another frame, save it to your phone and pick it under From this device."); } setReady(true); };
+  const bad = () => { fail(src.own ? "This device can't open that video. Try an MP4 or MOV." : "No frame could be copied from that video. Save it to your phone, then pick it under From this device."); onBack(); };
   async function use() { try { onTake(await frameOf(v.current!, `${src.name.slice(0, 40)} ${t.toFixed(1)}s.jpg`)); } catch (e) { fail(plainError(e)); } }
   return <div className="ds-frames"><button className="link" onClick={onBack}><Icon n="back" size={18} />Back</button>
     <video ref={v} src={src.url} muted playsInline preload="auto" crossOrigin="anonymous" aria-label={"Frame from " + src.name} onError={bad} onSeeked={landed}

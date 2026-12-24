@@ -31,7 +31,7 @@ export function CreateSheet({ onClose, onUpload, onPhone, onScript, onRead, onCl
         <button onClick={pick(onScript)}><Icon n="script" /><b>Script</b><small>From your idea</small></button>
         <button onClick={pick(onRead)}><Icon n="record" /><b>Teleprompter</b><small>Read a script to film</small></button>
         <button onClick={pick(onDesign)}><Icon n="image" /><b>Design</b><small>Covers, carousels, quotes</small></button>
-        <button onClick={pick(onThumbnail)}><Icon n="canvas" /><b>Thumbnail</b><small>Made in Design studio</small></button>
+        <button onClick={pick(onThumbnail)}><Icon n="canvas" /><b>Thumbnail</b><small>A cover for a video</small></button>
         <button onClick={pick(onStoryboard)}><Icon n="carousel" /><b>Storyboard</b><small>A script's scenes</small></button>
         <button onClick={pick(onClip)}><Icon n="video" /><b>AI clip</b><small>Ask for a price first</small></button>
       </div>

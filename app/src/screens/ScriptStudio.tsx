@@ -1,30 +1,39 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Icon } from "./icons";
 import "./scriptStudio.css";
 import { recordGroups, type RecData } from "../lib/record";
 import { ago } from "../lib/inbox";
+import { aiIsOlder, autoNote, forBoard, isAuto, marksOf, notesKey } from "../lib/scriptAuto.ts";
 import { loadNotes, sendNote, type Note } from "../lib/notes";
-import { closerLines, FILMHOOKS, FILMHOW, hookList, okDate, scriptFormats, scriptText, setupOf, type Script } from "../lib/scripts";
+import { closerLines, FILMHOOKS, FILMHOW, hookList, okDate, scriptFormats, scriptText, type Script } from "../lib/scripts";
 import { allLines, attach, estimate, moveNote, placeShots, scenesOf, setNote, settle, stressParts, totalSecs, type NoteKey, type Shot } from "../lib/scenes.ts";
-import { ASKS, askText, baseFor, formPatch, linesOfNotes, NEEDS, plainStart, typed, wordsStart, type EditKey, type Edits, type PlainKey } from "../lib/scriptForm.ts";
+import { ASKS, askText, baseFor, formPatch, linesOfNotes, NEEDS, paidWaits, plainStart, settled, typed, typedPatch, wordsStart, type EditKey, type Edits, type PlainKey } from "../lib/scriptForm.ts";
 import { getDraft, putDraft, type Draft } from "../lib/scriptDrafts.ts";
 
 // One opened script. The words, a storyboard of scenes, the shoot and the post, with one Save for everything typed.
 // The buttons save exactly what they saved in the old card; typed text sends only the fields that changed.
+// `s` already has the Lab's own text in its blanks (lib/scriptAuto.ts), so that text is never an unsaved change.
 export type SaveResult = "ok" | "fail" | { clash: string[] };
+/** How a call to the AI ended. An empty `say` means its text did not save and waits with the typed text. */
+export type AiResult = { say: string; bad?: boolean };
+export const KEPT = "The AI text did not save. It is kept here. Tap Save to try again.";
 export type Part = "words" | "scenes" | "shoot" | "post";
 const PARTS: [Part, string][] = [["words", "Words"], ["scenes", "Scenes"], ["shoot", "Shoot"], ["post", "Post"]];
 const NAMES: Record<string, string> = { hook: "hook", hooks: "hooks", hookPick: "picked hook", body: "script", cta: "call to action", sceneNotes: "scene notes", shots: "shot list", title: "title", setup: "location", filming: "filming plan", cover: "cover headline", caption: "post caption",
-  onScreenHook: "on-screen hook", keyFacts: "key facts", delivery: "delivery notes", stressWords: "words to stress", targetSec: "target length", cameraAngles: "camera angles", graphics: "on-screen graphics", interrupts: "pattern interrupts", editNotes: "editing notes" };
+  onScreenHook: "on-screen hook", keyFacts: "key facts", delivery: "delivery notes", deliveryNotes: "delivery notes", props: "props", wardrobe: "wardrobe", lighting: "lighting", stressWords: "words to stress", targetSec: "target length", cameraAngles: "camera angles", graphics: "on-screen graphics", interrupts: "pattern interrupts", editNotes: "editing notes" };
 const about = (n: number) => n ? "about " + n + " s" : "no words yet";
 
-export function ScriptStudio({ s, start = "words", onSet, onSave, onTrash, onCopy, onTp, made }: {
+const draftOf = (s: Script): Draft => { const g = settled(s, getDraft(s.id)), { delivery, ...e } = g.edits; // typed when the box still showed the code
+  return delivery != null && notesKey(s) === "deliveryNotes" && !e.deliveryNotes ? { ...g, edits: { ...e, deliveryNotes: delivery } } : g; };
+
+export function ScriptStudio({ s, start = "words", onSet, onSave, onTrash, onCopy, onTp, onAi, writing, ai, made }: {
   s: Script; start?: Part; onSet: OnSet; onSave: (p: Record<string, unknown>, base: Record<string, unknown>, spoken: boolean) => Promise<SaveResult>;
   onTrash: () => Promise<void>; onCopy: () => Promise<void>; onTp: (s: Script, at?: number) => void; made: RecData | null;
+  onAi: () => void; writing: boolean; ai?: AiResult;
 }) {
-  const filmed = s.status === "filmed", needsLook = s.gate?.verdict === "FIX" || !!s.gate?.fixes?.length;
+  const filmed = s.status === "filmed", dk = notesKey(s), marks = marksOf(s);
   const [part, setPart] = useState<Part>(start);
-  const [d, setD] = useState<Draft>(() => getDraft(s.id));
+  const [d, setD] = useState<Draft>(() => draftOf(s));
   const [held, setHeld] = useState(true);
   const live = useRef(d); live.current = d;
   const keep = (n: Draft) => { live.current = n; setD(n); setHeld(putDraft(s.id, n)); };
@@ -49,7 +58,7 @@ export function ScriptStudio({ s, start = "words", onSet, onSave, onTrash, onCop
     if (error) { setMsg(error); return; }
     if (lock.current) return; lock.current = true;
     const sent = live.current.edits; setMsg(""); setClash([]); setBusy(true);
-    const r = await onSave(patch, base, spoken); lock.current = false; setBusy(false);
+    const r = await onSave(typedPatch(s, sent).patch, base, spoken); lock.current = false; setBusy(false);
     if (r === "ok") {
       // Anything typed while it was saving stays.
       const now = live.current, left = Object.fromEntries(Object.entries(now.edits).filter(([k, v]) => v !== sent[k as EditKey])) as Edits;
@@ -65,7 +74,11 @@ export function ScriptStudio({ s, start = "words", onSet, onSave, onTrash, onCop
     keep({ ...c, edits: Object.fromEntries(Object.entries(c.edits).filter(([k]) => !gone.has(k))) as Edits, base: b }); setClash([]);
   };
   const discard = () => { if (armed !== "discard") { setArmed("discard"); return; } setArmed(""); setClash([]); setMsg(""); keep({ ...live.current, edits: {}, base: {} }); setEditing(false); };
-  const plain = (k: PlainKey) => ({ value: d.edits[k] ?? plainStart(s, k), onChange: (v: string) => type(k, v) });
+  const plain = (k: PlainKey) => { const value = d.edits[k] ?? plainStart(s, k); return { value, onChange: (v: string) => type(k, v), auto: !!value && value === marks[k] }; };
+  // AI text that did not save was put in the kept draft, maybe by a screen that is closed by now.
+  useEffect(() => { if (ai?.bad && !ai.say) keep(draftOf(s)); }, [ai]); // eslint-disable-line react-hooks/exhaustive-deps
+  const aiSay = writing ? "" : dirty && paidWaits(d.edits) ? KEPT : ai?.say || "", aiBad = aiSay === KEPT || !!ai?.bad;
+  const aiNote = aiSay ? <p className={aiBad ? "warn" : "say"} role={aiBad ? "alert" : "status"}>{aiSay}</p> : null;
   const scenes = scenesOf(view), secs = totalSecs(scenes), target = Number(view.targetSec) || 0;
   const tp = (at?: number) => onTp(view, at);
 
@@ -79,17 +92,16 @@ export function ScriptStudio({ s, start = "words", onSet, onSave, onTrash, onCop
       {filmed ? <button className="btn ghost" onClick={() => void onSet({ status: "new" }, "Saved.")}>Not filmed yet</button>
         : <button className="btn ghost" onClick={() => void onSet({ status: "filmed" }, "Marked as filmed.")}>I filmed this</button>}
     </div>
-    {s.recheck ? <p className="meta">You changed this script in the Lab. Don runs the safety check on it again on his next run.</p> : null}
-    {needsLook ? <Gate s={s} /> : null}
     <div className="ss-tabs" role="group" aria-label="Parts of this script">{PARTS.map(([k, l]) =>
       <button key={k} aria-pressed={part === k} onClick={() => setPart(k)}>{l}</button>)}</div>
+    {aiBad && part !== "shoot" ? aiNote : null}
 
     {part === "words" ? <div className="ss-cols">
       <div className="ss-main">
         {editing && !filmed ? <EditWords s={s} edits={d.edits} type={type} title={plain("title")} onSetup={() => setEditing(false)} /> : <>
           <HookPick s={s} onSet={onSet} />
           <Field label="What you say"><div className="ss-read">{scriptText(view).map((p, i) => <p key={i}>{stressParts(p, view.stressWords).map((x, j) => x.on ? <strong key={j}>{x.t}</strong> : x.t)}</p>)}</div>
-            <p className="meta">{secs ? "About " + secs + " seconds out loud. An estimate from the word count." : ""}{target && secs ? " Target " + target + "." : ""}</p></Field>
+            <p className="meta">{secs ? "About " + secs + " seconds out loud." : ""}{target && secs ? " Target " + target + "." : ""}</p></Field>
           {filmed ? null : <button className="btn ghost ss-left" aria-expanded={false} onClick={() => setEditing(true)}>Edit</button>}
         </>}
         {!filmed && s.prevText && typeof s.prevText === "object" && s.prevText.hook ? <button className="btn ghost wide" onClick={() => {
@@ -100,13 +112,11 @@ export function ScriptStudio({ s, start = "words", onSet, onSave, onTrash, onCop
         {s.hook3 && (s.hook3.see || s.hook3.read || s.hook3.hear) ? <Field label="Your hook in three parts"><dl className="facts">
           {(["See", "Read", "Hear"] as const).map(k => { const v = s.hook3?.[k.toLowerCase() as "see"]; return v ? <div key={k}><dt>{k}</dt><dd>{String(v)}</dd></div> : null; })}
         </dl></Field> : null}
-        {needsLook ? null : <Gate s={s} />}
-        <Grade s={s} />
       </div>
       <div className="ss-side">
-        <Text label="Words to stress" hint="Separate them with commas. They stand out in the teleprompter." max={300} {...plain("stressWords")} />
-        <Text label="Delivery notes" hint="How to say it. Pace, tone, where to pause." rows={2} {...plain("delivery")} />
-        <Text label="Key facts" hint="The facts this script stands on. Not spoken." rows={3} {...plain("keyFacts")} />
+        <Text label="Words to stress" hint="Separate them with commas." max={300} {...plain("stressWords")} />
+        <Text label="Delivery notes" rows={3} {...plain(dk)} />
+        <Text label="Key facts" rows={3} {...plain("keyFacts")} />
         <Text label="Target length in seconds" num {...plain("targetSec")} />
         {s.angle ? <Field label="Why this angle"><p>{String(s.angle)}</p></Field> : null}
         <Personal s={s} onSet={onSet} typed={d.answers} keep={a => keep({ ...live.current, answers: a })} />
@@ -117,23 +127,28 @@ export function ScriptStudio({ s, start = "words", onSet, onSave, onTrash, onCop
     {part === "scenes" ? <Scenes s={s} view={view} edits={d.edits} type={type} onTp={filmed && !scenes.length ? undefined : tp} secs={secs} target={target} filmed={filmed} /> : null}
 
     {part === "shoot" ? <div className="ss-grid">
-      <Text label="Location" hint={s.setup ? "Film day groups scripts by this." : "Film day has this one under " + setupOf(s) + "."} max={60} {...plain("setup")} />
-      <Text label="Camera angles" rows={2} {...plain("cameraAngles")} />
-      <Text label="Props" hint={gather(s)} rows={2} {...plain("props")} />
+      {filmed ? null : <div className="field ss-wide ss-ai"><button className="btn ghost ss-left" disabled={writing} onClick={onAi}>{writing ? "Writing" : "Write these with AI"}</button>
+        <span className="meta">Uses your AI account. Covers Shoot and Post. Your own text stays.</span>
+        {aiIsOlder(s) && !writing ? <span>Your words changed since the AI wrote these. Read them over.</span> : null}
+        {aiNote}</div>}
+      <Text label="Location" max={60} {...plain("setup")} />
+      <Text label="Camera angles" rows={3} {...plain("cameraAngles")} />
+      <Text label="Props" rows={2} {...plain("props")} />
       <Text label="Wardrobe" rows={2} {...plain("wardrobe")} />
       <Text label="Lighting" rows={2} {...plain("lighting")} />
-      <Text label="Filming plan" rows={3} {...plain("filming")} />
-      <Shots list={d.edits.shots || (Array.isArray(s.shots) ? s.shots : []) as Shot[]} onChange={l => type("shots", l)} />
+      <Text label="Filming plan" rows={4} {...plain("filming")} />
+      <Shots auto={!d.edits.shots && isAuto(s, "shots")} list={d.edits.shots || (Array.isArray(s.shots) ? s.shots : []) as Shot[]} onChange={l => type("shots", l)} />
       {filmed ? null : <FilmHook s={s} onSet={onSet} />}
     </div> : null}
 
     {part === "post" ? <div className="ss-grid">
+      {!filmed && !writing && aiIsOlder(s) ? <p className="meta ss-wide">Your words changed since the AI wrote these. Read them over.</p> : null}
       {filmed ? null : <PostDate s={s} onSet={onSet} />}
-      <Text label="On-screen hook" hint={OWN} max={90} {...plain("onScreenHook")} />
-      <Text label="Cover headline" hint={OWN} max={60} {...plain("cover")} />
-      <Text label="Post caption" hint={OWN} max={2200} rows={5} {...plain("caption")} />
-      <Text label="On-screen graphics" hint="For the whole video. Graphics for one line go in Scenes." rows={3} {...plain("graphics")} />
-      <Text label="Pattern interrupts" hint="Changes that keep people watching: a cut, a new angle, a sound." rows={3} {...plain("interrupts")} />
+      <Text label="On-screen hook" max={90} {...plain("onScreenHook")} />
+      <Text label="Cover headline" max={60} {...plain("cover")} />
+      <Text label="Post caption" max={2200} rows={5} {...plain("caption")} />
+      <Text label="On-screen graphics" rows={3} {...plain("graphics")} />
+      <Text label="Pattern interrupts" rows={3} {...plain("interrupts")} />
       <Text label="Editing notes" rows={3} {...plain("editNotes")} />
       <Repurpose s={s} />
       <RecordBox s={s} made={made} />
@@ -151,7 +166,7 @@ export function ScriptStudio({ s, start = "words", onSet, onSave, onTrash, onCop
         <p>Changed: {[...new Set(clash.map(k => NAMES[k] || k))].join(", ")}. Nothing was saved over it.</p>
         <details><summary>See the saved version</summary>{clash.map(k => <p key={k}><small>{NAMES[k] || k}</small>{show(s[k])}</p>)}</details></div>
         : msg || error ? <p className="warn" role="alert">{msg || error}</p>
-        : <p>{held ? "Not saved yet. Kept on this device." : "Not saved yet. This browser can't keep it, so save before you leave."}{spoken ? " Don rechecks the words after you save." : ""}</p>}
+        : <p>{held ? "Not saved yet. Kept on this device." : "Not saved yet. This browser can't keep it, so save before you leave."}</p>}
       <div className="msg-actions">{clash.length ? <>
         <button className="btn" disabled={busy} onClick={saveMine}>Save mine over it</button><button className="btn ghost" onClick={takeTheirs}>Keep theirs</button></> : <>
         <button className="btn" disabled={busy || !!error} onClick={() => void save()}>{busy ? "Saving" : spoken || error === NEEDS ? "Save my edit" : "Save"}</button>
@@ -160,13 +175,18 @@ export function ScriptStudio({ s, start = "words", onSet, onSave, onTrash, onCop
   </div>;
 }
 
-const OWN = "Changing this does not send the script back for a safety check.";
-const gather = (s: Script) => { const g = (s.plan as { gather?: unknown[] } | undefined)?.gather; return Array.isArray(g) && g.length ? "From your filming plan: " + g.map(String).join(", ") + "." : undefined; };
 const show = (v: unknown): string => Array.isArray(v) ? v.map(x => x && typeof x === "object" ? String((x as Shot).what ?? (x as { text?: string }).text ?? (x as { says?: string }).says ?? "") : String(x)).filter(Boolean).join("\n\n") || "Empty" : String(v ?? "") || "Empty";
 
-function Text({ label, hint, value, onChange, rows, max = 2000, num }: { label: string; hint?: string; value: string; onChange: (v: string) => void; rows?: number; max?: number; num?: boolean }) {
-  return <label className="field"><span className="label">{label}</span>
-    {rows ? <textarea rows={rows} maxLength={max} value={value} onChange={e => onChange(e.target.value)} />
+/** A box as tall as its text, so nothing written in it is hidden. */
+function Area(p: React.TextareaHTMLAttributes<HTMLTextAreaElement>) {
+  const el = useRef<HTMLTextAreaElement>(null);
+  useLayoutEffect(() => { const e = el.current; if (!e) return; const y = window.scrollY; e.style.height = "auto"; e.style.height = e.scrollHeight + 2 + "px"; if (window.scrollY !== y) window.scrollTo(0, y); }, [p.value]);
+  return <textarea ref={el} {...p} />;
+}
+const Auto = () => <small className="ss-auto">Filled in for you</small>;
+function Text({ label, hint, value, onChange, rows, max = 2000, num, auto }: { label: string; hint?: string; auto?: boolean; value: string; onChange: (v: string) => void; rows?: number; max?: number; num?: boolean }) {
+  return <label className="field"><span className="label">{label}{auto ? <> <Auto /></> : null}</span>
+    {rows ? <Area rows={rows} maxLength={max} value={value} onChange={e => onChange(e.target.value)} />
       : <input type="text" inputMode={num ? "numeric" : undefined} maxLength={num ? 3 : max} value={value} onChange={e => onChange(num ? e.target.value.replace(/\D/g, "") : e.target.value)} />}
     {hint ? <span className="meta">{hint}</span> : null}</label>;
 }
@@ -180,9 +200,9 @@ function EditWords({ s, edits, type, title, onSetup }: { s: Script; edits: Edits
     {hooks.map((h, i) => <label key={i} className="field"><span className="label">{hooks.length > 1 ? "Hook " + (i + 1) : "Your hook"}{hooks.length > 1 && i === pick ? " (picked)" : ""}{types[i]?.type ? <small> {String(types[i].type)}</small> : null}</span>
       <textarea aria-label={hooks.length > 1 ? "Hook " + (i + 1) : "Your hook"} maxLength={300} rows={2} value={h} onChange={e => put(i, e.target.value)} /></label>)}
     {hooks.length < 3 ? <button className="btn ghost ss-left" onClick={() => type("hooks", [...hooks, ""])}>Add a hook</button> : null}
-    <label className="field"><span className="label">Main script</span><span className="meta">Leave a blank line between parts. Each part is a scene.</span>
+    <label className="field"><span className="label">Main script</span><span className="meta">Leave a blank line between parts.</span>
       <textarea className="ss-big" aria-label="Main script" maxLength={4000} rows={10} value={edits.body ?? was.body} onChange={e => type("body", e.target.value)} /></label>
-    <label className="field"><span className="label">Call to action</span><span className="meta">Saved as the last part of the script.</span>
+    <label className="field"><span className="label">Call to action</span>
       <textarea aria-label="Call to action" maxLength={600} rows={2} value={edits.cta ?? was.cta} onChange={e => type("cta", e.target.value)} /></label>
     <button className="btn ghost ss-left" aria-expanded={true} onClick={onSetup}>Close edit</button>
   </div>;
@@ -193,13 +213,13 @@ const NOTE: [NoteKey, string][] = [["angle", "Camera angle"], ["place", "Locatio
 function Scenes({ s, view, edits, type, onTp, secs, target, filmed }: {
   s: Script; view: Script; edits: Edits; type: <K extends EditKey>(k: K, v: Edits[K]) => void; onTp?: (at?: number) => void; secs: number; target: number; filmed: boolean;
 }) {
-  const scenes = scenesOf(view), lines = allLines(view), notes = settle(edits.sceneNotes || s.sceneNotes, linesOfNotes(s, edits), lines), { by, loose } = attach(notes, lines), shots = placeShots(view, scenes);
+  const scenes = scenesOf(view), lines = allLines(view), notes = settle(edits.sceneNotes || s.sceneNotes, linesOfNotes(s, edits), lines), { by, loose: all } = attach(notes, lines), loose = all.filter(n => !autoNote(s, n)), shots = placeShots(forBoard(view), scenes);
   const was = wordsStart(s), parts = (edits.body ?? was.body).split(/\n\s*\n/).map(p => p.trim()).filter(Boolean);
   const [open, setOpen] = useState<number | null>(null);
   const swap = (i: number, j: number) => { const p = parts.slice(); [p[i], p[j]] = [p[j], p[i]]; type("body", p.join("\n\n")); setOpen(null); };
   const shot = (x: Shot, i: number) => <li key={i}><Icon n="video" size={18} /><span>{String(x.what || "")}{x.where ? <span className="meta"> · {String(x.where)}</span> : null}</span></li>;
   return <div className="ss-board">
-    <p className="meta">{scenes.length} {scenes.length === 1 ? "scene" : "scenes"}, about {secs} seconds{view.hookPick === "all" ? " with one hook" : ""}{target ? ", target " + target : ""}. Times are estimates from the word count.</p>
+    <p className="meta">{scenes.length} {scenes.length === 1 ? "scene" : "scenes"}, about {secs} seconds{view.hookPick === "all" ? " with one hook" : ""}{target ? ", target " + target : ""}. Estimated from the word count.</p>
     {target && secs && Math.abs(secs - target) > Math.max(3, target * .15) ? <p className="say">{secs > target ? "Runs about " + (secs - target) + " seconds over your target." : "About " + (target - secs) + " seconds under your target."}</p> : null}
     <ol className="ss-scenes">{scenes.map((x, i) => { const n = by.get(x.li), on = open === i, id = "scene-" + s.id + "-" + i; return <li key={i}>
       <div className="ss-sh"><b>{x.label}</b><span>{about(x.secs)}</span></div>
@@ -224,11 +244,11 @@ function Scenes({ s, view, edits, type, onTp, secs, target, filmed }: {
 }
 
 /** The shot list, `shots: [{what, where}]`. Anything else saved on a shot stays on it. */
-function Shots({ list, onChange }: { list: Shot[]; onChange: (l: Shot[]) => void }) {
+function Shots({ list, onChange, auto }: { auto: boolean; list: Shot[]; onChange: (l: Shot[]) => void }) {
   const put = (i: number, p: Shot) => onChange(list.map((x, j) => j === i ? { ...x, ...p } : x));
-  return <div className="field ss-wide"><span className="label">Shot list</span>
+  return <div className="field ss-wide"><span className="label">Shot list{auto && list.length ? <> <Auto /></> : null}</span>
     {list.length ? <ol className="ss-shotlist">{list.map((x, i) => <li key={i}>
-      <textarea aria-label={"Shot " + (i + 1)} rows={2} maxLength={400} placeholder="What the shot shows" value={String(x?.what || "")} onChange={e => put(i, { what: e.target.value })} />
+      <Area aria-label={"Shot " + (i + 1)} rows={2} maxLength={400} placeholder="What the shot shows" value={String(x?.what || "")} onChange={e => put(i, { what: e.target.value })} />
       <input aria-label={"Where for shot " + (i + 1)} maxLength={120} placeholder="Where" value={String(x?.where || "")} onChange={e => put(i, { where: e.target.value })} />
       <button className="icon-btn" aria-label={"Remove shot " + (i + 1)} onClick={() => onChange(list.filter((_, j) => j !== i))}><Icon n="close" size={20} /></button></li>)}</ol> : <p className="meta">No shots yet.</p>}
     <button className="btn ghost ss-left" onClick={() => onChange([...list, { what: "", where: "" }])}>Add a shot</button>
@@ -249,7 +269,7 @@ function AskDon({ s, text, keep }: { s: Script; text: string; keep: (t: string) 
   }
   return <details className="opt" onToggle={e => { if (e.currentTarget.open) look(); }}>
     <summary>Ask Don for another take</summary>
-    <p className="meta">This sends Don a note with the script's name. Don reads it at the start of the next run. Nothing is rewritten on the spot.</p>
+    <p className="meta">Don reads this at the start of the next run.</p>
     <div className="ss-asks" role="group" aria-label="What you want">{ASKS.map(([l]) => <button key={l} className="chip" aria-pressed={ask === l} onClick={() => { setAsk(l); setSay(""); }}>{l}</button>)}</div>
     <label className="field"><span className="meta">{tone ? "Which tone" : "Anything Don should know (optional)"}</span>
       <textarea rows={2} maxLength={400} value={text} placeholder={tone ? "Calmer, like talking to a friend" : "Get to the point faster"} onChange={e => { setSay(""); keep(e.target.value); }} /></label>
@@ -263,30 +283,6 @@ export type OnSet = (p: Record<string, unknown>, label?: string, fail?: string) 
 
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return <div className="field"><span className="label">{label}</span>{children}</div>;
-}
-
-function Gate({ s }: { s: Script }) {
-  const g = s.gate; if (!g || typeof g !== "object") return null;
-  const fx = Array.isArray(g.fixes) ? g.fixes : [];
-  return <Field label="Safety check">
-    <p className={g.verdict === "FIX" ? "warn" : ""}>{g.verdict === "FIX" ? "Needs a look before you film or post." : "Passed. No risky promises or unverified claims found."}</p>
-    {fx.length ? <ul>{fx.map((f, i) => <li key={i}>{String(f)}</li>)}</ul> : null}
-  </Field>;
-}
-
-function Grade({ s }: { s: Script }) {
-  const g = s.grade && typeof s.grade === "object" ? s.grade : null;
-  const ck = (Array.isArray(s.check) ? s.check : []).filter(x => x && x.item).slice(0, 8);
-  const n = g ? Number(g.score) : NaN, has = n >= 1 && n <= 10;
-  if (!has && !ck.length) return null;
-  return <Field label="Script score and checklist">
-    {has ? <p><b>{Math.round(n)} out of 10</b></p> : null}
-    {g?.strong ? <p>Strongest part: {String(g.strong)}</p> : null}
-    {g?.weak ? <p>Weakest line: {String(g.weak)}</p> : null}
-    {g?.rewrite ? <p>Try instead: {String(g.rewrite)}</p> : null}
-    {ck.length ? <ul>{ck.map((x, i) => <li key={i} className={x.ok === false ? "warn" : ""}>{(x.ok === false ? "Fix: " : "Passed: ") + String(x.item) + (x.note ? ". " + String(x.note) : "")}</li>)}</ul> : null}
-    <p className="meta">Don grades the writing before you film. It is his read, not a promise about views.</p>
-  </Field>;
 }
 
 function HookPick({ s, onSet }: { s: Script; onSet: OnSet }) {
@@ -308,7 +304,7 @@ function PostDate({ s, onSet }: { s: Script; onSet: OnSet }) {
   return <div className="field">
     <label className="label" htmlFor={id}>Planned post date</label>
     <input id={id} type="date" value={v} onChange={e => { const d = e.target.value; setV(d); if (d === "" || okDate(d)) void onSet({ postDate: d }); }} />
-    <p className="meta">Shows on your content calendar under Projects, Calendar. It is your plan, not a schedule: nothing posts from this date.</p>
+    <p className="meta">Your plan only. Nothing posts from this date.</p>
   </div>;
 }
 
@@ -321,9 +317,8 @@ function FilmHook({ s, onSet }: { s: Script; onSet: OnSet }) {
     <div className="hookpick filmhook" role="group" aria-label="Visual hook to film">
       {FILMHOOKS.map(([k, name]) => <button key={k || "none"} className="cut" aria-pressed={cur === k} onClick={() => void onSet({ filmHook: k })}>{name}</button>)}
     </div>
-    {cur && FILMHOW[cur] ? <p>{FILMHOW[cur]}</p> : <p className="meta">A move you do on camera in the first second. Optional, but filmed hooks beat edited ones.</p>}
-    {ends.length ? <div className="sug ok"><b>How to end this one</b>{ends.map((l, i) => <span key={i} className="meta">{l}</span>)}
-      <span className="meta">These are suggestions. The opinion has to be what you really think.</span></div> : null}
+    {cur && FILMHOW[cur] ? <p>{FILMHOW[cur]}</p> : null}
+    {ends.length ? <div className="sug ok"><b>How to end this one</b>{ends.map((l, i) => <span key={i} className="meta">{l}</span>)}</div> : null}
     {pickId ? <div className={"sug" + (usingPick ? " ok" : "")}>
       <b>{(usingPick ? "You're using Don's pick: " : "Don suggests: ") + (FILMHOOKS.find(f => f[0] === pickId) || ["", ""])[1]}</b>
       {pick?.why ? <span className="meta">{String(pick.why)}</span> : null}
@@ -347,9 +342,8 @@ function Personal({ s, onSet, typed, keep }: { s: Script; onSet: OnSet; typed?: 
   }
   return <details className="opt" open={wasOpen || undefined}>
     <summary>Make it more personal (optional)</summary>
-    <p className="meta">This script is ready as it is. Answer only if you want your own details in it. Don rewrites it with them on his next run.</p>
+    <p className="meta">Don rewrites the script with your answers on his next run.</p>
     <form className="field msg-form" onSubmit={save}>
-      <span className="label">Your own details</span>
       {qs.map((q, i) => <label key={i} className="field"><span>{String(q)}</span>
         <textarea maxLength={600} placeholder="Your real answer. Leave blank to skip." value={vals[i] || ""}
           onChange={e => { const t = e.target.value; setSaved(false); keep(vals.map((x, j) => j === i ? t : x)); }} /></label>)}

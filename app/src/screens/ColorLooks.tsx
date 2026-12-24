@@ -18,7 +18,7 @@ export function ColorLooks() {
   const drop = (l: Look) => { const now = savedLooks(), at = now.findIndex(x => x.id === l.id); if (put(now.filter(x => x.id !== l.id)) && at >= 0) setUndo({ look: now[at], at }); };
   const back = () => { if (!undo) return; const now = savedLooks(); if (now.length >= FULL) { setWarn(`There is room for ${FULL} color looks. Delete one, then undo.`); return; } if (now.some(x => x.id === undo.look.id) || put([...now.slice(0, undo.at), undo.look, ...now.slice(undo.at)])) setUndo(null); setList(savedLooks()); };
   return <section className="lib" id="color-looks"><h2>Color looks</h2>
-    <p className="meta">Clip color you saved in the video editor. Use one there under Color, on any clip. Kept in this browser only.</p>
+    <p className="meta">Use these in the editor, under Color. Kept in this browser only.</p>
     {warn ? <p className="warn" role="alert">{warn}</p> : null}
     {undo ? <p className="say undo-row" role="status"><span>{undo.look.name} was deleted. Clips that use it keep their color.</span><button className="btn ghost" onClick={back}>Undo</button></p> : null}
     {!list.length ? <p className="empty">No color looks saved yet.</p> : <ul className="lib-looks">{list.map(l => <li key={l.id}>

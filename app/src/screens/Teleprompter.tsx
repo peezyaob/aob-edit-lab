@@ -78,9 +78,7 @@ export function Teleprompter({ list, at = 0, onClose }: { list: Script[]; at?: n
     <div className="tp" role="dialog" aria-modal="true" aria-label="Teleprompter" ref={wrap} onKeyDown={keep}>
       <div className="tp-nav">
         {list.length > 1 ? <button aria-label="Previous script" disabled={!index} onClick={() => jump(index - 1)}>‹</button> : null}
-        <div aria-live="polite"><strong>{index + 1} / {list.length} · {String(sc.title || "Script")}</strong>
-          {sc.gate?.verdict === "FIX" || sc.recheck ? <small>Safety review needed</small> : null}
-        </div>
+        <div aria-live="polite"><strong>{index + 1} / {list.length} · {String(sc.title || "Script")}</strong></div>
         <button onClick={() => jump(index)}>Restart</button>
         {list.length > 1 ? <button aria-label="Next script" disabled={index === list.length - 1} onClick={() => jump(index + 1)}>›</button> : null}
       </div>

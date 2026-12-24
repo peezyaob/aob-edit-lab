@@ -40,3 +40,11 @@ export function clipRequest(h: ClipIdea, videoId: string, version: string, now: 
   return { title: String(h.idea || "AI clip").slice(0, 80), ask: String(h.prompt || ""), kind: "restyle", duration, startSeconds: Math.max(0, Number(h.at) || 0), aspect: "9:16",
     by: "AI Director", why: `${version}, at ${clock(Number(h.at) || 0)}: ${h.why || ""}`.slice(0, 240), videoId, status: "suggested", at: now };
 }
+
+/** The Director's one next edit, from the part it rated lowest, when it is short enough to read at a glance. */
+export function tipOf(a?: Record<string, { score?: unknown; next?: unknown } | undefined> | null): string {
+  const list = ["hook", "retention", "visual", "audio", "cta"].map(k => a?.[k]).filter(x => typeof x?.score === "number" && typeof x.next === "string" && x.next.trim());
+  if (!list.length) return "";
+  const t = String(list.reduce((x, y) => Number(x!.score) <= Number(y!.score) ? x : y)!.next).trim();
+  return t.length <= 140 ? t : "";
+}

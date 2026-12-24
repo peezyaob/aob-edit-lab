@@ -78,7 +78,7 @@ export function recordGroups(s: Script, data: RecData): RecGroup[] | null {
     .filter(x => norm(x.title) === norm(r.title) && new Date(x.at).getTime() > Date.now()).sort((a, b) => String(a.at).localeCompare(String(b.at)))[0];
   const personal = v.source === "personal", posted = v.stage === "posted";
   const status = posted ? "Posted" : hit ? "Scheduled for " + fmtDay(new Date(hit.at)) + " " + fmtTime(new Date(hit.at)) : v.pickedVariant ? "Approved. Goes out at the next slot." : r.video ? "Not approved yet" : "No video yet";
-  const done = nts.filter(n => n.done).length, g = v.gate || s.gate;
+  const done = nts.filter(n => n.done).length;
   const sAny = s as Script & Record<string, any>;
   const groups: RecGroup[] = [
     { title: "Content", rows: rows([["Idea", r.idea && String(r.idea.text || "").slice(0, 160)], ["Pillar", PILLARS[String(s.pillar)]], ["Topic", v.topic || s.topic],
@@ -90,8 +90,7 @@ export function recordGroups(s: Script, data: RecData): RecGroup[] | null {
     { title: "Editing", rows: rows([["Draft", v.draft ? "Draft " + (Number(v.draft.n) || 1) + " of up to 3" : ""], ["Versions", vs.length ? vs.map(x => String(x.label || x.name || "")).join(", ") : ""],
       ["Your pick", pick && v.pickedVariant ? String(pick.label || pick.name) : ""],
       ["Approval", v.approved && v.approved.variants ? "Approved " + fmtDay(new Date(v.approved.variants)) : (r.video && needsYou(v) ? "Waiting on you" : "")],
-      ["Changes", (nts.length ? done + " of " + nts.length + " notes applied" : "") + (v.retest ? (nts.length ? ". " : "") + "Tighter cut made" : "")],
-      ["Safety check", g && g.verdict ? (g.verdict === "FIX" ? "Needs a look" : "Passed") : ""]]) },
+      ["Changes", (nts.length ? done + " of " + nts.length + " notes applied" : "") + (v.retest ? (nts.length ? ". " : "") + "Tighter cut made" : "")]]) },
     { title: "Distribution", rows: rows([["Status", status], ["Post date", v.postDate || s.postDate],
       ["Goes to", personal ? "Nowhere. Personal video." : (r.video ? "Instagram as a Trial Reel first. TikTok, YouTube, Facebook and Threads at the same slot." : "")],
       ["Promotion", posted && !personal ? "Instagram shares a Trial Reel with your followers on its own if it does well." : ""],

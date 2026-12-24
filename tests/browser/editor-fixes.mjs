@@ -115,7 +115,7 @@ const S = {
   async old() {
     const p = await open({ opts: WIDE, init: short[0], arg: short[1] }); await make(p); ok("old: saved", await saved(p), await toast(p)); ok("old: a new file is offered as it is", await btn(p, "Save to this device").count() === 1);
     await shut(p); await btn(p, "Edit").click(); await btn(p, "Speed").click(); await p.getByRole("radio", { name: "0.5x", exact: true }).click(); await btn(p, "Export").click(); const t = await p.locator(".sheet").innerText();
-    ok("old: after another edit the sheet says the file is the older one", t.includes("changed the edit since") && !t.includes("matches your edit") && !t.includes("Save to this device") && t.includes("Save the older video"), t); await btn(p, "Undo").click(); ok("old: undoing that edit makes it current again", (await p.locator(".sheet").innerText()).includes("matches your edit"));
+    ok("old: after another edit the sheet says the file is the older one", t.includes("This is the older edit") && !t.includes("Save to this device") && t.includes("Save the older video"), t); await btn(p, "Undo").click(); ok("old: undoing that edit makes it current again", !(await p.locator(".sheet").innerText()).includes("older edit") && await btn(p, "Save to this device").count() === 1);
   },
   async trial() {
     const p = await open({ opts: WIDE }); await btn(p, "AI Tools").click(); await p.getByText("One-tap changes").click(); await btn(p, "More movement").click(); await p.locator(".ed-badge", { hasText: "Preview" }).waitFor(); await p.locator(".cues button").first().click(); await p.waitForTimeout(200); await shut(p); await p.waitForTimeout(200);

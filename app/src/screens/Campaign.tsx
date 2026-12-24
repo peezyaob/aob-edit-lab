@@ -7,7 +7,7 @@ import { SUPABASE_URL } from "../lib/supabase";
 import { blobUrl, isHttps, mediaMap, okId, type Card } from "../lib/videoCard";
 import { savedDesigns } from "../lib/designStore";
 import { scriptFormats, type Script } from "../lib/scriptModel";
-import { PIECES, RULES, askedFor, captionsFor, carouselsFor, chosen, cutdowns, draftNote, noteHead, noteRoom, outline, part2, quoteLines, sentences, span, statusOf, withTaps, type Data, type Piece, type PieceId } from "../lib/campaign";
+import { PIECES, askedFor, captionsFor, carouselsFor, chosen, cutdowns, draftNote, noteHead, noteRoom, outline, part2, quoteLines, sentences, span, statusOf, withTaps, type Data, type Piece, type PieceId } from "../lib/campaign";
 import { dayOf, showDay } from "../lib/growth";
 import { clientCard } from "../lib/library";
 import { sourceCues } from "./TranscriptReview";
@@ -33,7 +33,7 @@ const who = (to: string) => (WHO[to] || to).split(",")[0];
 
 export function Campaign(p: Props) {
   if (p.video.source === "personal") return <section className="campaign"><Back go={p.onBack} /><h2>{p.video.title || "Untitled video"}</h2>
-    <p className="cp-say">This is a personal video. The Lab doesn't post those, so there is no campaign for it.</p></section>;
+    <p className="cp-say">Personal videos are never posted, so there is no campaign.</p></section>;
   return <Pieces key={p.video.id} {...p} />;
 }
 const Back = ({ go }: { go: () => void }) => <button className="link back" onClick={go}><Icon n="left" size={20} />Back to the video</button>;
@@ -90,8 +90,7 @@ function Pieces({ video, onBack, onEdit, onEditPart, onDesign, onScript, onCarou
   return <section className="campaign">
     <Back go={onBack} />
     <h2>{video.title || "Untitled video"}</h2>
-    <p className="cp-lead">What this video can become, and what exists today. Pick the pieces you want.</p>
-    <p className="meta">Nothing is posted or scheduled from here. Posting still goes through your approvals.</p>
+    <p className="meta">Nothing is posted or scheduled from here.</p>
     {missed.length ? <div className="cp-say" role="alert"><p>Couldn't load {missed.join(", ")}. A piece that isn't marked “Made” may exist.</p><button className="btn ghost" onClick={() => setTries(n => n + 1)}>Try again</button></div> : null}
     {!data || !d ? <p className="meta" role="status">Checking what exists…</p> : <>
       <p className="cp-count"><b>{wanted.length ? `You want ${wanted.length} of ${PIECES.length} pieces. ${made} ${made === 1 ? "is" : "are"} made.` : "No pieces picked yet."}</b></p>
@@ -122,7 +121,7 @@ function Inside({ id, data, onBack, onEdit, onEditPart, onDesign, onScript, onCa
     ? <button className="btn ghost" onClick={() => onDesign({ kind, videoId: v.id, text: x.text, ...(v.projectType === "commercial" && v.brandId ? { brand: clientCard(v) || { id: v.brandId, name: "" } } : {}), ...(x.start != null && x.end != null ? { start: x.start, end: x.end } : {}) })}>{kind === "quote" ? "Design this" : line ? "Design from the first line" : "Design from the title"}</button> : null;
   // Designs started from this video. They live in this browser, so the Lab can't count them.
   const [here] = useState(() => id === "cover" || id === "quote" || id === "story" ? savedDesigns().list.filter(d => d.from?.video === v.id && d.from?.kind === id) : []);
-  const mine = here.length && onDesign ? <><p className="meta">{here.length === 1 ? "A design" : `${here.length} designs`} started from this video {here.length === 1 ? "is" : "are"} on this device. Save the picture from there to use it.</p>
+  const mine = here.length && onDesign ? <><p className="meta">{here.length === 1 ? "A design" : `${here.length} designs`} started from this video {here.length === 1 ? "is" : "are"} on this device. Save the picture to use it.</p>
     <Row>{here.slice(0, 4).map(d => <button key={d.id} className="btn ghost" onClick={() => onDesign({ kind: id as DesignAsk["kind"], videoId: v.id, text: "", open: d.id })}>Open {d.name}</button>)}</Row></> : null;
   switch (id) {
     case "reel": {
@@ -146,10 +145,9 @@ function Inside({ id, data, onBack, onEdit, onEditPart, onDesign, onScript, onCa
       })}{out ? <Fold title="Outline from your script"><p className="cp-text">{out}</p><Copy text={out} label="Copy outline" /></Fold> : null}</>;
     }
     case "quote": return <>{mine}{data.lines.length ? <Fold title={`Lines from this video · ${data.lines.length}`}>
-      <p className="meta">Picked by simple rules, not by AI. {RULES.line} The words come from the saved transcript, so check them against the video.</p>
+      <p className="meta">From the saved transcript, so check the words against the video.</p>
       {data.lines.map((x, i) => <div key={i} className="cp-item"><p className="cp-quote">{x.text}</p>
         <p className="meta">{x.start !== null && x.end !== null ? <span className="cp-time">{span(x.start, x.end)}</span> : null} {x.why}</p>
-        {x.check ? <p className="cp-warn"><Icon n="eye" size={16} />This could read as a promise. Check it before you use it.</p> : null}
         <Row><Copy text={x.text} label="Copy" />{design("quote", x)}{x.start !== null && x.end !== null ? <OpenPart go={onEditPart} part={{ start: x.start, end: x.end, text: x.text }} /> : null}</Row></div>)}</Fold> : null}</>;
     case "story": {
       const ss = (Array.isArray(v.stories) ? v.stories : []).filter((q: any) => q && (okId(q.id) || isHttps(q.url)));
@@ -163,7 +161,7 @@ function Inside({ id, data, onBack, onEdit, onEditPart, onDesign, onScript, onCa
     }
     case "cutdown": return <>{v.retest && typeof v.retest === "object" ? <Row>{isHttps(v.retest.url) ? <WatchLink url={v.retest.url}>Watch the tighter cut</WatchLink> : null}<button className="btn ghost" onClick={onBack}>Video page</button></Row> : null}
       {data.cuts.length ? <Fold title={`Parts that could stand alone · ${data.cuts.length}`}>
-        <p className="meta">Picked by simple rules, not by AI. {RULES.cut} Times are from your original footage, not the finished cut.</p>
+        <p className="meta">Times are from your original footage, not the finished cut.</p>
         {data.cuts.map((c, i) => <div key={i} className="cp-item"><b className="cp-time">{span(c.start, c.end)}</b><p className="cp-text">{c.text}</p><p className="meta">{c.why}</p>
           <Row><OpenPart go={onEditPart} part={{ start: c.start, end: c.end, text: c.text }} /><Copy text={`${span(c.start, c.end)}\n${c.text}`} label="Copy" /></Row></div>)}</Fold> : null}</>;
     case "followup": {

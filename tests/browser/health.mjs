@@ -40,15 +40,15 @@ async function reads() {
 }
 async function old() {
   const { p, c, calls } = await go(390, 844, server(base(), { kit: false })); await settled(p);
-  ok("without the server update there is no retry button, and it says why", !await p.getByRole("button", { name: "Render again" }).count() && (await group(p, "Failed").innerText()).includes("needs a server update that isn't live yet"));
+  ok("without the server update there is no retry button, and it says why", !await p.getByRole("button", { name: "Render again" }).count() && (await group(p, "Failed").innerText()).includes("can't be rendered again from here yet"));
   ok("and it stops asking after the first no", calls.filter(x => x.action === "owner-check").length <= 2, calls.length); ok("it says the wait can't be measured", (await group(p, "Waiting").innerText()).includes("isn't told how long")); await c.close();
 }
 // The live server today: it answers 401 and its browser rules allow only these headers.
 async function live() {
   const { p, c } = await go(390, 844, server(base())), sent = [];
   await c.route(/aob-director-render/, async r => { if (r.request().method() === "POST") sent.push(Object.keys(await r.request().allHeaders())); await r.fulfill({ status: r.request().method() === "POST" ? 401 : 200, headers: { "access-control-allow-origin": "*", "access-control-allow-headers": "authorization, apikey, content-type" }, contentType: "application/json", body: '{"error":"unauthorized"}' }); });
-  await settled(p); await p.getByRole("button", { name: "Check again" }).click(); await p.getByText("needs a server update that isn't live yet").waitFor({ timeout: 8000 }).catch(() => {}); await settled(p);
-  ok("today's server is recognised as needing an update", (await group(p, "Failed").innerText()).includes("needs a server update that isn't live yet") && !await p.getByRole("button", { name: "Render again" }).count(), await group(p, "Failed").innerText());
+  await settled(p); await p.getByRole("button", { name: "Check again" }).click(); await p.getByText("can't be rendered again from here yet").waitFor({ timeout: 8000 }).catch(() => {}); await settled(p);
+  ok("today's server is recognised as needing an update", (await group(p, "Failed").innerText()).includes("can't be rendered again from here yet") && !await p.getByRole("button", { name: "Render again" }).count(), await group(p, "Failed").innerText());
   ok("and only headers it accepts are sent", sent.length > 0 && sent.every(h => !h.some(x => /^x-/.test(x))), sent); await c.close();
 }
 // Stop before the list arrives, a plan that was only just started, a refused retry, and hostile text.

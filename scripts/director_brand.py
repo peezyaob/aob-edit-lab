@@ -10,8 +10,8 @@ import re
 GOLD, BURGUNDY, CREAM, INK = "0xB89A55", "0x6B2438", "0xF3EBDD", "0x191919"
 # The Studio's plain colors for a brand that has none yet (app/src/lib/brands.ts PLAIN).
 PLAIN = {"accent": "D9D9D9", "main": "444444", "text": "FFFFFF"}
-# Graphics that write AOB's name or its call to action. The server removes them too; this covers a render it couldn't reach.
-SAYS_AOB = {"commentbar", "keywordpill", "magazine", "window", "walkthrough", "click"}
+# Graphics that write AOB's name or its call to action. None do since 2026-12-24: each writes only the video's own words.
+SAYS_AOB = set()
 
 
 def _light(hex6):
@@ -60,6 +60,33 @@ def paint(filters, c):
     }
     find = re.compile("|".join(re.escape(k) for k in to))
     return [find.sub(lambda m: to[m.group(0)], f) for f in filters]
+
+
+def palette(c):
+    """The colors the graphics are drawn in (RRGGBB), AOB's or a client's. `deep` is the dark a full card is filled with
+    and `strong` a color that reads on paper; both fall back to near-black when the brand's own color can't do it."""
+    if c:
+        p = {"accent": c["accent"], "main": c["main"], "text": c["text"], "ink": "191919", "on_accent": c["on_accent"], "pop": c["pop"], "paper": c["text"]}
+        if _contrast(p["paper"], "191919") < 11:
+            p["paper"] = "FFFFFF"
+    else:
+        p = {"accent": GOLD[2:], "main": BURGUNDY[2:], "text": CREAM[2:], "ink": INK[2:], "on_accent": INK[2:], "pop": GOLD[2:], "paper": CREAM[2:]}
+    p["deep"] = p["main"] if _contrast(p["main"], p["text"]) >= 4.5 and _contrast(p["main"], "FFFFFF") >= 4.5 else "191919"
+    p["strong"] = p["main"] if _contrast(p["main"], p["paper"]) >= 4.5 else "191919"
+    return p
+
+
+def _tint(hex6, share):
+    """This color mixed with white."""
+    return "".join(f"{round(int(hex6[i:i + 2], 16) * (1 - share) + 255 * share):02X}" for i in (0, 2, 4))
+
+
+def on_deep(p):
+    """The palette for things drawn on `deep`. When the accent can't be told from it, a lighter shade of the accent takes its place."""
+    if _contrast(p["accent"], p["deep"]) >= 2:
+        return p
+    accent = next((x for x in (_tint(p["accent"], 0.6), p["text"]) if _contrast(x, p["deep"]) >= 3), "FFFFFF")
+    return {**p, "accent": accent, "on_accent": _ink_on(accent)}
 
 
 def without_aob(plan, c):

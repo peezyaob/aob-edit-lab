@@ -1,4 +1,4 @@
-import { ALLOWED, ROLES, assignRoles, cleanAnimations, cleanEdits, cleanHiggsfield, clientAnimations, clientRecipe, roleRecipe, structured } from "./recipe.ts";
+import { ALLOWED, ROLES, assignRoles, cleanAnimations, cleanEdits, cleanHiggsfield, cleanMoments, clientAnimations, clientRecipe, keepApart, roleRecipe, structured } from "./recipe.ts";
 
 function eq(a: unknown, b: unknown, msg: string) {
   if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(msg + ": " + JSON.stringify(a) + " !== " + JSON.stringify(b));
@@ -10,17 +10,31 @@ Deno.test("every version gets a different role, the Director's own when free", (
   eq(assignRoles([null, "nonsense", "clean"]), ["hype", "cinematic", "clean"], "fills around a taken role");
 });
 
-Deno.test("roles never share a look, caption style or pace", () => {
-  for (const key of ["look", "captions", "pace"] as const) {
-    const all = ROLES.flatMap((r) => ALLOWED[r][key] as readonly string[]);
-    eq(new Set(all).size, all.length, key + " overlaps between roles");
-  }
+Deno.test("roles start from different looks, captions and pace", () => {
+  for (const key of ["look", "captions", "pace"] as const) eq(new Set(ROLES.map((r) => ALLOWED[r][key][0])).size, 3, key + " starts the same");
 });
 
-Deno.test("a recipe keeps only what its role allows", () => {
-  const r = roleRecipe("clean", { look: "punchy", captions: "word-pop", pace: "fast", camera: "steady", frame: "full" });
-  eq([r.look, r.captions, r.pace, r.camera, r.frame], ["natural", "lower-clean", "steady", "steady", "full"], "clean recipe");
+Deno.test("any version may use any setting the renderer has; the role fills the gaps", () => {
+  const r = roleRecipe("clean", { look: "punchy", captions: "word-pop", pace: "fast", camera: "spin", frame: "full" });
+  eq([r.look, r.captions, r.pace, r.camera, r.frame], ["punchy", "word-pop", "fast", "drift", "full"], "clean recipe");
   eq(roleRecipe("cinematic", null).frame, "letterbox", "cinematic default");
+});
+
+Deno.test("no two versions keep the same look and captions", () => {
+  const same = { look: "punchy", captions: "word-pop" }, out = keepApart(ROLES.map((r) => roleRecipe(r, same)), ROLES);
+  eq(new Set(out.map((r) => r.look + r.captions)).size, 3, "all different");
+  eq([out[0].look, out[0].captions], ["punchy", "word-pop"], "the first keeps its own");
+});
+
+Deno.test("graphics: one at a time, after the hook, only with words that were said", () => {
+  const m = cleanMoments([{ at: 1, until: 3, visual: "chat" }, { at: 2, until: 5, visual: "chat", text: "Pull your report" }, { at: 4, until: 6, visual: "step" },
+    { at: 6, until: 9, visual: "step", text: "Guaranteed approval", items: ["your report", "free money"] }, { at: 9, until: 12, visual: "email" }], ["chat", "step"], 20, "First, pull your credit report today.");
+  eq(m.map((x) => [x.at, x.visual, x.text || "", x.items || []]), [[2, "chat", "Pull your report", []], [6, "step", "", ["your report"]]], "moments");
+});
+
+Deno.test("a graphic that hides the picture is saved with the 4 seconds it really gets", () => {
+  const said = "Pull your report", m = cleanMoments([{ at: 4, until: 10, visual: "statement" }, { at: 8.5, until: 11.5, visual: "step" }, { at: 12, until: 18, visual: "step" }], ["statement", "step"], 20, said);
+  eq(m.map((x) => [x.at, x.until, x.visual]), [[4, 8, "statement"], [8.5, 11.5, "step"], [12, 18, "step"]], "capped");
 });
 
 Deno.test("timed edits stay inside the clip, after the first second, without overlap", () => {

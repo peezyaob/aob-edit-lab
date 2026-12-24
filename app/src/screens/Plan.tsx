@@ -73,8 +73,8 @@ function ContentCalendar({ d, say, reload }: { d: Data; say: (m: string) => void
     catch { say("That did not save. Check your connection and try again."); }
     setBusy(false);
   }
-  return <div className="box-s"><h2>Content calendar</h2><p className="meta">Every idea, script, video and scheduled post in one list, by date.</p>
-    {!rows.length ? <p className="meta">Nothing here yet. Ideas, scripts and videos show up as you add them.</p> : null}
+  return <div className="box-s"><h2>Content calendar</h2>
+    {!rows.length ? <p className="meta">Nothing here yet.</p> : null}
     {dated.map((r, i) => { const w = wk(r.d); const head = w !== lastW ? (lastW = w) : ""; return <div key={i}>
       {head ? <p className="cc-w">{head}</p> : null}
       <div className="cc-r"><span className="d">{ccDay(r.d)}</span><span className="t"><b>{r.t}</b><span className="meta">{r.k} · {r.s}</span></span></div></div>; })}
@@ -102,7 +102,7 @@ function PostingCalendar({ cal }: { cal: Record<string, any> | null }) {
       {head ? <p className="cc-w">{head}</p> : null}
       <div className="slot"><span className="t">{fmtTime(dt)}</span><span className="x">{s(x.title || "Post")}{x.label ? ` (${s(x.label)})` : ""}</span>
         <span className="pill">{x.media === "images" ? "Carousel" : x.role === "drip" ? "Trial Reel" : "Reel"}</span></div></div>; })}
-    {cal.updatedAt ? <p className="meta">As of {fmtDay(new Date(cal.updatedAt))} {fmtTime(new Date(cal.updatedAt))}. Updates twice a day.</p> : null}
+    {cal.updatedAt ? <p className="meta">As of {fmtDay(new Date(cal.updatedAt))} {fmtTime(new Date(cal.updatedAt))}.</p> : null}
   </div>;
 }
 
@@ -110,7 +110,7 @@ function Mix({ cal, mix }: { cal: Record<string, any> | null; mix: Record<string
   const tg = mix?.targets || { reach: 2, trust: 2, lead: 1, offer: 1 }, cnt: Record<string, number> = { reach: 0, trust: 0, lead: 0, offer: 0 }, wk = Date.now() + 7 * 86400000;
   let un = 0;
   (Array.isArray(cal?.upcoming) ? cal!.upcoming : []).forEach((x: any) => { const t = new Date(x?.at).getTime(); if (!(t > Date.now() && t < wk)) return; const j = s(x.job).toLowerCase(); if (j in cnt) cnt[j]++; else un++; });
-  return <div className="box-s"><h2>This week's mix</h2><p>Every post has one job. This counts what's scheduled for the next 7 days against your weekly target.</p>
+  return <div className="box-s"><h2>This week's mix</h2><p>Scheduled in the next 7 days, against your weekly target.</p>
     {[["reach", "Reach, gets you new eyes"], ["trust", "Trust, teaches and proves"], ["lead", "Lead, asks for the comment"], ["offer", "Offer, sells Standard Access"]].map(([k, l]) => {
       const n = cnt[k], t = Number(tg[k]) || 0;
       return <div key={k} className="slot"><span className="x">{l}</span><span className={"pill " + (n >= t ? "done" : "you")}>{n} of {t}</span></div>;
@@ -120,7 +120,7 @@ function Mix({ cal, mix }: { cal: Record<string, any> | null; mix: Record<string
 }
 
 function CheckIns({ health }: { health: Doc[] }) {
-  return <div className="box-s"><h2>Team check-ins</h2><p>Each teammate checks in here when a run finishes. A missed check-in means that run didn't reach the Lab.</p>
+  return <div className="box-s"><h2>Team check-ins</h2>
     {TEAM.map(([id, name]) => {
       const d = health.find(x => x.id === id), bad = !!d && (d.ok === false || hoursSince(d.at) > STALE[id]);
       return <div key={id} className="slot"><span className="x">{name}{d?.note ? <span className="meta" style={{ display: "block" }}>{s(d.note)}</span> : null}</span>
@@ -145,7 +145,7 @@ function Keywords({ kws, say, reload }: { kws: Record<string, any> | null; say: 
     } catch { say(gone ? "That keyword changed since this page opened. Here is the newest list." : "That did not save. Check your connection and try again."); if (gone) reload(); }
     setBusy(false);
   }
-  return <div className="box-s"><h2>Keywords and freebies</h2><p>A video should only tell people to comment a word when that word really delivers. Test each one yourself, then mark it.</p>
+  return <div className="box-s"><h2>Keywords and freebies</h2><p>Test each word yourself before a video asks for it, then mark it.</p>
     {!list.length ? <p className="meta">No keywords saved yet.</p> : list.map((k, i) => <div key={i} className="slot">
       <span className="t">{s(k.keyword)}</span>
       <span className="x">{s(k.freebie)}{k.how ? <span className="meta" style={{ display: "block" }}>{s(k.how)}</span> : null}{k.leads != null ? <span style={{ display: "block" }}>{s(k.leads)} leads so far</span> : null}</span>
@@ -178,7 +178,7 @@ function Vault({ vault, say, reload }: { vault: Doc[]; say: (m: string) => void;
     try { setUndo({ id: x.id, data: await deleteDoc("vault", x) }); say("Removed from the vault."); reload(); }
     catch { say("That did not delete. Check your connection and try again."); }
   }
-  return <div className="box-s"><h2>Old videos vault</h2><p>These stay on hold. Release one and the Editor makes its three versions on the next run. Nothing posts until you pick.</p>
+  return <div className="box-s"><h2>Old videos vault</h2><p>Release one and the Editor makes three versions. Nothing posts until you pick.</p>
     {undo ? <p className="say">Removed. <button className="link" onClick={() => { const u = undo; setUndo(null); void restoreDoc("vault", u.id, u.data).then(reload, () => say("Couldn't put it back.")); }}>Undo</button></p> : null}
     {!vault.length ? <p className="meta">Nothing on hold.</p> : vault.map(x => <div key={x.id} className="st-rule">
       <b>{s(x.title) || "Old video"}</b>{x.note ? <span className="meta">{s(x.note)}</span> : null}

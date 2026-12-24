@@ -430,14 +430,14 @@ function Workspace(p: Space) {
       {panel === "export" ? <Sheet title="Export" onClose={() => setPanel("")}>
         {saved ? <>
           <video className="ws-saved" src={saved.url} controls playsInline />
-          {saved.doc !== real ? <p className="warn" role="status">You've changed the edit since this video was made. Make it again to include the changes.</p> : null}
-          <p className="meta">{saved.width} x {saved.height}, {saved.seconds.toFixed(1)} s, {(saved.blob.size / 1e6).toFixed(1)} MB. {saved.doc !== real ? "The file opened, but it's the older edit." : "The file opened and its length matches your edit."}</p>{saved.notes.map(n => <p className="warn" key={n}>{n}</p>)}
+          {saved.doc !== real ? <p className="warn" role="status">This is the older edit. Make it again to include your changes.</p> : null}
+          <p className="meta">{saved.width} x {saved.height}, {saved.seconds.toFixed(1)} s, {(saved.blob.size / 1e6).toFixed(1)} MB</p>{saved.notes.map(n => <p className="warn" key={n}>{n}</p>)}
           {saved.doc !== real ? <><button className="btn wide" onClick={() => void save()}>Make it again</button><button className="btn ghost wide" onClick={() => void keepSaved()}>Save the older video</button></>
             : <><button className="btn wide" onClick={() => void keepSaved()}>Save to this device</button><button className="btn ghost wide" onClick={() => void save()}>Make it again</button></>}
         </> : saving ? <><div className="ws-progress" role="progressbar" aria-valuenow={Math.round(saving.p * 100)} aria-valuemin={0} aria-valuemax={100} aria-label="Saving the video"><i style={{ transform: `scaleX(${saving.p})` }} /><b>{Math.round(saving.p * 100)}%</b></div>
-          <p className="meta">Keep this screen open. It plays through once, about {Math.ceil(sec(totalLen(real)))} s.</p><button className="btn ghost wide" onClick={() => { saving.stop.stop = true; }}>Stop</button></>
+          <p className="meta">Keep this screen open, about {Math.ceil(sec(totalLen(real)))} s.</p><button className="btn ghost wide" onClick={() => { saving.stop.stop = true; }}>Stop</button></>
           : <>{canRecord ? <>{gap > ticks(0.05) ? <p className="warn" role="status">The clips stop {sec(gap).toFixed(1)} s before the song does. That part will be black.</p> : null}<button className="btn wide" onClick={() => void save()}>Make the video</button></> : <p className="warn">This browser can’t record video. You can still download the edit list and captions.</p>}
-            <p className="meta">Nothing is uploaded, queued or posted.</p></>}
+            <p className="meta">Nothing is uploaded or posted.</p></>}
         {!saving ? <button className="btn ghost wide" onClick={exportDraft}>{cues.length ? "Download the edit list and captions" : "Download the edit list"}</button> : null}
       </Sheet> : null}
       {panel === "ctl" ? <ControlSheet key={tab} start={tab} doc={real} sel={clip} peaks={peaks?.peaks || null} e={edit} onClose={() => setPanel("")} at={clip && at?.clip.id === clip.id ? nowSrc : undefined} burned={burned} colorOk={colorOk} pro={pro} eye={eye} /> : null}
@@ -456,10 +456,10 @@ function Workspace(p: Space) {
       {panel === "ai" ? <Sheet title="AI Tools" onClose={() => setPanel("")}>
         <div className="rows">
           <button className="rowbtn" onClick={() => { setTrial(null); setPanel("rev"); }}><Icon n="ai" /><span><b>One-tap changes</b><small>More energy, stronger hook, cut dead space</small></span></button>
-          <button className="rowbtn" onClick={() => { player.current?.pause(); setTrial(null); setPanel("auto"); }}><Icon n="effects" /><span><b>Suggest effects</b><small>{burned ? "Small zooms" : "Zooms, big words and flashes"} from fixed rules, each with its reason</small></span></button>
-          {!burned && (p.edits?.length || p.animations?.length) ? <button className="rowbtn" onClick={usePlan}><Icon n="effects" /><span><b>Add the Director's effects</b><small>Each one lands as a layer you can change</small></span></button> : null}
-          <button className="rowbtn" onClick={findBeats}><Icon n="music" /><span><b>Find the beats</b><small>Marks the song so edits snap to it</small></span></button>
-          {p.toSource ? <button className="rowbtn" disabled={opening} onClick={() => leave(() => void openSource())}><Icon n="video" /><span><b>{opening ? "Opening the original…" : "Edit the original footage"}</b><small>A separate draft with no captions or effects in the picture yet</small></span></button> : null}
+          <button className="rowbtn" onClick={() => { player.current?.pause(); setTrial(null); setPanel("auto"); }}><Icon n="effects" /><span><b>Suggest effects</b><small>{burned ? "Small zooms" : "Zooms, big words and flashes"} </small></span></button>
+          {!burned && (p.edits?.length || p.animations?.length) ? <button className="rowbtn" onClick={usePlan}><Icon n="effects" /><span><b>Add the Director's effects</b><small>Added as layers you can change</small></span></button> : null}
+          <button className="rowbtn" onClick={findBeats}><Icon n="music" /><span><b>Find the beats</b><small>Edits snap to them</small></span></button>
+          {p.toSource ? <button className="rowbtn" disabled={opening} onClick={() => leave(() => void openSource())}><Icon n="video" /><span><b>{opening ? "Opening the original…" : "Edit the original footage"}</b><small>A separate draft with no captions or effects</small></span></button> : null}
         </div>
         <DirectorRail marks={burned ? marks : EMPTY} cues={cues} head={head} jump={t => { const l = locate(real, t); if (l) setSel(l.clip.id); scrub(t); }} />
         {peaks?.why ? <p className="meta">{peaks.why}</p> : null}

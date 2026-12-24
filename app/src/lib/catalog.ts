@@ -7,31 +7,31 @@ export type Entry = [string, string, string];
 /** [id, name, what]. The empty id is "Editor picks". */
 export const HOOKFX: Entry[] = [
   ["","Editor picks","Three different effects, one per version."],
-  ["bar","Highlight bar","Small italic line, big caps, and a color bar wipes in behind the key line."],
+  ["bar","Highlight bar","A small slanted line, big capitals, and a color bar that wipes in behind the key line."],
   ["behind","Behind the head","A giant word sits behind your head."],
-  ["slam","Big word slam","The hook lands one huge word at a time."],
-  ["burst","Fast burst","Five flash cuts, then the title lands on you."],
-  ["card","Proof card","A card pops in beside your head."],
+  ["slam","Big word slam","Your hook lands one huge word at a time, then the whole line holds."],
+  ["burst","Fast burst","Five quick cuts from your own video, then the title lands on you."],
+  ["card","Proof card","A paper card swings in by your face, ticks itself, and a marker goes over the key line."],
   ["doodle","Handwritten arrow","A handwritten note and arrow draw on."],
-  ["replay","Replay card","Opens on a card of the payoff moment, then cuts to you."],
+  ["replay","Replay card","Opens on a later moment of this video playing on a card, then cuts to you."],
   ["zoom","Zoom through","The camera punches through a word and lands on your face."],
-  ["split","Before and after","The screen splits: the wrong way and the right way."],
-  ["count","Countdown","A big number counts beside you as you say the hook."],
-  ["typeswap","Type swap","Your hook stays put but its lettering changes look on every beat."],
+  ["split","Before and after","The screen splits: the wrong way and the right way. With no such pair in the plan, two color halves open on you."],
+  ["count","Countdown","A big 3, 2, 1 counts down beside your title, then the title lands."],
+  ["typeswap","Type swap","Your hook stays put while its lettering changes look on every beat."],
   ["stamp","Stamp slam","A big rubber stamp like DENIED slams onto the screen on your key word."],
 ];
 
 /** Visuals by group: [group, [id, name, what][]]. */
 export const VIS: [string, Entry[]][] = [
-  ["Behind you", [
-    ["pinned","Pinned notes","Paper notes pin up on the wall around you, one at a time."],
-    ["window","Report window","A mock app or report window opens behind your head, with a highlight moving across it."],
-    ["magazine","Magazine cover","A magazine masthead behind you with three teaser lines, like you're on the cover."],
+  ["Around you", [
+    ["pinned","Pinned notes","Paper notes pin up under your face, one at a time."],
+    ["window","Report window","A report window opens under your face, with a highlight moving down it."],
+    ["magazine","Magazine cover","A magazine masthead across the top with up to three teaser lines, like you're on the cover."],
   ]],
   ["On top", [
-    ["checklist","Checklist card","A short list beside you that ticks off one item at a time."],
+    ["checklist","Checklist card","A short list that ticks off one item at a time."],
     ["step","Step label","A small numbered pill that names the step you're on."],
-    ["sticky","Sticky note","One line from the video on a sticky note in the corner."],
+    ["sticky","Sticky note","One line from the video on a sticky note, taped to one side."],
   ]],
   ["Screen moments", [
     ["chat","Prompt and reply","A chat window types out a real question, then the answers appear."],
@@ -40,31 +40,31 @@ export const VIS: [string, Entry[]][] = [
   ]],
   ["Comment to get it", [
     ["commentbar","Comment bar","Your keyword types into a comment box, sends and posts."],
-    ["commentthread","Comment thread","Your caption, a viewer's keyword comment, then your reply."],
+    ["commentthread","Comment thread","Your line, a viewer's keyword comment, then your reply."],
     ["keywordpill","Keyword pill","One big pill with your keyword."],
   ]],
   ["Delivered", [
-    ["email","Email arrives","An email notification lands with your freebie's name and cover."],
-    ["dm","DM arrives","Typing dots, then your message with the freebie and a link."],
-    ["inbox","Inbox fan-out","The email lands, then every page of the freebie fans out."],
+    ["email","Email arrives","An email notification lands with your freebie's name on a small cover."],
+    ["dm","DM arrives","Typing dots, then your message and a link card."],
+    ["inbox","Inbox fan-out","The email lands, then up to four pages of the freebie fan out."],
   ]],
   ["Full screen", [
-    ["statement","Statement","One big line fills the screen with a marker highlight."],
-    ["equation","Equation","A plus B equals C, stacked as three blocks."],
-    ["beforeafter","Before and after","The old way gets crossed out over the new way."],
+    ["statement","Statement","One big line fills the screen with a marker highlight, for up to 4 seconds."],
+    ["equation","Equation","A plus B equals C, stacked as three blocks. Needs three short parts."],
+    ["beforeafter","Before and after","The old way gets crossed out over the new way. Needs both."],
     ["board","Lesson board","A full color board with a step label, a big title and a simple diagram while you keep talking."],
   ]],
   ["Effects", [
-    ["papercut","Paper cut-outs","You get a white cut-out edge and torn paper pieces land around you."],
-    ["phonefan","Phone fan","Three or four phone screens fan out beside you."],
-    ["scribble","Scribble marks","Hand-drawn circles, underlines and arrows mark what you point at."],
+    ["papercut","Paper cut-outs","Torn paper pieces land around the edges of the frame."],
+    ["phonefan","Phone fan","Three or four phone screens fan out in front of you."],
+    ["scribble","Scribble marks","Your line with a hand-drawn circle, underline and arrow on the key words."],
     ["chatframe","Chat frame","Your video plays inside a chat window, like it was sent in a message."],
-    ["pullback","Pullback wall","The shot pulls back to show every earlier moment as a wall of small screens."],
+    ["pullback","Pullback wall","The shot pulls back to a wall of small screens: you, and eight earlier moments."],
   ]],
 ];
 
-/** Visuals the renderer does not draw yet. Still pickable so saved choices keep working; never sent to the Director. */
-export const NOT_IN_RENDERS: Record<string, true> = { "commentthread": true, "email": true, "dm": true, "inbox": true, "beforeafter": true };
+/** Visuals the renderer does not draw yet: none since 2026-12-24 (scripts/director_visuals.py draws every one above). A new one waits here until it is drawn. */
+export const NOT_IN_RENDERS: Record<string, true> = {};
 
 export const BASE_LAYOUTS: [string, string][] = [["full","Full frame"],["split","Split explainer"],["raw","Raw style"]];
 export const BASE_WHAT: Record<string, string> = {

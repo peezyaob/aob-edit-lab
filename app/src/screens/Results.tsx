@@ -44,7 +44,7 @@ export function Results({ videos, onOpen, onBack }: { videos: Video[]; onOpen: (
   return <section className="results">
     {onBack ? <button className="link" onClick={onBack}>All videos</button> : null}
     <h2>Results</h2>
-    <p className="meta">Observed numbers from your recorded 48-hour debriefs. Personal videos are never included. A dash means not recorded; 0 means zero.</p>
+    <p className="meta">From your recorded 48-hour debriefs, without personal videos. A dash means not recorded.</p>
     <Followers list={follow} onSent={n => setMore(m => ({ ...m, notes: [n, ...(m.notes || [])] }))} />
     {tried ? <Steps steps={steps} videos={videos} onOpen={onOpen} /> : <p className="meta wait">Reading what worked…</p>}
     <h3>Recent posts</h3>
@@ -58,14 +58,14 @@ export function Results({ videos, onOpen, onBack }: { videos: Video[]; onOpen: (
         <div><dt>Share rate</dt><dd>{pct(shares.rate)}</dd><small>{shares.posts} post{shares.posts === 1 ? "" : "s"}</small></div>
         <div><dt>Follow rate</dt><dd>{pct(follows.rate, 2)}</dd><small>{follows.posts} post{follows.posts === 1 ? "" : "s"}</small></div>
       </dl>
-      <p className="meta">Rates are total saves, shares or follows ÷ total views × 100, over posts that recorded both.</p>
+      <p className="meta">Rates are per 100 views, over posts that recorded both.</p>
       {trend.length >= 2 ? <figure className="trend" aria-label="Views per post, oldest to newest">
         <svg viewBox={`0 0 ${trend.length * 14} 60`} preserveAspectRatio="none" role="img" aria-hidden="true">
           {trend.map((s, i) => <rect key={s.videoId} x={i * 14 + 2} y={60 - 58 * (s.counts.views! / maxViews)} width="10" height={58 * (s.counts.views! / maxViews)} />)}
         </svg>
-        <figcaption className="meta">Views per post, oldest to newest. The table below has the exact numbers.</figcaption>
+        <figcaption className="meta">Views per post, oldest to newest.</figcaption>
       </figure> : null}
-      {idea ? <div className="say"><b>Next experiment.</b> {idea}</div> : <p className="meta">A next experiment shows once 3 posts in this window have views and saves.</p>}
+      {idea ? <div className="say"><b>Next experiment.</b> {idea}</div> : <p className="meta">No next experiment until 3 posts here have views and saves.</p>}
       <PerVideo list={list} days={days} />
       <div className="table-wrap" tabIndex={0} role="region" aria-label="Results table">
         <table>
@@ -87,7 +87,7 @@ export function Results({ videos, onOpen, onBack }: { videos: Video[]; onOpen: (
           })}</tbody>
         </table>
       </div>
-      <p className="meta">“vs usual” compares views with the median of the 10 posts before it on the same platform and window. It needs at least 5 earlier posts.</p>
+      <p className="meta">“vs usual” is views against the median of the 10 posts before it on the same platform and window, once there are 5.</p>
     </>}
     {tried ? <><Common found={share.found} videos={share.rows.length} left={share.left} from={share.from} to={share.to} where={share.where} partial={!more.scripts} />
       <Leads keywords={more.keywords} reports={more.reports} /></> : null}
@@ -115,15 +115,15 @@ export function Scoreboard({ videos, hookscores }: { videos: Video[]; hookscores
     .slice().sort((a, b) => (Number.isFinite(Number(a.skip)) ? Number(a.skip) : Infinity) - (Number.isFinite(Number(b.skip)) ? Number(b.skip) : Infinity)) : [];
   return <details className="box-s"><summary>Scoreboard</summary>
     {!rows.length ? <p>Shows up after your first 48-hour debrief.</p> : <>
-      <p>From {rows.length} {rows.length === 1 ? "video" : "videos"} with a debrief. Small numbers, so treat it as a hint until there are 5 or more per row.</p>
+      <p>From {rows.length} {rows.length === 1 ? "video" : "videos"} with a debrief. Only a hint until a row has 5 or more.</p>
       {table("By format", v => KIND[v.kind] || "")}
       {table("By hook type", v => v.hookType ? String(v.hookType) : "")}
       {table("By version you picked", v => { const m = (Array.isArray(v.variants) ? v.variants : []).find((x: any) => String(x.name || x.label) === v.pickedVariant); return m ? String(m.label || m.name) : ""; })}
     </>}
-    {!L.length ? <p className="meta">Hook effect scores show up here after Joan's Monday report has posts to count.</p> : <>
+    {!L.length ? <p className="meta">No hook effect numbers yet.</p> : <>
       <div className="table-wrap"><table><caption>By hook effect (lowest skip rate first)</caption>
         <thead><tr><th scope="col"></th><th scope="col">Posts</th><th scope="col">Skip rate</th><th scope="col">Avg views</th></tr></thead>
         <tbody>{L.map((o, i) => <tr key={i}><th scope="row">{String(o.name)}</th><td>{String(o.posts || 0)}</td><td>{o.skip == null ? "n/a" : Number(o.skip).toFixed(0) + "%"}</td><td>{o.views == null ? "n/a" : Math.round(Number(o.views)).toLocaleString()}</td></tr>)}</tbody></table></div>
-      <p className="meta">Skip rate is how many people swiped away in the first seconds. Lower is better. Treat it as a hint until an effect has 3 or more posts.</p></>}
+      <p className="meta">Skip rate is how many people swiped away in the first seconds. Only a hint until an effect has 3 posts.</p></>}
   </details>;
 }

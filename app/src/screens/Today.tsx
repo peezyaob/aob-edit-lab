@@ -26,7 +26,7 @@ const isHttps = (x: unknown) => typeof x === "string" && x.startsWith("https://"
 
 const sameTodo = (a: Todo, b: Todo) => !!a && a.text === b.text && a.at === b.at;
 
-export function Today({ go, onFlag, onUpload, waiting }: { waiting: number; onUpload: () => void; go: Go; onFlag: (id: string) => void }) {
+export function Today({ go, onUpload, waiting }: { waiting: number; onUpload: () => void; go: Go }) {
   const [d, setD] = useState<{ videos: Video[]; cars: Doc[]; scripts: Doc[]; inbox: Doc[]; health: Doc[]; cal: Record<string, any> | null; goal: Record<string, any> | null } | null>(null);
   // To-dos show at once: the saved list with the changes still on their way. One that fails is taken back off.
   const [kept, setKept] = useState<Todo[]>([]), [sending, setSending] = useState<((l: Todo[]) => Todo[])[]>([]), todos = sending.reduce((l, f) => f(l), kept);
@@ -74,16 +74,14 @@ export function Today({ go, onFlag, onUpload, waiting }: { waiting: number; onUp
   vids.filter(v => v.retest && !v.retest.approved && isHttps(v.retest.approveUrl)).forEach(v => add("Approve the tighter cut", v.title || "", 2, () => go("videos", v)));
   d.cars.filter(c => !c.pickedVersion && c.status !== "posted" && c.status !== "skipped").forEach(c => add("Pick a carousel version", String(c.title || ""), 2, () => go("plan", undefined, c.id)));
   const live = d.scripts.filter(x => x.status === "new");
-  const flags = live.filter(x => (x.gate as any)?.verdict === "FIX");
-  mins += flags.length * 2;
 
   const unr = d.inbox.filter(m => !m.read).length;
   vids.forEach(v => { if (!v.engineId && v.stage === "dropped" && v.code && v.upload?.done && hoursSince((v.upload as any).at) > 20) add("A clip never arrived", v.title || "", 1, () => go("videos", v), true); });
   const g: Record<string, number> = {}; live.filter(x => x.approved).forEach(x => { const k = setupOf(x); g[k] = (g[k] || 0) + 1; });
-  Object.keys(g).sort((a, b) => g[b] - g[a]).slice(0, 3).forEach(k => add(`Film ${g[k]} ${g[k] === 1 ? "script" : "scripts"}: ${k}`, "One setup, back to back with the teleprompter", g[k] * 6, () => go("scripts")));
-  const unread = live.filter(x => !x.approved).length; if (unread) add(`Read ${unread} ${unread === 1 ? "script" : "scripts"} to approve`, "Approve the ones you want to film", unread, () => go("scripts"));
+  Object.keys(g).sort((a, b) => g[b] - g[a]).slice(0, 3).forEach(k => add(`Film ${g[k]} ${g[k] === 1 ? "script" : "scripts"}: ${k}`, "", g[k] * 6, () => go("scripts")));
+  const unread = live.filter(x => !x.approved).length; if (unread) add(`Read ${unread} ${unread === 1 ? "script" : "scripts"} to approve`, "", unread, () => go("scripts"));
   const up = Array.isArray(d.cal?.upcoming) ? d.cal!.upcoming : [], mains = up.filter((x: any) => x.role !== "drip" && new Date(x.at).getTime() > Date.now());
-  if (d.cal && !mains.length) add("Nothing new is scheduled to post", "Pick a version or drop a clip so the queue doesn't run dry", 0, () => go("calendar"), true);
+  if (d.cal && !mains.length) add("Nothing new is scheduled to post", "Pick a version or drop a clip", 0, () => go("calendar"), true);
   TEAM.forEach(([id, name]) => { const h = d.health.find(x => x.id === id); if (h && (h.ok === false || hoursSince(h.at) > STALE[id])) add("Check on " + name, h.ok === false ? String(h.note || "The last run reported a problem") : "No check-in since " + fmtDay(new Date(String(h.at))), 0, () => go("team"), true); });
   todos.forEach((t, i) => { if (t && t.text) items.push({ title: String(t.text), p: (Number(t.p) || 2) - 0.5 + (t.done ? 10 : 0), todo: i }); });
   items.sort((a, b) => a.p - b.p);
@@ -120,11 +118,7 @@ export function Today({ go, onFlag, onUpload, waiting }: { waiting: number; onUp
       <ul className="rail">{recent.map(v => <li key={v.id}><button className="poster" onClick={() => go("videos", v)}><Thumb v={v} cover /><b>{v.title || "Untitled video"}</b><small>{statusOf(v).label}</small></button></li>)}</ul></> : null}
     <h3 className="rail-h">Up next</h3>
     {say ? <p className="say" role="status">{say}</p> : null}
-    <p className="meta">{next || flags.length || items.some(x => x.todo === undefined) ? (mins ? `Today: about ${mins} minutes.` : "Today: a couple of things to look at.") : unr ? "Your team left an update." : "Nothing needs you right now. Film something or send Don an idea."}</p>
-    {flags.length ? <details className="flags">
-      <summary>Safety flags · {flags.length}</summary>
-      {flags.map(x => <button key={x.id} className="row" onClick={() => onFlag(x.id)}>{String(x.title || "Untitled script")}<Icon n="right" size={18} /></button>)}
-    </details> : null}
+    <p className="meta">{next || items.some(x => x.todo === undefined) ? (mins ? `Today: about ${mins} minutes.` : "Today: a couple of things to look at.") : unr ? "Your team left an update." : "Nothing needs you right now."}</p>
     <ul className="list">{shown.map((it, k) => it.todo !== undefined ? <li key={"t" + k} className="todo mine">
       <button className={"ck" + (todos[it.todo].done ? " on" : "")} aria-label={todos[it.todo].done ? "Mark not done" : "Mark done"}
         onClick={() => { const one = todos[it.todo!], done = !one.done; saveTodos(l => l.map(x => sameTodo(x, one) ? { ...x, done } : x)); }}>{todos[it.todo].done ? <Icon n="check" size={18} /> : null}</button>

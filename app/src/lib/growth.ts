@@ -38,7 +38,7 @@ export const toGoal = (count: number) => ({ share: Math.min(100, count / GOAL * 
 // ---- What the better videos have in common ----
 export const MIN_KIND = 3, MIN_REST = 3;
 export type DimKey = "pillar" | "hook" | "length" | "version";
-export const DIMS: [DimKey, string, string][] = [["pillar", "Pillar", "a pillar (it comes from the linked script)"], ["hook", "Hook", "a hook type"], ["length", "Length", "a length"], ["version", "Version", "a picked version"]];
+export const DIMS: [DimKey, string, string][] = [["pillar", "Pillar", "a pillar"], ["hook", "Hook", "a hook type"], ["length", "Length", "a length"], ["version", "Version", "a picked version"]];
 export type Row = { snap: Snapshot; dims: Record<DimKey, string> };
 
 export function lengthBand(sec: unknown): string {
@@ -85,7 +85,7 @@ export function patterns(rows: Row[]): DimResult[] {
       if (k.rate > rest && k.above * 2 > k.videos) { finding = { dim: key, value: k.value, videos: k.videos, rate: k.rate, rest, restVideos: known.length - k.videos, above: k.above }; break; }
     }
     const note = finding ? "" : !tested.length
-      ? `Not enough videos yet. ${known.length} of ${rows.length} ${rows.length === 1 ? "has" : "have"} ${what} recorded. It takes ${MIN_KIND} of one kind and ${MIN_REST} of another to compare.`
+      ? `Not enough videos yet. ${known.length} of ${rows.length} ${rows.length === 1 ? "has" : "have"} ${what} recorded.`
       : `No clear difference across ${known.length} videos.`;
     return { key, label, known: known.length, kinds, finding, note };
   });

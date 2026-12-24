@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  activity, addWord, checklist, coverPatch, coverStart, cutTotals, flipLine, followCheck, parseTime, snapPrev, sugState, toggleVisual, mediaMap, HOOKFX, VIS,
+  MIX, byHand, directed, styleLabel, activity, addWord, checklist, coverPatch, coverStart, cutTotals, flipLine, followCheck, parseTime, snapPrev, sugState, toggleVisual, mediaMap, HOOKFX, VIS,
 } from "../../app/src/lib/videoCard.ts";
 
 test("parseTime matches the classic page", () => {
@@ -18,10 +18,27 @@ test("snapPrev keeps old values and null for missing keys, never updatedAt", () 
   assert.deepEqual(snapPrev({ id: "a", color: "grade" }, { color: "original", layout: "split", updatedAt: "x" }), { color: "grade", layout: null });
 });
 
-test("visuals stop at six", () => {
+test("visuals stop at the Director's own eight, and one can always be taken off", () => {
   assert.deepEqual(toggleVisual(["a"], "b"), ["a", "b"]);
   assert.deepEqual(toggleVisual(["a", "b"], "a"), ["b"]);
-  assert.equal(toggleVisual(["a", "b", "c", "d", "e", "f"], "g"), null);
+  const eight = ["a", "b", "c", "d", "e", "f", "g", "h"]; assert.equal(toggleVisual(eight.slice(1), "a")?.length, 8);
+  assert.equal(toggleVisual(eight, "i"), null); assert.equal(toggleVisual([...eight, "i"], "a")?.length, 8);
+});
+
+test("one style: automatic and the Director's own picks read as the mix, a pick by hand by its name", () => {
+  const plan = { versions: [{ styleId: "split", hookFx: "bar", visuals: ["step", "chat"] }] }, auto = { id: "v", directorPlan: plan, layout: "split", hookFx: "bar", visuals: ["chat", "step"] };
+  assert.equal(styleLabel({ id: "v" }, []), MIX); assert.equal(styleLabel({ id: "v", layout: "full" }, []), MIX);
+  assert.equal(styleLabel(auto, []), "Director's mix, mostly Split explainer"); assert.deepEqual(byHand(auto).parts, []);
+  assert.equal(styleLabel({ ...auto, layout: "s1" }, [{ id: "s1", name: "My look" }]), "My look");
+  assert.deepEqual(byHand({ ...auto, layout: "raw", hookFx: "slam", visuals: ["step"] }), { parts: ["style", "hook effect", "visuals"], back: { layout: "split", hookFx: "bar", visuals: ["step", "chat"] } });
+  assert.deepEqual(byHand({ id: "v", hookFx: "slam" }), { parts: ["hook effect"], back: { layout: "full", hookFx: "", visuals: [] } });
+  assert.equal(checklist({ id: "v" }, []).rows.find(r => r.sec === "style")!.value, MIX);
+});
+
+test("a video the Director planned has no rows for picks its versions don't use", () => {
+  const v = { id: "v", stage: "review", upload: { id: "u" }, layout: "raw", hookFx: "slam", visuals: ["chat"], directorPlan: { versions: [{ styleId: "split" }] }, suggest: { color: "grade", picks: [{ layout: "split", hookFx: "bar" }], edits: [{ section: "cut", text: "Trim" }] } };
+  assert.ok(directed(v)); assert.deepEqual(checklist(v, []).rows.map(r => r.sec), ["date", "cut"]); assert.equal(checklist(v, []).open, 0);
+  const own = { ...v, directorPlan: undefined }; assert.ok(!directed(own)); assert.ok(checklist(own, []).rows.some(r => r.sec === "visuals")); assert.ok(checklist(own, []).open > 0);
 });
 
 test("catalog lists stay the classic size", () => {
@@ -46,6 +63,10 @@ test("follow check names what changed since the draft", () => {
   const f = followCheck({ id: "v", stage: "review", layout: "split", color: "grade", draft: { layout: "full", color: "original", skipped: [{ what: "Chat", why: "no keyword" }] } });
   assert.deepEqual(f, { isDraft: true, diff: ["Style", "Color"], skipped: [{ what: "Chat", why: "no keyword" }] });
   assert.equal(followCheck({ id: "v" }), null);
+  // With a Director plan the picks can't be seen or changed, so they are never compared.
+  const planned = { id: "v", stage: "review", hookFx: "bar", visuals: ["sticky"], upload: { id: "u" }, directorPlan: { versions: [{}] } };
+  assert.equal(followCheck({ ...planned, draft: { hookFx: "slam", visuals: [], layout: "full" } }), null);
+  assert.deepEqual(followCheck({ ...planned, draft: { hookFx: "slam", skipped: [{ what: "Chat" }] } }), { isDraft: true, diff: [], skipped: [{ what: "Chat" }] });
 });
 
 test("cut list totals and flips mark it as yours", () => {
@@ -84,9 +105,9 @@ test("media ids resolve to the video's own links, like the classic labBlob", () 
 test("the Studio's one catalog: sizes, what the Director gets, and the full descriptions", async () => {
   const { catalog, BASE_LAYOUTS } = await import("../../app/src/lib/catalog.ts");
   assert.equal(catalog.effects.length, 12);
-  assert.equal(catalog.visuals.length, 19);
+  assert.equal(catalog.visuals.length, 24);
   assert.deepEqual(catalog.base.map(b => b.id), ["full", "split", "raw"]);
-  assert.ok(!catalog.visuals.some(v => v.id === "email"));
+  assert.ok(catalog.visuals.some(v => v.id === "email"), "the renderer draws every visual now");
   assert.equal(HOOKFX.find(f => f[0] === "stamp")![2], "A big rubber stamp like DENIED slams onto the screen on your key word.");
   assert.equal(BASE_LAYOUTS.length, 3);
 });

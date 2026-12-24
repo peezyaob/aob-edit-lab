@@ -63,18 +63,18 @@ export function decisionsOf(t: Treatment, ctx: Ctx, music: boolean, shown: Treat
   const fx = String(t.hookFx || "");
   out.push({ id: "hook", name: "Hook effect", now: fx ? t.fxName || nameOf(fx) : "Plain title card", value: fx, field: "value", like: "hook",
     why: t.hookWord ? `Shows "${t.hookWord}"` : "No hook word is set, so it has no text",
-    options: ctx.effects ? [{ value: "", label: "Plain title card" }, ...ctx.effects.map(x => ({ value: x.id, label: (x.name || x.id) + (x.simple ? " (simpler version)" : "") }))] : undefined,
+    options: ctx.effects ? [{ value: "", label: "Plain title card" }, ...ctx.effects.map(x => ({ value: x.id, label: (x.name || x.id) + (x.simple ? " (simple drawing)" : "") }))] : undefined,
     note: ctx.effects ? "Every version opens with a title. You can change it, not remove it." : "No effect list was saved with this plan, so this can't be changed here." });
 
   const moments = t.moments || [], visuals = Array.isArray(t.visuals) ? t.visuals : [];
-  // One row per picture: names that draw the same thing can't be turned off apart, and timed ones are listed by time.
+  // One row per picture; timed ones are listed by time.
   const listed = new Set<unknown>(moments.filter(m => m && visuals.includes(String(m.visual))).map(m => graphicOf(m.visual)).filter(g => g && !g.always));
   for (const id of visuals) {
     const g = graphicOf(id);
     if (listed.has(g || id)) continue;
     listed.add(g || id);
     out.push({ id: "visual." + id, name: "Graphic", now: g ? g.draws : `${nameOf(id)}: the renderer doesn't draw this`, at: g?.from || undefined, value: id, field: "visual",
-      why: !g ? undefined : g.always ? "On for the whole video" : "Stays on to the end",
+      why: !g ? undefined : g.always ? "On for the whole video" : "Shows once, for a few seconds",
       options: g && ctx.visuals ? graphics(ctx, id, false) : undefined, off: { change: { id: "visual." + id, off: true }, label: "Turn off" } });
   }
   const zooms = "Automatic zooms can cover this one when they overlap.";
@@ -97,6 +97,16 @@ export function split(list: Decision[]): { whole: Decision[]; timed: Decision[] 
   return { whole: list.filter(d => d.at === undefined), timed: list.filter(d => d.at !== undefined).sort((a, b) => a.at! - b.at!) };
 }
 
+/** The length it really shows now: a full-screen graphic ends early, whatever an older plan says. */
+const shown = (d: Decision) => Math.round(Math.min(graphicOf(d.field === "visual" ? d.value : "")?.max ?? Infinity, d.until! - d.at!) * 100) / 100;
+/** The length to show in its box, with the shortest and longest it may be. Nothing when the length is fixed. */
+export function lengthOf(d: Decision, c?: Change): { now: number; min: number; max: number } | null {
+  const len = (d.field === "type" ? LIMITS[c?.type ?? d.value ?? ""] : d.time)?.len;
+  if (!len || d.until === undefined) return null;
+  const min = len[0], max = Math.min(len[1], graphicOf(d.field === "visual" ? c?.visual ?? d.value : "")?.max ?? Infinity);
+  return { now: c?.len ?? Math.min(max, Math.max(min, shown(d))), min, max };
+}
+
 /** Merge a tap into the waiting changes. Going back to what the plan already says takes the change out. */
 export function edit(list: Change[], d: Decision, patch: Partial<Change> | null): Change[] {
   const rest = list.filter(c => c.id !== d.id);
@@ -107,7 +117,9 @@ export function edit(list: Change[], d: Decision, patch: Partial<Change> | null)
   const field = d.field!;
   if (next[field] === d.value) delete next[field];
   if (next.at !== undefined && next.at === d.at) delete next.at;
-  if (next.len !== undefined && d.until !== undefined && next.len === Math.round((d.until - d.at!) * 100) / 100) delete next.len;
+  if (next.len !== undefined && d.until !== undefined && next.len === shown(d)) delete next.len;
+  // A length picked for another graphic doesn't follow into one that ends sooner.
+  if (patch.visual && next.len !== undefined && next.len > (graphicOf(patch.visual)?.max ?? Infinity)) delete next.len;
   if (next.text !== undefined && next.text === d.word) delete next.text;
   if (d.name === "Animation" && (next.type ?? d.value) !== "word-pop") delete next.text;
   if (!LIMITS[d.field === "type" ? next.type ?? d.value! : ""]?.len && d.name !== "Graphic") delete next.len;
