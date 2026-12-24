@@ -1,5 +1,6 @@
 """Offline checks for final Director artifacts. Requires ffmpeg and ffprobe."""
 import os
+from fractions import Fraction
 from pathlib import Path
 import shutil
 import subprocess
@@ -47,7 +48,7 @@ class RenderOutputQC(unittest.TestCase):
             worker.verify_render(odd, expect_audio=True)
 
     def test_a_sideways_song_video_comes_out_square(self):
-        """Rain - Ju, 2026-12-24: 16:9 music videos came out 11008:11007 and never loaded on the iPhone."""
+        """Rain - Ju, 2026-12-24: 16:9 music videos came out 11008:11007."""
         root = Path(self.directory.name)
         source, out = root / "wide.mp4", root / "wide-out.mp4"
         subprocess.run(["ffmpeg", "-nostdin", "-loglevel", "error", "-y",
@@ -62,6 +63,33 @@ class RenderOutputQC(unittest.TestCase):
         rate = subprocess.check_output(["ffprobe", "-v", "error", "-select_streams", "a:0", "-show_entries",
                                         "stream=sample_rate", "-of", "csv=p=0", str(out)], text=True).strip()
         self.assertEqual(rate, "48000")
+
+    def test_a_file_marked_above_what_iphones_open_is_refused(self):
+        """Rain - Ju, 2026-12-24: plain 1080p files marked level 6.2 never loaded on the iPhone."""
+        high = Path(self.directory.name) / "high.mp4"
+        subprocess.run(["ffmpeg", "-nostdin", "-loglevel", "error", "-y", "-i", str(self.valid), "-c", "copy",
+                        "-bsf:v", "h264_metadata=level=6.2", str(high)], check=True)
+        with self.assertRaisesRegex(ValueError, "level 6.2"):
+            worker.verify_render(high, expect_audio=True)
+
+    def test_the_frame_rate_is_always_stated(self):
+        """FFmpeg 7 on the worker loses it after setpts; the older one here does not, so check what we ask for."""
+        root = Path(self.directory.name)
+        clip = root / "film.mp4"
+        subprocess.run(["ffmpeg", "-nostdin", "-loglevel", "error", "-y", "-f", "lavfi", "-i",
+                        "testsrc2=size=360x640:rate=24000/1001", "-t", "1.2", "-c:v", "libx264",
+                        "-pix_fmt", "yuv420p", str(clip)], check=True)
+        self.assertEqual(worker.output_rate(str(clip), 1.0), Fraction(24000, 1001))
+        self.assertEqual(worker.output_rate(str(clip), 1.06, crossfades=True), Fraction(159, 5))
+        self.assertEqual(worker.output_rate(str(root / "missing.mp4"), 1.0), 30)
+        commands, encode = [], worker.run_encode
+        with tempfile.TemporaryDirectory() as work, patch.dict(os.environ, {
+                "DIRECTOR_FINAL_PRESET": "ultrafast", "DIRECTOR_AUTO_CAPTIONS": "0", "DIRECTOR_SUBJECT_FRAMING": "0"}), \
+                patch.object(worker, "run_encode", lambda cmd, *a: (commands.append(cmd), encode(cmd, *a))):
+            worker.render(str(clip), str(root / "film-out.mp4"),
+                          {"version_index": 0, "plan_snapshot": {"renderFamily": "signature"}, "source": {}}, work)
+        self.assertIn("-r", commands[0])
+        worker.verify_render(root / "film-out.mp4", expect_audio=False)
 
     def test_missing_required_audio(self):
         with self.assertRaisesRegex(ValueError, "no audio track"):
