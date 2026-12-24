@@ -26,3 +26,12 @@ export function retryVerdict(job: RetryJob, facts: RetryFacts): { retry: boolean
   if (!secondLookDone(facts.plan)) return { retry: false, why: "The AI Director hasn't finished with this video, so rendering it again would use paid AI." };
   return { retry: true };
 }
+
+// A worker that reports in every minute and then goes quiet was killed (out of memory, a crash). Waiting out the
+// three-hour lease would leave the version at "rendering" all that time. A check-in moves updated_at but not
+// stage_at, so a later updated_at means this worker does report in; an older worker keeps the three-hour rule.
+export const QUIET_MS = 15 * 60 * 1000;
+export function wentQuiet(row: { status?: string | null; stage_at?: string | null; updated_at?: string | null }, now: number): boolean {
+  const heard = Date.parse(String(row.updated_at || "")), step = Date.parse(String(row.stage_at || ""));
+  return row.status === "rendering" && isFinite(heard) && isFinite(step) && heard > step && now - heard > QUIET_MS;
+}

@@ -1,6 +1,6 @@
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import { createRemoteJWKSet, jwtVerify } from "npm:jose@5.9.6";
-import { retryVerdict } from "./retry.ts";
+import { retryVerdict, wentQuiet } from "./retry.ts";
 import { clientColors } from "../_shared/brands.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
@@ -248,6 +248,18 @@ Deno.serve(async (req) => {
         .update({ status: "failed", updated_at: new Date().toISOString(), error: "Worker lease expired after the retry limit." })
         .eq("status", "rendering").gte("attempts", 3).lt("updated_at", staleBefore);
       if (exhaustError) throw exhaustError;
+      // A worker that was reporting in every minute and stopped: take its render back now, not after three hours.
+      const { data: held, error: heldError } = await admin.from("director_render_jobs")
+        .select("id,status,attempts,stage_at,updated_at").eq("status", "rendering");
+      if (heldError) throw heldError;
+      for (const row of (held || []).filter((r: any) => wentQuiet(r, Date.now()))) {
+        const again = Number(row.attempts || 0) < 3;
+        const { error: quietError } = await admin.from("director_render_jobs").update({
+          status: again ? "queued" : "failed", updated_at: new Date().toISOString(), stage: null, stage_at: null,
+          error: again ? "Previous worker lease expired; retrying." : "Worker lease expired after the retry limit.",
+        }).eq("id", row.id).eq("status", "rendering").eq("updated_at", row.updated_at); // a check-in just now wins
+        if (quietError) throw quietError;
+      }
       const { data: queued, error } = await admin
         .from("director_render_jobs")
         .select("id,content_video_id,version_index,version_name,plan_snapshot,attempts")
@@ -427,7 +439,8 @@ Deno.serve(async (req) => {
       if (!STAGES.has(stage)) return json({ error: "unknown stage" }, 400);
       const now = new Date().toISOString();
       const { error } = await admin.from("director_render_jobs")
-        .update({ stage, stage_at: now, updated_at: now }).eq("id", jobId).eq("status", "rendering");
+        // `beat`: still on the same step. Only the time it was last heard from moves.
+        .update(body.beat === true ? { updated_at: now } : { stage, stage_at: now, updated_at: now }).eq("id", jobId).eq("status", "rendering");
       if (error) throw error;
       return json({ ok: true });
     }

@@ -2,6 +2,7 @@
 """Render AI Director treatments into distinct vertical edits without modifying source media."""
 from __future__ import annotations
 
+import contextlib
 import json
 import math
 import os
@@ -10,6 +11,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -835,10 +837,38 @@ def _brand_colors(job):
 
 def report_stage(job, stage):
     """Tell the Lab which step this render is on. Progress only: never blocks or fails a render."""
+    job["_stage"] = stage
     try:
         request({"action": "stage", "jobId": job["id"], "stage": stage}, job["workerToken"])
     except Exception as exc:
         print(f"Progress update skipped ({stage}): {str(exc)[:120]}")
+
+
+BEAT_SECONDS = 60
+
+
+@contextlib.contextmanager
+def heartbeat(jobs, settled, every=None):
+    """Tell the queue once a minute that these renders are alive. If this worker is killed the messages stop,
+    and the queue takes the renders back after 15 minutes instead of three hours. Never fails a render."""
+    done = threading.Event()
+
+    def beat():
+        while not done.wait(every or BEAT_SECONDS):
+            for job in jobs:
+                if job["id"] in settled:
+                    continue
+                try:
+                    request({"action": "stage", "jobId": job["id"], "stage": job.get("_stage", "waiting"), "beat": True},
+                            job["workerToken"], timeout=20)
+                except Exception:
+                    pass  # the next minute tries again
+    thread = threading.Thread(target=beat, daemon=True)
+    thread.start()
+    try:
+        yield
+    finally:
+        done.set()
 
 
 CLAIM_LIMIT = max(1, min(3, int(os.getenv("DIRECTOR_CLAIM_LIMIT", "3") or 3)))
@@ -926,7 +956,8 @@ def get_source(job, source, joined, join_dir):
 def _render_jobs(jobs, audio_refined, analyses, joined, join_dir):
     settled = set()
     try:
-        _render_each(jobs, settled, audio_refined, analyses, joined, join_dir)
+        with heartbeat(jobs, settled):
+            _render_each(jobs, settled, audio_refined, analyses, joined, join_dir)
     except Exception:
         raise
     except BaseException:
