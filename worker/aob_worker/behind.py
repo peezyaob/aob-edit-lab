@@ -41,8 +41,8 @@ def behind_the_head(src: str, word: str, out: str, start: float = 0.0, end: floa
         f"[0:v][m]alphamerge[fg];"
         f"[bg][fg]overlay=0:0:format=auto,format=yuv420p[v]"
     )
-    cmd = ["ffmpeg", "-y", "-v", "error", "-i", src, "-i", matte, "-filter_complex", graph,
-           "-map", "[v]", "-map", "0:a?", "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
+    cmd = ["ffmpeg", "-y", "-v", "error", "-threads", "2", "-i", src, "-threads", "2", "-i", matte, "-filter_complex", graph,
+           "-map", "[v]", "-map", "0:a?", "-c:v", "libx264", "-threads", "4", "-preset", "veryfast", "-crf", "20",
            "-c:a", "copy", out]
     media.run(cmd)
     return out

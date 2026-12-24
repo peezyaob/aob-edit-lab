@@ -210,7 +210,10 @@ def real_behind(source: str, hook: str, tempdir: str, analysis, colors=None) -> 
     try:
         from aob_worker.behind import behind_the_head
         out = os.path.join(tempdir, "source_behind.mp4")
-        behind_the_head(source, hook, out, start=0.2, end=3.2, **({"color": "0x" + colors["pop"]} if colors else {}))
+        args = (source, hook, out, 0.2, 3.2, *(["0x" + colors["pop"]] if colors else []))
+        from director_transcription import isolate_steps, run_isolated
+        # In its own process: the head-masking model otherwise keeps about 0.5 GB for the whole render.
+        run_isolated(behind_the_head, *args) if isolate_steps() else behind_the_head(*args)
         return out if os.path.getsize(out) > 10_000 else None
     except Exception as exc:
         print(f"Real behind-the-head unavailable; using the standard effect: {str(exc)[:200]}")

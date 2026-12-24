@@ -1449,6 +1449,11 @@ def _between(at, until, move=None):
     return lambda t: {**(move(t) if move else {}), "a": (move(t).get("a", 1) if move else 1) if at <= t < until else 0}
 
 
+# The same video opened several times at once: each copy decodes on one thread and stops after its moment. With
+# FFmpeg's defaults, eight copies of a 1080p video took 2.4 GB, and the 4 GB worker was killed (2026-12-24).
+ONE_PICTURE = ("-threads", "1", "-thread_queue_size", "1")
+
+
 def _clips(s, times, d, w, h, name, zooms=(1.0,)):
     """A short silent film of later moments of this same video, `d` seconds each, laid over the opening. The sound and the length stay as they are."""
     face_ = ((s.analysis or {}).get("face") or {}).get("median") or {}
@@ -1461,7 +1466,7 @@ def _clips(s, times, d, w, h, name, zooms=(1.0,)):
     for i, t in enumerate(times):
         z = zooms[i % len(zooms)]
         zw, zh = int(w * z / 2) * 2, int(h * z / 2) * 2
-        cmd += ["-ss", f"{t:.2f}", "-t", f"{d + 0.2:.2f}", "-i", s.source]
+        cmd += [*ONE_PICTURE, "-ss", f"{t:.2f}", "-t", f"{d + 0.2:.2f}", "-i", s.source]
         graph.append(f"[{i}:v:0]fps=30,scale={zw}:{zh}:force_original_aspect_ratio=increase,crop={w}:{h}:"
                      f"'max(0,min(iw-ow,iw*{cx:.3f}-ow/2))':'max(0,min(ih-oh,ih*{cy:.3f}-oh*0.42))',setsar=1{look},trim=duration={d:.3f},setpts=PTS-STARTPTS[c{i}]")
     path = os.path.join(s.tempdir, name)
@@ -1833,7 +1838,7 @@ def _wall(source, at, tempdir, index, color, grade):
     spots = [(int(x0 + c * (tw + gap)), int(y0 + r * (th + gap))) for r in range(3) for c in range(3) if (r, c) != (1, 1)]
     cmd, graph, last = ["ffmpeg", "-y", "-nostdin", "-v", "error", "-f", "lavfi", "-i", f"color=c=0x{color}:s={W}x{H}:d=1:r=1"], [], "0:v"
     for i, t in enumerate(times):
-        cmd += ["-ss", f"{t:.2f}", "-i", source]
+        cmd += [*ONE_PICTURE, "-ss", f"{t:.2f}", "-t", "0.2", "-i", source]
         look = "".join(f",{g}" for g in grade)
         graph.append(f"[{i + 1}:v]scale={tw}:{th}:force_original_aspect_ratio=increase,crop={tw}:{th}{look},eq=brightness=-0.10:saturation=0.75,setpts=0[s{i}]")
     for i, (x, y) in enumerate(spots):

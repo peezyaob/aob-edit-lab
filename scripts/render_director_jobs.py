@@ -108,6 +108,9 @@ RATES = [Fraction(24000, 1001), Fraction(24), Fraction(25), Fraction(30000, 1001
          Fraction(50), Fraction(60000, 1001), Fraction(60)]
 
 
+READ_THREADS = ("-threads", "2")
+
+
 def output_rate(source, speed, crossfades=False):
     """The frame rate to state for the finished file: the footage's own, times the speed change.
 
@@ -765,13 +768,15 @@ def render(source, output, job, tempdir):
             scene_graph = None
             scene_audio_graph = None
 
-    sources = ["-i", source]
+    # Without a ceiling FFmpeg takes a thread, and a set of 4K pictures, for every core the host shows,
+    # not the two the worker has: 1.3 GB against 0.6 GB on a 4K clip (2026-12-24).
+    sources = [*READ_THREADS, "-i", source]
     if scene_graph:
         filter_graph = scene_graph[0]
         if scene_audio_graph:
             # The sound is read from its own copy of the file: crossfading it reads far ahead, and one shared
             # reader kept all that picture in memory (1.7 GB against 0.7 GB for a 30 second clip, 2026-12-23).
-            sources += ["-i", source]
+            sources += [*READ_THREADS, "-i", source]
             filter_graph += ";" + scene_audio_graph.replace("[0:a]", "[1:a]")
         video_args = ["-filter_complex", filter_graph, "-map", "[vout]"]
         if scene_audio_graph:
@@ -790,7 +795,7 @@ def render(source, output, job, tempdir):
     print(f"Encoding at preset {preset} with a {limit}s limit.")
     settings = [
         "-r", str(output_rate(source, speed, crossfades=bool(scene_graph))),
-        "-c:v", "libx264", "-preset", preset, "-crf", FINAL_CRF, "-profile:v", "high",
+        "-c:v", "libx264", "-threads", "4", "-preset", preset, "-crf", FINAL_CRF, "-profile:v", "high",
         "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k", "-ar", "48000",  # leveling leaves the sound at 192 kHz
         "-movflags", "+faststart", "-shortest", output,
     ]
@@ -807,7 +812,7 @@ def render(source, output, job, tempdir):
             print(f"The soundtrack could not be rebuilt: {failure_reason(sound_exc)}")
             raise exc
         again = ["1:a:0" if arg == "0:a?" else arg for arg in video_args]  # crossfades already read input 1
-        run_encode(["ffmpeg", "-y", "-i", source, "-i", sound, *again, *settings], limit, duration / speed)
+        run_encode(["ffmpeg", "-y", *READ_THREADS, "-i", source, "-i", sound, *again, *settings], limit, duration / speed)
     if not os.path.exists(output) or os.path.getsize(output) < 10_000:
         raise RuntimeError("FFmpeg returned without a valid rendered video")
 

@@ -89,6 +89,8 @@ class RenderOutputQC(unittest.TestCase):
             worker.render(str(clip), str(root / "film-out.mp4"),
                           {"version_index": 0, "plan_snapshot": {"renderFamily": "signature"}, "source": {}}, work)
         self.assertIn("-r", commands[0])
+        self.assertLess(commands[0].index("-threads"), commands[0].index("-i"))  # reading is capped too: 4 GB worker
+        self.assertEqual(commands[0].count("-threads"), 2)
         worker.verify_render(root / "film-out.mp4", expect_audio=False)
 
     def test_missing_required_audio(self):

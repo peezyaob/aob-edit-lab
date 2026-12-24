@@ -234,6 +234,24 @@ def test_replay_is_a_real_later_moment(td):
     assert broken is None and "plain one" in note, note
 
 
+def test_several_moments_stay_small_in_memory(td):
+    """The wall opened a 1080p video eight times at full tilt, took 2.4 GB and killed the worker (Rain - Ju, 2026-12-24)."""
+    src, seen, run = f"{td}/long.mp4", [], subprocess.run
+    run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=270x480:r=30:d=9", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", src], check=True)
+    dv.subprocess.run = lambda cmd, *a, **k: (seen.append(cmd), run(cmd, *a, **k))[1]
+    try:
+        assert os.path.getsize(dv._wall(src, 8.0, td, 0, "6B2438", [])) > 5000
+        quiet(dv.hook_opener, "burst", {"hookWord": "BREAD"}, td, source=src, duration=9)
+    finally:
+        dv.subprocess.run = run
+    several = [c for c in seen if c.count(src) > 1]
+    assert len(several) == 2, "the wall and the burst both read several moments"
+    for cmd in several:
+        for i in [i for i, x in enumerate(cmd) if x == src]:
+            before = cmd[:i][-9:]
+            assert before[before.index("-threads") + 1] == "1" and "-t" in before, cmd
+
+
 def test_steps_and_swaps():
     for text, want in {"Step 2: Call them": (2, "Call them"), "step 3 send it": (3, "Send it"), "#4 Wait": (4, "Wait"), "2. Call them": (2, "Call them"), "1) call": (1, "Call"), "Step 5": (5, ""),
                        "3.5% rate drop": (7, "3.5% rate drop"), "10,000 points": (7, "10,000 points"), "24/7 support": (7, "24/7 support"), "30 days left": (7, "30 days left"),
@@ -264,6 +282,7 @@ def main():
         test_hook_openings(td)
         test_what_each_opening_promises(td)
         test_replay_is_a_real_later_moment(td)
+        test_several_moments_stay_small_in_memory(td)
     print(f"PASS: {len(dv.SCENES)} graphics each draw their own moving picture, one at a time, off the face and captions, in real words, and a failure never stops a render.")
 
 
