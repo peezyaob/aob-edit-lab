@@ -1,10 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { downloadLink, getFile, typeOf, videoName } from "../../app/src/lib/saveFile.ts";
+import { downloadLink, getFile, storyName, typeOf, videoName } from "../../app/src/lib/saveFile.ts";
 
 test("a saved video has a name he can find and keeps its real type", () => {
   assert.equal(videoName("Free Business Help!", "Signature Cut", "https://x.test/r/abc.mp4?token=1"), "free-business-help-signature-cut.mp4");
   assert.equal(videoName("", "", "https://x.test/file"), "video.mp4"); assert.equal(typeOf("a.mp4"), "video/mp4");
+});
+test("a Story is saved as the picture or video it is", () => {
+  assert.equal(storyName("Read Your Report", 2, "https://x.test/s/a.PNG?token=1"), "read-your-report-story-2.png"); assert.equal(typeOf("a.png"), "image/png");
+  assert.equal(storyName("", 1, "", "video"), "story-1.mp4"); assert.equal(storyName("", 1, "https://x.test/blob"), "story-1.jpg"); assert.equal(typeOf("a.jpg"), "image/jpeg");
 });
 test("the download link keeps its signature and asks for a file", () => {
   const u = new URL(downloadLink("https://x.test/r/a.mp4?token=ab.c-d_e", "my-cut.mp4"));

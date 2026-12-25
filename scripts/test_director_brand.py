@@ -104,7 +104,10 @@ def main():
         assert brand._contrast(p["accent"], p["deep"]) < 2 <= 3 <= brand._contrast(card["accent"], card["deep"]), (code, card)
         assert p["accent"] == code[1:] and brand._contrast(card["on_accent"], card["accent"]) >= 4.5, (code, card)
     ours = brand.palette(None)
-    assert brand.on_deep(ours) is ours
+    assert brand.on_deep(ours) is ours and brand.on_deep(ours, "ink") is ours and brand.edge(ours) == ours["deep"]
+    # A near-black brand still shows its step badge and its chat frame.
+    p = brand.palette(brand.colors_of({"source": {"palette": {"accent": "#1A1A1A", "main": "#111111", "text": "#FFFFFF"}}}))
+    assert brand._contrast(brand.on_deep(p, "ink")["accent"], p["ink"]) >= 3 and brand._contrast(brand.edge(p), p["ink"]) >= 1.2, p
     import director_visuals as dv
     same = brand.colors_of({"source": {"palette": {"accent": "#0044CC", "main": "#0044CC", "text": "#FFFFFF"}}})
     with tempfile.TemporaryDirectory() as td:

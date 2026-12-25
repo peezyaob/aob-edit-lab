@@ -94,4 +94,17 @@ async function saving() {
   ok("without loading it twice, opening a player or leaving the Lab", got.length === n && c.pages().length === pages && p.url() === at); await c.close();
 }
 
-await Promise.all([project(), editor(), music(), link(), saving()]); await b.close(); console.log(failed() ? failed() + " failed" : "all passed"); process.exit(failed() ? 1 : 0);
+/** A Story picture used to open in a new tab instead of being saved. */
+async function story() {
+  const docs = [vid("video-aaaa", "Keep me", { stage: "review", turn: "you", directorStatus: "ready", directorPlan: { ...plan, recommended: 0 }, link: LINK + "a.mp4", stories: [{ url: LINK + "one.png?token=1", text: "One" }] }, 1)];
+  const { p, c } = await open(390, 844, { docs }), pages = c.pages().length, body = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+  await p.route("**/one.png*", q => q.fulfill({ status: 200, headers: { "access-control-allow-origin": "*" }, contentType: "image/png", body }));
+  await p.evaluate(() => { window.shared = []; navigator.canShare = d => d.files?.[0].type === "image/png"; navigator.share = async d => { window.shared.push([d.files[0].name, d.files[0].type, d.files[0].size]); }; });
+  await p.getByRole("button", { name: "Projects" }).first().click(); await p.getByText("Keep me").first().click(); await p.locator(".vset > summary").first().click();
+  await p.evaluate(() => { for (let e = document.querySelector('[id^="sec-stories-"]'); e; e = e.parentElement) if (e.tagName === "DETAILS") e.open = true; });
+  const box = p.locator('[id^="sec-stories-"]'); await box.getByRole("button", { name: "Save", exact: true }).click(); await box.getByRole("button", { name: /^Save it again/ }).waitFor();
+  const sent = await p.evaluate(() => window.shared); ok("a Story picture goes to the share sheet as a picture", JSON.stringify(sent) === JSON.stringify([["keep-me-story-1.png", "image/png", body.length]]) && (await box.innerText()).includes("Save Image") && c.pages().length === pages, sent);
+  if (out) await box.screenshot({ path: `${out}/story-save.png` }); await c.close();
+}
+
+await Promise.all([project(), editor(), music(), link(), saving(), story()]); await b.close(); console.log(failed() ? failed() + " failed" : "all passed"); process.exit(failed() ? 1 : 0);

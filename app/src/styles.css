@@ -800,3 +800,5 @@ body{background:radial-gradient(ellipse 630px 390px at 60% 0,#52132e,transparent
 .review .mix[open]>.field{margin-top:16px}
 .review .mix>summary{min-height:44px;display:flex;align-items:center;cursor:pointer;color:var(--link);font-weight:600}
 .tip{margin:14px 2px}
+
+.stories .btn{height:auto;flex-direction:column;gap:2px}.stories .btn b,.stories .btn small{display:block}.stories .btn small{font-size:12px;font-weight:500;line-height:1.35;opacity:.85}

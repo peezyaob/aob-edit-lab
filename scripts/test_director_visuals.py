@@ -253,7 +253,7 @@ def test_several_moments_stay_small_in_memory(td):
 
 
 def test_steps_and_swaps():
-    for text, want in {"Step 2: Call them": (2, "Call them"), "step 3 send it": (3, "Send it"), "#4 Wait": (4, "Wait"), "2. Call them": (2, "Call them"), "1) call": (1, "Call"), "Step 5": (5, ""),
+    for text, want in {"Step 2: Call them": (2, "Call them"), "step 3 send it": (3, "Send it"), "#4 Wait": (4, "Wait"), "2. Call them": (2, "Call them"), "1) call": (1, "Call"), "Step 5": (5, ""), "Step 1 of 3": (1, ""), "Step 1 of 3: Pull reports": (1, "Pull reports"), "Step 2 of 10 letters": (2, "Letters"),
                        "3.5% rate drop": (7, "3.5% rate drop"), "10,000 points": (7, "10,000 points"), "24/7 support": (7, "24/7 support"), "30 days left": (7, "30 days left"),
                        "2024 rules": (7, "2024 rules"), "Step 3.5 up": (7, "Step 3.5 up")}.items():
         assert dv._numbered(text, 7) == want, (text, dv._numbered(text, 7))
