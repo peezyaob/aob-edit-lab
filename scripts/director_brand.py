@@ -81,12 +81,17 @@ def _tint(hex6, share):
     return "".join(f"{round(int(hex6[i:i + 2], 16) * (1 - share) + 255 * share):02X}" for i in (0, 2, 4))
 
 
-def on_deep(p):
-    """The palette for things drawn on `deep`. When the accent can't be told from it, a lighter shade of the accent takes its place."""
-    if _contrast(p["accent"], p["deep"]) >= 2:
+def on_deep(p, ground="deep"):
+    """The palette for things drawn on `deep` (or `ink`). When the accent can't be told from it, a lighter shade of the accent takes its place."""
+    if _contrast(p["accent"], p[ground]) >= 2:
         return p
-    accent = next((x for x in (_tint(p["accent"], 0.6), p["text"]) if _contrast(x, p["deep"]) >= 3), "FFFFFF")
+    accent = next((x for x in (_tint(p["accent"], 0.6), p["text"]) if _contrast(x, p[ground]) >= 3), "FFFFFF")
     return {**p, "accent": accent, "on_accent": _ink_on(accent)}
+
+
+def edge(p):
+    """`deep` as a frame on `ink`, a lighter grey when a near-black brand would make the frame disappear."""
+    return p["deep"] if _contrast(p["deep"], p["ink"]) >= 1.2 else _tint(p["ink"], 0.18)
 
 
 def without_aob(plan, c):

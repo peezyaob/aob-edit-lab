@@ -661,6 +661,7 @@ def checklist(s):
 
 def _numbered(text, order):
     """(step number, the rest). Only "Step 2 ...", "#2 ..." and list marks like "2. ..." are step numbers; 3.5%, 10,000 and 24/7 are words."""
+    text = re.sub(r"^((?:step\s*#?|#)\s*\d{1,2})\s+(?:of|out of)\s+\d{1,2}(?![\d.,%/])", r"\1", text, flags=re.I)  # "Step 1 of 3" is step 1
     m = (re.match(r"(?:step\s*#?|#)\s*(\d{1,2})(?!\d|\s*[.,/:-]\d)(?:\s*[.:,)-]+\s*|\s+|$)(.*)", text, re.I)
          or re.match(r"(\d{1,2})(?:[.:)]\s+|\s+[-\u2013]\s+)(?!\d)(.+)", text))
     if not m:
@@ -669,7 +670,7 @@ def _numbered(text, order):
 
 
 def step(s):
-    c, text = s.c, s.words.title
+    c, text = director_brand.on_deep(s.c, "ink"), s.words.title
     number, text = _numbered(text, s.order)
     rows, em = fit(text, "bold", 50, 640, 2, 38) if text else ([], 50)
     w = 132 + (max(face("bold").width(r, em) for r in rows) + 44 if rows else 0)
@@ -1315,7 +1316,8 @@ def scribble(s):
 
 def chatframe(s):
     """The picture plays inside a message, with the chat drawn around it."""
-    c = s.c
+    c = director_brand.on_deep(s.c)
+    frame = director_brand.edge(c)
     s.enter = "none"
     top = max(330, s.place.top + 120)
     w, h, left = 860, 1510 - top, 110
@@ -1323,8 +1325,8 @@ def chatframe(s):
     y = max(top + h - H * k, min(top, top + h * 0.36 - (s.place.head[1] + s.place.head[3]) / 2 * k))
     s.picture, s.behind = (left, y, k), c["ink"]
     s.box(0, 0, W, H, 0, c["ink"], fade(0.22, 0.2), hole=[(left, top, w, h, 48)])
-    s.box(left - 8, top - 8, w + 16, h + 16, 56, c["deep"], fade(0.3, 0.2), hole=[(8, 8, w, h, 48)])
-    s.box(0, 0, W, top - 24, 0, c["deep"], rise(0.1, 0.35, -160))
+    s.box(left - 8, top - 8, w + 16, h + 16, 56, frame, fade(0.3, 0.2), hole=[(8, 8, w, h, 48)])
+    s.box(0, 0, W, top - 24, 0, frame, rise(0.1, 0.35, -160))
     y = top - 74
     s.line([(96, y - 24), (70, y), (96, y + 24)], 10, c["text"], rise(0.1, 0.35, -160))
     s.person(172, y, 40, c["accent"], c["on_accent"], rise(0.14, 0.35, -160))

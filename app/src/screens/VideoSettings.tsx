@@ -1,4 +1,6 @@
 import { WatchLink } from "./WatchLink";
+import { SaveVideo } from "./SaveVideo";
+import { storyName } from "../lib/saveFile";
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { forget } from "../lib/cache";
 import { dropStills } from "../lib/stills";
@@ -453,7 +455,7 @@ function Stories({ v }: { v: Card }) {
     <div className="stories" tabIndex={0} role="group" aria-label="Story frames. Swipe to see all.">{ss.map((q, k) => <figure key={k}>
       {okId(q.id) ? (q.kind === "video" ? <video src={url(q.id)} controls playsInline preload="none" /> : <img src={url(q.id)} alt={"Story " + (k + 1) + (q.text ? ": " + String(q.text) : "")} loading="lazy" />) : null}
       <figcaption>{k + 1} of {ss.length}{q.text ? " · " + String(q.text) : ""}</figcaption>
-      {isHttps(q.url) ? <a className="btn ghost" href={q.url} target="_blank" rel="noopener">Open to save</a> : null}
+      <SaveVideo url={isHttps(q.url) ? q.url : url(q.id)} title={v.title || ""} version="" file={storyName(v.title || "", k + 1, String(q.url || ""), q.kind)} className="btn ghost" label="Save" />
     </figure>)}</div>
   </Field>;
 }

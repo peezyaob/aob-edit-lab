@@ -6,11 +6,16 @@ export const videoName = (title: string, version: string, url: string) => {
   const ext = /\.(mp4|mov|m4v|webm)(?:$|[?#])/i.exec(url)?.[1].toLowerCase() || "mp4";
   return `${[slug(title), slug(version)].filter(Boolean).join("-") || "video"}.${ext}`;
 };
+/** A Story's file: a picture or a video, whichever its link or its kind says. */
+export function storyName(title: string, n: number, url: string, kind?: string): string {
+  const ext = /\.(mp4|mov|m4v|webm|jpe?g|png|webp|heic)(?:$|[?#])/i.exec(url)?.[1].toLowerCase() || (kind === "video" ? "mp4" : "jpg");
+  return `${[slug(title), "story", n].filter(Boolean).join("-")}.${ext}`;
+}
 /** The same link, asking the storage to send the file as a download instead of something to play. */
 export function downloadLink(url: string, name: string): string {
   try { const u = new URL(url); u.searchParams.set("download", name); return u.href; } catch { return url; }
 }
-const TYPE: Record<string, string> = { mp4: "video/mp4", m4v: "video/mp4", mov: "video/quicktime", webm: "video/webm" };
+const TYPE: Record<string, string> = { jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", webp: "image/webp", heic: "image/heic", mp4: "video/mp4", m4v: "video/mp4", mov: "video/quicktime", webm: "video/webm" };
 export const typeOf = (name: string) => TYPE[name.split(".").pop()!] || "video/mp4";
 /** Gets the whole file. `onPart` hears 0 to 1, or nothing when the size isn't sent. A file that arrives short is refused. */
 export async function getFile(url: string, name: string, onPart: (p: number) => void, signal: AbortSignal): Promise<File> {

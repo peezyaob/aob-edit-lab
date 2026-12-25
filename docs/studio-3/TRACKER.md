@@ -265,9 +265,16 @@ Why it was wrong: every version got one contrast and saturation filter and the c
 - [x] Music videos show only typed lyrics, never guessed words, stickers or quote cards. Changes he asks for himself stay
 - [x] `aob-ai-director`: told when an upload is a music video. Type check passed; not yet run with the live AI
 - [x] Tests: `test_director_mv.py`, plus the existing renderer tests and full local renders of real footage
-- [ ] Merge, then Deploy on the render worker (owner), then update `aob-ai-director` (verify_jwt true)
+- [x] Merged (PR #106), render worker deployed by the owner, `aob-ai-director` v46 live
 - [ ] Check the first new music video upload
 
 Limits: one song file has to be attached at upload, otherwise the video is treated as a normal Reel. Older joined files have no shot list and keep their old cut. No app change, so no Netlify build.
 
 Also: Save to phone has been published since 2026-12-24.
+
+## Small leftovers (2026-12-25)
+
+- [x] Stories in Video settings: Save puts the picture or video in Photos on a phone, or downloads it on a computer. "Open to save" only opened it
+- [x] Client videos: the step badge and the chat frame no longer disappear on near-black brands. AOB's own colors are unchanged
+- [x] A graphic that says "Step 1 of 3" shows badge 1 without a stray "Of 3"
+- [ ] Merge, one Netlify build and Publish (owner), Deploy on the render worker (owner)
