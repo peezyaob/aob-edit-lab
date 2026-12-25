@@ -309,4 +309,7 @@ Seen live: nine 4K clips (272 s, 559 MB). Every try died about 13 minutes in, wh
 - [x] Cause, measured with the same clips: the join kept the uploads, a converted copy of each and the joined file together, 2,760 MB of disk, and FFmpeg had no thread limit on 4K. The worker's own log wasn't readable, so whether disk or memory ended it is inferred
 - [x] Each upload is deleted once converted, all copies share a 600 MB budget, and FFmpeg uses two threads: 1,218 MB of disk, 363 MB of memory instead of 543. Same length and frame count
 - [x] The size budget also covers music videos, and cutting pauses uses two threads
-- [ ] Merge, then the owner deploys the render worker. Versions that ran out of tries need his yes to run again
+- [x] Merged in #110. Not tried on the real worker yet
+- [ ] The owner deploys the render worker, then the vlog's three versions run again (approved 2026-12-25)
+- [x] When every version failed, the project page said "Watch the 3 versions and choose one". It now says none finished, that the clips are saved, and why in plain words
+- [x] Slow upload of the same video: 2 clips took 12 minutes, nothing arrived for 37 minutes, then 7 clips took 45 seconds. That stop is what #109 handles; it isn't on the live site yet

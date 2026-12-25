@@ -1,7 +1,7 @@
 // The six project phases and the pipeline. Run with: npm test
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { PHASES, choosingNext, nextActions, notInVideo, phaseOf, phaseMarks, pipeline, versionState } from "../../app/src/lib/phases.ts";
+import { PHASES, choosingNext, nextActions, noneRendered, notInVideo, phaseOf, phaseMarks, pipeline, versionState, whyFailed } from "../../app/src/lib/phases.ts";
 const v = (x: object) => ({ id: "v", ...x }) as never;
 
 test("a video's phase comes from its real status", () => {
@@ -60,4 +60,12 @@ test("the next actions are the real ones, in order, and personal videos are not 
 test("changes that are not in the video yet are said out loud", () => {
   assert.equal(notInVideo(0, false), null); assert.equal(notInVideo(2, false)!.go, "decisions"); assert.match(notInVideo(1, true)!.text, /^1 change isn't applied yet.*isn't sent either/);
   assert.deepEqual([notInVideo(0, true)!.go, notInVideo(0, true)!.button], ["change", "Finish the request"]);
+});
+
+test("when every version failed there is nothing to watch, and it says why in plain words", () => {
+  const n = ["A", "B", "C"], bad = [0, 1, 2].map(i => row(i, "failed"));
+  assert.match(choosingNext(n, bad, null), /^None of the versions finished\. Your clips are saved/); assert.match(choosingNext(["A"], [row(0, "failed")], null), /^The version didn't finish\./);
+  assert.equal(noneRendered(3, bad), true); assert.equal(noneRendered(3, bad.slice(1)), false); assert.equal(noneRendered(3, null), false); assert.equal(noneRendered(0, []), false);
+  assert.equal(noneRendered(3, [row(0, "completed"), ...bad.slice(1)]), false);
+  assert.match(whyFailed("Worker lease expired after the retry limit."), /machine stopped/); assert.equal(whyFailed("ffmpeg timed out"), "ffmpeg timed out"); assert.equal(whyFailed(null), "no reason was saved.");
 });
