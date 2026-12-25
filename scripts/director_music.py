@@ -225,7 +225,7 @@ def build_music_video(parts: list[str], song_path: str, out: str, workdir: str,
     listing = os.path.join(workdir, "music-cuts.txt")
     pieces = []
     pictures = [_picture(width, height, lut) for lut in luts]
-    rates = [work_rate(part) for part in parts]
+    rates = [work_rate(part, length) for part in parts]
     for k, c in enumerate(cuts):
         frames = int(round(c["end"] * FPS)) - int(round(c["start"] * FPS))
         if frames <= 0:

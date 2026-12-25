@@ -61,6 +61,26 @@ def main():
         assert sorted(os.listdir(td)) == ["a.mov", "b.mp4", "c.mov", "joined-parts.txt", "joined.mp4"], os.listdir(td)
         print(f"join_clips: 3 clips -> 540x960 @30fps, {duration:.2f}s, audio kept")
 
+        # Long videos: the copies share one budget, and each upload goes as soon as it is converted.
+        real, seen = director_join.seconds_of, []
+        try:
+            director_join.seconds_of = lambda path: 1.0
+            top = lambda total: int(director_join.work_rate(a, total)[1][:-1])
+            assert top(0) == top(30) == 16 and top(400) == 12 and top(5000) == 8, [top(n) for n in (0, 30, 400, 5000)]
+        finally:
+            director_join.seconds_of = real
+        work = tempfile.mkdtemp(dir=td)
+        whole = director_join.normalize
+        director_join.normalize = lambda *args: (whole(*args), seen.append(sorted(f for f in os.listdir(work) if f.startswith("part-"))))
+        try:
+            director_join.join_from_urls([a, b, c], work, shutil.copyfile)
+        finally:
+            director_join.normalize = whole
+        assert seen == [["part-01", "part-02", "part-03"], ["part-02", "part-03"], ["part-03"]], seen
+        assert sorted(os.listdir(work)) == ["joined-parts.txt", "joined-source.mp4"], os.listdir(work)
+        shutil.rmtree(work)
+        print("long joins: one size budget, uploads deleted as they are converted")
+
         assert director_join.display_size(c) == (540, 960), director_join.display_size(c)
         try:
             director_join.join_clips([a], os.path.join(td, "x.mp4"), td)

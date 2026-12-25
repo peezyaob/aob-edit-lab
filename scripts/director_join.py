@@ -5,7 +5,8 @@ The Lab can upload up to 10 clips for one video. Before the Director renders it,
 brings every clip to the first clip's frame size (as shown on the phone, rotation included)
 and 30 fps, gives a silent track to any clip without sound so the audio stays in sync,
 and puts them end to end in the order he picked them. Each clip is converted in its own
-FFmpeg run, so memory stays low on the cloud worker.
+FFmpeg run, so memory stays low on the cloud worker, and each upload is deleted as soon as it is
+converted: nine 4K clips once needed about 3 GB of disk here and the worker was killed every time.
 """
 from __future__ import annotations
 
@@ -15,6 +16,7 @@ import subprocess
 
 FPS = 30
 MAX_SIDE = 1920
+WORK_MB = 600  # the most the converted clips of one video may take together
 
 
 def _even(value: float) -> int:
@@ -60,20 +62,31 @@ def has_audio(path: str) -> bool:
     return bool(raw)
 
 
-def work_rate(path: str) -> list[str]:
-    """A ceiling for a working copy: three times the clip's own data rate, 16 to 50 Mbit/s. At CRF 12 grain in
-    night footage could otherwise make a copy many times larger than the clip and fill the cloud machine."""
+def seconds_of(path: str) -> float:
     try:
-        seconds = float(subprocess.check_output(["ffprobe", "-v", "error", "-show_entries", "format=duration",
-                                                 "-of", "csv=p=0", path], text=True, timeout=60).strip())
-        mbit = os.path.getsize(path) * 8 / 1e6 / seconds
-    except (ValueError, ZeroDivisionError, OSError, subprocess.SubprocessError):
+        return max(0.0, float(subprocess.check_output(["ffprobe", "-v", "error", "-show_entries", "format=duration",
+                                                       "-of", "csv=p=0", path], text=True, timeout=60).strip()))
+    except (ValueError, subprocess.SubprocessError):
+        return 0.0
+
+
+def work_rate(path: str, total: float = 0.0) -> list[str]:
+    """A ceiling for a working copy: three times the clip's own data rate, 16 to 50 Mbit/s. At CRF 12 grain in
+    night footage could otherwise make a copy many times larger than the clip and fill the cloud machine.
+    `total` is the length of the whole video in seconds: past about 96 s the ceiling comes down so all
+    copies together stay near WORK_MB, but never under 8 Mbit/s."""
+    try:
+        mbit = os.path.getsize(path) * 8 / 1e6 / seconds_of(path)
+    except (ZeroDivisionError, OSError):
         mbit = 50.0
     rate = int(min(50, max(16, round(mbit * 3))))
+    if total > 0:
+        rate = int(max(8, min(rate, WORK_MB * 8 / total)))
     return ["-maxrate", f"{rate}M", "-bufsize", f"{rate * 2}M"]
 
 
-def normalize(path: str, out: str, width: int, height: int, lut: str | None = None) -> None:
+def normalize(path: str, out: str, width: int, height: int, lut: str | None = None,
+              total: float = 0.0) -> None:
     """One clip at the shared size, 30 fps, H.264 + stereo AAC 48 kHz (near-lossless working copy)."""
     grade = ""
     if lut:  # numpy is only needed when a match grade is applied
@@ -81,27 +94,33 @@ def normalize(path: str, out: str, width: int, height: int, lut: str | None = No
         grade = lut_filter(lut)
     picture = (f"{grade}scale={width}:{height}:force_original_aspect_ratio=decrease:flags=lanczos,"
                f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1,fps={FPS},format=yuv420p")
-    cmd = ["ffmpeg", "-v", "error", "-y", "-i", path]
+    # Two threads each way: left alone, FFmpeg opens one 4K decoder per core of the shared machine.
+    cmd = ["ffmpeg", "-v", "error", "-y", "-threads", "2", "-i", path]
     if has_audio(path):
         cmd += ["-map", "0:v:0", "-map", "0:a:0"]
     else:
         cmd += ["-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo", "-map", "0:v:0", "-map", "1:a:0", "-shortest"]
-    cmd += ["-vf", picture, "-c:v", "libx264", "-preset", "superfast", "-crf", "12", *work_rate(path),
+    cmd += ["-vf", picture, "-c:v", "libx264", "-preset", "superfast", "-crf", "12", "-threads", "2", *work_rate(path, total),
             "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2",
             "-video_track_timescale", "15360", "-movflags", "+faststart", out]
     subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=1800)
 
 
-def join_clips(parts: list[str], out: str, workdir: str, luts: list[str | None] | None = None) -> str:
-    """Join local clip files, in order, into one MP4 at `out`."""
+def join_clips(parts: list[str], out: str, workdir: str, luts: list[str | None] | None = None,
+               drop: bool = False) -> str:
+    """Join local clip files, in order, into one MP4 at `out`. `drop` deletes each one once it is converted."""
     if len(parts) < 2:
         raise ValueError("Joining needs at least two clips.")
     width, height = display_size(parts[0])
+    total = sum(seconds_of(part) for part in parts)
     ready = []
     for index, part in enumerate(parts, start=1):
         fixed = os.path.join(workdir, f"joined-part-{index:02d}.mp4")
-        normalize(part, fixed, width, height, luts[index - 1] if luts and index - 1 < len(luts) else None)
+        normalize(part, fixed, width, height, luts[index - 1] if luts and index - 1 < len(luts) else None, total)
         ready.append(fixed)
+        if drop:
+            os.remove(part)
+        print(f"Clip {index} of {len(parts)} ready.", flush=True)
     listing = os.path.join(workdir, "joined-parts.txt")
     with open(listing, "w", encoding="utf-8") as handle:
         for fixed in ready:
@@ -126,7 +145,4 @@ def join_from_urls(urls: list[str], workdir: str, download, grade=None) -> str:
     if grade:
         from director_grade import part_luts
         luts = part_luts(grade, len(local), workdir)
-    joined = join_clips(local, os.path.join(workdir, "joined-source.mp4"), workdir, luts)
-    for target in local:
-        os.remove(target)
-    return joined
+    return join_clips(local, os.path.join(workdir, "joined-source.mp4"), workdir, luts, drop=True)

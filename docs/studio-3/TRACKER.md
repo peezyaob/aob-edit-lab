@@ -301,3 +301,12 @@ Limits: the page still has to stay open. If the phone converts a clip again and 
 
 - [x] The first plan is made from still pictures, before the worker listens. It was told `audioPresent: false`, so it wrote "no audio was detected" about nine clips that all have a sound track. It is now told the sound wasn't measured yet
 - [ ] Merge and update `aob-ai-director` (verify_jwt true). Not yet run with the live AI
+
+## Long videos made of many clips stop killing the worker (2026-12-25)
+
+Seen live: nine 4K clips (272 s, 559 MB). Every try died about 13 minutes in, while joining, and started again from nothing.
+
+- [x] Cause, measured with the same clips: the join kept the uploads, a converted copy of each and the joined file together, 2,760 MB of disk, and FFmpeg had no thread limit on 4K. The worker's own log wasn't readable, so whether disk or memory ended it is inferred
+- [x] Each upload is deleted once converted, all copies share a 600 MB budget, and FFmpeg uses two threads: 1,218 MB of disk, 363 MB of memory instead of 543. Same length and frame count
+- [x] The size budget also covers music videos, and cutting pauses uses two threads
+- [ ] Merge, then the owner deploys the render worker. Versions that ran out of tries need his yes to run again
