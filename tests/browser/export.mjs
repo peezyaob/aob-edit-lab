@@ -63,6 +63,10 @@ const CASES = {
     ok("song: each clip has its own sound, and none after the footage", level(pcm(f, 0.5, 1), 300) > 0.03 && level(pcm(f, 2.3, 0.5), 1200) > 0.03 && level(pcm(f, 2.3, 0.5), 300) < 0.01 && level(pcm(f, 4.4, 1.4), 1200) < 0.01, [level(pcm(f, 0.5, 1), 300), level(pcm(f, 2.3, 0.5), 1200), level(pcm(f, 4.4, 1.4), 1200)]);
     ok("song: it plays to its end", level(pcm(f, 4.5, 1.3), 110) > 0.01, level(pcm(f, 4.5, 1.3), 110));
   },
+  async ahead(f) { // red 2-4, blue 9-12, red 2-4 with footage that runs a little ahead: green follows red in the file, and must never flash by
+    const v = execFileSync("ffmpeg", ["-v", "error", "-i", f, "-vsync", "0", "-vf", "crop=8:8:iw/2:ih/5,scale=1:1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"]); let green = 0; for (let k = 0; k + 2 < v.length; k += 3) if (near([...v.subarray(k, k + 3)], GREEN)) green++;
+    ok("ahead: no frame from past a cut or past the end gets in", v.length > 300 && green === 0, [v.length / 3, green]); ok("ahead: and the length holds", Math.abs(span(f) - 7) < 0.3, span(f));
+  },
   async beats(f, want) { // one cut a second over a muted song, one take lined up 3 s in
     ok("beats: the file is as long as the song", Math.abs(span(f) - 6) < 0.25, span(f));
     const seen = want.map((w, i) => px(f, w.at + 0.5)); ok(`beats: all ${want.length} pieces show the right moment of the right file`, want.length === 6 && want.every((w, i) => near(seen[i], w.color)), [want, seen]);
@@ -175,6 +179,10 @@ try {
           d = must(L.setBeats(d, Array.from({ length: 12 }, (_, i) => T(i / 2)))); d = must(m.setFx(d, "all", { mute: true })); d = must(G.setSync(d, a.id, T(3))); d = must(G.cutOnBeats(d, ["", a.id], 2)); let at = 0;
           want = d.clips.map(c => { const from = c.in / S, w = { at, color: c.media ? (from >= 3 ? [130, 40, 160] : [200, 180, 40]) : from >= 8 ? [48, 64, 192] : from >= 4 ? [48, 160, 64] : [192, 48, 48], in: from }; at += m.clipLen(c) / S; return w; });
         }
+      }
+      if (name === "ahead") {
+        d = { ...d, captions: [], clips: [clip(2, 4), clip(9, 12), clip(2, 4)] }; const P = HTMLMediaElement.prototype, rate = Object.getOwnPropertyDescriptor(P, "playbackRate");
+        Object.defineProperty(P, "playbackRate", { ...rate, set(x) { rate.set.call(this, x * 1.07); } });
       }
       if (name === "dissolve") {
         const a = await keepFile(new File([Uint8Array.from(atob(take), c => c.charCodeAt(0))], "take.webm", { type: "video/webm" }), "picture"), mine = { media: a.id, mediaLen: T(a.seconds), name: a.name, speed: 2 };

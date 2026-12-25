@@ -232,7 +232,7 @@ PR #98 was published 2026-12-24 00:55 UTC. All six waiting renders finished; nob
 - Comment, email, DM and inbox graphics are used only when a keyword is marked Tested. Request changes says so, and never renders the same video again for nothing.
 - A title at the start no longer collides with captions placed at the top.
 
-**Tests, 2026-12-24:** 365 app tests, all Python render tests except the transcription model one (its speech tool isn't installed here), and every browser suite except export pass. In export, only the "beats" case fails, on and off, and it does the same on the version live now: the last cut of a video cut on the beat can land about half a second late when saved from the editor. Open, not caused by this batch.
+**Tests, 2026-12-24:** 365 app tests, all Python render tests except the transcription model one (its speech tool isn't installed here), and every browser suite except export pass. (Fixed 2026-12-25, see the end.) In export, only the "beats" case fails, on and off, and it does the same on the version live now: the last cut of a video cut on the beat can land about half a second late when saved from the editor. Open, not caused by this batch.
 **Not checked:** a real iPhone, real DaVinci Resolve, a live AI answer, the worker's Docker build.
 
 **Order to go live:** 1. storage setting (migration), 2. merge to `main`, 3. Peezy deploys the render worker on DigitalOcean, 4. deploy `aob-ai-director`, 5. site build, 6. Peezy presses Publish. The worker goes before the function: the old worker still prints "AOB / KEY POINT" on graphics a client video may now use. Then re-render the 7 versions that don't load, after asking.
@@ -277,4 +277,9 @@ Also: Save to phone has been published since 2026-12-24.
 - [x] Stories in Video settings: Save puts the picture or video in Photos on a phone, or downloads it on a computer. "Open to save" only opened it
 - [x] Client videos: the step badge and the chat frame no longer disappear on near-black brands. AOB's own colors are unchanged
 - [x] A graphic that says "Step 1 of 3" shows badge 1 without a stray "Of 3"
-- [ ] Merge, one Netlify build and Publish (owner), Deploy on the render worker (owner)
+- [x] Merged (PR #107) and published 2026-12-25 (`599662f`). The owner said the render worker was deployed; not checked from here
+
+## No flash at the end of a saved edit (2026-12-25)
+
+- [x] A video saved from the editor could flash a frame or so of footage from past a cut or past the end. That was the open "beats" failure: the cuts themselves were on the beat. The save now holds the last good frame. New test `ahead` makes footage run fast on purpose: the old code failed 5 of 5 runs, the new code passed 5 of 5. The whole export suite passes
+- [ ] Merge and publish with the next site build (the render worker isn't involved)
