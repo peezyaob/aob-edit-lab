@@ -186,10 +186,10 @@ def pause_cut(job: dict, render_source: str, tempdir: str, analysis) -> str:
             joins += f"[v{i}][a{i}]" if has_audio else f"[v{i}]"
         graph = ";".join(parts) + f";{joins}concat=n={len(keep)}:v=1:a={1 if has_audio else 0}[v]" + ("[a]" if has_audio else "")
         out = os.path.join(tempdir, "tightened.mp4")
-        cmd = ["ffmpeg", "-y", "-v", "error", "-i", render_source, "-filter_complex", graph, "-map", "[v]"]
+        cmd = ["ffmpeg", "-y", "-v", "error", "-threads", "2", "-i", render_source, "-filter_complex", graph, "-map", "[v]"]
         if has_audio:
             cmd += ["-map", "[a]", "-c:a", "aac", "-b:a", "192k"]
-        cmd += ["-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-movflags", "+faststart", out]
+        cmd += ["-c:v", "libx264", "-threads", "2", "-preset", "veryfast", "-crf", "18", "-movflags", "+faststart", out]
         subprocess.run(cmd, check=True, timeout=600, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
         if not os.path.exists(out) or os.path.getsize(out) < 10_000:
             raise RuntimeError("tightened copy is empty")
