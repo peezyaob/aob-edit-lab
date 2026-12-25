@@ -319,4 +319,12 @@ After the join passed, two versions stopped 2 to 3 minutes into speech-to-text, 
 - [x] The speech model (about 480 MB) is built into the worker image instead of being downloaded after every start
 - [x] The final video's sound is finished before the picture is encoded. Same picture to the pixel, matching sound; peak 886 MB down to 779 MB on a 24 s crossfaded clip
 - [ ] Cause is inferred: the worker's log and size can't be read from here. The numbers fit a 2 GB machine; 4 GB was the plan (worker/DEPLOY.md). Ask the owner which size it is
+- [x] Merged in #112 and deployed 2026-12-25. Listening passed on the real worker at 19:12 UTC and the second look ran
+
+## The final render also stopped (2026-12-25)
+
+Both versions that reached the last step stopped a few minutes into it.
+
+- [x] Found by measuring: FFmpeg's `-shortest` held about ten seconds of full-size pictures back to compare picture and sound. On the vlog, memory went from 575 MB to 1,489 MB within 17 seconds of video. Without it, it stays near 510 MB
+- [x] The finished length is stated instead (`-t`), so the video still ends with the picture. The same setting is gone from joining clips without sound
 - [ ] Merge, deploy the render worker, run the vlog's versions again

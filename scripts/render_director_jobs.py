@@ -812,13 +812,21 @@ def render(source, output, job, tempdir):
         # Sound that stops before the picture is filled with silence, so -shortest cannot cut the video there.
         sound_args = ["-af", f"apad=whole_dur={duration:.3f},{af}", "-map", "0:a:0"] if _has_audio_stream(source) else None
         video_args = ["-vf", ",".join(vf), "-map", "0:v:0"]
+    # The sound can be a little longer than the picture; the finished file ends with the picture.
+    try:
+        picture = min(duration, _video_seconds(source))
+    except (subprocess.SubprocessError, OSError):
+        picture = duration
+    length = max(0.1, picture - (duration - scene_graph[1] if scene_graph else 0)) / speed
     preset, limit = render_budget(source, duration)
     print(f"Encoding at preset {preset} with a {limit}s limit.")
     settings = [
         "-r", str(output_rate(source, speed, crossfades=bool(scene_graph))),
         "-c:v", "libx264", "-threads", "4", "-preset", preset, "-crf", FINAL_CRF, "-profile:v", "high",
         "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k", "-ar", "48000",  # leveling leaves the sound at 192 kHz
-        "-movflags", "+faststart", "-shortest", output,
+        # The length is stated. "-shortest" did this before, by holding up to ten seconds of full-size pictures back
+        # while it compared picture and sound: 1.5 GB against 0.5 GB, which stopped the cloud worker (2026-12-25).
+        "-movflags", "+faststart", "-t", f"{length:.3f}", output,
     ]
     def encode(sound_from):
         # The sound is finished first, on its own. Leveling holds back three seconds of it, and in one go FFmpeg
