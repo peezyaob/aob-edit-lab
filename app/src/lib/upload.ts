@@ -2,6 +2,7 @@ import * as tus from "tus-js-client";
 import { catalog } from "./catalog";
 import { sb, SUPABASE_URL } from "./supabase";
 import { clipOrder as sortClips, uploadOrder } from "./clipOrder";
+import { HOURS_KEPT, PREFIX, unfinishedOrder, uploadKey } from "./uploadResume";
 
 // Upload in the Studio (owner, 2026-12-19). A line-by-line port of the classic page's upload:
 // window.labUpload / window.labUploadClips (RPCs + resumable upload), upDirect (find or make
@@ -83,16 +84,26 @@ function scriptText(sc: Script): string[] {
 
 // --- Resumable upload: window.labUpload / window.labUploadClips ---
 async function token(): Promise<string> {
-  const { data } = await sb.auth.getSession();
+  const { data, error } = await sb.auth.getSession();
   const t = data.session?.access_token;
-  if (!t) throw new Error("Sign in again, then retry.");
+  // No answer while renewing the sign-in is a lost connection, not a sign-out.
+  if (!t) throw error?.name === "AuthRetryableFetchError" ? error : new Error(SIGNED_OUT);
   return t;
 }
+const SIGNED_OUT = "Sign in again, then retry.";
 const videoType = (f: File) => f.type || (extOf(f) === "mov" ? "video/quicktime" : "video/mp4");
 // Picks up where it stopped (Dec 2026): tus saves the upload address in this browser under the storage
 // path, and every request asks for the current sign-in, so a long upload outlives the one-hour token.
-function tusPut(file: File, objectName: string, contentType: string, onBytes: (sent: number) => void) {
+// One go at it. A phone can leave a request hanging after the screen was locked, so 90 seconds on screen without a byte ends the go.
+function tusOnce(file: File, objectName: string, contentType: string, onBytes: (sent: number) => void, onKept: () => void) {
   return new Promise<void>((resolve, reject) => {
+    let moved = Date.now(), tick = moved;
+    const watch = window.setInterval(() => {
+      const t = Date.now();
+      if (t - tick > 15000 || !reachable()) moved = t; // the phone was asleep, or is away
+      tick = t;
+      if (t - moved > 90000) { clearInterval(watch); void up.abort().catch(() => undefined); reject(new Stalled("The connection stopped answering.")); }
+    }, 5000);
     const up = new tus.Upload(file, {
       endpoint: SUPABASE_URL + "/storage/v1/upload/resumable",
       retryDelays: [0, 3000, 5000, 10000, 20000],
@@ -101,27 +112,60 @@ function tusPut(file: File, objectName: string, contentType: string, onBytes: (s
       fingerprint: () => Promise.resolve(objectName),
       uploadDataDuringCreation: true, removeFingerprintOnSuccess: true, chunkSize: 6 * 1024 * 1024,
       metadata: { bucketName: "reels", objectName, contentType, cacheControl: "3600" },
-      onError: reject, onProgress: (sent) => onBytes(sent), onSuccess: () => resolve(),
+      onChunkComplete: onKept,
+      onProgress: (sent) => { moved = Date.now(); onBytes(sent); },
+      onError: (e) => { clearInterval(watch); reject(e); }, onSuccess: () => { clearInterval(watch); resolve(); },
     });
-    up.findPreviousUploads().then((prev) => { if (prev[0]) up.resumeFromPreviousUpload(prev[0]); up.start(); }).catch(reject);
+    up.findPreviousUploads().then((prev) => { if (prev[0]) up.resumeFromPreviousUpload(prev[0]); up.start(); }).catch((e) => { clearInterval(watch); reject(e); });
   });
 }
+class Stalled extends Error {}
+const reachable = () => document.visibilityState === "visible" && navigator.onLine !== false;
+const whenReachable = () => new Promise<void>((resolve) => {
+  const t = window.setInterval(() => { if (reachable()) { clearInterval(t); resolve(); } }, 1500);
+});
+/** A lost connection or a busy server. A refusal, a sign-out or a file the phone no longer gives us is not. */
+function lost(e: any): boolean {
+  if (e instanceof Stalled) return true;
+  if (!e?.originalRequest || String(e.causingError?.message || "") === SIGNED_OUT) return false;
+  const status = e.originalResponse?.getStatus() || 0;
+  return !status || status >= 500;
+}
+// Carries on by itself after a lost connection or a locked phone. It gives up after four goes in a row that saved nothing.
+async function tusPut(file: File, objectName: string, contentType: string, onBytes: (sent: number) => void, onLost: () => void) {
+  for (let empty = 0; ;) {
+    try { return await tusOnce(file, objectName, contentType, onBytes, () => { empty = 0; }); }
+    catch (e) { if (!lost(e) || ++empty >= 4) throw e; onLost(); await whenReachable(); }
+  }
+}
+
+/** The same clips in the order of the unfinished upload they belong to, or null. */
+export function unfinished(files: File[], song?: File | null): File[] | null {
+  const saved: { key: string; at: number }[] = [];
+  try {
+    for (let i = 0; i < localStorage.length; i++) { const key = localStorage.key(i) || ""; if (key.startsWith(PREFIX)) saved.push({ key, at: Number(JSON.parse(localStorage.getItem(key) || "null")?.at) || 0 }); }
+  } catch { return null; }
+  const all = unfinishedOrder(song ? [...files, song] : files, finishOf(files, !!song), saved, Date.now());
+  if (!all || (song && all[all.length - 1] !== song)) return null;
+  return song ? all.slice(0, -1) : all;
+}
+const finishOf = (files: File[], song: boolean) => song ? "lab_finish_music_upload" : files.length === 1 ? "lab_finish_upload" : "lab_finish_upload_parts";
 
 // Sends the files in order, then runs the finish step. The upload's id, paths and how many files are
 // done stay in this browser, so trying again with the same files for the same card continues that upload.
 // Supabase drops an unfinished upload after 24 hours, so an older one starts over.
 type OnProg = (a: number, b: number, i: number, n: number) => void;
-async function sendAll(files: File[], types: string[], note: string, begin: () => Promise<{ id: string; paths: string[] }>, finish: string, onProg: OnProg) {
-  const key = "labup::" + JSON.stringify([finish, note, files.map((f) => [f.name, f.size])]);
+async function sendAll(files: File[], types: string[], note: string, begin: () => Promise<{ id: string; paths: string[] }>, finish: string, onProg: OnProg, onLost: () => void) {
+  const key = uploadKey(finish, note, files);
   let up: { id: string; paths: string[]; done: number; at: number } | null = null;
   try { up = JSON.parse(localStorage.getItem(key) || "null"); } catch { /* start over */ }
-  if (!up || Date.now() - up.at > 23 * 3600000) up = { ...(await begin()), done: 0, at: Date.now() };
+  if (!up || Date.now() - up.at > HOURS_KEPT * 3600000) up = { ...(await begin()), done: 0, at: Date.now() };
   const save = () => { try { localStorage.setItem(key, JSON.stringify(up)); } catch { /* private tab: no resume */ } };
   save();
   const total = clipSize(files);
   let doneBytes = clipSize(files.slice(0, up.done));
   for (let i = up.done; i < files.length; i++) {
-    await tusPut(files[i], up.paths[i], types[i], (sent) => onProg(doneBytes + sent, total, i + 1, files.length));
+    await tusPut(files[i], up.paths[i], types[i], (sent) => onProg(doneBytes + sent, total, i + 1, files.length), onLost);
     doneBytes += files[i].size; up.done = i + 1; save();
   }
   const r = await sb.rpc(finish, { p_id: up.id });
@@ -137,14 +181,14 @@ const songType = (f: File) => f.type || ({ mp3: "audio/mpeg", m4a: "audio/mp4", 
 
 // Music video (owner, 2026-12-19): the song and 1 to 10 clips. The worker lines the clips up with
 // the song by their sound and saves the cut, with the song as its sound, as the video's source.
-async function sendMusic(files: File[], song: File, title: string, note: string, onProg: OnProg) {
+async function sendMusic(files: File[], song: File, title: string, note: string, onProg: OnProg, onLost: () => void) {
   return sendAll([...files, song], [...files.map(videoType), songType(song)], note, async () => {
     const r = await sb.rpc("lab_new_music_upload", { p_title: title, p_exts: files.map(extOf), p_song_ext: songExt(song), p_note: note });
     if (r.error) throw r.error;
     const row = Array.isArray(r.data) ? r.data[0] : r.data;
     if (!row?.id || !Array.isArray(row.parts) || row.parts.length !== files.length || !row.song) throw new Error("Could not start the upload.");
     return { id: String(row.id), paths: [...row.parts, row.song] };
-  }, "lab_finish_music_upload", onProg);
+  }, finishOf(files, true), onProg, onLost);
 }
 
 const songSeconds = (f: File) => new Promise<number>((resolve) => {
@@ -154,7 +198,7 @@ const songSeconds = (f: File) => new Promise<number>((resolve) => {
   setTimeout(() => end(0), 8000); a.src = url;
 });
 
-async function sendFiles(files: File[], title: string, note: string, onProg: OnProg) {
+async function sendFiles(files: File[], title: string, note: string, onProg: OnProg, onLost: () => void) {
   const one = files.length === 1;
   return sendAll(files, files.map(videoType), note, async () => {
     const r = one ? await sb.rpc("lab_new_upload", { p_title: title, p_ext: extOf(files[0]), p_note: note })
@@ -164,7 +208,7 @@ async function sendFiles(files: File[], title: string, note: string, onProg: OnP
     const paths: string[] = one ? [row?.path] : row?.parts;
     if (!row?.id || !Array.isArray(paths) || paths.length !== files.length) throw new Error("Could not start the upload.");
     return { id: String(row.id), paths };
-  }, one ? "lab_finish_upload" : "lab_finish_upload_parts", onProg);
+  }, finishOf(files, false), onProg, onLost);
 }
 
 // --- Stills for the AI Director: grabFrames / grabClipFrames ---
@@ -246,7 +290,9 @@ async function directorError(error: any): Promise<Error> {
 // --- The whole flow: card -> upload -> AI Director ---
 export type UploadInput = { manualOrder?: boolean; files: File[]; title: string; scriptId?: string; songTitle?: string; lyrics?: string; song?: File | null };
 export async function uploadAndDirect(input: UploadInput, tell: Progress): Promise<{ videoId: string; analyzed: boolean }> {
-  const files = uploadOrder(input.files, input);
+  const sorted = uploadOrder(input.files, input);
+  // A music video always goes in filming order, so an unfinished one keeps the order it started with.
+  const files = (input.song && unfinished(sorted, input.song)) || sorted;
   if (!files.length) throw new Error("Pick your clip first.");
   if (files.some((f) => !isClip(f))) throw new Error(files.length > 1 ? "One of those is not a video file. Pick clips from your device." : "That is not a video file. Pick a clip from your device.");
   const scripts = input.scriptId ? await loadScripts() : [];
@@ -286,8 +332,9 @@ export async function uploadAndDirect(input: UploadInput, tell: Progress): Promi
     const what = input.song && i === n ? "the song" : n > 1 ? `clip ${i} of ${input.song ? n - 1 : n}` : "";
     tell(`Uploading ${what ? what + ": " : ""}${Math.floor(100 * a / Math.max(1, b))}% of ${mb(b)}. Keep this screen open.`);
   };
-  const r = input.song ? await sendMusic(files, input.song, clipTitle, "LAB " + code, progress)
-    : await sendFiles(files, clipTitle, "LAB " + code, progress);
+  const away = () => tell("The connection dropped. The upload carries on by itself when it’s back. Keep this screen open.");
+  const r = input.song ? await sendMusic(files, input.song, clipTitle, "LAB " + code, progress, away)
+    : await sendFiles(files, clipTitle, "LAB " + code, progress, away);
   const at = new Date().toISOString();
   const name = input.song ? `${files.length > 1 ? files.length + " clips" : "1 clip"} and the song: ${files[0].name || ""}` : clipName(files);
   const size = clipSize(input.song ? [...files, input.song] : files);

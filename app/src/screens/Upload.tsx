@@ -3,7 +3,8 @@ import { useEffect, useRef, useState } from "react";
 import { typeOf } from "../lib/library.ts";
 import type { Video } from "../lib/labDocs";
 import { keepWords, keptWords, useWords } from "../lib/words";
-import { clipOrder, isClip, isSong, loadScripts, mb, titleFromFile, uploadAndDirect, type Script } from "../lib/upload";
+import { clipOrder, isClip, isSong, loadScripts, mb, titleFromFile, unfinished, uploadAndDirect, type Script } from "../lib/upload";
+import { keepAwake } from "../lib/awake";
 
 // Upload in the Studio (owner, 2026-12-19): pick clips, the AI edits. Saves exactly what the classic
 // upload panel saves (see lib/upload.ts); script and song are optional, like the classic panel.
@@ -84,9 +85,10 @@ export function Upload({ onBack, onDone, music = false, into = null }: { music?:
 
   function pick(list: FileList | null) {
     if (!list?.length) return;
-    const picked = clipOrder(list);
+    const filmed = clipOrder(list), before = unfinished(filmed), picked = before || filmed;
     if (picked.some(f => !isClip(f))) { setSay("Choose video files only. Your selection is unchanged."); return; }
-    setPreview(null); setFiles(picked); setSay(""); setSaved(null);
+    setPreview(null); setFiles(picked); setSaved(null);
+    setSay(before ? "Part of these clips was sent already. Keep the title and the order, and Upload picks up where it stopped." : "");
     if (list && list.length > 10) setSay("Up to 10 clips per video. The first 10 you filmed are used.");
     const t = picked[0] ? titleFromFile(picked[0]) : "";
     if (!mine && (!title || title === autoTitle)) { setTitle(t); setAutoTitle(t); }
@@ -127,6 +129,7 @@ export function Upload({ onBack, onDone, music = false, into = null }: { music?:
     if (busy) return;
     if (!files.length) { setSay("Pick your clip first."); return; }
     setPreview(null); setBusy(true);
+    const rest = keepAwake();
     try {
       const out = await uploadAndDirect({ files, manualOrder: true, title, scriptId, songTitle: song ? songTitle : "", lyrics: song ? lyrics : "", song: song ? songFile : null }, setSay);
       setSaved({ id: out.videoId, title: title.trim() || files[0].name, analyzed: out.analyzed });
@@ -137,6 +140,7 @@ export function Upload({ onBack, onDone, music = false, into = null }: { music?:
     } catch (err) {
       setSay(`The upload did not finish: ${String((err as Error)?.message || err).slice(0, 160)} Tap Upload to pick up where it stopped. If this page closed, pick the same clips first.`);
     }
+    rest();
     setBusy(false);
   }
 
