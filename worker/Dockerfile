@@ -17,6 +17,10 @@ COPY scripts/render_director_jobs.py scripts/director_cloud.py scripts/director_
      scripts/director_join.py scripts/director_music.py scripts/director_mv.py scripts/director_recipe.py scripts/director_grade.py \
      scripts/director_brand.py scripts/director_visuals.py scripts/
 RUN sh worker/fetch_models.sh
+# The speech model comes with the image: fetched at run time it took about 480 MB of the machine at every start.
+# If this download fails the build goes on, and the worker fetches it on first use as before.
+RUN python -c "from faster_whisper import WhisperModel; WhisperModel('small', device='cpu', compute_type='int8')" \
+    || echo "speech model not stored; it is fetched on first use"
 ENV DIRECTOR_AUTO_CAPTIONS=1 DIRECTOR_WHISPER_MODEL=small DIRECTOR_WHISPER_DEVICE=cpu \
     DIRECTOR_WHISPER_COMPUTE_TYPE=int8 DIRECTOR_WHISPER_CPU_THREADS=2 \
     DIRECTOR_SCENE_TRANSITIONS=1 DIRECTOR_SCENE_THRESHOLD=0.32 DIRECTOR_SCENE_MIN_GAP=0.9 \

@@ -800,15 +800,8 @@ def render(source, output, job, tempdir):
     # not the two the worker has: 1.3 GB against 0.6 GB on a 4K clip (2026-12-24).
     sources = [*READ_THREADS, "-i", source]
     if scene_graph:
-        filter_graph = scene_graph[0]
-        if scene_audio_graph:
-            # The sound is read from its own copy of the file: crossfading it reads far ahead, and one shared
-            # reader kept all that picture in memory (1.7 GB against 0.7 GB for a 30 second clip, 2026-12-23).
-            sources += [*READ_THREADS, "-i", source]
-            filter_graph += ";" + scene_audio_graph.replace("[0:a]", "[1:a]")
-        video_args = ["-filter_complex", filter_graph, "-map", "[vout]"]
-        if scene_audio_graph:
-            video_args += ["-map", "[aout]"]
+        sound_args = ["-filter_complex", scene_audio_graph, "-map", "[aout]"] if scene_audio_graph else None
+        video_args = ["-filter_complex", scene_graph[0], "-map", "[vout]"]
     else:
         if fade_edges:
             vf.append("fade=t=in:st=0:d=0.22")
@@ -817,8 +810,8 @@ def render(source, output, job, tempdir):
         # Filling a 9:16 frame from another shape leaves pixels a hair off square (11008:11007).
         vf.append("setsar=1")
         # Sound that stops before the picture is filled with silence, so -shortest cannot cut the video there.
-        video_args = ["-vf", ",".join(vf), "-af", f"apad=whole_dur={duration:.3f},{af}",
-                      "-map", "0:v:0", "-map", "0:a?"]
+        sound_args = ["-af", f"apad=whole_dur={duration:.3f},{af}", "-map", "0:a:0"] if _has_audio_stream(source) else None
+        video_args = ["-vf", ",".join(vf), "-map", "0:v:0"]
     preset, limit = render_budget(source, duration)
     print(f"Encoding at preset {preset} with a {limit}s limit.")
     settings = [
@@ -827,8 +820,14 @@ def render(source, output, job, tempdir):
         "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k", "-ar", "48000",  # leveling leaves the sound at 192 kHz
         "-movflags", "+faststart", "-shortest", output,
     ]
+    def encode(sound_from):
+        # The sound is finished first, on its own. Leveling holds back three seconds of it, and in one go FFmpeg
+        # kept every full-size picture of that wait in memory: 1.2 GB against 0.9 GB (2026-12-25).
+        sound = ["-i", _final_sound(sound_from, sound_args, tempdir), "-map", "1:a:0"] if sound_args else []
+        run_encode(["ffmpeg", "-y", *sources, *sound[:2], *video_args, *sound[2:], *settings], limit, duration / speed)
+
     try:
-        run_encode(["ffmpeg", "-y", *sources, *video_args, *settings], limit, duration / speed)
+        encode(source)
     except subprocess.CalledProcessError as exc:
         # A clip's own soundtrack can stop the encoder (2026-12-23). Rebuild it as a clean track and try once more.
         if exc.returncode < 0 or not _has_audio_stream(source):
@@ -839,10 +838,18 @@ def render(source, output, job, tempdir):
         except (subprocess.SubprocessError, OSError) as sound_exc:
             print(f"The soundtrack could not be rebuilt: {failure_reason(sound_exc)}")
             raise exc
-        again = ["1:a:0" if arg == "0:a?" else arg for arg in video_args]  # crossfades already read input 1
-        run_encode(["ffmpeg", "-y", *READ_THREADS, "-i", source, "-i", sound, *again, *settings], limit, duration / speed)
+        encode(sound)
     if not os.path.exists(output) or os.path.getsize(output) < 10_000:
         raise RuntimeError("FFmpeg returned without a valid rendered video")
+
+
+def _final_sound(source, sound_args, tempdir):
+    """The finished video's sound, crossfaded and leveled, without loss. It becomes AAC once, with the picture."""
+    path = os.path.join(tempdir, f"final-{os.path.splitext(os.path.basename(source))[0]}.flac")
+    subprocess.run(["ffmpeg", "-nostdin", "-y", "-v", "error", "-i", source, "-vn", *sound_args, "-ar", "48000",
+                    "-c:a", "flac", "-sample_fmt", "s32", path],
+                   check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, timeout=600)
+    return path
 
 
 def _clean_sound(source, tempdir, duration):

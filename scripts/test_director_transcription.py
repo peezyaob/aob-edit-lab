@@ -6,10 +6,41 @@ import struct
 import tempfile
 import wave
 
+import director_transcription
 from director_transcription import analyze_soundscape, group_word_timestamps
 
 
+def long_sound():
+    """A long video is listened to a piece at a time, cut in the quiet, and the words land where they were said."""
+    import types
+    rate, seconds, quiet = 16000, 130, (52.0, 105.0)
+    with tempfile.TemporaryDirectory(prefix="aob-pieces-test-") as td:
+        path = pathlib.Path(td) / "long.wav"
+        with wave.open(str(path), "wb") as output:
+            output.setnchannels(1), output.setsampwidth(2), output.setframerate(rate)
+            tone = [int(9000 * math.sin(2 * math.pi * 300 * i / rate)) for i in range(rate // 10)]
+            loud, hush = struct.pack(f"<{len(tone)}h", *tone), bytes(len(tone) * 2)
+            output.writeframes(b"".join(hush if any(abs(i / 10 - q) < 0.25 for q in quiet) else loud for i in range(seconds * 10)))
+        given, asked = [], []
+
+        class Model:
+            def transcribe(self, samples, language=None, **_):
+                given.append(len(samples) / rate), asked.append(language)
+                word = types.SimpleNamespace(word=f" w{len(given)}", start=1.0, end=1.5)
+                return iter([types.SimpleNamespace(text=f" w{len(given)}", words=[word])]), types.SimpleNamespace(language="en")
+        real, director_transcription._model = director_transcription._model, Model
+        try:
+            heard = director_transcription._transcribe_uncached(str(path))
+        finally:
+            director_transcription._model = real
+    assert len(given) == 3 and max(given) <= 60 and abs(sum(given) - seconds) < 0.01, given
+    starts = [w["start"] - 1 for w in heard["words"]]
+    assert starts[0] == 0 and all(abs(a - b) < 0.35 for a, b in zip(starts[1:], quiet)), starts
+    assert heard["transcript"] == "w1 w2 w3" and heard["language"] == "en" and asked == [None, "en", "en"], (heard["transcript"], asked)
+
+
 def run():
+    long_sound()
     words = [
         {"start": 0.00, "end": 0.30, "text": "Captions"},
         {"start": 0.31, "end": 0.55, "text": "follow"},
