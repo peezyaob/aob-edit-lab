@@ -409,7 +409,11 @@ export class Player {
       if (!a.set) { if (w.readyState < 1) continue; this.rate(w, fast); w.currentTime = Math.max(0, sec(start) - pre * fast); a.set = true; }
       const it = a; if (!it.rolling && due <= pre + 0.02 && !w.seeking) { it.rolling = true; void w.play().catch(() => { it.rolling = false; }); }
     }
-    this.roll(true); this.draw();
+    this.roll(true);
+    // Footage can run a frame ahead of the edit. In a saved file that frame, from past the cut, would flash by, so the last good one stays.
+    // The picture on screen can be a frame newer than the time the footage reports, hence the frame and a half. Never more than half a clip.
+    const over = this.rec && !x && v.currentTime > sec(l.clip.out) - Math.min(1.5 / d.base.fps * speed, sec(l.clip.out - l.clip.in) / 2) && !(d.clips[l.index + 1] && adjoins(l.clip, d.clips[l.index + 1]));
+    if (over) this.onTick(this.t, []); else this.draw();
     this.raf = requestAnimationFrame(this.frame);
   };
   onEnd: () => void = () => {};
