@@ -1112,7 +1112,7 @@ Title: ${title}
 Duration seconds: ${duration || "unknown"}
 Script/transcript context: ${script || "No separate script supplied."}
 Audio transcription (from the uploaded source audio; empty means audio has not yet been transcribed): ${audioTranscript || "NOT AVAILABLE"}
-Audio signals: ${JSON.stringify(audioSignals)}
+Audio signals: ${body.audioSignals ? JSON.stringify(audioSignals) : "NOT MEASURED YET. Only still pictures were read so far; the sound is listened to after this. Never say or plan as if the footage has no audio."}
 Use the transcript only as evidence of what was actually said. Never invent words, claims, music, sound effects, or audience reactions. If audio transcription is unavailable, explicitly avoid making claims about speech, tone, or music.
 
 ${written}AVAILABLE CREATIVE CATALOG (use exact IDs only)

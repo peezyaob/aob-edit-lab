@@ -292,6 +292,12 @@ Seen live: a nine-clip upload stopped after 75 MB, and the second try started ag
 - [x] A dropped connection or a locked phone no longer needs a tap: the upload waits and carries on by itself. It gives up after four goes in a row that saved nothing
 - [x] After the page is closed, picking the same clips in any order continues the unfinished upload. Clips moved by hand start a new one
 - [x] Tests: `tests/unit/uploadResume.test.ts`, `tests/browser/upload.mjs` (12 checks; the old code fails 7 of them)
-- [ ] Merge and publish with the next site build (no worker, database or function change)
+- [x] Merged (PR #109)
+- [ ] Publish with the next site build (no worker, database or function change)
 
 Limits: the page still has to stay open. If the phone converts a clip again and its size changes, it is another file, so the upload starts over. Not tried on a real iPhone. The first try's 75 MB is dropped by storage after 24 hours; its `content_videos` row stays at `uploading`.
+
+## The first plan no longer says a clip has no sound (2026-12-25)
+
+- [x] The first plan is made from still pictures, before the worker listens. It was told `audioPresent: false`, so it wrote "no audio was detected" about nine clips that all have a sound track. It is now told the sound wasn't measured yet
+- [ ] Merge and update `aob-ai-director` (verify_jwt true). Not yet run with the live AI
