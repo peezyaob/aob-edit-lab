@@ -244,7 +244,7 @@ Five reviews (data, editor, server, everyday steps, design) gave 52 findings. Al
 
 **Left open**
 - Cut list and storyboard in a video's settings still save the whole list loaded on open.
-- An upload started from one of two waiting cards with the same script or title can land on the other (`upload.ts` is locked).
+- An upload started from one of two waiting cards with the same script or title can land on the other.
 - A picked cut shows in lists and on Home only after the project is opened.
 - Placeholder text left in a design is still drawn; the check list warns.
 - A failed cover save after versions changed shows a general connection message.
@@ -282,4 +282,16 @@ Also: Save to phone has been published since 2026-12-24.
 ## No flash at the end of a saved edit (2026-12-25)
 
 - [x] A video saved from the editor could flash a frame or so of footage from past a cut or past the end. That was the open "beats" failure: the cuts themselves were on the beat. The save now holds the last good frame. New test `ahead` makes footage run fast on purpose: the old code failed 5 of 5 runs, the new code passed 5 of 5. The whole export suite passes
-- [ ] Merge and publish with the next site build (the render worker isn't involved)
+- [x] Merged (PR #108) and published 2026-12-25 (`2c17b07`)
+
+## Uploads survive a locked phone (2026-12-25)
+
+Seen live: a nine-clip upload stopped after 75 MB, and the second try started again from zero under a new upload. Most likely the phone locked and then handed the clips over in another order; the logs can't show either for certain.
+
+- [x] The screen stays on while an upload runs, where the phone allows it
+- [x] A dropped connection or a locked phone no longer needs a tap: the upload waits and carries on by itself. It gives up after four goes in a row that saved nothing
+- [x] After the page is closed, picking the same clips in any order continues the unfinished upload. Clips moved by hand start a new one
+- [x] Tests: `tests/unit/uploadResume.test.ts`, `tests/browser/upload.mjs` (12 checks; the old code fails 7 of them)
+- [ ] Merge and publish with the next site build (no worker, database or function change)
+
+Limits: the page still has to stay open. If the phone converts a clip again and its size changes, it is another file, so the upload starts over. Not tried on a real iPhone. The first try's 75 MB is dropped by storage after 24 hours; its `content_videos` row stays at `uploading`.
