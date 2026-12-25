@@ -309,4 +309,14 @@ Seen live: nine 4K clips (272 s, 559 MB). Every try died about 13 minutes in, wh
 - [x] Cause, measured with the same clips: the join kept the uploads, a converted copy of each and the joined file together, 2,760 MB of disk, and FFmpeg had no thread limit on 4K. The worker's own log wasn't readable, so whether disk or memory ended it is inferred
 - [x] Each upload is deleted once converted, all copies share a 600 MB budget, and FFmpeg uses two threads: 1,218 MB of disk, 363 MB of memory instead of 543. Same length and frame count
 - [x] The size budget also covers music videos, and cutting pauses uses two threads
-- [ ] Merge, then the owner deploys the render worker. Versions that ran out of tries need his yes to run again
+- [x] Merged in #110 and deployed 2026-12-25. The join passed on the real worker: joined video saved 17:41 UTC, 20 minutes after it started
+
+## The worker also stopped while listening to a long video (2026-12-25)
+
+After the join passed, two versions stopped 2 to 3 minutes into speech-to-text, the worker restarting both times.
+
+- [x] Sound is listened to at most a minute at a time, cut where it is quietest, so memory no longer grows with length
+- [x] The speech model (about 480 MB) is built into the worker image instead of being downloaded after every start
+- [x] The final video's sound is finished before the picture is encoded. Same picture to the pixel, matching sound; peak 886 MB down to 779 MB on a 24 s crossfaded clip
+- [ ] Cause is inferred: the worker's log and size can't be read from here. The numbers fit a 2 GB machine; 4 GB was the plan (worker/DEPLOY.md). Ask the owner which size it is
+- [ ] Merge, deploy the render worker, run the vlog's versions again

@@ -205,7 +205,7 @@ class Reliability(unittest.TestCase):
                     patch.object(director_scenes, "detect_scene_boundaries", return_value=cuts):
                 out = self._render(f"again{len(cuts)}.mp4", DIRECTOR_SCENE_TRANSITIONS="1")
             self.assertEqual(len(calls), 2)
-            self.assertTrue(any(str(a).endswith("clean-sound.wav") for a in calls[1]))
+            self.assertTrue(any(str(a).endswith("final-clean-sound.flac") for a in calls[1]))
             self.assertGreater(worker.probe_duration(str(out)), 3)
         with patch.object(worker, "run_encode", side_effect=worker.subprocess.CalledProcessError(234, ["ffmpeg"], stderr="x")) as always, \
                 self.assertRaises(worker.subprocess.CalledProcessError):
