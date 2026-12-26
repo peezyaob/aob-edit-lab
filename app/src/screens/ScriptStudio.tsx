@@ -8,8 +8,8 @@ import { loadNotes, sendNote, type Note } from "../lib/notes";
 import { closerLines, FILMHOOKS, FILMHOW, hookList, okDate, scriptFormats, type Script } from "../lib/scripts";
 import { allLines, attach, estimate, moveNote, placeShots, scenesOf, setNote, settle, stressParts, totalSecs, type NoteKey, type Shot } from "../lib/scenes.ts";
 import { ASKS, askText, baseFor, formPatch, linesOfNotes, NEEDS, paidWaits, plainStart, settled, typed, typedPatch, wordsStart, type EditKey, type Edits, type PlainKey } from "../lib/scriptForm.ts";
-import { cueText, docOf, pageOf, readPage, SECTIONS, withCues, type Cue } from "../lib/scriptDoc.ts";
-import { sectionScript } from "../lib/labDocs";
+import { cueText, docOf, draftDoc, pageOf, readPage, SECTIONS, withCues, type Cue } from "../lib/scriptDoc.ts";
+import { draftScript, sectionScript } from "../lib/labDocs";
 import { getDraft, putDraft, type Draft } from "../lib/scriptDrafts.ts";
 
 // One opened script. The words, a storyboard of scenes, the shoot and the post, with one Save for everything typed.
@@ -225,16 +225,32 @@ function WritePage({ s, value, title, onType, onDone }: { s: Script; value: stri
     catch (e) { if (on.current) setSay(String((e as Error)?.message || "The AI did not answer.") + " Your script is unchanged."); }
     lock.current = false; if (on.current) setBusy(false);
   }
+  const [idea, setIdea] = useState(""), [secs, setSecs] = useState(30), [check, setCheck] = useState<string[]>([]), empty = !readPage(value).hook;
+  /** Also paid: one call per tap, and only onto a page with no words on it. */
+  async function draft() {
+    if (!idea.trim()) { setSay("Type your idea first."); return; }
+    if (lock.current) return; lock.current = true; setBusy(true); setSay("");
+    try { const r = await draftScript(idea.trim(), secs), doc = draftDoc(r.beats); if (!on.current) return;
+      if (readPage(now.current).hook) setSay("You started writing, so the draft was not put over it.");
+      else if (!doc) setSay("The AI's draft was empty. Try again.");
+      else { onType(doc); if (r.title && ["", "New script", "New script (copy)"].includes(title.value.trim())) title.onChange(r.title); setCheck(Array.isArray(r.check) ? r.check : []); setSay("Here's a first draft. Change anything, then save."); } }
+    catch (e) { if (on.current) setSay(String((e as Error)?.message || "The AI did not answer.") + " Nothing was changed."); }
+    lock.current = false; if (on.current) setBusy(false);
+  }
   const hold = { onPointerDown: (e: React.PointerEvent) => e.preventDefault() }; // the keyboard stays up
   return <div className="ss-edit">
     <Text label="Title" max={120} {...title} />
+    {empty ? <div className="field ss-ai"><label className="field"><span className="label">Start from an idea</span><textarea rows={3} maxLength={1500} value={idea} placeholder="Why paying your card on the due date can still hurt your score" onChange={e => { setIdea(e.target.value); setSay(""); }} /></label>
+      <div className="ss-put" role="group" aria-label="How long">{[15, 30, 60, 90].map(n => <button key={n} className="chip" aria-pressed={secs === n} onClick={() => setSecs(n)}>{n} sec</button>)}</div>
+      <button className="btn ss-left" disabled={busy} onClick={() => void draft()}>{busy ? "Writing" : "Write a first draft"}</button><span className="meta">Uses your AI account. Or skip this and write below.</span>{say ? <p role="status">{say}</p> : null}</div> : null}
+    {check.length ? <div className="sug" role="note"><b>Check these before you film</b>{check.map((x, i) => <span key={i} className="meta">{x}</span>)}</div> : null}
     <div className="field"><span className="label">Your script</span><span className="meta">Pick a section, then type what you say. Your first line is the hook. Text in [brackets] is never read out.</span>
       <div className="ss-put" role="group" aria-label="Add to the script">
         {SECTIONS.map(x => <button key={x} className="chip" {...hold} onClick={() => put(x.toUpperCase() + "\n")}>{x}</button>)}
         <button className="chip ss-move" {...hold} onClick={() => put("[]", 1)}>Where you go</button><button className="chip ss-do" {...hold} onClick={() => put("[do: ]", 1)}>What you do</button></div>
       <Area2 el={el} value={value} onType={onType} /></div>
-    <div className="field ss-ai"><button className="btn ghost ss-left" disabled={busy} onClick={() => void sort()}>{busy ? "Working" : "Add sections and cues for me"}</button>
-      <span className="meta">Uses your AI account. Your words don't change.</span>{say ? <p role="status">{say}</p> : null}</div>
+    {empty ? null : <div className="field ss-ai"><button className="btn ghost ss-left" disabled={busy} onClick={() => void sort()}>{busy ? "Working" : "Add sections and cues for me"}</button>
+      <span className="meta">Uses your AI account. Your words don't change.</span>{say ? <p role="status">{say}</p> : null}</div>}
     <button className="btn ghost ss-left" onClick={onDone}>See it in color</button>
   </div>;
 }

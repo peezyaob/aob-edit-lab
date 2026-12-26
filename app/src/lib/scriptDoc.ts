@@ -84,10 +84,20 @@ export function beatsFrom(page: Page, was: Script, next: Script): Beat[] | undef
   return flat(out) === flat(before) ? undefined : out;
 }
 
+/** One cue the AI wrote, as plain text that can't turn into something else on the page. */
+const clean = (v: unknown, n = 160) => typeof v === "string" ? v.replace(/[\[\]\s#]+/g, " ").replace(/^\s*do\s*:/i, "").trim().slice(0, n) : "";
+export type DraftBeat = { section?: string; move?: string; do?: string; says?: string };
+/** An AI draft as a page he can change. */
+export function draftDoc(beats: DraftBeat[]): string {
+  return (Array.isArray(beats) ? beats : []).flatMap(b => {
+    const says = clean(b?.says, 700), name = clean(b?.section, 40), move = clean(b?.move), act = clean(b?.do); if (!says) return [];
+    return [block([...(name ? [{ k: "section", t: known.get(name.toUpperCase()) || name } as Cue] : []), ...(move ? [{ k: "move", t: move } as Cue] : []), ...(act ? [{ k: "do", t: act } as Cue] : [])], says)];
+  }).join("\n\n");
+}
+
 /** The AI's cues put on the page. Lines he already gave a cue keep theirs, and no word changes. */
 export function withCues(s: Script, doc: string, got: { n?: unknown; section?: unknown; move?: unknown; do?: unknown }[]): string {
   const page = readPage(doc), own = Array.isArray(s.beats) || doc !== docOf(s), says = [page.hook, ...page.rest];
-  const clean = (v: unknown, n = 160) => typeof v === "string" ? v.replace(/[\[\]\s#]+/g, " ").replace(/^\s*do\s*:/i, "").trim().slice(0, n) : "";
   return says.map((text, i) => {
     const g = got.find(x => x && Number(x.n) === i + 1), mine = page.cues[i] || [], cues: Cue[] = [];
     if (own && mine.some(c => c.k !== "section") || !g) cues.push(...mine);

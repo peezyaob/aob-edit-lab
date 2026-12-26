@@ -1,7 +1,7 @@
 // A script written as one page of sections, cues and words. Run with: npm test
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { cueOf, docOf, pageOf, readPage, STARTER, withCues } from "../../app/src/lib/scriptDoc.ts";
+import { cueOf, docOf, draftDoc, pageOf, readPage, STARTER, withCues } from "../../app/src/lib/scriptDoc.ts";
 import { duplicateOf, formPatch, NEEDS, typed } from "../../app/src/lib/scriptForm.ts";
 import { scriptText, type Script } from "../../app/src/lib/scriptModel.ts";
 
@@ -53,4 +53,9 @@ test("the AI's cues go on the page without touching a word or his own cues", () 
   const s = S(), d = docOf(s), out = withCues(s, d, [{ n: 1, section: "make the claim", move: "on [the] couch", do: "" }, { n: 3, section: "Pattern interrupt", do: "do: look up" }, { n: 99, move: "x" }]);
   assert.match(out, /^MAKE THE CLAIM\n\[on the couch\]\nStop/); assert.match(out, /PATTERN INTERRUPT\n\[do: look up\]\nPay before it\./); assert.deepEqual([readPage(out).hook, ...readPage(out).rest], [readPage(d).hook, ...readPage(d).rest]);
   const mine = save(s, d.replace("EXPLAIN\n", "EXPLAIN\n[walk outside]\n")); assert.match(withCues(mine, docOf(mine), [{ n: 2, section: "Proof", move: "stay in" }]), /EXPLAIN\n\[walk outside\]\nIt reports/);
+});
+test("an AI draft becomes a page, and saving it keeps cues out of the words", () => {
+  const doc = draftDoc([{ section: "make the claim", do: "hold up a card", says: "Paid on time and your score still dropped?" }, { section: "Explain", move: "[walk] to the desk", says: "It's the date." }, { says: "" }, { says: "[Not a cue] EXPLAIN" }]);
+  assert.equal(doc, "MAKE THE CLAIM\n[do: hold up a card]\nPaid on time and your score still dropped?\n\nEXPLAIN\n[walk to the desk]\nIt's the date.\n\nNot a cue EXPLAIN");
+  const s = save(S({ hook: "", hooks: [], hookPick: null, body: [], cta: "" }), doc); assert.equal(s.hook, "Paid on time and your score still dropped?"); assert.deepEqual(s.body, ["It's the date.", "Not a cue EXPLAIN"]); assert.equal(draftDoc(null as never), "");
 });

@@ -1,3 +1,4 @@
+import type { DraftBeat } from "./scriptDoc.ts";
 import { cached, forget } from "./cache";
 import { sb } from "./supabase";
 import { endOf, type Change } from "../../../supabase/functions/aob-ai-director/decide.ts";
@@ -179,6 +180,11 @@ export function planScript(scriptId: string): Promise<{ fields: Record<string, s
 /** Section names and what to do on camera, one per line. Changes nothing by itself: the answer lands in the page he is writing. */
 export function sectionScript(title: string, lines: string[]): Promise<{ beats: { n: number; section?: string; move?: string; do?: string }[] }> {
   return director<{ beats: { n: number; section?: string; move?: string; do?: string }[] }>({ action: "section-script", title, lines });
+}
+
+/** A first draft from one idea. Saves nothing by itself. */
+export function draftScript(idea: string, seconds: number): Promise<{ title?: string; beats: DraftBeat[]; check?: string[] }> {
+  return director<{ title?: string; beats: DraftBeat[]; check?: string[] }>({ action: "draft-script", idea, seconds });
 }
 
 /** "Change something": the Director revises one version and only that version renders again. */
