@@ -93,6 +93,14 @@ class RenderOutputQC(unittest.TestCase):
         self.assertEqual(commands[0].count("-threads"), 2)
         worker.verify_render(root / "film-out.mp4", expect_audio=False)
 
+    def test_long_videos_stay_small_enough_for_the_worker(self):
+        """Files count toward the 2 GB worker's memory, so a long video's file has a ceiling and a short one's has none."""
+        self.assertEqual(worker.final_rate(60), [])
+        for seconds in (120, 272, 400):
+            rate = float(worker.final_rate(seconds)[1][:-1])
+            self.assertLessEqual(rate * seconds / 8, worker.FINAL_MB * 1.01)
+        self.assertEqual(worker.final_rate(3600)[1], "6.0M")
+
     def test_missing_required_audio(self):
         with self.assertRaisesRegex(ValueError, "no audio track"):
             worker.verify_render(self.silent, expect_audio=True)

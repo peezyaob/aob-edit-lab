@@ -111,6 +111,7 @@ RATES = [Fraction(24000, 1001), Fraction(24), Fraction(25), Fraction(30000, 1001
 
 
 READ_THREADS = ("-threads", "2")
+FILTER_THREADS = ("-filter_threads", "2", "-filter_complex_threads", "2")  # else one per core of the shared machine, each with its own buffers
 
 
 def output_rate(source, speed, crossfades=False):
@@ -422,6 +423,18 @@ def _direction_text(plan):
 # visually lossless for phone footage at 1080x1920; the old CRF 21 veryfast visibly softened detail.
 FINAL_CRF = os.getenv("DIRECTOR_FINAL_CRF", "17")
 FINAL_PRESET = os.getenv("DIRECTOR_FINAL_PRESET", "medium")
+
+
+FINAL_MB = 300  # the most a finished video may take; see WORK_MB in director_join.py
+
+
+def final_rate(seconds):
+    """A ceiling for a long finished video, so its file stays near FINAL_MB: 16 Mbit/s at 2.5 minutes, 8.8 at 4.5,
+    never under 6. Up to a minute and a half nothing changes."""
+    if seconds <= 90:
+        return []
+    rate = max(6.0, min(25.0, FINAL_MB * 8 / seconds))
+    return ["-maxrate", f"{rate:.1f}M", "-bufsize", f"{rate * 2:.1f}M"]
 
 
 def render_budget(source, duration):
@@ -836,7 +849,7 @@ def render(source, output, job, tempdir):
 
     # Without a ceiling FFmpeg takes a thread, and a set of 4K pictures, for every core the host shows,
     # not the two the worker has: 1.3 GB against 0.6 GB on a 4K clip (2026-12-24).
-    sources = [*READ_THREADS, "-i", source]
+    sources = [*FILTER_THREADS, *READ_THREADS, "-i", source]
     if scene_graph:
         sound_args = ["-filter_complex", scene_audio_graph, "-map", "[aout]"] if scene_audio_graph else None
         video_args = ["-filter_complex", scene_graph[0], "-map", "[vout]"]
@@ -860,7 +873,7 @@ def render(source, output, job, tempdir):
     print(f"Encoding at preset {preset} with a {limit}s limit.")
     settings = [
         "-r", str(output_rate(source, speed, crossfades=bool(scene_graph))),
-        "-c:v", "libx264", "-threads", "4", "-preset", preset, "-crf", FINAL_CRF, "-profile:v", "high",
+        "-c:v", "libx264", "-threads", "4", "-preset", preset, "-crf", FINAL_CRF, *final_rate(length), "-profile:v", "high",
         "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k", "-ar", "48000",  # leveling leaves the sound at 192 kHz
         # The length is stated. "-shortest" did this before, by holding up to ten seconds of full-size pictures back
         # while it compared picture and sound: 1.5 GB against 0.5 GB, which stopped the cloud worker (2026-12-25).

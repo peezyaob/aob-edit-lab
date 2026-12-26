@@ -66,7 +66,7 @@ def main():
         try:
             director_join.seconds_of = lambda path: 1.0
             top = lambda total: int(director_join.work_rate(a, total)[1][:-1])
-            assert top(0) == top(30) == 16 and top(400) == 12 and top(5000) == 8, [top(n) for n in (0, 30, 400, 5000)]
+            assert top(0) == top(30) == 16 and top(272) == 11 and top(5000) == 8, [top(n) for n in (0, 30, 272, 5000)]
         finally:
             director_join.seconds_of = real
         work = tempfile.mkdtemp(dir=td)

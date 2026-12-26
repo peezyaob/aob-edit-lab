@@ -98,8 +98,14 @@ def main():
             px = [raw[i:i + 3] for i in range(0, len(raw), 3)]
             return sum(max(p) - min(p) for p in px) / len(px)
         assert chroma(outs["cinematic"], 6.8) < 6 < chroma(outs["cinematic"], 3.0), "mono moment missing"
-        # The punch-in also works inside the scene-transition graph (it carries its own split).
+        # The punch-in also works inside the scene-transition graph, and enlarges only while a zoom lasts.
         punch = dr.punch_graph([(1.0, 2.0, 1.12), (3.0, 4.0, 1.25)])
+        assert punch.count("scale=") == 1 and "split" not in punch, "every zoom size enlarges the whole video again"
+        raw = lambda *vf: subprocess.run(["ffmpeg", "-v", "error", "-i", src, "-vf", ",".join(["scale=1080:1920", *vf, "fps=10:round=near"]), "-an",
+                                          "-f", "framemd5", "-"], capture_output=True, text=True, check=True).stdout.splitlines()
+        plain, zoomed = raw("null"), raw(punch)
+        changed = [float(a.split(",")[2]) / 10 for a, b in zip(plain, zoomed) if a != b]
+        assert changed and all(0.85 <= t <= 2.15 or 2.85 <= t <= 4.15 for t in changed), changed
         graph = director_scenes.build_scene_transition_graph(
             ["scale=1080:1920", punch], SECONDS, [4.0], 1.0, "fade")
         run(["ffmpeg", "-y", "-i", src, "-filter_complex", graph[0], "-map", "[vout]", "-f", "null", "-"])
