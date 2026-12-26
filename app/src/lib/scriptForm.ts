@@ -1,5 +1,6 @@
 import { editHookIndex, editPatch, editStart, hookList, type Script, type SceneNote } from "./scriptModel.ts";
 import { allLines, attach, settle, splitCta, NOTE_KEYS, type Line, type Shot } from "./scenes.ts";
+import { beatsFrom, docOf, hookAt, readPage } from "./scriptDoc.ts";
 import { asText, AUTO, autoNote, blank, canFill, isAuto, marksOf, stressList, withFollow, type AutoKey, type Marks } from "./scriptAuto.ts";
 
 // Script Studio's edits as one small patch: only the fields that changed. Spoken words go through the
@@ -10,7 +11,7 @@ export type PlainKey = "title" | "onScreenHook" | "cover" | "caption" | "setup" 
   | "cameraAngles" | "props" | "wardrobe" | "lighting" | "graphics" | "interrupts" | "editNotes";
 export const PLAIN: PlainKey[] = ["title", "onScreenHook", "cover", "caption", "setup", "filming", "keyFacts", "delivery", "deliveryNotes", "stressWords", "targetSec",
   "cameraAngles", "props", "wardrobe", "lighting", "graphics", "interrupts", "editNotes"];
-export type Edits = Partial<Record<PlainKey | "body" | "cta", string>> & { hooks?: string[]; shots?: Shot[]; sceneNotes?: SceneNote[];
+export type Edits = Partial<Record<PlainKey | "body" | "cta", string>> & { hooks?: string[]; /** The whole script typed as one page (lib/scriptDoc.ts). It stands for the hook, the lines and the cues. */ doc?: string; shots?: Shot[]; sceneNotes?: SceneNote[];
   /** The lines as they read when `sceneNotes` was last typed in, unsaved words included. Never saved to the script. */
   sceneLines?: Line[];
   /** AI text whose save failed waits here as typed text. These are its marks, so once saved it still counts as the AI's. */
@@ -65,6 +66,9 @@ type Patch = { patch: Record<string, unknown>; spoken: boolean; error?: string }
 export function formPatch(s: Script, e: Edits, now = new Date().toISOString()): Patch { const r = typedPatch(s, e, now); return { ...r, patch: r.spoken ? withFollow(s, r.patch) : r.patch }; }
 /** Only what was typed. The save adds the Lab's own text itself, from the script as it is at that moment. */
 export function typedPatch(s: Script, e: Edits, now = new Date().toISOString()): Patch {
+  const page = e.doc == null ? null : readPage(e.doc);
+  if (page && !page.hook && e.doc !== docOf(s)) return { patch: {}, spoken: false, error: NEEDS };
+  if (page) { const hooks = (e.hooks || wordsStart(s).hooks).slice(); hooks[hookAt(s)] = page.hook; e = { ...e, hooks, body: page.rest.join("\n\n"), cta: "" }; }
   const w = wordsPatch(s, e);
   if (w === "bad") return { patch: {}, spoken: false, error: NEEDS };
   const patch: Record<string, unknown> = w ? { ...w, editedAt: now } : {};
@@ -87,6 +91,9 @@ export function typedPatch(s: Script, e: Edits, now = new Date().toISOString()):
       const o = { ...n }; for (const k of NOTE_KEYS) { const t = String(o[k] ?? "").trim(); if (t) o[k] = t; else delete o[k]; } return o; });
     if (!same(l, s.sceneNotes || [])) patch.sceneNotes = l;
   }
+  const next = { ...s, ...patch } as Script;
+  if (page) { const l = beatsFrom(page, s, next); if (l) patch.beats = l; }
+  else if (w && Array.isArray(s.beats) && s.beats.length) { const l = settle(s.beats, allLines(s), allLines(next)); if (!same(l, s.beats)) patch.beats = l; }
   if (!Object.keys(patch).length) return { patch, spoken: false };
   const gone = Object.keys(patch).filter(k => blank(patch[k]) && !blank(s[k])).map(k => k === "delivery" ? "deliveryNotes" : k).filter(k => AUTO.includes(k as AutoKey));
   if (gone.length) patch.autoFilled = Object.fromEntries(gone.map(k => [k, (marksOf(s)[k] || "").trim() ? marksOf(s)[k] : ""]));
@@ -97,12 +104,12 @@ export function typedPatch(s: Script, e: Edits, now = new Date().toISOString()):
   return { patch: { ...patch, updatedAt: now }, spoken: !!w };
 }
 
-const RAW: Partial<Record<EditKey, string[]>> = { hooks: ["hook", "hooks"], body: ["body", "cta"], cta: ["body", "cta"] };
+const RAW: Partial<Record<EditKey, string[]>> = { hooks: ["hook", "hooks"], body: ["body", "cta"], cta: ["body", "cta"], doc: ["hook", "hooks", "body", "cta", "beats"] };
 /** Remember the saved value the first time a field is touched. */
 export function baseFor(base: Base, s: Script, k: EditKey): Base {
   const out = { ...base }; for (const r of RAW[k] || [k]) if (!(r in out)) out[r] = s[r] ?? null; return out;
 }
-const startOf = (s: Script, k: EditKey): unknown => k === "hooks" || k === "body" || k === "cta" ? wordsStart(s)[k] : k === "shots" || k === "sceneNotes" ? s[k] || [] : plainStart(s, k as PlainKey);
+const startOf = (s: Script, k: EditKey): unknown => k === "doc" ? docOf(s) : k === "hooks" || k === "body" || k === "cta" ? wordsStart(s)[k] : k === "shots" || k === "sceneNotes" ? s[k] || [] : plainStart(s, k as PlainKey);
 /** One more change typed. Text typed back to what is saved is no longer a change, so nothing is left behind for it. */
 export function typed(s: Script, d: { edits: Edits; base: Base }, k: EditKey, v: unknown, lines?: Line[]): { edits: Edits; base: Base } {
   const edits = { ...d.edits, [k]: v, ...(lines ? { sceneLines: lines } : {}) } as Edits;
@@ -134,7 +141,7 @@ export const clashes = (patch: Record<string, unknown>, base: Base, seen: Script
     return !STAMPS.includes(k) && !same(patch[k], fresh[k]) && !same(was, fresh[k]) && !(AUTO.includes(k as AutoKey) && nobodys(was) && nobodys(fresh[k])); });
 
 const COPY = ["title", "topic", "pillar", "kind", "job", "hook", "hooks", "hookPick", "hookType", "hook3", "body", "cta", "closer", "onScreenHook", "cover", "filming", "setup", "angle", "structure", "openLoop",
-  "shots", "plan", "filmHook", "filmHookPick", "questions", "gate", "grade", "check", "recheck", ...PLAIN, "sceneNotes", "autoFilled"];
+  "shots", "plan", "filmHook", "filmHookPick", "questions", "gate", "grade", "check", "recheck", ...PLAIN, "sceneNotes", "beats", "autoFilled"];
 /** A new script from this one: same words and plans, not approved, not filmed, no planned date and no link to a video. */
 export function duplicateOf(s: Script, now = new Date().toISOString()): Record<string, unknown> {
   const out: Record<string, unknown> = {};

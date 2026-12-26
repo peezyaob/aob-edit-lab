@@ -398,3 +398,15 @@ Draft until the owner says so. No database or site change.
 - [ ] Not yet run with the live AI
 
 Limits: pictures and loudness, not moving video or real hearing. It can't tell a laugh from music. That needs another AI service with its own key and bill, which the owner has to approve. Music videos keep their own rules.
+
+## Write scripts in sections (2026-12-26)
+
+From the owner's screen recording: a script split into named sections, orange for where to go, blue for what to do while saying it.
+
+- [x] "Write a script" starts a new one on a page with the sections in place. "Write in sections" opens any older script the same way
+- [x] Buttons add a section or a cue at the cursor. The saved script reads in color, and the teleprompter shows each cue small above its line
+- [x] "Add sections and cues for me" asks the AI (`section-script`) on a tap. It never changes a word or a cue already written, and nothing saves until Save
+- [x] Words still live in `hook`, `hooks`, `body` and `cta`. Cues are one new optional field, `beats`, so captions, videos and Don never read a cue as speech
+- [x] Tests: `tests/unit/scriptDoc.test.ts`, `clientServer.test.ts`, `tests/browser/scripts.mjs`
+- [ ] Merge, update the live `aob-ai-director` first, then publish the site. The AI button needs the live update
+- [ ] Not yet run with the live AI

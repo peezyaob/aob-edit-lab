@@ -176,6 +176,11 @@ export function planScript(scriptId: string): Promise<{ fields: Record<string, s
   return director<{ fields: Record<string, string> }>({ action: "plan-script", scriptId });
 }
 
+/** Section names and what to do on camera, one per line. Changes nothing by itself: the answer lands in the page he is writing. */
+export function sectionScript(title: string, lines: string[]): Promise<{ beats: { n: number; section?: string; move?: string; do?: string }[] }> {
+  return director<{ beats: { n: number; section?: string; move?: string; do?: string }[] }>({ action: "section-script", title, lines });
+}
+
 /** "Change something": the Director revises one version and only that version renders again. */
 export function reviseCut(contentVideoId: string, versionIndex: number, note: string, asks: string[]) {
   return director<{ summary: string; version: Treatment }>({ action: "revise", contentVideoId, versionIndex, note, asks });

@@ -5,9 +5,11 @@ import { recordGroups, type RecData } from "../lib/record";
 import { ago } from "../lib/inbox";
 import { aiIsOlder, autoNote, forBoard, isAuto, marksOf, notesKey } from "../lib/scriptAuto.ts";
 import { loadNotes, sendNote, type Note } from "../lib/notes";
-import { closerLines, FILMHOOKS, FILMHOW, hookList, okDate, scriptFormats, scriptText, type Script } from "../lib/scripts";
+import { closerLines, FILMHOOKS, FILMHOW, hookList, okDate, scriptFormats, type Script } from "../lib/scripts";
 import { allLines, attach, estimate, moveNote, placeShots, scenesOf, setNote, settle, stressParts, totalSecs, type NoteKey, type Shot } from "../lib/scenes.ts";
 import { ASKS, askText, baseFor, formPatch, linesOfNotes, NEEDS, paidWaits, plainStart, settled, typed, typedPatch, wordsStart, type EditKey, type Edits, type PlainKey } from "../lib/scriptForm.ts";
+import { cueText, docOf, pageOf, readPage, SECTIONS, withCues, type Cue } from "../lib/scriptDoc.ts";
+import { sectionScript } from "../lib/labDocs";
 import { getDraft, putDraft, type Draft } from "../lib/scriptDrafts.ts";
 
 // One opened script. The words, a storyboard of scenes, the shoot and the post, with one Save for everything typed.
@@ -19,7 +21,7 @@ export type AiResult = { say: string; bad?: boolean };
 export const KEPT = "The AI text did not save. It is kept here. Tap Save to try again.";
 export type Part = "words" | "scenes" | "shoot" | "post";
 const PARTS: [Part, string][] = [["words", "Words"], ["scenes", "Scenes"], ["shoot", "Shoot"], ["post", "Post"]];
-const NAMES: Record<string, string> = { hook: "hook", hooks: "hooks", hookPick: "picked hook", body: "script", cta: "call to action", sceneNotes: "scene notes", shots: "shot list", title: "title", setup: "location", filming: "filming plan", cover: "cover headline", caption: "post caption",
+const NAMES: Record<string, string> = { hook: "hook", hooks: "hooks", hookPick: "picked hook", beats: "sections and cues", body: "script", cta: "call to action", sceneNotes: "scene notes", shots: "shot list", title: "title", setup: "location", filming: "filming plan", cover: "cover headline", caption: "post caption",
   onScreenHook: "on-screen hook", keyFacts: "key facts", delivery: "delivery notes", deliveryNotes: "delivery notes", props: "props", wardrobe: "wardrobe", lighting: "lighting", stressWords: "words to stress", targetSec: "target length", cameraAngles: "camera angles", graphics: "on-screen graphics", interrupts: "pattern interrupts", editNotes: "editing notes" };
 const about = (n: number) => n ? "about " + n + " s" : "no words yet";
 
@@ -39,6 +41,7 @@ export function ScriptStudio({ s, start = "words", onSet, onSave, onTrash, onCop
   const keep = (n: Draft) => { live.current = n; setD(n); setHeld(putDraft(s.id, n)); };
   const type = <K extends EditKey>(k: K, v: Edits[K]) => { const c = live.current; setMsg(""); setClash([]); keep({ ...c, ...typed(s, c, k, v, k === "sceneNotes" ? allLines(view) : undefined) }); };
   const [editing, setEditing] = useState(() => !filmed && ["hooks", "body", "cta", "title"].some(k => k in d.edits));
+  const blankOne = !s.hook && !hookList(s).length && !(Array.isArray(s.body) && s.body.length), [paging, setPaging] = useState(() => !filmed && ("doc" in d.edits || blankOne));
   const lock = useRef(false); // a second tap before the button greys out
   const [busy, setBusy] = useState(false), [msg, setMsg] = useState(""), [clash, setClash] = useState<string[]>([]);
   const [armed, setArmed] = useState(""), [copying, setCopying] = useState(false);
@@ -63,17 +66,17 @@ export function ScriptStudio({ s, start = "words", onSet, onSave, onTrash, onCop
       // Anything typed while it was saving stays.
       const now = live.current, left = Object.fromEntries(Object.entries(now.edits).filter(([k, v]) => v !== sent[k as EditKey])) as Edits;
       const saved = { ...s, ...patch } as Script; let b = {}; for (const k of Object.keys(left)) b = baseFor(b, saved, k as EditKey);
-      keep({ ...now, edits: left, base: b }); if (spoken && !Object.keys(left).length) setEditing(false);
+      keep({ ...now, edits: left, base: b }); if ((spoken || "doc" in sent) && !Object.keys(left).length) { setEditing(false); setPaging(false); }
     } else if (r === "fail") setMsg((spoken ? "Your edit did not save." : "That did not save.") + " Your text is still here. Check your connection and try again.");
     else setClash(r.clash);
   }
   const saveMine = () => { const b = { ...live.current.base }; clash.forEach(k => { b[k] = s[k] ?? null; }); keep({ ...live.current, base: b }); void save(b); };
   const takeTheirs = () => {
-    const gone = new Set<string>(clash.flatMap(k => k === "hook" || k === "hooks" ? ["hooks"] : k === "body" || k === "cta" ? ["body", "cta"] : k === "sceneNotes" ? [k, "sceneLines"] : [k])), c = live.current;
+    const gone = new Set<string>(clash.flatMap(k => k === "beats" ? ["doc"] : k === "hook" || k === "hooks" ? ["hooks", "doc"] : k === "body" || k === "cta" ? ["body", "cta", "doc"] : k === "sceneNotes" ? [k, "sceneLines"] : [k])), c = live.current;
     const b = { ...c.base }; clash.forEach(k => delete b[k]);
     keep({ ...c, edits: Object.fromEntries(Object.entries(c.edits).filter(([k]) => !gone.has(k))) as Edits, base: b }); setClash([]);
   };
-  const discard = () => { if (armed !== "discard") { setArmed("discard"); return; } setArmed(""); setClash([]); setMsg(""); keep({ ...live.current, edits: {}, base: {} }); setEditing(false); };
+  const discard = () => { if (armed !== "discard") { setArmed("discard"); return; } setArmed(""); setClash([]); setMsg(""); keep({ ...live.current, edits: {}, base: {} }); setEditing(false); setPaging(false); };
   const plain = (k: PlainKey) => { const value = d.edits[k] ?? plainStart(s, k); return { value, onChange: (v: string) => type(k, v), auto: !!value && value === marks[k] }; };
   // AI text that did not save was put in the kept draft, maybe by a screen that is closed by now.
   useEffect(() => { if (ai?.bad && !ai.say) keep(draftOf(s)); }, [ai]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -98,11 +101,12 @@ export function ScriptStudio({ s, start = "words", onSet, onSave, onTrash, onCop
 
     {part === "words" ? <div className="ss-cols">
       <div className="ss-main">
-        {editing && !filmed ? <EditWords s={s} edits={d.edits} type={type} title={plain("title")} onSetup={() => setEditing(false)} /> : <>
+        {paging && !filmed ? <WritePage s={s} value={d.edits.doc ?? docOf(view)} title={plain("title")} onType={v => type("doc", v)} onDone={() => setPaging(false)} /> : editing && !filmed ? <EditWords s={s} edits={d.edits} type={type} title={plain("title")} onSetup={() => setEditing(false)} /> : <>
           <HookPick s={s} onSet={onSet} />
-          <Field label="What you say"><div className="ss-read">{scriptText(view).map((p, i) => <p key={i}>{stressParts(p, view.stressWords).map((x, j) => x.on ? <strong key={j}>{x.t}</strong> : x.t)}</p>)}</div>
+          <Field label="What you say"><ScriptPage s={view} />
             <p className="meta">{secs ? "About " + secs + " seconds out loud." : ""}{target && secs ? " Target " + target + "." : ""}</p></Field>
-          {filmed ? null : <button className="btn ghost ss-left" aria-expanded={false} onClick={() => setEditing(true)}>Edit</button>}
+          {filmed ? null : <div className="ss-acts"><button className="btn" onClick={() => { setEditing(false); setPaging(true); }}>Write in sections</button>
+            {"doc" in d.edits ? null : <button className="btn ghost ss-left" aria-expanded={false} onClick={() => setEditing(true)}>Edit</button>}</div>}
         </>}
         {!filmed && s.prevText && typeof s.prevText === "object" && s.prevText.hook ? <button className="btn ghost wide" onClick={() => {
           const p = s.prevText!;
@@ -189,6 +193,54 @@ function Text({ label, hint, value, onChange, rows, max = 2000, num, auto }: { l
     {rows ? <Area rows={rows} maxLength={max} value={value} onChange={e => onChange(e.target.value)} />
       : <input type="text" inputMode={num ? "numeric" : undefined} maxLength={num ? 3 : max} value={value} onChange={e => onChange(num ? e.target.value.replace(/\D/g, "") : e.target.value)} />}
     {hint ? <span className="meta">{hint}</span> : null}</label>;
+}
+
+const CUE = { section: "ss-sec", move: "ss-move", do: "ss-do" };
+const Cues = ({ list }: { list: Cue[] }) => <>{list.map((c, i) => <p key={i} className={CUE[c.k]}>{c.k === "section" ? c.t : c.k === "do" ? "[" + c.t + "]" : cueText(c)}</p>)}</>;
+/** The script as a page: section names, orange for where he goes, blue for what he does, then the words. */
+function ScriptPage({ s }: { s: Script }) {
+  const page = pageOf(s), any = page.some(x => [...x.cues, ...x.end].some(c => c.k !== "section"));
+  return <><div className="ss-read">{page.map((x, i) => <div key={i} className="ss-beat"><Cues list={x.cues} />
+    <p>{stressParts(x.line, s.stressWords).map((p, j) => p.on ? <strong key={j}>{p.t}</strong> : p.t)}</p><Cues list={x.end} /></div>)}</div>
+    {any ? <p className="meta"><span className="ss-move">Orange</span> is where you go. <span className="ss-do">Blue</span> is what you do while you say it.</p> : null}</>;
+}
+
+/** One page to write on. The buttons put a section or a cue on its own line where the cursor is. */
+function WritePage({ s, value, title, onType, onDone }: { s: Script; value: string; title: { value: string; onChange: (v: string) => void }; onType: (v: string) => void; onDone: () => void }) {
+  const el = useRef<HTMLTextAreaElement>(null), now = useRef(value), [busy, setBusy] = useState(false), [say, setSay] = useState(""), lock = useRef(false), on = useRef(true); now.current = value;
+  useEffect(() => { on.current = true; return () => { on.current = false; }; }, []);
+  /** `back` is how far before the end of the new text the cursor goes. */
+  function put(text: string, back = 0) {
+    const e = el.current; if (!e) return; const at = e.selectionStart, v = e.value, a = v.slice(0, at), b = v.slice(at);
+    const head = !a || a.endsWith("\n") ? "" : "\n", tail = !b || b.startsWith("\n") ? "" : "\n", spot = (a + head + text).length - back;
+    onType(a + head + text + tail + b); requestAnimationFrame(() => { e.focus({ preventScroll: true }); e.setSelectionRange(spot, spot); });
+  }
+  /** A paid AI call, so only from its button and once per tap. */
+  async function sort() {
+    const page = readPage(now.current); if (!page.hook) { setSay("Write your first line, then tap this."); return; }
+    if (lock.current) return; lock.current = true; setBusy(true); setSay("");
+    try { const sent = now.current, r = await sectionScript(title.value, [page.hook, ...page.rest]); if (!on.current) return;
+      if (now.current !== sent) setSay("You kept writing, so nothing was changed. Tap it again when you're done.");
+      else { const next = withCues(s, sent, r.beats || []); if (next === sent) setSay("Your own cues are already on every line."); else { onType(next); setSay("Done. Your words are the same. Change any cue you don't like, then save."); } } }
+    catch (e) { if (on.current) setSay(String((e as Error)?.message || "The AI did not answer.") + " Your script is unchanged."); }
+    lock.current = false; if (on.current) setBusy(false);
+  }
+  const hold = { onPointerDown: (e: React.PointerEvent) => e.preventDefault() }; // the keyboard stays up
+  return <div className="ss-edit">
+    <Text label="Title" max={120} {...title} />
+    <div className="field"><span className="label">Your script</span><span className="meta">Pick a section, then type what you say. Your first line is the hook. Text in [brackets] is never read out.</span>
+      <div className="ss-put" role="group" aria-label="Add to the script">
+        {SECTIONS.map(x => <button key={x} className="chip" {...hold} onClick={() => put(x.toUpperCase() + "\n")}>{x}</button>)}
+        <button className="chip ss-move" {...hold} onClick={() => put("[]", 1)}>Where you go</button><button className="chip ss-do" {...hold} onClick={() => put("[do: ]", 1)}>What you do</button></div>
+      <Area2 el={el} value={value} onType={onType} /></div>
+    <div className="field ss-ai"><button className="btn ghost ss-left" disabled={busy} onClick={() => void sort()}>{busy ? "Working" : "Add sections and cues for me"}</button>
+      <span className="meta">Uses your AI account. Your words don't change.</span>{say ? <p role="status">{say}</p> : null}</div>
+    <button className="btn ghost ss-left" onClick={onDone}>See it in color</button>
+  </div>;
+}
+function Area2({ el, value, onType }: { el: React.RefObject<HTMLTextAreaElement>; value: string; onType: (v: string) => void }) {
+  useLayoutEffect(() => { const e = el.current; if (!e) return; const y = window.scrollY; e.style.height = "auto"; e.style.height = e.scrollHeight + 2 + "px"; if (window.scrollY !== y) window.scrollTo(0, y); }, [value]); // eslint-disable-line react-hooks/exhaustive-deps
+  return <textarea ref={el} className="ss-big" aria-label="Your script" maxLength={8000} value={value} onChange={e => onType(e.target.value)} />;
 }
 
 /** The classic Edit, with every hook and the call to action in their own boxes. The save joins them back the classic way. */
