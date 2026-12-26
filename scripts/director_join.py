@@ -99,7 +99,10 @@ def normalize(path: str, out: str, width: int, height: int, lut: str | None = No
     if has_audio(path):
         cmd += ["-map", "0:v:0", "-map", "0:a:0"]
     else:
-        cmd += ["-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo", "-map", "0:v:0", "-map", "1:a:0", "-shortest"]
+        # Silence as long as the clip. "-shortest" would hold ten seconds of full-size pictures in memory.
+        length = seconds_of(path)
+        cmd += [*(["-t", f"{length:.3f}"] if length else []), "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo",
+                "-map", "0:v:0", "-map", "1:a:0", *([] if length else ["-shortest"])]
     cmd += ["-vf", picture, "-c:v", "libx264", "-preset", "superfast", "-crf", "12", "-threads", "2", *work_rate(path, total),
             "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2",
             "-video_track_timescale", "15360", "-movflags", "+faststart", out]

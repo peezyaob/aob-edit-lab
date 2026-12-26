@@ -185,6 +185,32 @@ def analyze_soundscape(media_path):
     }
 
 
+PIECE_SECONDS = 60
+RATE = 16000
+
+
+def speech_pieces(media_path):
+    """(start in seconds, samples) for up to a minute of sound at a time, cut where it is quietest.
+
+    Handing over a whole long video made memory grow with its length, and the cloud worker was killed here on a
+    272 second vlog (2026-12-25)."""
+    import subprocess
+    import numpy as np
+    raw = subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-i", media_path, "-map", "0:a:0?", "-vn", "-ac", "1",
+                          "-af", "aresample=async=1:first_pts=0", "-ar", str(RATE), "-f", "s16le", "pipe:1"],
+                         capture_output=True, timeout=300).stdout
+    sound = np.frombuffer(raw[:len(raw) // 2 * 2], np.int16)
+    step, at, full = RATE // 10, 0, PIECE_SECONDS * RATE
+    while at < len(sound):
+        end = len(sound)
+        if end - at > full:  # look for the quietest tenth of a second in the last fifteen seconds of the piece
+            tail = sound[at + full - 15 * RATE:at + full].astype(np.float32).reshape(-1, step)
+            end = at + full - 15 * RATE + int((tail ** 2).mean(axis=1).argmin()) * step + step // 2
+        if end - at >= step:
+            yield at / RATE, sound[at:end].astype(np.float32) / 32768.0
+        at = end
+
+
 def transcribe_audio(media_path):
     """Transcribe source speech and return text, word-timed captions, and speech signals."""
     digest = hashlib.sha256()
@@ -205,23 +231,29 @@ def _transcribe_uncached(media_path):
     soundscape = analyze_soundscape(media_path)
     model = _model()
     language = os.getenv("DIRECTOR_WHISPER_LANGUAGE", "").strip() or None
-    segments, info = model.transcribe(
-        media_path,
-        language=language,
-        beam_size=5,
-        word_timestamps=True,
-        vad_filter=True,
-        condition_on_previous_text=False,
-    )
-    segments = list(segments)
-    words = _word_rows(segments)
+    texts, words, heard = [], [], ""
+    for start, samples in speech_pieces(media_path):
+        segments, info = model.transcribe(
+            samples,
+            language=language,
+            beam_size=5,
+            word_timestamps=True,
+            vad_filter=True,
+            condition_on_previous_text=False,
+        )
+        segments = list(segments)
+        texts += [str(getattr(segment, "text", "") or "").strip() for segment in segments]
+        words += [{**row, "start": row["start"] + start, "end": row["end"] + start} for row in _word_rows(segments)]
+        if segments and not heard:  # one language for the whole video, from the first piece with speech in it
+            heard = str(getattr(info, "language", "") or "")
+            language = language or heard or None
     cues = group_word_timestamps(words)
-    transcript = " ".join(str(getattr(segment, "text", "") or "").strip() for segment in segments).strip()
+    transcript = " ".join(text for text in texts if text).strip()
     speech_duration = sum(max(0.0, row["end"] - row["start"]) for row in words)
     pauses = sum(1 for left, right in zip(words, words[1:]) if right["start"] - left["end"] >= 0.6)
     elapsed = max(0.1, words[-1]["end"] - words[0]["start"]) if words else 0.0
     signals = {
-        "language": str(getattr(info, "language", "") or ""),
+        "language": heard,
         "speechRateWpm": round(len(words) / (elapsed / 60.0), 1) if elapsed else 0,
         "speechDurationSeconds": round(speech_duration, 2),
         "pauseCount": pauses,

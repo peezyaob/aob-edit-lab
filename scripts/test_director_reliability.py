@@ -136,6 +136,19 @@ class Reliability(unittest.TestCase):
             self.assertGreater(worker.probe_duration(str(out)), 3)
             worker.verify_length(str(self.quiet_early), str(out))
 
+    def test_the_video_ends_with_the_picture_without_holding_pictures_back(self):
+        # "-shortest" kept ten seconds of full-size pictures in memory and the cloud worker was killed (2026-12-25).
+        import director_scenes
+        long_sound, commands, encode = self.root / "long-sound.mp4", [], worker.run_encode
+        make(long_sound, 3, 5)
+        for cuts, less in (([], 0), ([1.5], 0.2)):
+            with patch.object(director_scenes, "detect_scene_boundaries", return_value=cuts), \
+                    patch.object(self, "quiet_early", long_sound), \
+                    patch.object(worker, "run_encode", lambda cmd, *a, **k: (commands.append(cmd), encode(cmd, *a, **k))):
+                out = self._render(f"ends{len(cuts)}.mp4", DIRECTOR_SCENE_TRANSITIONS="1")
+            self.assertNotIn("-shortest", commands[-1])
+            self.assertAlmostEqual(worker.probe_duration(str(out)), 3 - less, delta=0.35)
+
     def test_gold_sweep_is_seen_and_crosses_the_picture(self):
         import director_recipe
         rec = {"look": "warm", "transition": "fade"}
@@ -205,7 +218,7 @@ class Reliability(unittest.TestCase):
                     patch.object(director_scenes, "detect_scene_boundaries", return_value=cuts):
                 out = self._render(f"again{len(cuts)}.mp4", DIRECTOR_SCENE_TRANSITIONS="1")
             self.assertEqual(len(calls), 2)
-            self.assertTrue(any(str(a).endswith("clean-sound.wav") for a in calls[1]))
+            self.assertTrue(any(str(a).endswith("final-clean-sound.flac") for a in calls[1]))
             self.assertGreater(worker.probe_duration(str(out)), 3)
         with patch.object(worker, "run_encode", side_effect=worker.subprocess.CalledProcessError(234, ["ffmpeg"], stderr="x")) as always, \
                 self.assertRaises(worker.subprocess.CalledProcessError):
