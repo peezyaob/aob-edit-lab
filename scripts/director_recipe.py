@@ -145,10 +145,10 @@ def auto_punches(role, recipe, plan, analysis, music):
 
 
 def punch_graph(spans, center=(0.5, 0.4)):
-    """Zoom punch-ins as an overlay of a scaled copy: sharp, no jitter, timestamps untouched.
+    """Zoom punch-ins: the picture itself is enlarged while a zoom lasts, then cut back to the frame.
 
-    Returns one filter-chain element (it contains its own split and labels, which both -vf and the
-    scene-transition graph accept) or None.
+    Returns one filter-chain element or None. It used to enlarge a second copy of every frame for each
+    zoom size, for the whole video, and show it only during the zooms; the frames are the same (2026-12-26).
     """
     if not spans:
         return None
@@ -160,16 +160,14 @@ def punch_graph(spans, center=(0.5, 0.4)):
             continue  # one zoom at a time
         taken.append((a, b))
         levels.setdefault(round(zoom, 2), []).append((a, b))
-    parts = []
-    for k, (zoom, wins) in enumerate(sorted(levels.items())):
-        w, h = int(1080 * zoom) // 2 * 2, int(1920 * zoom) // 2 * 2
-        en = _enable(wins)
-        parts.append(
-            f"split[pz{k}a][pz{k}b];[pz{k}b]scale={w}:{h}:flags=lanczos,"
-            f"crop=1080:1920:(in_w-1080)*{cx:.3f}:(in_h-1920)*{cy:.3f}[pz{k}z];"
-            f"[pz{k}a][pz{k}z]overlay=0:0:enable='{en}'"
-        )
-    return ",".join(parts)
+
+    def when(plain, value):
+        out = str(plain)
+        for zoom, wins in sorted(levels.items()):
+            out = f"if({_enable(wins)},{value(int(1080 * zoom) // 2 * 2, int(1920 * zoom) // 2 * 2)},{out})"
+        return out
+    return (f"scale=w='{when(1080, lambda w, h: w)}':h='{when(1920, lambda w, h: h)}':eval=frame:flags=lanczos,"
+            f"crop=1080:1920:'{when(0, lambda w, h: f'{w - 1080}*{cx:.3f}')}':'{when(0, lambda w, h: f'{h - 1920}*{cy:.3f}')}'")
 
 
 def timed_filters(plan, recipe, music, analysis, parts=None):

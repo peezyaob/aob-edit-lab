@@ -16,7 +16,9 @@ import subprocess
 
 FPS = 30
 MAX_SIDE = 1920
-WORK_MB = 600  # the most the converted clips of one video may take together
+# The most the converted clips of one video may take together. On the cloud worker files appear to count toward
+# its 2 GB of memory: at 600 a 4.5-minute video needed 2,003 of 2,048 MB just before the end, where it stopped (2026-12-26).
+WORK_MB = 400
 
 
 def _even(value: float) -> int:
@@ -73,7 +75,7 @@ def seconds_of(path: str) -> float:
 def work_rate(path: str, total: float = 0.0) -> list[str]:
     """A ceiling for a working copy: three times the clip's own data rate, 16 to 50 Mbit/s. At CRF 12 grain in
     night footage could otherwise make a copy many times larger than the clip and fill the cloud machine.
-    `total` is the length of the whole video in seconds: past about 96 s the ceiling comes down so all
+    `total` is the length of the whole video in seconds: past about 64 s the ceiling comes down so all
     copies together stay near WORK_MB, but never under 8 Mbit/s."""
     try:
         mbit = os.path.getsize(path) * 8 / 1e6 / seconds_of(path)

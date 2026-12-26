@@ -293,14 +293,14 @@ Seen live: a nine-clip upload stopped after 75 MB, and the second try started ag
 - [x] After the page is closed, picking the same clips in any order continues the unfinished upload. Clips moved by hand start a new one
 - [x] Tests: `tests/unit/uploadResume.test.ts`, `tests/browser/upload.mjs` (12 checks; the old code fails 7 of them)
 - [x] Merged (PR #109)
-- [ ] Publish with the next site build (no worker, database or function change)
+- [x] Published 2026-12-26 with the next site build (no worker, database or function change)
 
 Limits: the page still has to stay open. If the phone converts a clip again and its size changes, it is another file, so the upload starts over. Not tried on a real iPhone. The first try's 75 MB is dropped by storage after 24 hours; its `content_videos` row stays at `uploading`.
 
 ## The first plan no longer says a clip has no sound (2026-12-25)
 
 - [x] The first plan is made from still pictures, before the worker listens. It was told `audioPresent: false`, so it wrote "no audio was detected" about nine clips that all have a sound track. It is now told the sound wasn't measured yet
-- [ ] Merge and update `aob-ai-director` (verify_jwt true). Not yet run with the live AI
+- [x] Merged, and `aob-ai-director` updated (verify_jwt true). Not yet seen in a live run
 
 ## Long videos made of many clips stop killing the worker (2026-12-25)
 
@@ -344,6 +344,17 @@ The owner liked a cut made by hand and asked for the lab to do the same. Draft u
 - [x] The owner's vlog rendered at 60 seconds in all three styles with the real worker code, using moments written by hand
 - [x] Tests: `scripts/test_director_story.py`, `tests/unit/story.test.ts`, `tests/browser/upload.mjs`
 - [ ] Not yet run: the live AI choosing the moments, the new worker image, the speech reader on the 2 GB worker
-- [ ] Go live, in this order: merge, update `aob-ai-director` (verify_jwt true), deploy the render worker, one site build
+- [x] Live 2026-12-26: `aob-ai-director` v48, render worker deployed by the owner, site published 01:57 UTC
 
 Limits: length and framing are picked at upload and can't be changed later in the lab. The worker image grows by about 660 MB. Captions in a loud room still have mistakes.
+
+## Long videos on the 2 GB worker (2026-12-26)
+
+- [x] Measured the full 272 s vlog in a 2 GB box where files count as memory: it climbs to 2,003 of 2,048 MB just before the end, where the worker stopped. Working copy, finished file and FFmpeg together; the real worker also holds its speech and face tools. Its logs were never readable, so this is the likely cause, not a proven one
+- [x] Same video, same box, new code: finishes with a peak of 1,577 MB, 285 MB file instead of 396, same length, no visible difference side by side
+- [x] Working copies of one video now stay near 400 MB together (was 600), and a finished video over 90 seconds near 300 MB (8.8 Mbit/s at 4.5 minutes, never under 6). Shorter finished videos are unchanged
+- [x] Zooms enlarge only the seconds they show. Before, every frame of the video was enlarged once per zoom size. Same frames, checked on FFmpeg 6.1, 7.0 and 9.0
+- [x] FFmpeg's filters use two threads instead of one per core of the shared machine
+- [ ] Merge and deploy the render worker (no site build, database or function change)
+- [ ] See a full-length video over 3 minutes finish on the real worker
+- Limits: an encode stops after 90 minutes, so on 1 vCPU a full-length video tops out near 5 to 6 minutes. One big uploaded clip (not several joined) is still used at its own size
