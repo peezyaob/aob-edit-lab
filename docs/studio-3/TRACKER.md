@@ -394,7 +394,7 @@ Draft until the owner says so. No database or site change.
 - [x] The AI is told to watch them in order first, open on the strongest moment, and keep graphics off faces, food, text and what is being shown
 - [x] If a picture or the sound can't be read, the video is made as before
 - [x] Tests: `tests/unit/clientServer.test.ts`, `scripts/test_director_story.py`
-- [ ] Merge, update the live `aob-ai-director`, deploy the render worker (also brings the large-clip copy from #116)
+- [x] Merged in #119, live as version 51. The owner deployed the render worker the same night (also brings #116)
 - [ ] Not yet run with the live AI
 
 Limits: pictures and loudness, not moving video or real hearing. It can't tell a laugh from music. That needs another AI service with its own key and bill, which the owner has to approve. Music videos keep their own rules.
@@ -408,5 +408,14 @@ From the owner's screen recording: a script split into named sections, orange fo
 - [x] "Add sections and cues for me" asks the AI (`section-script`) on a tap. It never changes a word or a cue already written, and nothing saves until Save
 - [x] Words still live in `hook`, `hooks`, `body` and `cta`. Cues are one new optional field, `beats`, so captions, videos and Don never read a cue as speech
 - [x] Tests: `tests/unit/scriptDoc.test.ts`, `clientServer.test.ts`, `tests/browser/scripts.mjs`
-- [ ] Merge, update the live `aob-ai-director` first, then publish the site. The AI button needs the live update
+- [x] Merged in #119, live as version 51, site published 06:21 UTC
+- [ ] Not yet run with the live AI
+
+## A first draft from an idea (2026-12-26)
+
+- [x] On an empty script page: type an idea, pick 15, 30, 60 or 90 seconds, and the AI (`draft-script`) writes sections, cues and words
+- [x] It reads the AOB brand profile and up to four recent scripts to sound like the owner. It may not promise results or invent facts, and lists facts to check before filming
+- [x] Only on a tap, only onto an empty page, and nothing saves until Save
+- [x] Tests: `clientServer.test.ts`, `scriptDoc.test.ts`, `tests/browser/scripts.mjs`
+- [ ] Merge, update the live `aob-ai-director`, publish the site
 - [ ] Not yet run with the live AI

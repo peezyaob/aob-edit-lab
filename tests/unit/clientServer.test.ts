@@ -267,3 +267,12 @@ test("sections and cues for a script come back cleaned, and only for lines that 
   assert.deepEqual(r.beats, [{ n: 1, section: "Make the claim", move: "sit on the couch", do: "" }, { n: 2, section: "", move: "", do: "look up now" }]); assert.match(db.prompts[0], /Stop paying first/);
   reset({}); assert.equal((await call({ action: "section-script", lines: [] })).status, 422); assert.equal(db.prompts.length, 0);
 });
+
+test("a script draft uses his brand and voice, comes back cleaned and saves nothing", async () => {
+  reset({ hook: "My own old hook", body: ["Line."] }); db.answer = { title: "The date", beats: [{ section: "Make the claim", do: "[look up]", says: "Your score\ndropped?" }, { says: "It's the date.", move: 4 }, { says: "" }, null], check: ["Cards report at the statement date", 3] };
+  const r = await call({ action: "draft-script", idea: "Why the due date hurts", seconds: 999 }); assert.equal(r.status, 200, r.error); assert.equal(db.prompts.length, 1);
+  assert.deepEqual(r.beats, [{ section: "Make the claim", move: "", do: "look up", says: "Your score dropped?" }, { section: "", move: "", do: "", says: "It's the date." }]); assert.deepEqual(r.check, ["Cards report at the statement date"]);
+  assert.match(db.prompts[0], /about 90 seconds/); assert.match(db.prompts[0], /Text PEEZ/); assert.match(db.prompts[0], /My own old hook/); assert.match(db.prompts[0], /Never promise a result/); assert.doesNotMatch(db.prompts[0], /Corner Bakery/);
+  reset({}, "down"); db.answer = { beats: [{ says: "One." }, { says: "Two." }] }; assert.equal((await call({ action: "draft-script", idea: "x" })).status, 200);
+  reset({}); assert.equal((await call({ action: "draft-script", idea: " " })).status, 422); assert.equal(db.prompts.length, 0);
+});
