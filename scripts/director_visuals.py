@@ -248,6 +248,9 @@ def schedule(plan, duration, hook_end=3.2):
 def face_box(analysis, source=None, zoom=1.0, tracked=False):
     """(x0, y0, x1, y1) of the head in the finished frame. With no face found: where a person talking to camera usually is."""
     med = ((analysis or {}).get("face") or {}).get("median") or {}
+    frame = (analysis or {}).get("frame")  # a clip shown whole (director_story.whole_box)
+    if frame and frame["h"] <= 1000:  # it has free space above and below: words and graphics stay off all of it
+        return (frame["x"], frame["y"], frame["x"] + frame["w"], frame["y"] + frame["h"])
     try:
         x, y, w, h = (float(med[k]) for k in ("x", "y", "w", "h"))
         cx, cy = x + w / 2, y + h / 2
@@ -259,6 +262,8 @@ def face_box(analysis, source=None, zoom=1.0, tracked=False):
         k = max(W * zoom / sw, H * zoom / sh)
         fw, fh = sw * k, sh * k
         left, top = (fw - W) / 2, (fh - H) / 2
+        if frame:
+            fw, fh, left, top, tracked = frame["w"], frame["h"], -frame["x"], -frame["y"], False
         if tracked:
             left, top = min(max(cx * fw - W / 2, 0), fw - W), min(max(cy * fh - H * 0.36, 0), fh - H)
         box = (x * fw - left, y * fh - top, (x + w) * fw - left, (y + h) * fh - top)
@@ -288,7 +293,7 @@ def caption_band(plan, rec, placement, a, b, idx=0):
             lift += 60
         if style == "film-subtitle" and rec["frame"] == "letterbox":
             return None  # inside the black bar, below everything
-        side, top = (2, 0) if style != "top-box" else (8, 330)
+        side, top = (2, 0) if style != "top-box" or rec.get("low") else (8, 330)
     else:
         words = str(plan.get("captionStyle") or "").lower()
         has = lambda *k: any(x in words for x in k)
@@ -1895,7 +1900,7 @@ def graphics(plan, tempdir, *, duration, colors=None, source=None, analysis=None
 def _graphics(plan, tempdir, duration, colors, source, analysis, placement, rec, idx, zoom, tracked, grade, hook_end):
     rows, moves, walls, windows, steps = [], [], [], [], {}
     c, head = director_brand.palette(colors), face_box(analysis, source, zoom, tracked)
-    top = 270 if rec and rec["frame"] == "letterbox" else TOP
+    top = _top(rec)
     for name, a, b, moment in schedule(plan, duration, hook_end):
         words = Words(moment, plan, a, b)
         if name not in NO_WORDS and not words.title and not words.items:
@@ -1925,6 +1930,11 @@ def _graphics(plan, tempdir, duration, colors, source, analysis, placement, rec,
     return {"filters": filters, "windows": windows, "first": windows[0][1], "head": head}
 
 
+def _top(rec):
+    """Where words may start: under the story timeline, inside the letterbox, or under the app's own buttons."""
+    return (rec or {}).get("top") or (270 if rec and rec["frame"] == "letterbox" else TOP)
+
+
 def _title_band(plan, rec, placement, end, idx):
     """Where the captions are while the title is up. Captions that live at the top start at the bottom then (title_until in render)."""
     band = caption_band(plan, rec, placement, 0, end, idx)
@@ -1946,7 +1956,7 @@ def hook_opener(effect, plan, tempdir, colors=None, *, analysis=None, source=Non
     try:
         draw, end = HOOKS[effect]
         end = min(end, until) if until else end
-        top = 270 if rec and rec["frame"] == "letterbox" else TOP
+        top = _top(rec)
         s = Scene(0, end, Place(face_box(analysis, source, zoom, tracked), _title_band(plan, rec, placement, end, idx), top), Words({}, plan, 0, end), director_brand.palette(colors))
         s.plan, s.tempdir, s.source, s.duration, s.analysis, s.grade, s.film = plan, tempdir, source, duration, analysis, grade, []
         s.known = bool(((analysis or {}).get("face") or {}).get("median"))
@@ -1973,17 +1983,18 @@ def clear_pops(ass_path, shown):
     if not shown.get("windows") or not os.path.exists(ass_path):
         return
     seconds = lambda x: sum(float(v) * k for v, k in zip(x.split(":"), (3600, 60, 1)))
-    out, head = [], shown["head"]
+    out, head, home = [], shown["head"], shown.get("home") or 960
     for line in open(ass_path, encoding="utf-8").read().split("\n"):
         part = line.split(",", 9)
         if line.startswith("Dialogue:") and len(part) == 10 and part[3] == "Pop":
             a, b = seconds(part[1]), seconds(part[2])
             hit = next((w for w in shown["windows"] if a < w[2] and b > w[1]), None)
             if hit:
-                free = [y for y in (960, head[1] - 90, 1180, 330) if y >= 290 and (y + 85 < hit[3][0] or y - 85 > hit[3][1]) and (y + 75 < head[1] or y - 75 > head[3] or y == 960)]
+                free = [y for y in (home, head[1] - 90, 1180, 330) if y >= max(290, shown.get("top") or 0) and (y + 85 < hit[3][0] or y - 85 > hit[3][1]) and (y + 75 < head[1] or y - 75 > head[3] or y == home)]
                 if not free:
                     print(f"Popped word left out at {a:.1f}s: a graphic fills the frame then.")
                     continue
+                part[9] = re.sub(r"^\{\\an5\\pos\([^)]*\)\}", "", part[9])
                 part[9] = f"{{\\an5\\pos(540,{free[0]:.0f})}}" + part[9]
                 line = ",".join(part)
         out.append(line)

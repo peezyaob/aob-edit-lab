@@ -288,7 +288,9 @@ async function directorError(error: any): Promise<Error> {
 }
 
 // --- The whole flow: card -> upload -> AI Director ---
-export type UploadInput = { manualOrder?: boolean; files: File[]; title: string; scriptId?: string; songTitle?: string; lyrics?: string; song?: File | null };
+/** What the finished edit should be like. Saved on the card as `editWants`, so a retry asks for the same. Music videos follow their song instead. */
+export type Wants = { seconds?: 30 | 60 | 90; framing?: "whole" | "fill"; timeline?: boolean };
+export type UploadInput = { manualOrder?: boolean; files: File[]; title: string; scriptId?: string; songTitle?: string; lyrics?: string; song?: File | null; wants?: Wants };
 export async function uploadAndDirect(input: UploadInput, tell: Progress): Promise<{ videoId: string; analyzed: boolean }> {
   const sorted = uploadOrder(input.files, input);
   // A music video always goes in filming order, so an unfinished one keeps the order it started with.
@@ -304,6 +306,8 @@ export async function uploadAndDirect(input: UploadInput, tell: Progress): Promi
   if (input.songTitle?.trim()) song.songTitle = input.songTitle.trim().slice(0, 90);
   else if (input.song) song.songTitle = titleFromFile(input.song);
   if (input.lyrics?.trim()) song.lyrics = input.lyrics.trim().slice(0, 6000);
+
+  if (!input.song && input.wants) song.editWants = input.wants;
 
   // upGo + upDirect: reuse the waiting card for this script, or a dropped card with the same title.
   const videos = await listDocs("videos");
@@ -322,6 +326,7 @@ export async function uploadAndDirect(input: UploadInput, tell: Progress): Promi
     await putDoc("videos", id, o);
     v = { ...o, id };
   }
+  v = { ...v, ...song };
   const videoId = String(v.id);
 
   // sendClip
@@ -361,6 +366,7 @@ async function direct(videoId: string, v: Doc, source: File[] | string, sc: Scri
       action: "analyze", title, contentVideoId,
       script: sc ? scriptText(sc).join("\n").slice(0, 4500) : "", duration: songLength || shots.len || 0, frames,
       layouts: layouts.map(([id, name]) => ({ id, name, what: layWhat(id) })),
+      ...(v.editWants && !songLength ? { wants: v.editWants } : {}),
       effects: catalog.effects, visuals: catalog.visuals,
       styles: styles.map((x) => ({ id: x.id, name: x.name, what: x.what, film: x.film, rules: x.rules })),
     } });

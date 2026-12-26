@@ -318,7 +318,7 @@ After the join passed, two versions stopped 2 to 3 minutes into speech-to-text, 
 - [x] Sound is listened to at most a minute at a time, cut where it is quietest, so memory no longer grows with length
 - [x] The speech model (about 480 MB) is built into the worker image instead of being downloaded after every start
 - [x] The final video's sound is finished before the picture is encoded. Same picture to the pixel, matching sound; peak 886 MB down to 779 MB on a 24 s crossfaded clip
-- [ ] Cause is inferred: the worker's log and size can't be read from here. The numbers fit a 2 GB machine; 4 GB was the plan (worker/DEPLOY.md). Ask the owner which size it is
+- [x] The worker is the 2 GB, 1 vCPU size ($25 a month), as the numbers suggested. 4 GB with 2 vCPU is $50. Owner's choice, not made yet
 - [x] Merged in #112 and deployed 2026-12-25. Listening passed on the real worker at 19:12 UTC and the second look ran
 
 ## The final render also stopped (2026-12-25)
@@ -327,4 +327,21 @@ Both versions that reached the last step stopped a few minutes into it.
 
 - [x] Found by measuring: FFmpeg's `-shortest` held about ten seconds of full-size pictures back to compare picture and sound. On the vlog, memory went from 575 MB to 1,489 MB within 17 seconds of video. Without it, it stays near 510 MB
 - [x] The finished length is stated instead (`-t`), so the video still ends with the picture. The same setting is gone from joining clips without sound
-- [ ] Merge, deploy the render worker, run the vlog's versions again
+- [x] Merged in #113 and deployed 2026-12-25. The full 272 s vlog then got much further but still stopped after 65 to 69 minutes on the 2 GB worker. Not solved for long full-length videos; its three versions were cancelled and a short cut was made by hand
+
+## Best moments, whole framing, story timeline, better captions, final check (2026-12-26)
+
+The owner liked a cut made by hand and asked for the lab to do the same. Draft until the owner says so. No database change: a plan without the new `wants` field renders as before, and music videos ignore it.
+
+- [x] Upload has a Length (Full, 30, 60, 90 seconds). The AI reads the timed words and small pictures from the whole video and picks what stays; the worker cuts on whole spoken lines. Without an answer the worker picks by itself
+- [x] "Keep my framing, no zoom" is on by default: a wide clip is shown whole over a soft copy of itself, with titles, graphics and captions beside it
+- [x] Story timeline with chapter names, on by itself when a length is picked
+- [x] Better captions: NVIDIA Parakeet (free, English) listens twice in 20 second pieces and lines it is unsure of get no caption. The small Whisper model still tells the language, does songs and other languages, and takes over when under 1.3 GB of memory is free
+- [x] Final check before each render: overlapping words are taken out (all videos), and a filled frame that would cut faces becomes whole clips
+- [x] Cutting runs one part at a time. All 18 parts in one FFmpeg run ran a 16 GB machine out of memory
+- [x] The owner's vlog rendered at 60 seconds in all three styles with the real worker code, using moments written by hand
+- [x] Tests: `scripts/test_director_story.py`, `tests/unit/story.test.ts`, `tests/browser/upload.mjs`
+- [ ] Not yet run: the live AI choosing the moments, the new worker image, the speech reader on the 2 GB worker
+- [ ] Go live, in this order: merge, update `aob-ai-director` (verify_jwt true), deploy the render worker, one site build
+
+Limits: length and framing are picked at upload and can't be changed later in the lab. The worker image grows by about 660 MB. Captions in a loud room still have mistakes.

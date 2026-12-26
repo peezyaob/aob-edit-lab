@@ -15,7 +15,7 @@ Also set the Supabase secret `DIRECTOR_CLOUD_WORKER` = `1` so uploads stop start
 
 Both are additive: with no worker key set, the queue behaves exactly as today.
 
-## 3. Server (DigitalOcean, Basic 2 vCPU / 4 GB, about $24/month)
+## 3. Server (DigitalOcean App Platform: 2 vCPU / 4 GB is $50/month; today it runs 1 vCPU / 2 GB at $25/month)
 Create → Apps → GitHub → `peezyaob/aob-edit-lab`, branch `main`, **Autodeploy off** (no rebuild on every app merge).
 - Component type: **Worker** · Dockerfile path: `worker/Dockerfile` · Source directory: `/`
 - Size: 4 GB RAM

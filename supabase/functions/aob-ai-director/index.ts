@@ -2,6 +2,7 @@ import { brandFor, brandNotes, clientOf, projectNotes, promptNotes, type Client 
 import { validPrompt } from "../_shared/performer.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import { applyAsks } from "./revise.ts";
+import { cleanStory, cleanWants, stillBlocks, storyRules, wantsNote } from "./story.ts";
 import { CHOICES, RECIPE_PROMPT, ROLE_NAMES, VISUALS_MAX, anyRecipe, assignRoles, cleanAnimations, cleanEdits, cleanMoments, clientAnimations, clientRecipe, keepApart, structured } from "./recipe.ts";
 import { DecideError, GRAPHICS, applyDecisions, changedParts, endOf, forClient, graphicOf, hasTested, needsKeyword, putBack, saysAob, slim, stampOf, withRevision, without } from "./decide.ts";
 
@@ -486,7 +487,10 @@ Deno.serve(async (req: Request) => {
         ? "You may swap hookFx (one effect ID) and visuals (up to eight visual IDs) when the words or footage call for something better, but only from this catalog: " + JSON.stringify({ effects: offered.effects, visuals: offeredVisuals })
         : "Keep each treatment's hookFx and visuals exactly as they are (no catalog was saved with this plan).";
       const clipEnd = Math.max(0, ...cues.map((c: any) => c.end), Number(signals.speechDurationSeconds) || 0);
-      const timedLines = cues.slice(0, 160).map((c: any) => `[${c.start.toFixed(1)}-${c.end.toFixed(1)}] ${c.text}`).join("\n").slice(0, 9000);
+      // The same for all three versions, and never for a music video: the song sets its length and its shots.
+      const wants = music ? null : cleanWants(current.versions[0]?.wants), length = Math.max(clipEnd, Math.min(3600, Number(body.duration) || 0));
+      const pictures = wants ? stillBlocks(body.stills) : [], storyPrompt = storyRules(wants, length, pictures.length > 0);
+      const timedLines = cues.slice(0, storyPrompt ? 400 : 160).map((c: any) => `[${c.start.toFixed(1)}-${c.end.toFixed(1)}] ${c.text}`).join("\n").slice(0, storyPrompt ? 20000 : 9000);
       const prompt = [
         (client ? "You are an AI Director" : "You are AOB's AI Director") + " taking a second look at three short-form video treatments, now with the real transcript (timed lines), measured audio and measured footage. The first plan was made from six still frames only.",
         ...(client ? [clientRule(client)] : []),
@@ -496,13 +500,15 @@ Deno.serve(async (req: Request) => {
         "EDITS AND ANIMATIONS: each treatment that has an archetype gets its timed edits [{\"at\":seconds,\"until\":seconds,\"type\":\"punch-in|hard-punch|mono\",\"why\":\"the words said then\"}] and animations [{\"at\":seconds,\"until\":seconds,\"type\":\"flash|shake|word-pop|gold-sweep\",\"text\":\"word-pop only: one or two words said at that moment\",\"why\":\"...\"}] placed on the real words, emphasisHits and shotChanges. Never in the first second, edits never overlap. hype: a punch-in or hard-punch every 2 to 4 seconds on stressed words, word-pops on the key words, flashes and shakes on the biggest hits. clean: two to four gentle punch-ins and one or two gold-sweeps on key points. cinematic: at most two slow moments (a mono beat or one punch-in), no flashes. Keep the three treatments clearly different.",
         catalogNote,
         MIX,
+        ...(storyPrompt ? [storyPrompt] : []),
+        ...(wants ? [wantsNote(wants).trim()] : []),
         "MOMENTS: for each treatment, give up to 12 moments [{\"at\":seconds,\"until\":seconds,\"visual\":\"a visual ID from that treatment's visuals\",\"text\":\"the line on the graphic, up to 60 letters\",\"items\":[\"up to 3 short parts, up to 28 letters each, only for a list, steps, before and after or an equation\"],\"why\":\"the words said then\"}]. " + WORDS_RULE + " Place each while the matching words are actually said (use the timed lines), 1.5 to 6 seconds long, one on screen at a time, and never during the first 1.5 seconds (the hook). Use FOOTAGE emphasisHits and shotChanges to land them on real beats. Omit moments you cannot ground in the transcript.",
         "Keep all three treatments distinct. hookWord must be grounded in the transcript or empty.",
         'Also include an assessment object. audio: integer score 0–100 with evidence and next, only if the measurements support it. Now that you have the real words, you may also rescore hook, retention and cta the same way (score, evidence, next; each observation and edit under 14 words; never forecast views). Omit anything unsupported.',
-        'Return strict JSON only: {"assessment":{},"versions":[{"styleId":"same exact ID","sound":"...","captionStyle":"...","pacing":"...","transitions":"...","motion":"...","hookWord":"...","hookFx":"catalog ID or same as before","visuals":["catalog IDs"],"moments":[{"at":0,"until":0,"visual":"ID","text":"...","items":[],"why":"..."}],"edits":[],"animations":[],"audioRationale":"..."}]}',
+        'Return strict JSON only: {"assessment":{},' + (storyPrompt ? '"story":{"keep":[],"chapters":[]},' : "") + '"versions":[{"styleId":"same exact ID","sound":"...","captionStyle":"...","pacing":"...","transitions":"...","motion":"...","hookWord":"...","hookFx":"catalog ID or same as before","visuals":["catalog IDs"],"moments":[{"at":0,"until":0,"visual":"ID","text":"...","items":[],"why":"..."}],"edits":[],"animations":[],"audioRationale":"..."}]}',
         "TIMED TRANSCRIPT LINES (seconds):", timedLines || "No intelligible speech detected.", "AUDIO SIGNAL ANALYSIS:", JSON.stringify(signals), "CURRENT TREATMENTS:", JSON.stringify(current.versions.map((v: any) => { const { captionCues, ...rest } = slim(v || {}); return rest; }))
       ].join("\n\n");
-      const { response, raw } = await callClaude(String(secret.value), { max_tokens: 16000, output_config: { effort: "medium" }, messages: [{ role: "user", content: prompt }] });
+      const { response, raw } = await callClaude(String(secret.value), { max_tokens: 16000, output_config: { effort: "medium" }, messages: [{ role: "user", content: pictures.length ? [{ type: "text", text: prompt }, ...pictures] : prompt }] });
       if (!response.ok) throw providerRefusal("The second look could not run", response.status, raw);
       // Thinking counts toward max_tokens: 6000 cut off all three tries on a 4-clip video (2026-12-23). callClaude's own
       // deadline keeps the longer answer inside the time a request may take.
@@ -555,13 +561,14 @@ Deno.serve(async (req: Request) => {
         const moments = cleanMoments(candidate.moments, visualsOut.map(String), clipEnd, transcript);
         return { hookFx, fxName, visuals: visualsOut, moments };
       };
+      const story = cleanStory(refined.story, wants, length);
       const own = (list: any[]) => client?.id ? clientAnimations(list) : list;
       const versions = current.versions.map((original: any) => {
         const candidate = refined.versions.find((x: any) => String(x.styleId || "") === String(original.styleId || ""));
         if (!candidate) throw new Error("Audio refinement changed or omitted a treatment identity.");
         // A version Peezy already changed keeps those settings if the second look runs late.
-        if (Array.isArray(original.revisions) && original.revisions.length) return { ...original, captionCues: cues };
-        return { ...original, captionCues: cues,
+        if (Array.isArray(original.revisions) && original.revisions.length) return { ...original, captionCues: cues, ...(story ? { story } : {}) };
+        return { ...original, captionCues: cues, ...(story ? { story } : {}),
           sound: String(candidate.sound || original.sound || "").slice(0, 220),
           captionStyle: String(candidate.captionStyle || original.captionStyle || "").slice(0, 220),
           pacing: String(candidate.pacing || original.pacing || "").slice(0, 220),
@@ -1079,6 +1086,7 @@ Deno.serve(async (req: Request) => {
     for (const x of (Array.isArray(body.styles) ? body.styles.slice(0, 80) : [])) if (x?.id) styleMapIn.set(String(x.id), { ...(styleMapIn.get(String(x.id)) ?? {}), ...x });
     const styles = [...styleMapIn.values()];
     const [registry, { written, client }, tested, music] = await Promise.all([toolRegistry(), aboutProject(admin, body.contentVideoId), keywordTested(admin), musicNotes(admin, body.contentVideoId)]);
+    const wants = music ? null : cleanWants(body.wants);
     const everyVisual = registryFilter(visualsFor(client, visuals).map((x: any) => ({ id: String(x.id), name: String(x.name || x.id), what: String(x.what || "").slice(0, 150) })), "visual", registry);
     const catalog = {
       layouts: layouts.map((x: any) => ({ id: String(x.id), name: String(x.name || x.id), what: String(x.what || "").slice(0, 180) })),
@@ -1113,7 +1121,7 @@ Duration seconds: ${duration || "unknown"}
 Script/transcript context: ${script || "No separate script supplied."}
 Audio transcription (from the uploaded source audio; empty means audio has not yet been transcribed): ${audioTranscript || "NOT AVAILABLE"}
 Audio signals: ${body.audioSignals ? JSON.stringify(audioSignals) : "NOT MEASURED YET. Only still pictures were read so far; the sound is listened to after this. Never say or plan as if the footage has no audio."}
-Use the transcript only as evidence of what was actually said. Never invent words, claims, music, sound effects, or audience reactions. If audio transcription is unavailable, explicitly avoid making claims about speech, tone, or music.
+${wantsNote(wants)}Use the transcript only as evidence of what was actually said. Never invent words, claims, music, sound effects, or audience reactions. If audio transcription is unavailable, explicitly avoid making claims about speech, tone, or music.
 
 ${written}AVAILABLE CREATIVE CATALOG (use exact IDs only)
 ${JSON.stringify(catalog)}
@@ -1278,7 +1286,7 @@ JSON SHAPE
     clean = clean.map(({ _raw, ...v }: any, i: number) => {
       const extra = { ...built[i], recipe: recipes[i] };
       if (client) { extra.recipe = clientRecipe(extra.recipe); extra.animations = clientAnimations(extra.animations); }
-      return { ...v, name: ROLE_NAMES[roles[i]], color: extra.recipe.look === "natural" ? v.color : "grade", ...extra };
+      return { ...v, ...(wants ? { wants } : {}), name: ROLE_NAMES[roles[i]], color: extra.recipe.look === "natural" ? v.color : "grade", ...extra };
     });
     const plan = {
       version: 2, status: "ready", analyzedAt: new Date().toISOString(), model: modelUsed,

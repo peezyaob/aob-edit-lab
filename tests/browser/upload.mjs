@@ -3,7 +3,7 @@
 import { open, ok, failed, vid, b } from "./lab.mjs";
 const MB = 1048576, clip = (name, mb) => ({ name, mimeType: "video/quicktime", buffer: Buffer.alloc(mb * MB, name.charCodeAt(4)) });
 const store = new Map(), begun = [], finished = []; let down = false, cut = -1, hang = false, asked = 0;
-const { p, c } = await open(390, 844, { docs: [vid("video-wait", "Birthday vlog", { stage: "dropped", code: "AB12", upload: null })] });
+const { p, c, writes, calls } = await open(390, 844, { docs: [vid("video-wait", "Birthday vlog", { stage: "dropped", code: "AB12", upload: null })] });
 await c.addInitScript(() => { window.locks = 0; Object.defineProperty(navigator, "wakeLock", { value: { request: async () => { window.locks++; return { released: false, release: async () => { window.locks--; } }; } } }); });
 const head = x => ({ "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "*", "access-control-expose-headers": "*", "tus-resumable": "1.0.0", ...x });
 await c.route("**/rest/v1/rpc/**", r => {
@@ -25,7 +25,13 @@ const A = clip("IMG_A.MOV", 14), B = clip("IMG_B.MOV", 8), pick = async l => { a
 const go = () => p.getByRole("button", { name: "Upload and let the AI edit" }).click(), order = () => p.locator(".clipQueue > div").evaluateAll(l => l.map(x => x.textContent.match(/IMG_./)[0]).join());
 await p.goto("about:blank"); await p.goto(`http://localhost:${process.env.LAB_PORT || 5199}/#upload`);
 
-await pick([A, B]); await p.getByLabel(/What's it about/).fill("Birthday vlog"); cut = 1; await go();
+// What the edit should be like: whole clips unless told otherwise, and a length brings the story timeline with it.
+await p.waitForSelector(".edit-wants"); const len = n => p.getByRole("button", { name: n, exact: true }), bar = p.getByLabel("Story timeline with chapter names");
+ok("full length and whole clips to start with", await len("Full").getAttribute("aria-pressed") === "true" && await p.getByLabel("Keep my framing, no zoom").isChecked() && !await bar.isChecked());
+await len("60 sec").click(); ok("a length turns the timeline on", await bar.isChecked() && await len("60 sec").getAttribute("aria-pressed") === "true");
+if (process.env.SHOT) await p.locator(".upload").screenshot({ path: process.env.SHOT });
+await p.getByRole("button", { name: /song/i }).first().click(); ok("a music video follows its song, so the choices are gone", !await p.locator(".edit-wants").count()); await p.reload();
+await pick([A, B]); await len("60 sec").click(); await p.getByLabel(/What's it about/).fill("Birthday vlog"); cut = 1; await go();
 ok("a dropped connection is said, not given up on", await say("carries on by itself")); ok("the screen is kept on", await p.evaluate(() => window.locks) === 1);
 const kept = [...store.values()][0].got.reduce((n, x) => n + x.length, 0); ok("12 MB had arrived", kept === 12 * MB, kept);
 down = false; hang = true; await c.setOffline(false); ok("it asks where it stopped, with no tap", await until(() => asked > 0) && await p.getByRole("button", { name: /Working/ }).isVisible());
@@ -36,6 +42,7 @@ ok("the clips go back in the first order", await order() === "IMG_A,IMG_B", awai
 await p.getByLabel(/What's it about/).fill("Birthday vlog"); await go();
 ok("it finishes", await until(() => finished.length === 1), finished); ok("one upload, not two", begun.length === 1 && finished[0]?.[1].p_id === "up0", begun.length);
 const whole = [...store.values()].map(s => [s.name, Buffer.concat(s.got)]); ok("every byte is right, once", whole.length === 2 && whole[0][1].equals(A.buffer) && whole[1][1].equals(B.buffer), whole.map(x => [x[0], x[1].length]));
+const picked = '"editWants":{"seconds":60,"framing":"whole","timeline":true}'; ok("the choices are saved on the card", await until(() => writes.some(w => w?.includes(picked))), writes.map(w => w?.slice(0, 200)));
 ok("the receipt shows", await p.getByText("Upload saved").waitFor({ timeout: 40000 }).then(() => true, () => false)); ok("the screen may sleep again", await p.evaluate(() => window.locks) === 0);
 
 // Moving clips by hand is a new edit, so it starts its own upload.

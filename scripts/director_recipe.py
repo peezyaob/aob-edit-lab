@@ -247,6 +247,7 @@ def caption_file(plan, recipe, tempdir, placement=None, colors=None, title_until
     """An ASS file with the role's caption style and any word-pop animations, or None.
 
     `colors` (director_brand) are a client's: they replace AOB's burgundy box and gold popped word.
+    `recipe["low"]` keeps a top box at the bottom, off a whole clip and the timeline.
     `title_until`: the opening title holds the top of the frame until then, so captions at the top start at the bottom."""
     box, on_box, popped = "&H0038246B", "&H00FFFFFF", "&H00559AB8"
     if colors:
@@ -289,7 +290,7 @@ def caption_file(plan, recipe, tempdir, placement=None, colors=None, title_until
     elif style == "top-box":
         line = f"Style: Cap,DejaVu Sans,{size},{on_box},&H000000FF,{box},{box},-1,0,3,14,0,8,90,90,330,1"
         low = f"{{\\an2\\pos(540,{1920 - lift})}}"
-        events = [(a, b, "Cap", (low if a < title_until else "") + "{\\fad(120,80)}" + _safe(t)) for a, b, t in cues]
+        events = [(a, b, "Cap", (low if recipe.get("low") or a < title_until else "") + "{\\fad(120,80)}" + _safe(t)) for a, b, t in cues]
     elif style == "film-subtitle":
         # In the lower letterbox bar, serif italic, like a film's subtitles.
         bar = LETTERBOX // 2 - size // 2 if recipe["frame"] == "letterbox" else lift
@@ -298,9 +299,10 @@ def caption_file(plan, recipe, tempdir, placement=None, colors=None, title_until
     else:
         line = "Style: Cap,DejaVu Sans,48,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,0,0,1,2,0,2,90,90,200,1"
     pop = f"Style: Pop,DejaVu Sans,128,{popped},&H000000FF,&H00000000,&H80000000,-1,0,1,7,3,5,60,60,0,1"
+    home = f"{{\\an5\\pos(540,{recipe['popAt']:.0f})}}" if recipe.get("popAt") else ""  # beside a whole clip, never on it
     for a, b, _kind, text in pops:
         if text:
-            events.append((a, b, "Pop", "{\\fad(60,120)\\fscx160\\fscy160\\t(0,120,\\fscx100\\fscy100)}" + _safe(text.upper())))
+            events.append((a, b, "Pop", home + "{\\fad(60,120)\\fscx160\\fscy160\\t(0,120,\\fscx100\\fscy100)}" + _safe(text.upper())))
     path = os.path.join(tempdir, "captions.ass")
     with open(path, "w", encoding="utf-8") as f:
         f.write("[Script Info]\nScriptType: v4.00+\nPlayResX: 1080\nPlayResY: 1920\nWrapStyle: 0\n\n")

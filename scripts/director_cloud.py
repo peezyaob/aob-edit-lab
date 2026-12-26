@@ -142,6 +142,14 @@ def _remap_plan(plan: dict, keep: list) -> dict:
         if gone and isinstance(plan.get("visuals"), list):
             plan["visuals"] = [v for v in plan["visuals"] if str(v).lower() not in gone]
         plan["moments"] = moments
+    if isinstance(plan.get("story"), dict):  # the chapters of the story timeline move with the footage
+        rows = []
+        for c in plan["story"].get("chapters") or []:
+            try:
+                rows.append({**c, "at": remap_time(float(c["at"]), keep)})
+            except (KeyError, TypeError, ValueError):
+                continue
+        plan["story"] = {**plan["story"], "chapters": rows}
     total = sum(b - a for a, b in keep)
     for key in ("edits", "animations"):  # zooms, flashes, shakes and popped words follow the words they were set for
         if not isinstance(plan.get(key), list):
@@ -161,6 +169,54 @@ def _remap_plan(plan: dict, keep: list) -> dict:
     return plan
 
 
+def _keep_only(render_source: str, keep: list, tempdir: str, name: str, soft: bool = False) -> str:
+    """A copy with only these parts, joined. `soft`: 30 ms of fade at each cut, so sound cut mid-noise doesn't click.
+
+    One part at a time. With all of them in one FFmpeg run, the pictures of later parts piled up in memory while the first
+    was still being written: 18 parts of a 272 second vlog ran a 16 GB machine out of memory (2026-12-26)."""
+    from director_join import has_audio
+    sound, files = has_audio(render_source), []
+    for i, (a, b) in enumerate(keep):
+        part, long = os.path.join(tempdir, f"keep-{i:02d}.mov"), b - a
+        cmd = ["ffmpeg", "-nostdin", "-y", "-v", "error", "-threads", "2", "-ss", f"{a:.3f}", "-i", render_source, "-t", f"{long:.3f}", "-map", "0:v:0"]
+        if sound:
+            fades = f",afade=t=in:d=0.03,afade=t=out:st={max(0.0, long - 0.03):.3f}:d=0.03" if soft else ""
+            cmd += ["-map", "0:a:0", "-af", f"aresample=48000:async=1:first_pts=0,apad=whole_dur={long:.3f},atrim=end={long:.3f}{fades}", "-c:a", "pcm_s16le"]
+        cmd += ["-c:v", "libx264", "-threads", "2", "-preset", "veryfast", "-crf", "18", "-video_track_timescale", "15360", part]
+        subprocess.run(cmd, check=True, timeout=600, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+        files.append(part)
+    listing, out = os.path.join(tempdir, "keep.txt"), os.path.join(tempdir, name)
+    with open(listing, "w", encoding="utf-8") as f:
+        f.write("".join(f"file '{p}'\n" for p in files))
+    subprocess.run(["ffmpeg", "-nostdin", "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", listing, "-c:v", "copy", *(["-c:a", "aac", "-b:a", "192k"] if sound else []),
+                    "-movflags", "+faststart", out], check=True, timeout=600, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+    for p in files:
+        os.remove(p)
+    if not os.path.exists(out) or os.path.getsize(out) < 10_000:
+        raise RuntimeError("the shorter copy is empty")
+    return out
+
+
+def story_cut(job: dict, source: str, tempdir: str, analysis) -> str | None:
+    """The best moments, at the length the creator picked. None when none was picked or the video is short enough already."""
+    import director_story
+    plan = job.get("plan_snapshot") or {}
+    if not director_story.wants(plan)["seconds"]:
+        return None
+    try:
+        from render_director_jobs import probe_duration
+        keep = director_story.best_moments(plan, probe_duration(source), analysis)
+        if not keep:
+            return None
+        out = _keep_only(source, keep, tempdir, "moments.mp4", soft=True)
+    except Exception as exc:
+        print(f"Best moments cut skipped: {str(exc)[:200]}")
+        return None
+    job["plan_snapshot"], job["_analysis"], job["_keep"] = _remap_plan(plan, keep), director_story.cut_analysis(analysis, keep), keep
+    print(f"Best moments: {sum(b - a for a, b in keep):.1f}s in {len(keep)} parts.")
+    return out
+
+
 def pause_cut(job: dict, render_source: str, tempdir: str, analysis) -> str:
     """Cut long pauses from this treatment's source and re-time its captions, visual moments, edits and animations.
 
@@ -175,24 +231,7 @@ def pause_cut(job: dict, render_source: str, tempdir: str, analysis) -> str:
     if _keep_pauses(plan) or len(keep) < 2 or len(keep) > 80 or cut < 0.5:
         return render_source
     try:
-        # Trim each kept part and join them: the same result on every FFmpeg version.
-        has_audio = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "a", "-show_entries", "stream=index",
-                                    "-of", "csv=p=0", render_source], capture_output=True, text=True).stdout.strip() != ""
-        parts, joins = [], ""
-        for i, (a, b) in enumerate(keep):
-            parts.append(f"[0:v]trim=start={a:.3f}:end={b:.3f},setpts=PTS-STARTPTS[v{i}]")
-            if has_audio:
-                parts.append(f"[0:a]atrim=start={a:.3f}:end={b:.3f},asetpts=PTS-STARTPTS[a{i}]")
-            joins += f"[v{i}][a{i}]" if has_audio else f"[v{i}]"
-        graph = ";".join(parts) + f";{joins}concat=n={len(keep)}:v=1:a={1 if has_audio else 0}[v]" + ("[a]" if has_audio else "")
-        out = os.path.join(tempdir, "tightened.mp4")
-        cmd = ["ffmpeg", "-y", "-v", "error", "-threads", "2", "-i", render_source, "-filter_complex", graph, "-map", "[v]"]
-        if has_audio:
-            cmd += ["-map", "[a]", "-c:a", "aac", "-b:a", "192k"]
-        cmd += ["-c:v", "libx264", "-threads", "2", "-preset", "veryfast", "-crf", "18", "-movflags", "+faststart", out]
-        subprocess.run(cmd, check=True, timeout=600, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
-        if not os.path.exists(out) or os.path.getsize(out) < 10_000:
-            raise RuntimeError("tightened copy is empty")
+        out = _keep_only(render_source, keep, tempdir, "tightened.mp4")
     except Exception as exc:
         print(f"Pause removal skipped: {str(exc)[:200]}")
         return render_source
@@ -230,7 +269,9 @@ def upload_resolve(job: dict, analysis, source: str, upload_fn) -> None:
         # Named like the clip the Lab hands out (a .mov stays a .mov); the working copy here is always source.mp4.
         ext = pathlib.Path(urllib.parse.urlsplit(str(info.get("url") or "")).path).suffix.lower() or pathlib.Path(source).suffix or ".mp4"
         # Cut only what the render cuts: a music video, and a plan that keeps its pauses, stay whole.
-        if info.get("music") or _keep_pauses(plan):
+        if job.get("_keep"):
+            analysis = {**analysis, "keep": job["_keep"]}
+        elif info.get("music") or _keep_pauses(plan):
             analysis = {**analysis, "keep": None}
         out = os.path.join(os.path.dirname(source), "resolve.fcpxml")
         hook = str(plan.get("hookWord") or "") or None
