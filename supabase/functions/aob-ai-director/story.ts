@@ -3,7 +3,8 @@
 // Pure, so it is tested in tests/unit/story.test.ts. A plan without `wants` is made and rendered exactly as before.
 
 export type Wants = { seconds?: 30 | 60 | 90; framing?: "whole" | "fill"; timeline?: true };
-export type Story = { keep: { start: number; end: number; score: number; why: string }[]; chapters: { at: number; name: string }[] };
+/** `pick`: the length or timeline changed after the first render, so the AI still has to choose for this version. */
+export type Story = { keep: { start: number; end: number; score: number; why: string }[]; chapters: { at: number; name: string }[]; pick?: true };
 export const LENGTHS = [30, 60, 90] as const;
 
 /** Only known choices. null when nothing was picked. */
@@ -12,6 +13,32 @@ export function cleanWants(raw: any): Wants | null {
   const seconds = LENGTHS.find((n) => n === raw.seconds), framing = raw.framing === "whole" || raw.framing === "fill" ? raw.framing : null;
   const out: Wants = { ...(seconds ? { seconds } : {}), ...(framing ? { framing } : {}), ...(raw.timeline === true ? { timeline: true as const } : {}) };
   return Object.keys(out).length ? out : null;
+}
+
+/** One change made after the first render: "seconds" ("0" is full length), "framing" or "timeline" ("on" or "off"). null: not a choice there is. */
+export function changeWants(v: { wants?: any; story?: any }, key: string, value: string): { wants: Wants | null; story: Story | null } | null {
+  const now = cleanWants(v.wants) || {}, s = v.story && typeof v.story === "object" ? v.story : {}, next: any = { ...now };
+  if (key === "seconds" && (value === "0" || LENGTHS.some((n) => String(n) === value))) next.seconds = Number(value);
+  else if (key === "framing" && (value === "whole" || value === "fill")) next.framing = value;
+  else if (key === "timeline" && (value === "on" || value === "off")) next.timeline = value === "on";
+  else return null;
+  const wants = cleanWants(next), old = { keep: Array.isArray(s.keep) ? s.keep : [], chapters: Array.isArray(s.chapters) ? s.chapters : [] };
+  if (key === "framing") return { wants, story: v.story ?? null };
+  // Moments chosen for one length don't make a good video of another. Chapters are reused when nothing about them changed.
+  const pick = (!!wants?.seconds && (key === "seconds" || s.pick === true)) || (!!wants?.timeline && old.chapters.length < 2);
+  const story = { keep: key === "seconds" ? [] : old.keep, chapters: pick && key === "seconds" ? [] : old.chapters, ...(pick ? { pick: true as const } : {}) };
+  return { wants, story: story.keep.length || story.chapters.length || pick ? story : null };
+}
+/** This version is waiting for the AI to choose its moments or chapters. */
+export const needsPick = (v: any): boolean => { const w = cleanWants(v?.wants); return v?.story?.pick === true && !!(w?.seconds || w?.timeline); };
+export const sameWants = (a: unknown, b: unknown): boolean => { const x = cleanWants(a), y = cleanWants(b); return x?.seconds === y?.seconds && x?.framing === y?.framing && x?.timeline === y?.timeline; };
+/** Everything he had stays: the renderer leaves out what falls in a cut part, and it is back at a longer length. The AI's new ones fill the
+ *  kept parts, never on top of another. */
+export function retime<T extends { at?: number; until?: number }>(old: T[], fresh: T[], keep: Story["keep"], most: number): T[] {
+  const inside = (x: T) => !keep.length || keep.some((k) => Number(x.at) >= k.start - 0.05 && Number(x.until) <= k.end + 0.05);
+  const out = [...old]; let room = most - old.filter(inside).length;
+  for (const x of fresh) if (room > 0 && inside(x) && !out.some((o) => Number(o.at) < Number(x.until) && Number(o.until) > Number(x.at))) { out.push(x); room--; }
+  return out.sort((a, b) => Number(a.at) - Number(b.at));
 }
 
 /** For the first plan, made from still pictures. */

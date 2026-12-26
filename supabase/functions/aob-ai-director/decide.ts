@@ -2,6 +2,7 @@
 // decisions it showed; this file checks each one against what the renderer really does and either applies them all
 // or refuses with a plain reason. It never drops or adjusts a change quietly. No network here, so it is tested in
 // node (tests/unit/decisions.test.ts), and the Studio runs the same code to show before and after.
+import { changeWants, cleanWants } from "./story.ts";
 import { CHOICES, COVERS, COVER_MAX, VISUALS_MAX, anyRecipe, cleanAnimations, cleanEdits, type Recipe } from "./recipe.ts";
 
 /** What each recipe value looks like, in plain words. The Studio reads these too (app/src/lib/recipeView.ts). */
@@ -15,12 +16,20 @@ export const WORDS: Record<string, Record<string, string>> = {
   camera: { steady: "Steady", drift: "Slow drift", punch: "Zooms in on every other line", handheld: "Handheld sway" },
   transition: { cut: "Straight cuts", fade: "Soft fades", flash: "White flashes", whip: "Slides", black: "Fades through black" },
   color: { grade: "Color grade", original: "Original phone color" },
+  seconds: { "0": "Full length", "30": "30 seconds", "60": "60 seconds", "90": "90 seconds" },
+  framing: { whole: "Your framing, no zoom", fill: "Fills the screen" },
+  timeline: { on: "On", off: "Off" },
 };
 export const TYPES: Record<string, string> = {
   "punch-in": "Zoom in", "hard-punch": "Big zoom in", mono: "Black and white", flash: "Flash", shake: "Shake", "word-pop": "Word pops up", "gold-sweep": "Line sweeps across",
 };
 export const NAMES: Record<string, string> = { look: "Look", frame: "Frame", captions: "Captions", captionSize: "Caption size", captionColor: "Caption color",
-  pace: "Pace", camera: "Camera", transition: "Transitions", color: "Color" };
+  pace: "Pace", camera: "Camera", transition: "Transitions", color: "Color", seconds: "Length", framing: "Framing", timeline: "Story timeline" };
+/** Length, framing and timeline as they are now, in the values a change uses. */
+export function wantsNow(v: { wants?: unknown }): { seconds: string; framing: string; timeline: string } {
+  const w = cleanWants(v?.wants);
+  return { seconds: String(w?.seconds || 0), framing: w?.framing || "fill", timeline: w?.timeline ? "on" : "off" };
+}
 
 /** What scripts/director_visuals.py draws for each graphic. Since 2026-12-24 every ID is its own picture. `from` 0: no fixed
  *  time, because with no moment the renderer finds a free place and shows it once, for about 3.5 seconds. `max`: it hides the picture, so the renderer ends it there.
@@ -56,11 +65,12 @@ export type Change = { id: string; off?: boolean; value?: string; at?: number; l
 export type Row = { id: string; what: string; before: string; after: string };
 /** `simple`: the renderer draws a simpler version of it (the Studio says so). */
 export type Named = { id: string; name?: string; simple?: boolean };
-export type Ctx = { effects: Named[] | null; visuals: Named[] | null; end: number; said: string };
+export type Ctx = { effects: Named[] | null; visuals: Named[] | null; end: number; said: string; /** Length, framing and timeline can change here. Never on a music video: its song sets them. */ wants?: boolean };
 export type Plan = {
   recipe?: Partial<Record<keyof Recipe, string>>; hookFx?: string; fxName?: string; hookWord?: string; color?: string; visuals?: string[];
   moments?: Item[]; edits?: Item[]; animations?: Item[]; captionStyle?: string; pacing?: string; transitions?: string; motion?: string; sound?: string;
   revisions?: { at: string; note?: string; asks?: string[]; summary?: string; before?: unknown }[];
+  wants?: unknown; story?: unknown;
 };
 /** A version for a client's commercial: the same, without any graphic that writes AOB's own words, and without changing one that has none. */
 export const forClient = <T extends Plan>(v: T): T => without(v, saysAob);
@@ -90,7 +100,7 @@ const sorted = (x: unknown): unknown => Array.isArray(x) ? x.map(sorted) : x && 
   ? Object.fromEntries(Object.entries(x as Record<string, unknown>).filter(([, v]) => v !== undefined && v !== null).sort(([a], [b]) => a < b ? -1 : 1).map(([k, v]) => [k, sorted(v)])) : x;
 /** Same settings, same stamp, whatever order the database keeps the keys in. A save made from an older plan is refused by it. */
 export function stampOf(v: Plan): string {
-  const text = JSON.stringify(sorted(settingsOf(v)));
+  const text = JSON.stringify(sorted({ ...settingsOf(v), wants: v?.wants })); // a plan without `wants` keeps the stamp it had
   let a = 0xdeadbeef, b = 0x41c6ce57;
   for (let i = 0; i < text.length; i++) { const c = text.charCodeAt(i); a = Math.imul(a ^ c, 2654435761); b = Math.imul(b ^ c, 1597334677); }
   a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909);
@@ -167,7 +177,7 @@ function readChanges(raw: unknown): Change[] {
   const ids = new Set<string>();
   return list.map((c) => {
     const id = String(c?.id || "");
-    if (!/^(recipe\.[a-zA-Z]+|hook|color|(edit|anim|moment)\.\d{1,2}|visual\.[a-z-]+)$/.test(id)) stop("One of the changes isn't something the renderer can do.");
+    if (!/^(recipe\.[a-zA-Z]+|want\.(seconds|framing|timeline)|hook|color|(edit|anim|moment)\.\d{1,2}|visual\.[a-z-]+)$/.test(id)) stop("One of the changes isn't something the renderer can do.");
     if (ids.has(id)) stop("The same decision was changed twice.");
     ids.add(id);
     return c as Change;
@@ -192,6 +202,14 @@ export function applyDecisions<T extends Plan>(original: T, raw: unknown, ctx: C
       if (old === c.value) stop(`${NAMES[key]} is already set to that.`);
       v.recipe = anyRecipe(v.recipe as Recipe, { [key]: c.value });
       row(c.id, NAMES[key], WORDS[key][old] || "Not set", WORDS[key][String(c.value)]);
+    } else if (kind === "want") {
+      if (!ctx.wants) stop("The song sets the length and framing of a music video.");
+      const old = wantsNow(v)[key as "seconds"], value = String(c.value ?? ""), next = changeWants(v, key, value);
+      if (!next) stop("That setting isn't one the renderer has.");
+      if (old === value) stop(`${NAMES[key]} is already set to that.`);
+      if (next!.wants) v.wants = next!.wants; else delete v.wants;
+      if (next!.story) v.story = next!.story; else delete v.story;
+      row(c.id, NAMES[key], WORDS[key][old], WORDS[key][value]);
     } else if (kind === "color") {
       if (v.recipe) stop("The look decides the color in this version.");
       if (c.value !== "grade" && c.value !== "original") stop("That color setting isn't one the renderer has.");
@@ -279,7 +297,7 @@ export function summaryOf(rows: Row[]): string {
 /** Add this change to the version's history (last 5, as before). Only the newest entry carries the settings it replaced. */
 export function withRevision<T extends Plan>(original: Plan, next: T, entry: { at: string; note: string; asks: string[]; summary: string }): T {
   const older = (Array.isArray(original.revisions) ? original.revisions : []).map(({ before: _b, ...x }) => x);
-  return { ...next, revisions: [...older, { ...entry, before: settingsOf(original) }].slice(-5) };
+  return { ...next, revisions: [...older, { ...entry, before: { ...settingsOf(original), wants: original.wants ?? null, story: original.story ?? null } }].slice(-5) };
 }
 const lastBefore = (v: Plan) => { const b = v.revisions?.[v.revisions.length - 1]?.before; return b && typeof b === "object" && !Array.isArray(b) ? b as Partial<Plan> : null; };
 export const canPutBack = (v: Plan) => !!lastBefore(v);
@@ -289,6 +307,8 @@ export function putBack<T extends Plan>(v: T): { version: T; summary: string } {
   if (!before) stop("There are no earlier settings saved for this version.");
   const next = structuredClone(v) as Record<string, unknown>;
   for (const k of SETTINGS) delete next[k];
+  // Settings saved before these two could change say nothing about them, so they stay.
+  for (const k of ["wants", "story"] as const) if (k in before!) { if (before![k]) next[k] = structuredClone(before![k]); else delete next[k]; }
   return { version: { ...next, ...settingsOf(before as Plan) } as T, summary: "Put back the settings from before the last change." };
 }
 const PARTS: [string, (keyof Plan)[]][] = [["opening", ["hookFx", "hookWord"]], ["color", ["color"]], ["captions", ["captionStyle"]], ["pace", ["pacing"]], ["transitions", ["transitions"]],

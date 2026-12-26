@@ -11,16 +11,16 @@ const version = name => ({ name, archetype: "hype", styleId: "s", hookFx: "slam"
 const first = { status: "ready", recommended: 0, catalog, audio: { transcript: "", signals: { speechDurationSeconds: 5.1 } }, versions: ["Hype", "Clean", "Cinematic"].map(version) };
 const docs = DOCS.map(d => d.id === "video-aaaa" ? { ...d, data: { ...d.data, directorPlan: { ...first, versions: first.versions.map(v => ({ ...v, edits: [] })) } } } : d);
 /** A pretend server. `exact` answers "decide" with the real rules; without it only the older actions exist. */
-function server(exact, { conflict = false, stubborn = false } = {}) {
+function server(exact, { conflict = false, stubborn = false, lengths = false, music = false } = {}) {
   const s = { plan: structuredClone(first), status: ["completed", "completed", "completed"], conflict };
   s.answer = a => {
     if (a.action === "render-status") return { ok: true, transcript: { text: "", cues }, renders: s.status.map((status, i) => ({ id: "job-" + i, version_index: i, version_name: s.plan.versions[i].name, status, output_url: status === "completed" ? LINK + "a.mp4" : null })),
-      ...(exact ? { decide: { music: false, catalog, versions: s.plan.versions.map(v => ({ stamp: stampOf(v), end: endOf({ ...v, captionCues: cues }), version: v })) } } : {}) };
+      ...(exact ? { decide: { music, ...(lengths ? { lengths: true } : {}), catalog, versions: s.plan.versions.map(v => ({ stamp: stampOf(v), end: endOf({ ...v, captionCues: cues }), version: v })) } } : {}) };
     if (a.action === "saved-plan") return { ok: true, directorPlan: s.plan };
     if (a.action === "decide" && exact) {
       const old = s.plan.versions[a.versionIndex]; if (s.conflict) { s.conflict = false; old.recipe.look = "cool"; return { error: "This version's plan changed since you opened it.", conflict: true, ok: false }; }
       if (a.stamp !== stampOf(old)) return { ok: false, error: "stale stamp" };
-      const done = a.putBack ? putBack(old) : applyDecisions(old, a.changes, { ...catalog, end: 9, said: "your credit is your street rep" }), next = withRevision(old, done.version, { at: "t", note: "", asks: [], summary: done.summary });
+      const done = a.putBack ? putBack(old) : applyDecisions(old, a.changes, { ...catalog, wants: lengths, end: 9, said: "your credit is your street rep" }), next = withRevision(old, done.version, { at: "t", note: "", asks: [], summary: done.summary });
       s.plan.versions[a.versionIndex] = next; s.status[a.versionIndex] = "queued"; return { ok: true, summary: done.summary, stamp: stampOf(next), version: next };
     }
     if (a.action === "revise") { const old = s.plan.versions[a.versionIndex], next = { ...old, recipe: stubborn ? old.recipe : { ...old.recipe, look: "film" }, revisions: [{ at: "t", summary: "Film look." }] }; s.plan.versions[a.versionIndex] = next; s.status[a.versionIndex] = "queued"; return { ok: true, summary: "Film look.", version: next }; }
@@ -57,6 +57,18 @@ async function exact() {
   ok("the page shows the new plan", (await dd.textContent()).includes("Natural color") && (await dd.textContent()).includes("1 timed edit,"), await dd.textContent()); ok("the version is in line to render, and can't be applied twice", (await p.locator(".stage-player").innerText()).includes("In line to render"));
   s.status[0] = "completed"; await p.locator("#more summary").first().click(); await p.getByRole("button", { name: "Check the renders again" }).click(); await tap("Put back the settings from before the last change"); await tap("Put back"); await p.waitForTimeout(300);
   ok("the old settings can be put back", asks(x, "decide")[1]?.putBack === true && (await dd.textContent()).includes("2 timed edits"), asks(x, "decide")[1]); ok("nothing is written to the Lab's documents", !x.writes.length, x.writes); await x.c.close(); void calls;
+}
+async function lengths() {
+  for (const w of [390, 1280]) {
+    const s = server(true, { lengths: true }), x = await project(w, 844, s), { dd, tap } = x;
+    ok(`${w}: length, framing and timeline show without opening anything`, await dd.getByRole("group", { name: "Length" }).getByRole("button").count() === 4 && await dd.getByRole("button", { name: "Full", exact: true }).getAttribute("aria-pressed") === "true");
+    await tap("30 sec"); await dd.getByLabel("Keep my framing, no zoom").check(); await dd.getByLabel("Story timeline with chapter names").check(); await dd.getByLabel("Story timeline with chapter names").uncheck(); await shot(x, "length-" + w);
+    ok("going back takes a change out, and nothing is sent yet", (await dd.textContent()).includes("2 not applied") && !asks(x, "decide").length);
+    await tap("Review 2 changes"); ok("before and after say it in words", /Full length[\s\S]*30 seconds/.test(await dd.textContent())); await dd.getByRole("button", { name: "Apply and render again" }).click(); await dd.getByText("Applied exactly.").waitFor();
+    ok("one exact request", asks(x, "decide")[0].changes.map(c => c.id + "=" + c.value).join() === "want.seconds=30,want.framing=whole", asks(x, "decide")[0]); ok("the new length shows as picked", await dd.getByRole("button", { name: "30 sec" }).getAttribute("aria-pressed") === "true");
+    ok("no sideways scroll", await x.p.evaluate(() => document.documentElement.scrollWidth <= innerWidth)); await x.c.close();
+  }
+  for (const o of [{}, { lengths: true, music: true }]) { const x = await project(390, 844, server(true, o)); ok(o.music ? "a music video has no length choice" : "an older server shows no length choice", !await x.dd.getByRole("group", { name: "Length" }).count()); await x.c.close(); }
 }
 async function clash() {
   const x = await project(390, 844, server(true, { conflict: true })), { dd, tap } = x;
@@ -168,13 +180,13 @@ async function retimed() {
   await x.dd.getByText("Edit: Black and white").waitFor({ timeout: 25000 }).catch(() => {}); const t = await x.dd.textContent(); ok("a page left open picks up the re-timed plan", t.includes("0:07") && !t.includes("Big zoom in"), t); await x.c.close();
 }
 async function fits(w, h) {
-  const x = await project(w, h, server(true)), { p, dd, tap } = x, bad = [];
+  const x = await project(w, h, server(true, { lengths: true })), { p, dd, tap } = x, bad = [];
   for (const m of ["Automatic", "Assisted", "Professional"]) { await tap(m); if (m === "Assisted") { await tap("No captions"); await tap("Review 1 change"); } if (m === "Professional") await tap(/^Change Edit, Zoom/);
-    const r = await dd.evaluate(e => ({ over: document.documentElement.scrollWidth > screen.width, wide: [...e.querySelectorAll("*")].filter(q => q.checkVisibility() && !q.closest(".sr-only") && (q.getBoundingClientRect().right > e.getBoundingClientRect().right + 1 || (q.matches("button") && q.scrollWidth > q.clientWidth + 1))).slice(0, 3).map(q => q.className + q.textContent.slice(0, 30)), small: [...e.querySelectorAll("button,select,input")].filter(q => q.checkVisibility() && (q.getBoundingClientRect().height < 43.5 || q.getBoundingClientRect().width < 43.5)).map(q => q.outerHTML.slice(0, 80)).slice(0, 4) }));
+    const r = await dd.evaluate(e => ({ over: document.documentElement.scrollWidth > screen.width, wide: [...e.querySelectorAll("*")].filter(q => q.checkVisibility() && !q.closest(".sr-only") && (q.getBoundingClientRect().right > e.getBoundingClientRect().right + 1 || (q.matches("button") && q.scrollWidth > q.clientWidth + 1))).slice(0, 3).map(q => q.className + q.textContent.slice(0, 30)), small: [...e.querySelectorAll("button,select,input")].map(q => q.type === "checkbox" ? q.closest("label") : q).filter(q => q.checkVisibility() && (q.getBoundingClientRect().height < 43.5 || q.getBoundingClientRect().width < 43.5)).map(q => q.outerHTML.slice(0, 80)).slice(0, 4) }));
     if (r.over || r.wide.length || r.small.length) bad.push([m, r]); if (out && [320, 1440].includes(w) && m === "Professional") await shot(x, w); }
   ok(`${w}x${h}: fits and every control is 44px`, !bad.length, bad); await x.c.close();
 }
 const run = async (n, f) => { try { await f(); } catch (e) { ok(n + " ran to the end", false, e.message.slice(0, 500)); } };
-await Promise.all([run("exact", exact), run("conflict", clash)]); await Promise.all([run("refuse", refuse), run("today", today)]); await Promise.all([run("rough", rough), run("retimed", retimed)]); await Promise.all([run("choose", choose), run("choose in review", choose2)]); await Promise.all([run("picks", picks), run("settings", settings), run("leftovers", leftovers)]);
+await run("lengths", lengths); await Promise.all([run("exact", exact), run("conflict", clash)]); await Promise.all([run("refuse", refuse), run("today", today)]); await Promise.all([run("rough", rough), run("retimed", retimed)]); await Promise.all([run("choose", choose), run("choose in review", choose2)]); await Promise.all([run("picks", picks), run("settings", settings), run("leftovers", leftovers)]);
 const list = [[320, 568], [375, 667], [430, 932], [768, 1024], [1024, 768], [1440, 900]]; while (list.length) await Promise.all(list.splice(0, 3).map(x => run("fits " + x, () => fits(...x))));
 await b.close(); console.log(failed() ? failed() + " failed" : "all passed"); process.exit(failed() ? 1 : 0);

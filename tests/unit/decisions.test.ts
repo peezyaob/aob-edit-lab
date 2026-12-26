@@ -260,3 +260,29 @@ test("server: approved effects still waiting count toward the monthly cap, even 
   quotes(); await Promise.all([yes(1), yes(2), yes(3)]);
   assert.ok(db.fx!.filter(r => r.status === "confirmed").length * 8.4 <= 20, "never over the cap");
 });
+
+// ---- Length, framing and timeline after the first render (2026-12-26) ----
+const lctx = { ...ctx, wants: true };
+test("length, framing and timeline change exactly, and a plan without them keeps its stamp", () => {
+  const v = make(), out = applyDecisions(v, [{ id: "want.seconds", value: "30" }, { id: "want.framing", value: "whole" }, { id: "want.timeline", value: "on" }], lctx), n = out.version as any;
+  assert.deepEqual(n.wants, { seconds: 30, framing: "whole", timeline: true }); assert.deepEqual(n.story, { keep: [], chapters: [], pick: true }); assert.notEqual(stampOf(n), stampOf(v));
+  assert.equal(out.summary, "Length: Full length to 30 seconds. Framing: Fills the screen to Your framing, no zoom. Story timeline: Off to On."); assert.equal(stampOf({ ...v, wants: undefined }), stampOf(v));
+  no([{ id: "want.seconds", value: "30" }], /The song sets/);
+  for (const [id, value, msg] of [["want.seconds", "45", /isn't one/], ["want.seconds", "0", /already/], ["want.framing", "fill", /already/], ["want.x", "1", /isn't something/]] as const) assert.throws(() => applyDecisions(v, [{ id, value }], lctx), msg);
+});
+test("only a new length or a missing timeline asks for a new pick", () => {
+  const story = { keep: [{ start: 0, end: 4, score: 9, why: "" }], chapters: [{ at: 0, name: "One" }, { at: 40, name: "Two" }] }, v = { ...make(), wants: { seconds: 60, framing: "whole", timeline: true }, story };
+  const to = (id: string, value: string) => (applyDecisions(v, [{ id, value }], lctx).version as any).story;
+  assert.deepEqual(to("want.framing", "fill"), story); assert.deepEqual(to("want.timeline", "off"), story); assert.equal(to("want.seconds", "90").pick, true); assert.deepEqual(to("want.seconds", "0"), { keep: [], chapters: story.chapters });
+});
+test("putting back restores the length, and settings saved before this never remove one", () => {
+  const v = { ...make(), wants: { seconds: 60 }, story: { keep: [{ start: 0, end: 4, score: 9, why: "" }], chapters: [] } }, next = withRevision(v, applyDecisions(v, [{ id: "want.seconds", value: "0" }], lctx).version, { at: "t", note: "", asks: [], summary: "" }) as any;
+  assert.equal(next.wants, undefined); const back = putBack(next).version as any; assert.deepEqual([back.wants, back.story], [v.wants, v.story]);
+  const old = { ...v, revisions: [{ at: "t", before: settingsOf(make()) }] } as any; assert.deepEqual((putBack(old).version as any).wants, { seconds: 60 });
+});
+test("server: a new length is saved and only that version renders again, and a music video refuses it", async () => {
+  reset(); let r = await decide({ stamp: stampOf(make()), changes: [{ id: "want.seconds", value: "60" }] }); assert.equal(r.status, 200, r.body.error);
+  assert.deepEqual(db.jobs[0].plan_snapshot.wants, { seconds: 60 }); assert.equal(db.jobs[0].plan_snapshot.story.pick, true); assert.deepEqual(db.jobs.map(j => j.status), ["queued", "completed", "completed"]); assert.equal(db.videos[0].director_plan.versions[1].wants, undefined); assert.deepEqual(fetched, []);
+  reset(); db.videos[0].song_path = "x"; r = await decide({ stamp: stampOf(make()), changes: [{ id: "want.seconds", value: "60" }] }); assert.equal(r.status, 400); assert.match(r.body.error, /song sets/); assert.equal(db.jobs[0].status, "completed");
+  reset(); r = await call({ action: "render-status", contentVideoId: VID }); assert.equal(r.body.decide.lengths, true);
+});

@@ -346,7 +346,7 @@ The owner liked a cut made by hand and asked for the lab to do the same. Draft u
 - [ ] Not yet run: the live AI choosing the moments, the new worker image, the speech reader on the 2 GB worker
 - [x] Live 2026-12-26: `aob-ai-director` v48, render worker deployed by the owner, site published 01:57 UTC
 
-Limits: length and framing are picked at upload and can't be changed later in the lab. The worker image grows by about 660 MB. Captions in a loud room still have mistakes.
+Limits: a length can be changed after the first render (next section). The worker image grows by about 660 MB. Captions in a loud room still have mistakes.
 
 ## Long videos on the 2 GB worker (2026-12-26)
 
@@ -357,6 +357,19 @@ Limits: length and framing are picked at upload and can't be changed later in th
 - [x] FFmpeg's filters use two threads instead of one per core of the shared machine
 - [x] Merged in #115; render worker deployed by the owner, new one took over 02:50 UTC
 - [x] One very large clip (over 400 MB, such as long 4K phone footage) gets a single lighter working copy for all three versions, at the finished size and its own frame rate. If that fails the clip is used as it is
-- [ ] Merge and deploy the render worker for the large-clip copy (no hurry: the largest single clip so far is 308 MB)
+- [x] Large-clip copy merged in #116
+- [ ] Deploy the render worker for the large-clip copy (no hurry: the largest single clip so far is 308 MB)
 - [ ] See a full-length video over 3 minutes finish on the real worker
 - Limits: an encode stops after 90 minutes, so on 1 vCPU a full-length video tops out near 5 to 6 minutes.
+
+## Change the length after the first render (2026-12-26)
+
+Draft until the owner says so. No database change and no worker change. Nothing already made renders again by itself.
+
+- [x] A finished version shows Length (Full, 30, 60, 90 seconds), "Keep my framing, no zoom" and "Story timeline" above what the Director decided. They wait in the same list as other changes, with before and after, and only that version renders again
+- [x] "Put back the settings from before the last change" also brings back the old length, framing and moments
+- [x] A new length or a timeline without chapters asks the AI once, when that version renders, to choose the moments again. It keeps his graphics and adds new ones only in empty kept parts. If the AI can't answer, the worker picks. Changing only the framing asks nothing
+- [x] Music videos don't show it, because the song sets their length. The site hides it until the updated `aob-ai-director` is live, so the order of going live doesn't matter
+- [x] Tests: `tests/unit/decisions.test.ts`, `tests/unit/clientServer.test.ts`, `tests/browser/director.mjs`
+- [ ] Merge, update the live `aob-ai-director`, one Netlify build
+- [ ] Not yet run: the live AI choosing moments again for a real video
