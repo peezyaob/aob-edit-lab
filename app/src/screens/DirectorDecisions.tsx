@@ -34,7 +34,8 @@ export function DirectorDecisions(p: Props) {
   const base = useMemo(() => row?.stamp || stampOf(t), [row?.stamp, t]);
   // The end of the clip in the plan's own time. A finished "fast" video is shorter than the clip it came from.
   const end = row?.end || (p.cues?.length ? endOf({ ...t, captionCues: p.cues }) : 0) || Math.round(p.duration / playAt(1, t, p.music) * 100) / 100;
-  const ctx = useMemo(() => contextOf(live?.catalog, end, p.said, (k, id) => isReady(tool(k, id)) && !(p.client && saysAob(id)), id => tool("hookfx", id)?.status === "approximate"), [live?.catalog, end, p.said, p.client]);
+  const lengths = exact && !!live?.lengths && !p.music;
+  const ctx = useMemo(() => ({ ...contextOf(live?.catalog, end, p.said, (k, id) => isReady(tool(k, id)) && !(p.client && saysAob(id)), id => tool("hookfx", id)?.status === "approximate"), wants: lengths }), [live?.catalog, end, p.said, p.client, lengths]);
   const other = !!live && !!pending?.changes.length && pending.base !== base, landed = other && pending!.sent === base;
   // Without the server's plan nobody can say whether it changed, so the list waits instead of being called out of date.
   const unsure = other && !!live!.unchecked, stale = other && !unsure && !landed, changes = pending && live && !other ? pending.changes : [];
@@ -42,7 +43,9 @@ export function DirectorDecisions(p: Props) {
   // The same check the server makes. A problem keeps every change waiting and says which rule it broke.
   const result = useMemo(() => { if (!changes.length) return null; try { return { ok: applyDecisions(t, changes, ctx), bad: "" }; } catch (e) { return { ok: null, bad: why(e, "Those changes don't fit together.") }; } }, [t, changes, ctx]);
   const list = useMemo(() => decisionsOf(t, ctx, p.music, result?.ok?.version), [t, ctx, p.music, result]);
-  const { whole, timed } = split(list), of = (id: string) => changes.find(c => c.id === id), locked = !!p.working || !live || unsure;
+  // With the best moments picked out, a time in the original clip isn't that time in the finished video.
+  const seek = (t.wants as { seconds?: number } | undefined)?.seconds ? undefined : p.onSeek;
+  const { whole, timed } = split(list.filter(d => !d.id.startsWith("want."))), of = (id: string) => changes.find(c => c.id === id), locked = !!p.working || !live || unsure;
   const single = (c: Change) => { try { return { row: applyDecisions(t, [c], ctx).rows[0], bad: "" }; } catch (e) { return { row: null, bad: why(e, "") }; } };
   const lines = changes.map(c => { const s = single(c), d = list.find(x => x.id === c.id); return { id: c.id, d, what: s.row?.what || d?.name || "Change", before: s.row?.before || d?.now || "", after: s.row?.after || "Not possible yet", bad: s.bad }; });
   function change(d: Decision, patch: Partial<Change> | null) {
@@ -75,8 +78,8 @@ export function DirectorDecisions(p: Props) {
   });
   const back = () => run(async () => { const out = await decideCut(p.uploadId, index, row!.stamp!, { putBack: true }); p.onApplied(out.version, out.stamp); return `${out.summary} ${AGAIN}`; });
 
-  const time = (d: Decision) => d.at === undefined ? null : p.onSeek
-    ? <button className="dd-at" aria-label={`Play from ${clockAt(d.at)}, ${d.now}`} onClick={() => p.onSeek!(playAt(d.at!, t, p.music))}>{clockAt(d.at)}</button> : <span className="dd-at">{clockAt(d.at)}</span>;
+  const time = (d: Decision) => d.at === undefined ? null : seek
+    ? <button className="dd-at" aria-label={`Play from ${clockAt(d.at)}, ${d.now}`} onClick={() => seek(playAt(d.at!, t, p.music))}>{clockAt(d.at)}</button> : <span className="dd-at">{clockAt(d.at)}</span>;
   const item = (d: Decision) => {
     const c = of(d.id), s = c ? single(c) : null, isOpen = mode === "pro" && open === d.id, can = !!d.off || !!d.options || !!d.time;
     const remember = d.like && p.onLike && p.canLike(d.like) && !c ? <button className={p.liked[d.like] ? "chip on" : "chip"} aria-pressed={!!p.liked[d.like]} disabled={!!p.liked[d.like]} onClick={() => p.onLike!(d.like!)}>{p.liked[d.like] ? "Remembered for next time" : d.id === "recipe.look" ? `Remember: ${WORDS.color[t.color!]?.toLowerCase() || t.color}` : "Remember this"}</button> : null;
@@ -100,11 +103,13 @@ export function DirectorDecisions(p: Props) {
     <div className="seg" role="group" aria-label="How much to control">{MODES.map(m => <button key={m.id} className={mode === m.id ? "on" : ""} aria-pressed={mode === m.id} onClick={() => { setMode(m.id); keepMode(m.id); }}>{m.label}</button>)}</div>
     {live?.unchecked ? <p className="meta">Couldn't check the newest plan, so this is the one saved with the video. Times may have moved since.</p> : live === null ? <p className="meta">Checking the newest plan…</p> : null}
 
+    {lengths ? <Lengths now={id => String(of("want." + id)?.value ?? list.find(d => d.id === "want." + id)?.value)} locked={locked}
+      set={(id, value) => { const d = list.find(x => x.id === "want." + id); if (d) change(d, { value }); }} /> : null}
     {mode === "auto" ? <>
       <p>{summary(list)}</p>
       {!changes.length && !old.length && !unsure ? <button className="btn ghost wide" onClick={() => { setMode("assisted"); keepMode("assisted"); }}>Go through the decisions</button> : null}
     </> : <>
-      <p className="meta">{mode === "assisted" ? "Professional has every other setting." : p.onSeek && timed.length ? "Tap a time to see that moment. Where pauses were cut, graphics can land a little earlier than their time here." : "Times are from your original clip."}</p>
+      <p className="meta">{mode === "assisted" ? "Professional has every other setting." : seek && timed.length ? "Tap a time to see that moment. Where pauses were cut, graphics can land a little earlier than their time here." : "Times are from your original clip."}</p>
       {!t.recipe ? <p className="meta">This plan is from before exact settings. For captions, pace or camera, use Request changes.</p> : null}
       <h4>Whole video</h4><ul className="dd-list">{whole.map(item)}</ul>
       {ctx.visuals ? <p className="meta">Graphics here can be swapped, moved or turned off. To add one, use Request changes.</p> : null}
@@ -137,6 +142,17 @@ export function DirectorDecisions(p: Props) {
       : <button className="link" disabled={locked} onClick={() => setSure(true)}>Put back the settings from before the last change</button> : null}
     {say ? <p className="say" role="status">{say}</p> : null}
   </section>;
+}
+
+/** The same three choices as at upload, for this version. */
+function Lengths({ now, locked, set }: { now: (id: string) => string; locked: boolean; set: (id: string, value: string) => void }) {
+  return <fieldset className="edit-wants" disabled={locked}>
+    <legend>Length</legend>
+    <div className="lengths" role="group" aria-label="Length">{["0", "30", "60", "90"].map(n =>
+      <button key={n} type="button" aria-pressed={now("seconds") === n} onClick={() => set("seconds", n)}>{n === "0" ? "Full" : n + " sec"}</button>)}</div>
+    <label><input type="checkbox" checked={now("framing") === "whole"} onChange={e => set("framing", e.target.checked ? "whole" : "fill")} />Keep my framing, no zoom</label>
+    <label><input type="checkbox" checked={now("timeline") === "on"} onChange={e => set("timeline", e.target.checked ? "on" : "off")} />Story timeline with chapter names</label>
+  </fieldset>;
 }
 
 const isOff = (d: Decision, c?: Change) => !!c && !!d.off && (d.off.change.off ? !!c.off : c.value === d.off.change.value);

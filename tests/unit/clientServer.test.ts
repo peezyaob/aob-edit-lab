@@ -216,3 +216,25 @@ test("the app is only offered what the server would accept now", async () => {
   const run = async (keywords: any) => { reset({}); db.keywords = keywords; db.plan = { status: "ready", ...plans() }; db.path = `incoming/${V}/source.mov`; const r = await call({ action: "render-status", contentVideoId: V }); db.path = ""; assert.equal(r.status, 200, r.error); return r.decide.catalog.visuals.map((x: Row) => x.id); };
   assert.ok(!(await run(null)).some((id: string) => GATED.includes(id))); assert.ok(GATED.every(id => db.plan.catalog.visuals.some((x: Row) => x.id === id))); assert.ok((await run(TESTED)).includes("dm"));
 });
+
+// ---- A length changed after the first render (2026-12-26) ----
+const LINES = [{ start: 0, end: 8, text: "Order now" }, { start: 40, end: 48, text: "Order the bread" }, { start: 90, end: 99, text: "Now order" }];
+const PICKED = { keep: [{ start: 40, end: 48, score: 9, why: "bread" }, { start: 90, end: 99, score: 8, why: "end" }], chapters: [{ at: 40, name: "Bread" }, { at: 90, name: "Order" }] };
+const relength = () => { reset({}); db.plan = { ...plans(), audio: { transcript: "Order now", analyzedAt: "x" } }; db.plan.versions = db.plan.versions.map((v: Row) => ({ ...v, captionCues: LINES, visuals: ["sticky"], moments: [{ at: 2, until: 4, visual: "sticky" }, { at: 41, until: 43, visual: "sticky" }] }));
+  Object.assign(db.plan.versions[0], { wants: { seconds: 30, timeline: true }, story: { keep: [], chapters: [], pick: true } });
+  db.answer = { story: PICKED, moments: [{ at: 42, until: 44, visual: "sticky" }, { at: 92, until: 95, visual: "sticky" }, { at: 60, until: 63, visual: "sticky" }, { at: 96, until: 98, visual: "dm" }], edits: [], animations: [] }; };
+const again = (more: Row = {}) => call({ action: "audio-refine", jobId: J, transcript: "Order now", signals: {}, cues: LINES, duration: 100, stills: [{ at: 1, image: "AAAA" }], ...more }, "service");
+
+test("a new length asks the AI once, for that version only, and keeps what he had", async () => {
+  relength(); const other = JSON.stringify(db.plan.versions[1]); let r = await again(); assert.equal(r.status, 200, r.error); assert.equal(db.prompts.length, 1); assert.match(db.prompts[0], /30-second/); assert.equal(db.asked.messages[0].content.length, 3);
+  assert.deepEqual(r.versions[0].story, PICKED); assert.deepEqual(db.plan.versions[0].story, PICKED); assert.equal(JSON.stringify(db.plan.versions[1]), other); assert.equal(r.versions[1].story, undefined);
+  assert.deepEqual(r.versions[0].moments.map((m: Row) => m.at), [2, 41, 92], "his stay, a new one fills an empty kept part, none on top of another or in a cut part");
+  r = await again(); assert.equal(db.prompts.length, 0, "saved, so the next render asks nothing"); assert.deepEqual(r.versions[0].story, PICKED);
+});
+test("when the AI can't pick, the render goes on and the worker picks", async () => {
+  relength(); db.aiDown = true; let r = await again(); assert.equal(r.status, 200, r.error); assert.equal(r.reused, true); assert.equal(db.plan.versions[0].story.pick, true); assert.equal(r.versions[0].wants.seconds, 30);
+  relength(); db.answer = { story: { keep: "all" } }; r = await again(); assert.equal(r.status, 200); assert.equal(db.plan.versions[0].story.pick, true);
+  relength(); db.stop = "max_tokens"; r = await again(); assert.equal(r.status, 200);
+  relength(); Object.assign(db.plan.versions[0], { wants: { seconds: 90 } }); r = await again({ duration: 95 }); assert.equal(db.prompts.length, 0, "already short enough: nothing to choose");
+  relength(); db.plan.versions[0].story = { keep: [], chapters: [] }; await again(); assert.equal(db.prompts.length, 0, "older plans without a change never ask");
+});

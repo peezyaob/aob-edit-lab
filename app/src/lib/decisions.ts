@@ -1,5 +1,5 @@
 import { HOOKFX, VIS } from "./catalog.ts";
-import { GRAPHICS, LIMITS, NAMES, TYPES, WORDS, applyDecisions, clockAt, graphicOf, stampOf,
+import { GRAPHICS, LIMITS, NAMES, TYPES, WORDS, applyDecisions, clockAt, graphicOf, stampOf, wantsNow,
   type Change, type Ctx, type Item, type Row } from "../../../supabase/functions/aob-ai-director/decide.ts";
 import { CHOICES } from "../../../supabase/functions/aob-ai-director/recipe.ts";
 import type { Catalog, Treatment } from "./labDocs";
@@ -46,7 +46,9 @@ const graphics = (ctx: Ctx, now: string, timed: boolean): Option[] => ctx.visual
 
 /** `shown` is the version with pending changes, for notes that depend on them. IDs always point into `t`. */
 export function decisionsOf(t: Treatment, ctx: Ctx, music: boolean, shown: Treatment = t): Decision[] {
-  const out: Decision[] = [], r = t.recipe, s = shown.recipe || r;
+  const out: Decision[] = [], r = t.recipe, s = shown.recipe || r, w = wantsNow(t);
+  if (ctx.wants && !music) for (const key of ["seconds", "framing", "timeline"] as const)
+    out.push({ id: "want." + key, name: NAMES[key], now: WORDS[key][w[key]], value: w[key], field: "value", options: Object.keys(WORDS[key]).map(x => ({ value: x, label: WORDS[key][x] })) });
   if (r) for (const key of Object.keys(CHOICES) as (keyof typeof CHOICES)[]) {
     const value = String(r[key] || ""), off = OFF[key];
     const d: Decision = { id: "recipe." + key, name: NAMES[key], now: WORDS[key][value] || "Not set", value, field: "value", like: LIKE[key],

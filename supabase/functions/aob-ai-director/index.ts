@@ -2,7 +2,7 @@ import { brandFor, brandNotes, clientOf, projectNotes, promptNotes, type Client 
 import { validPrompt } from "../_shared/performer.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import { applyAsks } from "./revise.ts";
-import { cleanStory, cleanWants, stillBlocks, storyRules, wantsNote } from "./story.ts";
+import { cleanStory, cleanWants, needsPick, retime, sameWants, stillBlocks, storyRules, wantsNote } from "./story.ts";
 import { CHOICES, RECIPE_PROMPT, ROLE_NAMES, VISUALS_MAX, anyRecipe, assignRoles, cleanAnimations, cleanEdits, cleanMoments, clientAnimations, clientRecipe, keepApart, structured } from "./recipe.ts";
 import { DecideError, GRAPHICS, applyDecisions, changedParts, endOf, forClient, graphicOf, hasTested, needsKeyword, putBack, saysAob, slim, stampOf, withRevision, without } from "./decide.ts";
 
@@ -395,6 +395,48 @@ async function savePlan(admin: any, id: string, plan: any, seenAt: string | null
   if (error) throw error;
   return Boolean(data);
 }
+/** The moments and chapters of one version whose length or timeline changed after its first render: one AI call, saved only if the
+ *  version is still the one it was made for. null when there is no usable answer. */
+async function pickStory(admin: any, job: any, index: number, plan: any, client: Client | null | undefined, body: any): Promise<any | null> {
+  const v = plan.versions[index], wants = cleanWants(v.wants), cues = Array.isArray(v.captionCues) ? v.captionCues : [], said = cues.map((c: any) => String(c?.text || "")).join(" ");
+  const talk = Math.max(0, ...cues.map((c: any) => Number(c?.end) || 0)), length = Math.max(talk, Math.min(3600, Number(body.duration) || 0)), pictures = stillBlocks(body.stills);
+  const rules = storyRules(wants, length, pictures.length > 0);
+  if (!rules || !length) return null;
+  const cut = !!wants?.seconds && length > wants.seconds * 1.1;
+  if (!cut && !wants?.timeline) return null; // shorter than the length he picked: nothing to choose
+  const visuals = (v.visuals || []).map(String);
+  const { data: secret } = await admin.from("app_secrets").select("value").eq("name", "anthropic").single();
+  if (!secret?.value) throw new Error("The server-side AI provider key is not configured.");
+  const prompt = [
+    (client ? "You are an AI Director" : "You are AOB's AI Director") + ". The creator changed the length or the timeline of ONE finished short-form video. Choose its moments again from the real words. Nothing else about its style changes.",
+    ...(client ? [clientRule(client)] : []),
+    rules,
+    cut ? `The graphics, edits and animations it has now are listed below. Those inside a kept part stay. For the kept parts without any, return new ones in the same style: moments [{"at","until","visual","text","items":[],"why"}] only with these visuals: ${JSON.stringify(visuals)}, edits [{"at","until","type":"punch-in|hard-punch|mono","why"}], animations [{"at","until","type":"flash|shake|word-pop|gold-sweep","text","why"}]. ${WORDS_RULE} One graphic at a time, 1.5 to 6 seconds, on the words they show.` : "moments, edits and animations: [].",
+    "Use only the timed lines and the pictures. Never invent words, claims or facts.",
+    'Return strict JSON only: {"story":{"keep":[],"chapters":[]},"moments":[],"edits":[],"animations":[]}',
+    "TIMED TRANSCRIPT LINES (seconds):", cues.slice(0, 400).map((c: any) => `[${Number(c.start).toFixed(1)}-${Number(c.end).toFixed(1)}] ${c.text}`).join("\n").slice(0, 20000) || "No intelligible speech detected.",
+    "NOW:", JSON.stringify({ archetype: v.archetype, pacing: v.pacing, motion: v.motion, moments: v.moments || [], edits: v.edits || [], animations: v.animations || [] }).slice(0, 9000),
+  ].join("\n\n");
+  const { response, raw } = await callClaude(String(secret.value), { max_tokens: 16000, output_config: { effort: "medium" }, messages: [{ role: "user", content: pictures.length ? [{ type: "text", text: prompt }, ...pictures] : prompt }] });
+  if (!response.ok) throw providerRefusal("The moments could not be picked", response.status, raw);
+  const text = (raw?.content || []).filter((x: any) => x.type === "text").map((x: any) => x.text).join("\n");
+  const r = JSON.parse(text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1)), story = cleanStory(r.story, wants, length);
+  if (!story || (cut && !story.keep.length)) return null;
+  const own = (list: any[]) => client?.id ? clientAnimations(list) : list;
+  const place = (x: any) => ({ ...x, story, ...(cut ? {
+    moments: retime(x.moments || [], cleanMoments(r.moments, visuals, length, said), story.keep, 12),
+    ...(x.recipe ? { edits: retime(x.edits || [], cleanEdits(r.edits, length), story.keep, 40), animations: retime(x.animations || [], own(cleanAnimations(r.animations, length, said)), story.keep, 40) } : {}),
+  } : {}) });
+  // Another version may have been changed meanwhile, so this goes onto the plan as it is now.
+  for (let tries = 0; tries < 3; tries++) {
+    const { data: now, error } = await admin.from("content_videos").select("director_plan,director_updated_at").eq("id", job.content_video_id).maybeSingle();
+    if (error) throw error;
+    const mine = now?.director_plan?.versions?.[index];
+    if (!mine || !needsPick(mine) || !sameWants(mine.wants, wants)) return null;
+    if (await savePlan(admin, job.content_video_id, now.director_plan, now.director_updated_at ?? null, index, place(mine), new Date().toISOString())) break;
+  }
+  return place(v);
+}
 /** Put one finished or failed version back in line. False means a render started a moment ago. */
 async function requeue(admin: any, jobId: string, plan: any, index: number, version: any, now: string): Promise<boolean> {
   const { data, error } = await admin.from("director_render_jobs").update({
@@ -429,7 +471,7 @@ Deno.serve(async (req: Request) => {
       const workerToken = (req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
       if (!/^[0-9a-f-]{36}$/i.test(jobId) || (workerToken !== SERVICE && !await verifyDirectorWorkerLease(workerToken, jobId))) return reply({ error: "Valid internal Director worker authorization required" }, 401);
       const admin = createClient(URL, SERVICE, { auth: { persistSession: false, autoRefreshToken: false } });
-      const { data: job, error: jobError } = await admin.from("director_render_jobs").select("id,content_video_id,status").eq("id", jobId).maybeSingle();
+      const { data: job, error: jobError } = await admin.from("director_render_jobs").select("id,content_video_id,status,version_index").eq("id", jobId).maybeSingle();
       if (jobError) throw jobError;
       if (!job || job.status !== "rendering") return reply({ error: "Audio refinement requires a claimed render job" }, 409);
       const transcript = String(body.transcript || "").slice(0, 12000);
@@ -462,6 +504,12 @@ Deno.serve(async (req: Request) => {
       // The second look runs once per video (owner, 2026-12-19). A later render of the same video, such as
       // one he asked for with "Change something", keeps the saved plan so his revision is not overwritten.
       if (current.audio?.analyzedAt && body.refresh !== true) {
+        // Only a version whose length or timeline he just changed asks the AI again, and only for that. If it can't answer, the worker picks.
+        const index = Number(job.version_index);
+        if (!music && needsPick(current.versions[index])) try {
+          const picked = await pickStory(admin, job, index, current, client, body);
+          if (picked) current = { ...current, versions: current.versions.map((v: any, i: number) => i === index ? picked : v) };
+        } catch (e) { console.warn("[aob-ai-director] moments for a new length were not picked", String((e as Error)?.message || e).slice(0, 200)); }
         return reply({ ok: true, reused: true, transcript: String(current.audio.transcript || ""), signals,
           versions: current.versions.map((v: any) => ({ ...v, captionCues: Array.isArray(v?.captionCues) && v.captionCues.length ? v.captionCues : cues })) });
       }
@@ -567,8 +615,8 @@ Deno.serve(async (req: Request) => {
         const candidate = refined.versions.find((x: any) => String(x.styleId || "") === String(original.styleId || ""));
         if (!candidate) throw new Error("Audio refinement changed or omitted a treatment identity.");
         // A version Peezy already changed keeps those settings if the second look runs late.
-        if (Array.isArray(original.revisions) && original.revisions.length) return { ...original, captionCues: cues, ...(story ? { story } : {}) };
-        return { ...original, captionCues: cues, ...(story ? { story } : {}),
+        if (Array.isArray(original.revisions) && original.revisions.length) return { ...original, captionCues: cues, ...(story && sameWants(original.wants, wants) ? { story } : {}) };
+        return { ...original, captionCues: cues, ...(story && sameWants(original.wants, wants) ? { story } : {}),
           sound: String(candidate.sound || original.sound || "").slice(0, 220),
           captionStyle: String(candidate.captionStyle || original.captionStyle || "").slice(0, 220),
           pacing: String(candidate.pacing || original.pacing || "").slice(0, 220),
@@ -804,6 +852,7 @@ Deno.serve(async (req: Request) => {
       const saved = source.director_plan;
       const decide = saved && Array.isArray(saved.versions) && saved.versions.length ? {
         music: Boolean(source.song_path),
+        lengths: true, // "decide" takes length, framing and timeline (2026-12-26)
         catalog: await catalogNow(admin, saved.catalog),
         versions: saved.versions.map((v: any) => ({ stamp: stampOf(v), end: endOf(v, saved.audio?.signals), version: { ...v, captionCues: undefined } })),
       } : undefined;
@@ -817,7 +866,7 @@ Deno.serve(async (req: Request) => {
       const index = Number(body.versionIndex);
       if (!uuidRe.test(contentVideoId)) return reply({ error: "A valid uploaded video reference is required" }, 400);
       if (!Number.isInteger(index) || index < 0 || index > 2) return reply({ error: "Pick version 1, 2 or 3." }, 400);
-      const { data: video, error: videoError } = await admin.from("content_videos").select("id,director_plan,director_updated_at").eq("id", contentVideoId).maybeSingle();
+      const { data: video, error: videoError } = await admin.from("content_videos").select("id,director_plan,director_updated_at,song_path").eq("id", contentVideoId).maybeSingle();
       if (videoError) throw videoError;
       const plan = video?.director_plan;
       if (!plan || !Array.isArray(plan.versions) || !plan.versions[index]) return reply({ error: "This video has no Director plan yet." }, 409);
@@ -858,7 +907,7 @@ Deno.serve(async (req: Request) => {
         let done: { version: any; summary: string };
         try {
           done = body.putBack === true ? putBack(original) : applyDecisions(original, body.changes, {
-            effects: list(plan.catalog?.effects), visuals: list(plan.catalog?.visuals && testedOnly(tested, visualsFor(client, plan.catalog.visuals))), end: endOf(original, plan.audio?.signals),
+            effects: list(plan.catalog?.effects), visuals: list(plan.catalog?.visuals && testedOnly(tested, visualsFor(client, plan.catalog.visuals))), end: endOf(original, plan.audio?.signals), wants: !video.song_path,
             said: [...cues.map((c: any) => String(c?.text || "")), String(plan.audio?.transcript || "")].join(" "),
           });
         } catch (e) {

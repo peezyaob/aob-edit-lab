@@ -17,6 +17,7 @@ export type Treatment = {
   // Exact recipe (2026-12-22): one role per version and the values the renderer follows.
   archetype?: string; recipe?: import("./recipeView").Recipe;
   edits?: import("./recipeView").Timed[]; animations?: import("./recipeView").Timed[]; higgsfield?: import("./recipeView").ClipIdea[];
+  wants?: unknown; story?: unknown;
 };
 export type Variant = { name?: string; label?: string; pickUrl?: string; rec?: boolean; caption?: string };
 export type Assessment = Record<string, { score?: number; evidence?: string; next?: string }>;
@@ -84,7 +85,7 @@ export function renderLine(r?: RenderRow | null): string {
 /** The plan the server would change right now. `decide` in the render-status reply also says the exact path exists there. */
 export type Catalog = { effects?: { id: string; name?: string }[]; visuals?: { id: string; name?: string }[] };
 /** `unchecked`: the server could not be asked, so this is the plan saved on the card. */
-export type LivePlan = { exact: boolean; unchecked?: boolean; music?: boolean; catalog?: Catalog | null; versions: { stamp?: string; end: number; version: Treatment }[] };
+export type LivePlan = { exact: boolean; /** The server can change length, framing and timeline. */ lengths?: boolean; unchecked?: boolean; music?: boolean; catalog?: Catalog | null; versions: { stamp?: string; end: number; version: Treatment }[] };
 export async function loadRenderReview(contentVideoId: string): Promise<{ renders: RenderRow[]; assessment?: Assessment; transcript?: SourceTranscript; live?: LivePlan }> {
   const { data, error } = await sb.functions.invoke("aob-ai-director", { body: { action: "render-status", contentVideoId } });
   if (error) throw error;
