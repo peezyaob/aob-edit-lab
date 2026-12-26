@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { Script } from "../lib/scripts";
-import { scenesOf, stressParts } from "../lib/scenes.ts";
+import { stressParts } from "../lib/scenes.ts";
+import { hasBeats, pageOf } from "../lib/scriptDoc.ts";
 
 // The classic teleprompter (index.html openTp / tpTick / tpStart): full screen, a 3-second count-in,
 // speed 10-160 (start 40), text 22-62 px (start 34). With several scripts (Film day) it stops at
@@ -14,7 +15,7 @@ export function Teleprompter({ list, at = 0, onClose }: { list: Script[]; at?: n
   const [count, setCount] = useState(0);
   const [index, setIndex] = useState(0);
   const [finished, setFinished] = useState(false);
-  const sc = list[index], scenes = scenesOf(sc);
+  const sc = list[index], scenes = pageOf(sc), cues = hasBeats(sc);
   const [scene, setScene] = useState(at);
   const [speed, setSpeed] = useState(40);
   const [size, setSize] = useState(34);
@@ -87,7 +88,7 @@ export function Teleprompter({ list, at = 0, onClose }: { list: Script[]; at?: n
         {count ? <div className="tp-count" aria-live="assertive">{count}</div> : null}
         <div className="tp-scroll" ref={box} tabIndex={0} style={{ fontSize: size + "px" }} onClick={toggle}>
           <div className="tp-copy">
-            {scenes.map((x, i) => <p key={i} className={i === 0 && sc.hook ? "tp-hook" : ""}>{stressParts(x.line, sc.stressWords).map((p, j) => p.on ? <mark key={j} className="tp-stress">{p.t}</mark> : p.t)}</p>)}
+            {scenes.map((x, i) => <p key={i} className={i === 0 && sc.hook ? "tp-hook" : ""}>{cues ? x.cues.filter(c => c.k !== "section").map((c, j) => <small key={"c" + j} className={"tp-cue " + (c.k === "do" ? "ss-do" : "ss-move")}>{c.t}</small>) : null}{stressParts(x.line, sc.stressWords).map((p, j) => p.on ? <mark key={j} className="tp-stress">{p.t}</mark> : p.t)}</p>)}
           </div>
         </div>
       </div>

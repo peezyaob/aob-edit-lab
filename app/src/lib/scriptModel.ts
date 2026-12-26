@@ -17,6 +17,8 @@ export type Script = {
   setup?: string; favorite?: boolean; keyFacts?: string; /** Sometimes a code from the script agent. Readable notes are in `deliveryNotes`. */ delivery?: string; deliveryNotes?: string; stressWords?: string[]; targetSec?: number | null;
   cameraAngles?: string; props?: string; wardrobe?: string; lighting?: string; graphics?: string; interrupts?: string; editNotes?: string; caption?: string;
   sceneNotes?: SceneNote[];
+  /** Section names and what he does on camera, by line (lib/scriptDoc.ts). Never spoken. */
+  beats?: unknown[];
   /** What the Lab filled in by itself, by field (lib/scriptAuto.ts). */
   autoFilled?: Record<string, string>;
   [k: string]: unknown;

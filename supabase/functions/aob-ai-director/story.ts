@@ -79,6 +79,14 @@ export function cleanStory(raw: any, w: Wants | null, seconds: number): Story | 
   return keep.length || chapters.length > 1 ? { keep, chapters } : null;
 }
 
+/** The whole video for the Director to watch and listen to first: what the pictures are, and how loud it is from start to end. "" with neither. */
+export function watchFirst(pictures: number, raw: any): string {
+  const every = Number(raw?.every), levels = (Array.isArray(raw?.levels) ? raw.levels : []).slice(0, 130).map(Number);
+  const sound = every >= 0.5 && every <= 60 && levels.length > 1 && levels.every((x: number) => isFinite(x) && x >= -90 && x <= 6) ? `THE SOUND from start to end, average loudness in dB for every ${every} seconds: ${levels.map(Math.round).join(" ")}. A sudden rise or drop where nobody speaks may be a laugh, a shout, music or a bang. You can't tell which from this, so look at the pictures around it and never name the sound.` : "";
+  const seen = pictures ? `THE WHOLE VIDEO: ${pictures} small pictures from start to end, each labeled with its second. Watch them in order first, together with the timed words and the sound, and work out what happens. Then decide: open on what is strongest in the picture and the words, put zooms and graphics where they fit what is on screen, never over a face, food, text or something being shown, and leave a quiet or beautiful moment alone. Say only what you can see; never guess who someone is.` : "";
+  return [seen, sound].filter(Boolean).join("\n");
+}
+
 /** Small labeled pictures for the request, only well-formed ones and never more than 40. */
 export function stillBlocks(raw: unknown): any[] {
   return (Array.isArray(raw) ? raw : []).slice(0, 40).filter((s: any) => s && isFinite(Number(s.at)) && typeof s.image === "string" && s.image.length < 120_000 && /^[A-Za-z0-9+/]+=*$/.test(s.image))

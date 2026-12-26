@@ -40,7 +40,7 @@ export function Scripts({ focus, write = 0, onWritten }: { focus?: { id: string;
   const [favs, setFavs] = useState(false);
   const [say, setSay] = useState("");
   const [undo, setUndo] = useState<Undo | null>(null), [, tick] = useState(0);
-  const timer = useRef<number>(), here = useRef(open), back = useRef(0), saves = useRef(0), tapped = useRef(0); here.current = open;
+  const timer = useRef<number>(), here = useRef(open), back = useRef(0), saves = useRef(0), tapped = useRef(0), starting = useRef(false); here.current = open;
   const reload = () => loadScripts().then(setList, e => setErr(String(e?.message || e)));
   useEffect(() => { void reload(); return () => window.clearTimeout(timer.current); }, []);
   useEffect(() => { const on = (done: boolean) => { tick(n => n + 1); if (done && !tapped.current) void reload(); }; watching.add(on); return () => { watching.delete(on); }; }, []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -112,6 +112,13 @@ export function Scripts({ focus, write = 0, onWritten }: { focus?: { id: string;
       setSay(""); offerUndo({ id: s.id, label: "Written with AI.", prev }); end({ say: "Done." });
     } finally { asking.delete(s.id); watching.forEach(f => f(true)); tapped.current--; }
   }
+  /** An empty script, opened on its page. */
+  async function begin() {
+    if (starting.current) return; starting.current = true; const now = new Date().toISOString(), data = { title: "New script", kind: "straight", status: "new", approved: false, source: "you", hook: "", body: [], cta: "", createdAt: now, updatedAt: now };
+    try { const id = await addDoc("scripts", data); setList(l => [...(l || []), { ...data, id } as Script]); setUndo(null); show(id); }
+    catch { setSay("A new script could not be started. Check your connection and try again."); }
+    starting.current = false;
+  }
   async function copy(s: Script) {
     const data = duplicateOf(s);
     try { const id = await addDoc("scripts", data); setList(l => [...(l || []), { ...data, id } as Script]); setUndo(null); show(id); setSay("Copy made. You are in the copy."); }
@@ -168,6 +175,7 @@ export function Scripts({ focus, write = 0, onWritten }: { focus?: { id: string;
       </div>
       {cur ? null : note}
       {mode === "film" ? <>
+        <button className="btn wide" onClick={() => void begin()}>Write a script</button>
         {todo.length ? <>
           <input type="search" className="script-find" aria-label="Find a script to film" placeholder="Search titles, hooks, topics or setups" value={find} onChange={e => setFind(e.target.value)} />
           <FilmDay todo={matches} onPick={l => setTp({ list: l })} />
