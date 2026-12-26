@@ -1001,10 +1001,18 @@ def get_source(job, source, joined, join_dir):
     """Fetch the job's source video to `source`, joining several uploaded clips first if needed."""
     info = job.get("source") or {}
     join = info.get("join")
-    if not join:
-        download(info["url"], source)
-        return
     video_id = str(job.get("content_video_id") or "")
+    if not join:
+        if joined.get(video_id + ":light"):
+            _same_file(joined[video_id + ":light"], source)
+            return
+        download(info["url"], source)
+        light = lighter_copy(source, join_dir) if video_id else None
+        if light:
+            joined[video_id + ":light"] = light
+            os.remove(source)
+            _same_file(light, source)
+        return
     if video_id not in joined:
         work = tempfile.mkdtemp(prefix="video-", dir=join_dir)
         if join.get("song"):
@@ -1039,10 +1047,35 @@ def get_source(job, source, joined, join_dir):
     if not joined.get(video_id + ":saved"):
         upload(join["uploadUrl"], joined[video_id])
         joined[video_id + ":saved"] = True
+    _same_file(joined[video_id], source)
+
+
+def _same_file(path, target):
     try:
-        os.link(joined[video_id], source)  # the same file under a second name: no second copy on a small disk
+        os.link(path, target)  # the same file under a second name: no second copy on a small disk
     except OSError:
-        shutil.copyfile(joined[video_id], source)
+        shutil.copyfile(path, target)
+
+
+def lighter_copy(source, folder):
+    """A working copy of one very large clip (long 4K phone footage), at the finished size and its own frame rate,
+    made once for all three versions. None when the clip is small enough or the copy fails: the clip is used as it is."""
+    import director_join
+    if os.path.getsize(source) <= director_join.WORK_MB * 1_000_000:
+        return None
+    out = os.path.join(tempfile.mkdtemp(prefix="light-", dir=folder), "source.mp4")
+    try:
+        director_join.normalize(source, out, *director_join.display_size(source), None, director_join.seconds_of(source),
+                                output_rate(source, 1.0))
+        verify_length(source, out)
+        before, after = os.path.getsize(source), os.path.getsize(out)
+        if after < before:
+            print(f"Working copy of a large clip: {before // 1_000_000} MB to {after // 1_000_000} MB.")
+            return out
+    except (subprocess.SubprocessError, OSError, ValueError) as exc:
+        print(f"Large clip used as it is: {failure_reason(exc)}")
+    shutil.rmtree(os.path.dirname(out), ignore_errors=True)
+    return None
 
 
 def _render_jobs(jobs, audio_refined, analyses, joined, join_dir):

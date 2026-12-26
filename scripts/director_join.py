@@ -88,14 +88,14 @@ def work_rate(path: str, total: float = 0.0) -> list[str]:
 
 
 def normalize(path: str, out: str, width: int, height: int, lut: str | None = None,
-              total: float = 0.0) -> None:
-    """One clip at the shared size, 30 fps, H.264 + stereo AAC 48 kHz (near-lossless working copy)."""
+              total: float = 0.0, fps=FPS) -> None:
+    """One clip at the shared size, 30 fps unless told otherwise, H.264 + stereo AAC 48 kHz (near-lossless working copy)."""
     grade = ""
     if lut:  # numpy is only needed when a match grade is applied
         from director_grade import lut_filter
         grade = lut_filter(lut)
     picture = (f"{grade}scale={width}:{height}:force_original_aspect_ratio=decrease:flags=lanczos,"
-               f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1,fps={FPS},format=yuv420p")
+               f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1,fps={fps},format=yuv420p")
     # Two threads each way: left alone, FFmpeg opens one 4K decoder per core of the shared machine.
     cmd = ["ffmpeg", "-v", "error", "-y", "-threads", "2", "-i", path]
     if has_audio(path):

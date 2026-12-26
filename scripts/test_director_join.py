@@ -124,6 +124,26 @@ def main():
             assert downloads[-1] == a and len(uploads) == 2
         finally:
             worker.download, worker.upload = real_download, real_upload
+        # One very large clip gets a lighter copy at its own frame rate, made once; a failure keeps the clip.
+        big, limit, fetched = os.path.join(td, "big.mp4"), director_join.WORK_MB, []
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=2160x3840:r=24:d=2,noise=alls=40:allf=t", "-f", "lavfi", "-i",
+                        "sine=d=2", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "10", "-pix_fmt", "yuv420p", "-c:a", "aac", big], check=True)
+        director_join.WORK_MB, download, normalize = 1, worker.download, director_join.normalize
+        worker.download = lambda url, target: (fetched.append(url), shutil.copyfile(url, target))
+        try:
+            paths = [os.path.join(td, f"light{n}.mp4") for n in range(3)]
+            for path in paths[:2]:
+                worker.get_source({"content_video_id": "v9", "source": {"url": big}}, path, joined, join_dir)
+            assert fetched == [big] and os.path.getsize(paths[0]) == os.path.getsize(paths[1]) < os.path.getsize(big), fetched
+            assert director_join.display_size(paths[0]) == (1080, 1920) and worker.output_rate(paths[0], 1.0) == 24
+            assert abs(director_join.seconds_of(paths[0]) - 2) < 0.1 and director_join.has_audio(paths[0])
+            def broken(*args):
+                raise subprocess.CalledProcessError(1, "ffmpeg", stderr="no")
+            director_join.normalize = broken
+            worker.get_source({"content_video_id": "v10", "source": {"url": big}}, paths[2], joined, join_dir)
+            assert os.path.getsize(paths[2]) == os.path.getsize(big)
+        finally:
+            director_join.WORK_MB, worker.download, director_join.normalize = limit, download, normalize
         print("get_source: joins once, uploads the joined clip once, reuses it; single clips unchanged")
     print("OK test_director_join")
 

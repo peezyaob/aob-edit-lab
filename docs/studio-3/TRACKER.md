@@ -355,6 +355,8 @@ Limits: length and framing are picked at upload and can't be changed later in th
 - [x] Working copies of one video now stay near 400 MB together (was 600), and a finished video over 90 seconds near 300 MB (8.8 Mbit/s at 4.5 minutes, never under 6). Shorter finished videos are unchanged
 - [x] Zooms enlarge only the seconds they show. Before, every frame of the video was enlarged once per zoom size. Same frames, checked on FFmpeg 6.1, 7.0 and 9.0
 - [x] FFmpeg's filters use two threads instead of one per core of the shared machine
-- [ ] Merge and deploy the render worker (no site build, database or function change)
+- [x] Merged in #115; render worker deployed by the owner, new one took over 02:50 UTC
+- [x] One very large clip (over 400 MB, such as long 4K phone footage) gets a single lighter working copy for all three versions, at the finished size and its own frame rate. If that fails the clip is used as it is
+- [ ] Merge and deploy the render worker for the large-clip copy (no hurry: the largest single clip so far is 308 MB)
 - [ ] See a full-length video over 3 minutes finish on the real worker
-- Limits: an encode stops after 90 minutes, so on 1 vCPU a full-length video tops out near 5 to 6 minutes. One big uploaded clip (not several joined) is still used at its own size
+- Limits: an encode stops after 90 minutes, so on 1 vCPU a full-length video tops out near 5 to 6 minutes.
