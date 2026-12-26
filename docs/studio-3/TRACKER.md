@@ -372,7 +372,7 @@ Draft until the owner says so. No database change and no worker change. Nothing 
 - [x] Music videos don't show it, because the song sets their length. The site hides it until the updated `aob-ai-director` is live, so the order of going live doesn't matter
 - [x] Tests: `tests/unit/decisions.test.ts`, `tests/unit/clientServer.test.ts`, `tests/browser/director.mjs`
 - [x] Merged in #117, `aob-ai-director` v49 live, Netlify build made
-- [ ] Published
+- [x] Published 04:58 UTC
 - [ ] Not yet run: the live AI choosing moments again for a real video
 
 ## Brand profile and project notes in every look (2026-12-26)
@@ -382,5 +382,19 @@ Draft until the owner says so. Server only: no database, worker or site change.
 - [x] The second look, "Change something" and a new length read the same brand profile and project notes as the first plan. A client's commercial still gets only the client's
 - [x] In "Change something" the notes guide how his request is done and never change something he didn't ask for
 - [x] Tests: `tests/unit/clientServer.test.ts`
-- [ ] Merge and update the live `aob-ai-director`
+- [x] Merged in #118
 - [ ] Not yet run with the live AI
+
+## The Director watches and listens to the whole video first (2026-12-26)
+
+Draft until the owner says so. No database or site change.
+
+- [x] Before: the first plan saw six pictures. Before the edit the AI got the timed words and sound measurements, and pictures of the whole video only when a length or timeline was picked
+- [x] Now every upload except a music video sends up to 36 pictures from start to end (one every 1.5 s on a short video) and the loudness all through it, before anything is cut
+- [x] The AI is told to watch them in order first, open on the strongest moment, and keep graphics off faces, food, text and what is being shown
+- [x] If a picture or the sound can't be read, the video is made as before
+- [x] Tests: `tests/unit/clientServer.test.ts`, `scripts/test_director_story.py`
+- [ ] Merge, update the live `aob-ai-director`, deploy the render worker (also brings the large-clip copy from #116)
+- [ ] Not yet run with the live AI
+
+Limits: pictures and loudness, not moving video or real hearing. It can't tell a laugh from music. That needs another AI service with its own key and bill, which the owner has to approve. Music videos keep their own rules.

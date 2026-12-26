@@ -63,7 +63,12 @@ with tempfile.TemporaryDirectory() as td:
     box = ds.whole_box(wide, {"wants": {"framing": "whole"}})
     assert box == {"x": 0, "y": 656, "w": 1080, "h": 608}, box
     pictures = ds.stills(wide, 48)
-    assert len(pictures) == 12 and pictures[0]["at"] == 2.0 and len(pictures[0]["image"]) < 120_000
+    assert len(pictures) == 32 and pictures[0]["at"] == 0.8 and pictures[-1]["at"] > 46 and len(pictures[0]["image"]) < 120_000
+    sound = ds.loudness(wide, 48)
+    assert sound["every"] == 0.5 and 94 <= len(sound["levels"]) <= 97 and all(-60 <= x <= 0 for x in sound["levels"]), sound
+    seen = ds.whole_video(wide)
+    assert len(seen["stills"]) == 32 and seen["loudness"] == sound and abs(seen["duration"] - 48) < 0.2
+    assert ds.whole_video(os.path.join(td, "missing.mp4")).get("stills") in (None, []), "a problem never stops the render"
     # The cut copy is as long as the parts kept, and picture and sound end together.
     job = {"plan_snapshot": {"wants": {"seconds": 30}, "story": {"keep": [{"start": s, "end": s + 5, "score": 5} for s in range(0, 48, 8)]}}}
     short = dc.story_cut(job, wide, td, None)

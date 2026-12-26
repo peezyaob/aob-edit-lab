@@ -1139,11 +1139,7 @@ def _render_each(jobs, settled, audio_refined, analyses, joined, join_dir):
                                 audio = {**audio, "cues": timed, "transcript": " ".join(lyrics.split())[:12000]}
                                 print(f"Captions use the typed lyrics: {len(timed)} timed lines.")
                         report_stage(job, "directing")
-                        chosen = director_story.wants(job.get("plan_snapshot"))
-                        pictures = {}
-                        if not _is_music(job) and (chosen["seconds"] or chosen["timeline"]):  # moments without words are picked by eye
-                            length = probe_duration(source)
-                            pictures = {"stills": director_story.stills(source, length), "duration": length}
+                        pictures = {} if _is_music(job) else director_story.whole_video(source)  # a song sets its own shots
                         refined = request({
                             **pictures,
                             "action": "audio-refine",

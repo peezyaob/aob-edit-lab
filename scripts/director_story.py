@@ -164,8 +164,8 @@ def chapters(plan, duration):
 
 
 def stills(source, duration, most=36):
-    """Small pictures through the whole video, so the Director can also pick moments where nobody speaks."""
-    n = int(max(8, min(most, duration / 4)))
+    """Small pictures through the whole video, so the Director sees all of it before it decides anything."""
+    n = int(max(8, min(most, duration / 1.5)))
     out = []
     for i in range(n):
         at = duration * (i + 0.5) / n
@@ -174,6 +174,36 @@ def stills(source, duration, most=36):
                              capture_output=True, timeout=60).stdout
         if raw:
             out.append({"at": round(at, 1), "image": base64.b64encode(raw).decode()})
+    return out
+
+
+def loudness(source, duration, most=120):
+    """How loud the sound is all through the video: {"every": seconds, "levels": [dB]}, or None without sound."""
+    import numpy as np
+    if duration <= 0:
+        return None
+    every, rate = max(0.5, math.ceil(duration / most * 2) / 2), 8000
+    raw = subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-threads", "1", "-i", source, "-map", "0:a:0", "-ac", "1", "-ar", str(rate), "-t", "3600", "-f", "s16le", "-"],
+                         capture_output=True, timeout=180).stdout
+    size, sound = int(every * rate), np.frombuffer(raw[:len(raw) // 2 * 2], dtype=np.int16)
+    if len(sound) < size:
+        return None
+    levels = [max(-60, round(20 * math.log10(max(1e-3, float(np.sqrt(np.mean((sound[i:i + size] / 32768.0) ** 2))))))) for i in range(0, len(sound) - size // 2, size)]
+    return {"every": every, "levels": levels[:most + 1]}
+
+
+def whole_video(source):
+    """What the Director watches and listens to before the edit: pictures and loudness from start to end. Never stops a render."""
+    from render_director_jobs import probe_duration
+    out = {}
+    try:
+        length = out["duration"] = probe_duration(source)
+        out["stills"] = stills(source, length)
+        sound = loudness(source, length)
+        if sound:
+            out["loudness"] = sound
+    except Exception as exc:
+        print(f"Watching the whole video skipped: {str(exc)[:200]}")
     return out
 
 
