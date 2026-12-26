@@ -9,6 +9,7 @@ import { KEPT, ScriptStudio, type AiResult, type Part, type SaveResult } from ".
 import { aiCan, applyPlan, AUTO, marksOf, withFill, withFollow, wordsKey, type Plan } from "../lib/scriptAuto.ts";
 import { clashes, duplicateOf, paidWaits, settled, withPaid } from "../lib/scriptForm.ts";
 import { getDraft, hasDraft, putDraft } from "../lib/scriptDrafts.ts";
+import { NO_TOPIC, topicOf, topicsOf } from "../lib/scriptTopics.ts";
 import { Create } from "./Create";
 import { KIND, loadScripts, patchScript, PILLARS, restoreScript, saveFill, setupOf, snapPrev, trashScript, type Script } from "../lib/scripts";
 
@@ -37,7 +38,7 @@ export function Scripts({ focus, write = 0, onWritten }: { focus?: { id: string;
   const [q, setQ] = useState("");
   const [made, setMade] = useState<RecData | null>(null);
   const [tp, setTp] = useState<{ list: Script[]; at?: number } | null>(null);
-  const [favs, setFavs] = useState(false);
+  const [favs, setFavs] = useState(false), [ready, setReady] = useState(false), [topic, setTopic] = useState("");
   const [say, setSay] = useState("");
   const [undo, setUndo] = useState<Undo | null>(null), [, tick] = useState(0);
   const timer = useRef<number>(), here = useRef(open), back = useRef(0), saves = useRef(0), tapped = useRef(0), starting = useRef(false); here.current = open;
@@ -48,7 +49,7 @@ export function Scripts({ focus, write = 0, onWritten }: { focus?: { id: string;
   useEffect(() => {
     if (!focus || !list || shown === focus.n) return;
     shown = focus.n;
-    setMode(focus.filmed ? "lib" : "film"); setQ(""); setFind(""); back.current = 0; setAt({ part: focus.part || "words", n: focus.n }); setOpen(focus.id);
+    setMode(focus.filmed ? "lib" : "film"); setQ(""); setFind(""); setTopic(""); setFavs(false); setReady(false); back.current = 0; setAt({ part: focus.part || "words", n: focus.n }); setOpen(focus.id);
     requestAnimationFrame(() => requestAnimationFrame(() => document.getElementById("script-card-" + focus.id)?.scrollIntoView({ block: "start" })));
   }, [focus?.n, !!list]); // eslint-disable-line react-hooks/exhaustive-deps
   // The Lab fills in the blanks of the script that was opened, once. It shows either way, so a save that fails says nothing.
@@ -113,8 +114,8 @@ export function Scripts({ focus, write = 0, onWritten }: { focus?: { id: string;
     } finally { asking.delete(s.id); watching.forEach(f => f(true)); tapped.current--; }
   }
   /** An empty script, opened on its page. */
-  async function begin() {
-    if (starting.current) return; starting.current = true; const now = new Date().toISOString(), data = { title: "New script", kind: "straight", status: "new", approved: false, source: "you", hook: "", body: [], cta: "", createdAt: now, updatedAt: now };
+  async function begin(inTopic: string) {
+    if (starting.current) return; starting.current = true; const now = new Date().toISOString(), data = { title: "New script", kind: "straight", status: "new", approved: false, source: "you", hook: "", body: [], cta: "", ...(inTopic && inTopic !== NO_TOPIC ? { topic: inTopic } : {}), createdAt: now, updatedAt: now };
     try { const id = await addDoc("scripts", data); setList(l => [...(l || []), { ...data, id } as Script]); setUndo(null); show(id); }
     catch { setSay("A new script could not be started. Check your connection and try again."); }
     starting.current = false;
@@ -152,7 +153,9 @@ export function Scripts({ focus, write = 0, onWritten }: { focus?: { id: string;
   const live = list.filter(x => x.status !== "skipped");
   const todo = live.filter(x => x.status !== "filmed").sort(newest);
   const query = find.trim().toLowerCase();
-  const pool = favs ? todo.filter(s => s.favorite) : todo, cur = live.find(x => x.id === open), full = cur && withFill(cur);
+  const topics = topicsOf(todo), at1 = topics.some(t => t.name === topic) ? topic : ""; // a topic whose last script was filmed shows them all again
+  const onlyReady = ready && todo.some(s => s.approved), onlyFavs = favs && todo.some(s => s.favorite);
+  const pool = todo.filter(s => (!at1 || topicOf(s) === at1) && (!onlyFavs || s.favorite) && (!onlyReady || s.approved)), cur = live.find(x => x.id === open), full = cur && withFill(cur);
   const matches = query ? pool.filter(s => [s.title, s.topic, s.hook, setupOf(s)].some(v => String(v || "").toLowerCase().includes(query))) : pool;
   const filmed = live.filter(x => x.status === "filmed").sort(newest);
   const card = (s: Script) => s === cur ? null : <li key={s.id} id={"script-card-" + s.id}><ScriptRow s={s} open={false} onToggle={() => show(s.id)} onTp={() => setTp({ list: [s] })} /></li>;
@@ -165,7 +168,7 @@ export function Scripts({ focus, write = 0, onWritten }: { focus?: { id: string;
         <button className="link back" onClick={() => show(null)}><Icon n="left" size={20} />All scripts</button>
         <div className="ss-note">{note}</div>
         <div id={"script-card-" + cur.id}><ScriptRow s={full!} open onToggle={() => show(null)} onTp={() => setTp({ list: [full!] })}>
-          <ScriptStudio key={cur.id + at.n} start={at.part} s={full!} made={made} onSet={(p, label, fail) => set(cur, p, label, fail)} onSave={(p, base, spoken) => save(cur, p, base, spoken)}
+          <ScriptStudio key={cur.id + at.n} start={at.part} s={full!} made={made} topics={topicsOf(live).map(t => t.name).filter(t => t !== NO_TOPIC)} onSet={(p, label, fail) => set(cur, p, label, fail)} onSave={(p, base, spoken) => save(cur, p, base, spoken)}
             onAi={() => void writeAi(cur)} writing={asking.has(cur.id)} ai={ended.get(cur.id)} onTrash={() => trash(cur)} onCopy={() => copy(cur)} onTp={(s, at) => setTp({ list: [s], at })} /></ScriptRow></div>
       </> : null}
       <div hidden={!!cur}>
@@ -175,13 +178,15 @@ export function Scripts({ focus, write = 0, onWritten }: { focus?: { id: string;
       </div>
       {cur ? null : note}
       {mode === "film" ? <>
-        <button className="btn wide" onClick={() => void begin()}>Write a script</button>
+        <button className="btn wide" onClick={() => void begin(at1)}>Write a script</button>
         {todo.length ? <>
           <input type="search" className="script-find" aria-label="Find a script to film" placeholder="Search titles, hooks, topics or setups" value={find} onChange={e => setFind(e.target.value)} />
+          {topics.length > 1 ? <div className="chips scroll topics" role="group" aria-label="Topic">{[{ name: "", n: todo.length }, ...topics].map(t => <button key={t.name} className={"chip" + (at1 === t.name ? " on" : "")} aria-pressed={at1 === t.name} onClick={() => setTopic(t.name)}>{t.name || "All"} <b>{t.n}</b></button>)}</div> : null}
           <FilmDay todo={matches} onPick={l => setTp({ list: l })} />
-          <div className="ss-list-h"><h2>{query ? "Matches" : favs ? "Favorites" : "Scripts"} <span className="count">{matches.length}</span></h2>
-            {favs || todo.some(s => s.favorite) ? <button className="chip" aria-pressed={favs} onClick={() => setFavs(!favs)}>Favorites</button> : null}</div>
-          {matches.length ? <ul className="list">{matches.map(card)}</ul> : query ? <button className="btn ghost wide" onClick={() => setFind("")}>No matches · Clear search</button> : <p className="meta">No favorites left to film.</p>}
+          <div className="ss-list-h"><h2>{query ? "Matches" : onlyFavs ? "Favorites" : at1 || "Scripts"} <span className="count">{matches.length}</span></h2>
+            <span className="chips">{todo.some(s => s.approved) ? <button className="chip" aria-pressed={onlyReady} onClick={() => setReady(!onlyReady)}>Approved</button> : null}
+              {todo.some(s => s.favorite) ? <button className="chip" aria-pressed={onlyFavs} onClick={() => setFavs(!onlyFavs)}>Favorites</button> : null}</span></div>
+          {matches.length ? <ul className="list">{matches.map(card)}</ul> : query ? <button className="btn ghost wide" onClick={() => setFind("")}>No matches · Clear search</button> : <button className="btn ghost wide" onClick={() => { setTopic(""); setFavs(false); setReady(false); }}>None here · Show all scripts</button>}
         </> : <p className="meta">Nothing waiting to film.</p>}
         <Create write={write} onWritten={onWritten} scripts={list} onTp={l => setTp({ list: l })} onSaved={() => void reload()} />
       </> : <Library q={q} setQ={setQ} filmed={filmed} made={made} card={card} />}

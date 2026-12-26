@@ -1,3 +1,4 @@
+import { NO_TOPIC, topicOf } from "../lib/scriptTopics.ts";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Icon } from "./icons";
 import "./scriptStudio.css";
@@ -28,8 +29,8 @@ const about = (n: number) => n ? "about " + n + " s" : "no words yet";
 const draftOf = (s: Script): Draft => { const g = settled(s, getDraft(s.id)), { delivery, ...e } = g.edits; // typed when the box still showed the code
   return delivery != null && notesKey(s) === "deliveryNotes" && !e.deliveryNotes ? { ...g, edits: { ...e, deliveryNotes: delivery } } : g; };
 
-export function ScriptStudio({ s, start = "words", onSet, onSave, onTrash, onCopy, onTp, onAi, writing, ai, made }: {
-  s: Script; start?: Part; onSet: OnSet; onSave: (p: Record<string, unknown>, base: Record<string, unknown>, spoken: boolean) => Promise<SaveResult>;
+export function ScriptStudio({ s, topics = [], start = "words", onSet, onSave, onTrash, onCopy, onTp, onAi, writing, ai, made }: {
+  s: Script; /** Every topic in use, to pick from. */ topics?: string[]; start?: Part; onSet: OnSet; onSave: (p: Record<string, unknown>, base: Record<string, unknown>, spoken: boolean) => Promise<SaveResult>;
   onTrash: () => Promise<void>; onCopy: () => Promise<void>; onTp: (s: Script, at?: number) => void; made: RecData | null;
   onAi: () => void; writing: boolean; ai?: AiResult;
 }) {
@@ -118,6 +119,8 @@ export function ScriptStudio({ s, start = "words", onSet, onSave, onTrash, onCop
         </dl></Field> : null}
       </div>
       <div className="ss-side">
+        {topics.length ? <label className="field"><span className="label">Topic</span><select value={topicOf(s) === NO_TOPIC ? "" : topicOf(s)} onChange={e => void onSet({ topic: e.target.value }, "Topic saved.")}>
+          <option value="">{NO_TOPIC}</option>{topics.map(t => <option key={t} value={t}>{t}</option>)}</select></label> : null}
         <Text label="Words to stress" hint="Separate them with commas." max={300} {...plain("stressWords")} />
         <Text label="Delivery notes" rows={3} {...plain(dk)} />
         <Text label="Key facts" rows={3} {...plain("keyFacts")} />

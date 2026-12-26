@@ -425,5 +425,13 @@ From the owner's screen recording: a script split into named sections, orange fo
 - [x] When a video is uploaded for a script with sections or cues, every AI look gets them: open strong on the claim, break the rhythm at the pattern interrupt, keep the planned move in the cut
 - [x] What is really in the footage wins. A script without sections, a missing script and music videos work as before
 - [x] Tests: `clientServer.test.ts`
-- [ ] Merge and update the live `aob-ai-director`. No site build or worker deploy
+- [x] Merged in #121, live as version 53
 - [ ] Not yet run with the live AI
+
+## Scripts sorted by topic (2026-12-26)
+
+- [x] The Scripts list has topic buttons with counts. Film day and search follow the picked topic
+- [x] An Approved filter next to Favorites, shown once a script is approved
+- [x] A Topic picker on each script. It saves the existing `topic` field, with Undo. A script started inside a topic gets that topic
+- [x] Tests: `scriptTopics.test.ts`, `tests/browser/scripts.mjs`
+- [ ] Merge and publish the site. No server or worker change
