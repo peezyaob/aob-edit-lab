@@ -293,8 +293,8 @@ async function toolRegistry(): Promise<Map<string, { status: string; notes: stri
   }
 }
 const READY = new Set(["working", "approximate"]);
-// The brand's words and this project's own notes, as data for the first plan, and the client when the project is a client's commercial.
-// Optional: any problem means the plan is made without them. AOB's words never stand in for a client's.
+// The brand's words and this project's own notes, as data for every look at a video, and the client when the project is a client's commercial.
+// Optional: any problem means the work goes on without them. AOB's words never stand in for a client's.
 async function aboutProject(admin: any, contentVideoId: unknown): Promise<{ written: string; client: Client | null }> {
   try {
     const id = String(contentVideoId || "");
@@ -397,7 +397,7 @@ async function savePlan(admin: any, id: string, plan: any, seenAt: string | null
 }
 /** The moments and chapters of one version whose length or timeline changed after its first render: one AI call, saved only if the
  *  version is still the one it was made for. null when there is no usable answer. */
-async function pickStory(admin: any, job: any, index: number, plan: any, client: Client | null | undefined, body: any): Promise<any | null> {
+async function pickStory(admin: any, job: any, index: number, plan: any, client: Client | null | undefined, written: string, body: any): Promise<any | null> {
   const v = plan.versions[index], wants = cleanWants(v.wants), cues = Array.isArray(v.captionCues) ? v.captionCues : [], said = cues.map((c: any) => String(c?.text || "")).join(" ");
   const talk = Math.max(0, ...cues.map((c: any) => Number(c?.end) || 0)), length = Math.max(talk, Math.min(3600, Number(body.duration) || 0)), pictures = stillBlocks(body.stills);
   const rules = storyRules(wants, length, pictures.length > 0);
@@ -410,6 +410,7 @@ async function pickStory(admin: any, job: any, index: number, plan: any, client:
   const prompt = [
     (client ? "You are an AI Director" : "You are AOB's AI Director") + ". The creator changed the length or the timeline of ONE finished short-form video. Choose its moments again from the real words. Nothing else about its style changes.",
     ...(client ? [clientRule(client)] : []),
+    ...(written ? [written.trim()] : []),
     rules,
     cut ? `The graphics, edits and animations it has now are listed below. Those inside a kept part stay. For the kept parts without any, return new ones in the same style: moments [{"at","until","visual","text","items":[],"why"}] only with these visuals: ${JSON.stringify(visuals)}, edits [{"at","until","type":"punch-in|hard-punch|mono","why"}], animations [{"at","until","type":"flash|shake|word-pop|gold-sweep","text","why"}]. ${WORDS_RULE} One graphic at a time, 1.5 to 6 seconds, on the words they show.` : "moments, edits and animations: [].",
     "Use only the timed lines and the pictures. Never invent words, claims or facts.",
@@ -499,7 +500,7 @@ Deno.serve(async (req: Request) => {
       let current = video?.director_plan;
       if (!current || !Array.isArray(current.versions) || current.versions.length !== 3) return reply({ error: "A complete three-treatment plan is required" }, 409);
       // Every render passes here, so a client picked after the plan was made is respected too. If nobody can say whose it is, it stays neutral.
-      const [{ client }, music] = await Promise.all([aboutProject(admin, job.content_video_id), musicNotes(admin, job.content_video_id)]);
+      const [{ written, client }, music] = await Promise.all([aboutProject(admin, job.content_video_id), musicNotes(admin, job.content_video_id)]);
       if (client) current = { ...current, versions: current.versions.map(forClient) };
       // The second look runs once per video (owner, 2026-12-19). A later render of the same video, such as
       // one he asked for with "Change something", keeps the saved plan so his revision is not overwritten.
@@ -507,7 +508,7 @@ Deno.serve(async (req: Request) => {
         // Only a version whose length or timeline he just changed asks the AI again, and only for that. If it can't answer, the worker picks.
         const index = Number(job.version_index);
         if (!music && needsPick(current.versions[index])) try {
-          const picked = await pickStory(admin, job, index, current, client, body);
+          const picked = await pickStory(admin, job, index, current, client, written, body);
           if (picked) current = { ...current, versions: current.versions.map((v: any, i: number) => i === index ? picked : v) };
         } catch (e) { console.warn("[aob-ai-director] moments for a new length were not picked", String((e as Error)?.message || e).slice(0, 200)); }
         return reply({ ok: true, reused: true, transcript: String(current.audio.transcript || ""), signals,
@@ -542,6 +543,7 @@ Deno.serve(async (req: Request) => {
       const prompt = [
         (client ? "You are an AI Director" : "You are AOB's AI Director") + " taking a second look at three short-form video treatments, now with the real transcript (timed lines), measured audio and measured footage. The first plan was made from six still frames only.",
         ...(client ? [clientRule(client)] : []),
+        ...(written ? [written.trim()] : []),
         ...(music ? [music] : []),
         "Use the Whisper transcript and measured source-waveform signals as evidence. Do not invent words, claims, music, instruments, genre, sound effects, speakers, or emotions. A BPM value is only an approximate repeating-pulse estimate; do not treat it as certain when confidence is low. Use loudness, dynamic range, silence count, and the opening/middle/ending energy profile to shape sound treatment and pacing. If the transcript is empty, do not invent dialogue or a hook word.",
         "Never change styleId, renderFamily, color, cover, archetype, recipe or higgsfield. Refine sound, captionStyle, pacing, transitions, motion, hookWord and audioRationale from the evidence.",
@@ -887,7 +889,7 @@ Deno.serve(async (req: Request) => {
         return reply({ error: "The plan was being saved at the same moment. Tap it again." }, 409);
       }
 
-      const { client } = await aboutProject(admin, contentVideoId), own = (v: any) => client?.id ? forClient(v) : v;
+      const { written, client } = await aboutProject(admin, contentVideoId), own = (v: any) => client?.id ? forClient(v) : v;
       const tested = await keywordTested(admin);
 
       // Exact changes to the decisions the Studio showed: no AI call, all of them or none (2026-12-23).
@@ -968,6 +970,8 @@ Deno.serve(async (req: Request) => {
       const prompt = [
         (client ? "You are an AI Director" : "You are AOB's AI Director") + " revising ONE short-form video treatment because the creator asked for changes. Change what he asked for and keep everything else.",
         ...(client ? [clientRule(client)] : []),
+        // Background for how his request is done. By itself it is never a reason to change something.
+        ...(written ? [written.trim(), "The notes above only guide HOW you carry out his request. Where they differ from it, his request wins, except that a disclaimer is never removed. Never change anything he did not ask for because of them."] : []),
         "HIS REQUEST:", [...asks.map((k: string) => ASKS[k]), note].filter(Boolean).join(" "),
         "Never change styleId, styleName or renderFamily. Never invent words he did not say; hookWord must come from the transcript or be empty.",
         "THE RENDERER ONLY UNDERSTANDS THESE WORDS, so use them when they match his request:",

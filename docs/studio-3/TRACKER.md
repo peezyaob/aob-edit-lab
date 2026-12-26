@@ -88,7 +88,7 @@ On PR #92: Designs, project types, drafts, completed and archive in Projects; po
 - PR #91 broke the AI clip idea test. The test now matches the stricter prompt rule and checks that other prompts are refused.
 
 ## Known limits
-- PR #92 server part: `aob-ai-director` v44, `lab-coach` v13 and `lab-learn` v12 deployed 2026-12-23. Not yet run on real data with brand profiles or project notes. The Director's second look and "Change something" still don't read them.
+- PR #92 server part: `aob-ai-director` v44, `lab-coach` v13 and `lab-learn` v12 deployed 2026-12-23. Not yet run on real data with brand profiles or project notes. Since 2026-12-26 the second look, "Change something" and a new length read them too (last section).
 - Dissolves play two videos at once. Try one on a real iPhone before relying on it. They need footage that was cut away; the sheet says when there isn't enough.
 - A Higgsfield request marked done without a direct https video link can't go in the edit. The page says so.
 - Music video: added sound landed 100 to 120 ms before the picture in saved files; now within 60 ms in Chromium. **Save one short music video on a real iPhone and watch the lips before relying on it.**
@@ -371,5 +371,16 @@ Draft until the owner says so. No database change and no worker change. Nothing 
 - [x] A new length or a timeline without chapters asks the AI once, when that version renders, to choose the moments again. It keeps his graphics and adds new ones only in empty kept parts. If the AI can't answer, the worker picks. Changing only the framing asks nothing
 - [x] Music videos don't show it, because the song sets their length. The site hides it until the updated `aob-ai-director` is live, so the order of going live doesn't matter
 - [x] Tests: `tests/unit/decisions.test.ts`, `tests/unit/clientServer.test.ts`, `tests/browser/director.mjs`
-- [ ] Merge, update the live `aob-ai-director`, one Netlify build
+- [x] Merged in #117, `aob-ai-director` v49 live, Netlify build made
+- [ ] Published
 - [ ] Not yet run: the live AI choosing moments again for a real video
+
+## Brand profile and project notes in every look (2026-12-26)
+
+Draft until the owner says so. Server only: no database, worker or site change.
+
+- [x] The second look, "Change something" and a new length read the same brand profile and project notes as the first plan. A client's commercial still gets only the client's
+- [x] In "Change something" the notes guide how his request is done and never change something he didn't ask for
+- [x] Tests: `tests/unit/clientServer.test.ts`
+- [ ] Merge and update the live `aob-ai-director`
+- [ ] Not yet run with the live AI

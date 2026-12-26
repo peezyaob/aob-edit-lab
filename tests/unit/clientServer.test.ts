@@ -238,3 +238,17 @@ test("when the AI can't pick, the render goes on and the worker picks", async ()
   relength(); Object.assign(db.plan.versions[0], { wants: { seconds: 90 } }); r = await again({ duration: 95 }); assert.equal(db.prompts.length, 0, "already short enough: nothing to choose");
   relength(); db.plan.versions[0].story = { keep: [], chapters: [] }; await again(); assert.equal(db.prompts.length, 0, "older plans without a change never ask");
 });
+
+// ---- What he wrote down reaches every look, not only the first plan (2026-12-26) ----
+test("the second look, a change and a new length read the brand profile and the project's notes", async () => {
+  const card = { references: [{ note: "Offer: Free letter pack" }] }, mine = [{ ...AOB, tone: "Plain street talk" }, { ...BAKERY, tone: "Warm and neighborly" }], change = () => call({ action: "revise", contentVideoId: V, versionIndex: 0, note: "slower" });
+  const reads = (tone: RegExp, note: RegExp) => { assert.equal(db.prompts.length, 1); assert.match(db.prompts[0], /WHAT PEEZY WROTE DOWN/); assert.match(db.prompts[0], tone); assert.match(db.prompts[0], note); };
+  reset(card, mine); db.plan = plans(); await refineIt(); reads(/Plain street talk/, /Free letter pack/);
+  reset(card, mine); db.plan = plans(); done(); db.answer = { ...version(0), pacing: "Slow and calm.", summary: "Slower." }; let r = await change(); assert.equal(r.status, 200, r.error); reads(/Plain street talk/, /Free letter pack/); assert.match(db.prompts[0], /his request wins/);
+  relength(); db.card = { ...db.card, ...card }; db.brands = mine; await again(); reads(/Plain street talk/, /Free letter pack/); assert.equal(db.plan.versions[0].story.pick, undefined);
+  reset(client, mine); db.plan = plans(); await refineIt(); reads(/Warm and neighborly/, /Free loaf/); assert.doesNotMatch(db.prompts[0], /Plain street talk|Text PEEZ/);
+});
+test("with nothing written, or when it can't be read, those looks go on without it", async () => {
+  for (const brands of [[], "down"] as (typeof db.brands)[]) { reset({}, brands); db.plan = plans(); const r = await refineIt(); assert.equal(r.status, 200, r.error); assert.doesNotMatch(db.prompts[0], /WROTE DOWN|his request wins/); }
+  reset({}); db.cardsDown = true; db.plan = plans(); const r = await refineIt(); assert.equal(r.status, 200, r.error);
+});
