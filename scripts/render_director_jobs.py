@@ -682,6 +682,10 @@ def render(source, output, job, tempdir):
             look = director_mv.look_filters(rec["look"], tempdir)
         move_x, move_y = dr.camera_offsets(rec["camera"], shake_spans)
         print(f"Recipe: {role} {rec}")
+    import director_check
+    import director_story
+    asked = director_story.wants(plan)
+    box = None if music else director_story.whole_box(source, plan)
     crop_x = "(in_w-out_w)/2+sin(t*0.42)*30"
     crop_y = "(in_h-out_h)/2+cos(t*0.31)*18"
     if rec:
@@ -692,7 +696,7 @@ def render(source, output, job, tempdir):
         from director_join import display_size
         crop_x, crop_y = director_mv.framing(cut, *display_size(source), zoom, tall)
         subject_crop = True  # every shot sits on its own face
-    elif os.getenv("DIRECTOR_SUBJECT_FRAMING", "1").strip().lower() not in ("0", "false", "no"):
+    elif not box and os.getenv("DIRECTOR_SUBJECT_FRAMING", "1").strip().lower() not in ("0", "false", "no"):
         try:
             from director_subject_framing import detect_subject_crop
             subject_crop = detect_subject_crop(source, zoom=zoom)
@@ -702,7 +706,20 @@ def render(source, output, job, tempdir):
             print(f"Subject-aware crop unavailable; using center framing: {str(exc)[:200]}")
     if rec:
         crop_x, crop_y = f"{crop_x}+{move_x}", f"{crop_y}+{move_y}"
-    vf = [
+    # Framing the creator picked (2026-12-26): a wide clip shown whole, or filled as long as that cuts nobody's face.
+    if not music and not box and any(asked.values()) and director_check.cuts_faces(source, duration, zoom, crop_x, crop_y, tall):
+        box = director_story.whole_box(source, {"wants": {"framing": "whole"}})
+        print("Filling the frame would cut faces off, so the clips are shown whole.")
+    if box:
+        zoom, subject_crop, tall, analysis = 1.0, None, 1920, {**(analysis or {}), "frame": box}
+        beside = box["h"] <= director_story.ROOM_FOR
+        dark = bool(rec) and rec["frame"] == "letterbox"
+        if rec:
+            rec["frame"] = "full" if dark else rec["frame"]
+            base = dr.frame_filters(rec["frame"])
+            if beside:
+                rec["low"], rec["popAt"] = True, (max(BAR_ROOM if asked["timeline"] else 230, 230) + box["y"]) / 2
+    vf = director_story.whole_filters(box, dark) if box else [
         f"scale=trunc(1080*{zoom}/2)*2:trunc({tall}*{zoom}/2)*2:force_original_aspect_ratio=increase:flags=lanczos",
         f"crop=1080:{tall}:{crop_x}:{crop_y}",
         *_upscale_sharpen(source, zoom * tall / 1920),
@@ -715,7 +732,7 @@ def render(source, output, job, tempdir):
         vf.extend(look)
         if cut:
             center = (0.5, 0.36)
-        punch = dr.punch_graph(dr.edit_punches(plan) + (director_mv.punches(cut, role) if cut else dr.auto_punches(role, rec, plan, analysis, music)), center)
+        punch = None if box else dr.punch_graph(dr.edit_punches(plan) + (director_mv.punches(cut, role) if cut else dr.auto_punches(role, rec, plan, analysis, music)), center)
         if punch:
             vf.append(punch)
         vf.extend(director_brand.paint(dr.timed_filters(plan, rec, music, analysis, part_flashes if cut else None), colors))
@@ -737,6 +754,24 @@ def render(source, output, job, tempdir):
     except Exception:
         placement = None
     effect, burned = str(plan.get("hookFx") or "").lower(), bool(job.get("_behind_source"))
+    lift = director_story.caption_lift(box, rec["captions"] if rec else "")
+    if lift is not None:
+        placement = (2, lift)
+    if box and box["h"] <= director_story.ROOM_FOR:
+        plan["visuals"] = [v for v in plan.get("visuals") or [] if str(v).lower() != "pullback"]  # it shows cropped pieces
+        effect = {"doodle": "slam", "burst": "slam", "replay": "slam", "split": "slam"}.get(effect, effect)  # so do these, or they circle a face
+    bar = None
+    if asked["timeline"] and not music:
+        try:
+            bar = director_story.timeline(plan, duration, tempdir, colors)
+        except Exception as exc:
+            print(f"Story timeline unavailable: {str(exc)[:200]}")
+        if bar:
+            vf.append(bar)
+            if rec:
+                rec["low"], rec["top"] = True, BAR_ROOM
+    if hook and (box or bar) and effect not in ("doodle", "zoom", "behind", "slam", "count", "split", "typeswap", "replay", "bar", "burst", "card", "stamp"):
+        effect = "bar"  # the plain title has one fixed place, and that is taken here
     spot = {"analysis": analysis, "source": source, "zoom": zoom, "tracked": bool(subject_crop)}
     shown, opener = {"filters": [], "windows": [], "first": None}, None
     try:
@@ -756,8 +791,11 @@ def render(source, output, job, tempdir):
     if captions:
         if shown["windows"] or opener:  # a popped word never lands on a graphic or on the opening title
             title = list(opener.windows) if opener else []
-            director_visuals.clear_pops(os.path.join(tempdir, "captions.ass"), {"windows": title + shown["windows"], "head": shown.get("head") or opener.head})
+            director_visuals.clear_pops(os.path.join(tempdir, "captions.ass"), {"windows": title + shown["windows"], "head": shown.get("head") or opener.head,
+                                                                                         "home": (rec or {}).get("popAt"), "top": (rec or {}).get("top")})
         vf.append(captions)
+    title_window = list(opener.windows) if opener else []
+    director_check.fix_words(tempdir, vf, duration, title_window + shown["windows"])
 
     af = _audio_filters(plan, idx, speed, music=_is_music(job))
     # Detect only actual source-shot boundaries. Crossfades overlap adjacent source
@@ -1014,7 +1052,11 @@ def _render_jobs(jobs, audio_refined, analyses, joined, join_dir):
         raise
 
 
+BAR_ROOM = 360  # with a story timeline on top, everything else starts under this
+
+
 def _render_each(jobs, settled, audio_refined, analyses, joined, join_dir):
+    import director_story
     failures = 0
     for job in jobs:
         jid = job["id"]
@@ -1040,7 +1082,7 @@ def _render_each(jobs, settled, audio_refined, analyses, joined, join_dir):
                     try:
                         from director_transcription import transcribe_audio
                         report_stage(job, "transcribing")
-                        audio = transcribe_audio(source)
+                        audio = transcribe_audio(source, sung=True) if _is_music(job) else transcribe_audio(source)
                         lyrics = str((job.get("source") or {}).get("lyrics") or "")
                         if lyrics:
                             from director_transcription import lyric_cues
@@ -1051,7 +1093,13 @@ def _render_each(jobs, settled, audio_refined, analyses, joined, join_dir):
                                 audio = {**audio, "cues": timed, "transcript": " ".join(lyrics.split())[:12000]}
                                 print(f"Captions use the typed lyrics: {len(timed)} timed lines.")
                         report_stage(job, "directing")
+                        chosen = director_story.wants(job.get("plan_snapshot"))
+                        pictures = {}
+                        if not _is_music(job) and (chosen["seconds"] or chosen["timeline"]):  # moments without words are picked by eye
+                            length = probe_duration(source)
+                            pictures = {"stills": director_story.stills(source, length), "duration": length}
                         refined = request({
+                            **pictures,
                             "action": "audio-refine",
                             "jobId": jid,
                             "transcript": audio.get("transcript", ""),
@@ -1068,15 +1116,20 @@ def _render_each(jobs, settled, audio_refined, analyses, joined, join_dir):
                             print(f"Audio-aware Director refinement completed for {video_id}: {len(audio.get('cues', []))} timed caption cues.")
                     except Exception as audio_exc:
                         print(f"Audio refinement unavailable for {video_id}; continuing with visual plan: {str(audio_exc)[:240]}")
-                render_source = source
+                render_source, moments = source, None
+                if not _is_music(job) and director_story.wants(job.get("plan_snapshot"))["seconds"]:
+                    import director_cloud
+                    report_stage(job, "cutting")
+                    moments = director_cloud.story_cut(job, source, td, analysis)
+                    render_source = moments or source
                 hook_word = str((job.get("plan_snapshot") or {}).get("hookWord") or "").strip()[:24]
-                if str((job.get("plan_snapshot") or {}).get("hookFx") or "").lower() == "behind" and analysis:
+                if str((job.get("plan_snapshot") or {}).get("hookFx") or "").lower() == "behind" and analysis and director_story.wants(job.get("plan_snapshot"))["framing"] != "whole":
                     report_stage(job, "effects")
-                    behind = director_cloud.real_behind(source, hook_word, td, analysis, _brand_colors(job))
+                    behind = director_cloud.real_behind(render_source, hook_word, td, job.get("_analysis") or analysis, _brand_colors(job))
                     if behind:
                         render_source, job["_behind_source"] = behind, True
                 # A music video keeps every frame: cutting pauses would pull the picture off the song.
-                if analysis and not _is_music(job):
+                if analysis and not moments and not _is_music(job):
                     report_stage(job, "cutting")
                     render_source = director_cloud.pause_cut(job, render_source, td, analysis)
                 report_stage(job, "rendering")

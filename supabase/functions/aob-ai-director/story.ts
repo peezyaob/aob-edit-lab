@@ -1,0 +1,59 @@
+// What the creator picks at upload (owner, 2026-12-26): a length, whole clips, the story timeline. It travels on every version as
+// `wants`. The second look answers with `story`: which seconds to keep, and the chapters. scripts/director_story.py follows both.
+// Pure, so it is tested in tests/unit/story.test.ts. A plan without `wants` is made and rendered exactly as before.
+
+export type Wants = { seconds?: 30 | 60 | 90; framing?: "whole" | "fill"; timeline?: true };
+export type Story = { keep: { start: number; end: number; score: number; why: string }[]; chapters: { at: number; name: string }[] };
+export const LENGTHS = [30, 60, 90] as const;
+
+/** Only known choices. null when nothing was picked. */
+export function cleanWants(raw: any): Wants | null {
+  if (!raw || typeof raw !== "object") return null;
+  const seconds = LENGTHS.find((n) => n === raw.seconds), framing = raw.framing === "whole" || raw.framing === "fill" ? raw.framing : null;
+  const out: Wants = { ...(seconds ? { seconds } : {}), ...(framing ? { framing } : {}), ...(raw.timeline === true ? { timeline: true as const } : {}) };
+  return Object.keys(out).length ? out : null;
+}
+
+/** For the first plan, made from still pictures. */
+export function wantsNote(w: Wants | null): string {
+  if (!w) return "";
+  return "\nWHAT THE CREATOR PICKED FOR THIS VIDEO\n" + [
+    w.seconds ? `- The finished video is about ${w.seconds} seconds: the best moments only, chosen later from the real words.` : "",
+    w.framing === "whole" ? "- Clips are shown whole, exactly as filmed. Never plan zooms, punch-ins, crops or camera moves; use captions, color, flashes, graphics and cuts for energy." : "",
+    w.timeline ? "- A story timeline with chapter names runs along the top. Keep the top of the frame free." : "",
+  ].filter(Boolean).join("\n") + "\n";
+}
+
+/** For the second look, which has the timed words and small pictures through the whole video. */
+export function storyRules(w: Wants | null, seconds: number, pictures: boolean): string {
+  if (!w || (!w.seconds && !w.timeline)) return "";
+  const cut = !!w.seconds && seconds > w.seconds * 1.1;
+  return ["STORY: also return one \"story\" object for the whole video, shared by all three treatments. The footage is " + Math.round(seconds) + " seconds long." + (pictures ? " The small pictures are labeled with their second; use them for moments where nobody speaks." : ""),
+    cut ? `story.keep: the moments that make the best ${w.seconds}-second video, in time order, [{"start":seconds,"end":seconds,"score":1-10,"why":"up to 8 words"}]. Together they last ${Math.round(w.seconds! * 0.92)} to ${w.seconds} seconds, each 1.5 to 8 seconds, never overlapping, spread over the whole story from beginning to end. Start on the strongest, clearest moment near the beginning and end on a real ending. Take whole sentences: never start or stop inside a timed line, and only keep lines that make sense without what was cut. Mix talking with the best pictures without words. Leave out repeats, waiting, black or shaky pictures, and strangers' faces.` : 'story.keep: [] (nothing is cut).',
+    cut ? "Every edit, animation and moment you return must fall inside a kept part. Times stay in seconds of the original footage; they are moved for you." : "",
+    w.timeline ? `story.chapters: 3 to 7 parts of the story in time order, [{"at":seconds of the original footage where it starts,"name":"1 to 3 plain words, up to 16 letters"}]. The first starts at the first ${cut ? "kept moment" : "second"}${cut ? " and every chapter has a kept moment of at least 3 seconds" : ""}. Names come from what is seen or said, never invented facts.` : "story.chapters: []"].filter(Boolean).join(" ");
+}
+
+const num = (v: unknown) => typeof v === "number" && isFinite(v) ? Math.round(v * 100) / 100 : NaN;
+/** The answer's story, tidied. null when there is nothing usable; the worker then picks the moments itself. */
+export function cleanStory(raw: any, w: Wants | null, seconds: number): Story | null {
+  if (!w || !raw || typeof raw !== "object") return null;
+  const end = seconds > 0 ? seconds : 3600, keep: Story["keep"] = [];
+  if (w.seconds) {
+    const rows = (Array.isArray(raw.keep) ? raw.keep : []).slice(0, 80).map((k: any) => ({ start: Math.max(0, num(k?.start)), end: Math.min(end, num(k?.end)),
+      score: Math.max(1, Math.min(10, num(k?.score) || 5)), why: String(k?.why || "").slice(0, 80) })).filter((k: any) => k.end - k.start >= 0.8).sort((a: any, b: any) => a.start - b.start);
+    for (const k of rows) { const last = keep[keep.length - 1]; if (!last || k.start >= last.end) keep.push(k); else if (k.end > last.end) { last.end = k.end; last.score = Math.max(last.score, k.score); } }
+  }
+  const chapters: Story["chapters"] = [];
+  if (w.timeline) {
+    for (const c of (Array.isArray(raw.chapters) ? raw.chapters : []).map((c: any) => ({ at: Math.max(0, num(c?.at)), name: typeof c?.name === "string" ? c.name.replace(/\s+/g, " ").trim().slice(0, 18).trim() : "" }))
+      .filter((c: any) => c.name && c.at < end).sort((a: any, b: any) => a.at - b.at)) if (chapters.length < 7 && !(chapters.length && c.at - chapters[chapters.length - 1].at < 1)) chapters.push(c);
+  }
+  return keep.length || chapters.length > 1 ? { keep, chapters } : null;
+}
+
+/** Small labeled pictures for the request, only well-formed ones and never more than 40. */
+export function stillBlocks(raw: unknown): any[] {
+  return (Array.isArray(raw) ? raw : []).slice(0, 40).filter((s: any) => s && isFinite(Number(s.at)) && typeof s.image === "string" && s.image.length < 120_000 && /^[A-Za-z0-9+/]+=*$/.test(s.image))
+    .flatMap((s: any) => [{ type: "text", text: `${Number(s.at).toFixed(1)}s` }, { type: "image", source: { type: "base64", media_type: "image/jpeg", data: s.image } }]);
+}

@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { typeOf } from "../lib/library.ts";
 import type { Video } from "../lib/labDocs";
 import { keepWords, keptWords, useWords } from "../lib/words";
-import { clipOrder, isClip, isSong, loadScripts, mb, titleFromFile, unfinished, uploadAndDirect, type Script } from "../lib/upload";
+import { clipOrder, isClip, isSong, loadScripts, mb, titleFromFile, unfinished, uploadAndDirect, type Script, type Wants } from "../lib/upload";
 import { keepAwake } from "../lib/awake";
 
 // Upload in the Studio (owner, 2026-12-19): pick clips, the AI edits. Saves exactly what the classic
@@ -52,6 +52,8 @@ export function Upload({ onBack, onDone, music = false, into = null }: { music?:
   const [song, setSong] = useState(music || !!songTitle || !!lyrics || (!!card && typeOf(card) === "music"));
   const [old, setOld] = useState(!card && !!(title || songTitle || lyrics)); // words from last time
   const [songFile, setSongFile] = useState<File | null>(null);
+  const [seconds, setSeconds] = useState<0 | 30 | 60 | 90>(0), [whole, setWhole] = useState(true), [bar, setBar] = useState(false);
+  const wants: Wants = { ...(seconds ? { seconds } : {}), framing: whole ? "whole" : "fill", timeline: bar };
   const songInput = useRef<HTMLInputElement>(null);
   const [say, setSay] = useState("");
   const [busy, setBusy] = useState(false);
@@ -131,7 +133,7 @@ export function Upload({ onBack, onDone, music = false, into = null }: { music?:
     setPreview(null); setBusy(true);
     const rest = keepAwake();
     try {
-      const out = await uploadAndDirect({ files, manualOrder: true, title, scriptId, songTitle: song ? songTitle : "", lyrics: song ? lyrics : "", song: song ? songFile : null }, setSay);
+      const out = await uploadAndDirect({ files, manualOrder: true, title, scriptId, songTitle: song ? songTitle : "", lyrics: song ? lyrics : "", song: song ? songFile : null, ...(song ? {} : { wants }) }, setSay);
       setSaved({ id: out.videoId, title: title.trim() || files[0].name, analyzed: out.analyzed });
       setMine(null); setSent(true); setOld(false); keepWords("upload.title", "");
       setFiles([]); setTitle(""); setAutoTitle(""); setScriptId(""); setSongTitle(""); setLyrics(""); setSong(false); setSongFile(null);
@@ -213,6 +215,14 @@ export function Upload({ onBack, onDone, music = false, into = null }: { music?:
             {(scripts || []).map(s => <option key={s.id} value={s.id}>{String(s.title || "Untitled script").slice(0, 60)}</option>)}
           </select>
         </label></>}
+        {!song ? <fieldset className="edit-wants" disabled={busy}>
+          <legend>Length</legend>
+          <div className="lengths" role="group" aria-label="Length">{([0, 30, 60, 90] as const).map(n =>
+            <button key={n} type="button" aria-pressed={seconds === n} onClick={() => { setSeconds(n); setBar(n > 0); }}>{n ? n + " sec" : "Full"}</button>)}</div>
+          {seconds ? <p className="meta">The AI keeps the best moments.</p> : null}
+          <label><input type="checkbox" checked={whole} onChange={e => setWhole(e.target.checked)} />Keep my framing, no zoom</label>
+          <label><input type="checkbox" checked={bar} onChange={e => setBar(e.target.checked)} />Story timeline with chapter names</label>
+        </fieldset> : null}
         {!song ? <button type="button" className="link" disabled={busy} onClick={() => setSong(true)}>+ Music video: add the song</button> : (
           <div className="song">
             <label className="pickbox">

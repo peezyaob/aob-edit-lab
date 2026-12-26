@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import math
 import os
 import re
 
@@ -189,8 +190,8 @@ PIECE_SECONDS = 60
 RATE = 16000
 
 
-def speech_pieces(media_path):
-    """(start in seconds, samples) for up to a minute of sound at a time, cut where it is quietest.
+def speech_pieces(media_path, seconds=PIECE_SECONDS, tail=15, first=None):
+    """(start in seconds, samples) for up to a minute (or `seconds`) of sound at a time, cut where it is quietest.
 
     Handing over a whole long video made memory grow with its length, and the cloud worker was killed here on a
     272 second vlog (2026-12-25)."""
@@ -200,24 +201,169 @@ def speech_pieces(media_path):
                           "-af", "aresample=async=1:first_pts=0", "-ar", str(RATE), "-f", "s16le", "pipe:1"],
                          capture_output=True, timeout=300).stdout
     sound = np.frombuffer(raw[:len(raw) // 2 * 2], np.int16)
-    step, at, full = RATE // 10, 0, PIECE_SECONDS * RATE
+    step, at, full = RATE // 10, 0, seconds * RATE
     while at < len(sound):
         end = len(sound)
-        if end - at > full:  # look for the quietest tenth of a second in the last fifteen seconds of the piece
-            tail = sound[at + full - 15 * RATE:at + full].astype(np.float32).reshape(-1, step)
-            end = at + full - 15 * RATE + int((tail ** 2).mean(axis=1).argmin()) * step + step // 2
+        if first and at == 0 and first * RATE < end:  # a second listen starts its pieces somewhere else
+            end = int(first * RATE)
+        elif end - at > full:  # look for the quietest tenth of a second in the last `tail` seconds of the piece
+            near = sound[at + full - tail * RATE:at + full].astype(np.float32).reshape(-1, step)
+            end = at + full - tail * RATE + int((near ** 2).mean(axis=1).argmin()) * step + step // 2
         if end - at >= step:
             yield at / RATE, sound[at:end].astype(np.float32) / 32768.0
         at = end
 
 
-def transcribe_audio(media_path):
-    """Transcribe source speech and return text, word-timed captions, and speech signals."""
+# ---- The stronger speech reader (owner, 2026-12-26) ----
+# NVIDIA's Parakeet through sherpa-onnx. On a noisy vlog it heard lines the small Whisper model missed or got wrong. It only
+# knows English, so Whisper still says which language is spoken, and still does everything else, songs included.
+# Measured: 1.1 GB of memory at its highest with 20 seconds of sound at a time, 1.5 GB with 40.
+STRONG_PIECE, STRONG_MB = 20, 1300
+
+
+def _free_mb():
+    """Memory this container can still use. A cloud container has its own limit, which /proc/meminfo doesn't show."""
+    free = [float("inf")]
+    try:
+        free.append(int(re.search(r"MemAvailable:\s+(\d+)", open("/proc/meminfo").read())[1]) / 1024)
+    except (OSError, TypeError):
+        pass
+    for most, used, stat in (("/sys/fs/cgroup/memory.max", "/sys/fs/cgroup/memory.current", "/sys/fs/cgroup/memory.stat"),
+                             ("/sys/fs/cgroup/memory/memory.limit_in_bytes", "/sys/fs/cgroup/memory/memory.usage_in_bytes", "/sys/fs/cgroup/memory/memory.stat")):
+        try:
+            limit, now = int(open(most).read()), int(open(used).read())
+            cached = re.search(r"^(?:total_)?inactive_file (\d+)", open(stat).read(), re.M)  # given back when it is needed
+            free.append((limit - now + int(cached[1] if cached else 0)) / 1048576)
+        except (OSError, ValueError):  # "max": no limit of its own
+            pass
+    return min(free)
+
+
+def _strong_folder():
+    """The stronger reader's folder when it is switched on, stored here and fits the free memory; else None."""
+    folder = os.getenv("DIRECTOR_STRONG_SPEECH", "").strip()
+    if not folder or not os.path.exists(os.path.join(folder, "encoder.int8.onnx")):
+        return None
+    free = _free_mb()
+    if free < STRONG_MB:
+        print(f"Only {free:.0f} MB of memory free: listening with the small speech model.")
+        return None
+    return folder
+
+
+def _spoken_language(media_path):
+    model = _model()
+    for _start, samples in speech_pieces(media_path, 30):
+        segments, info = model.transcribe(samples, beam_size=1, vad_filter=True, without_timestamps=True)
+        if next(iter(segments), None) is not None:
+            return str(getattr(info, "language", "") or "")
+    return ""
+
+
+def token_words(tokens, times, start=0.0, until=None, sure=None):
+    """Timed words from a reader that gives pieces of words and when each begins. A piece that opens a word starts with a space.
+    `sure`: how certain it was of each piece (log), kept on the word as its weakest piece."""
+    rows = []
+    for i, (token, at) in enumerate(zip(tokens, times)):
+        certain = math.exp(min(0.0, sure[i])) if sure and i < len(sure) else 1.0
+        text = token.replace("\u2581", " ")
+        if not rows or (text.startswith(" ") and text.strip(" .,!?;:")):
+            rows.append([at, at, text.strip(), certain])
+        else:
+            if text.strip(" .,!?;:"):  # a full stop can come seconds after the word
+                rows[-1][1] = at
+                rows[-1][3] = min(rows[-1][3], certain)
+            rows[-1][2] = rows[-1][2] + text.strip()
+    out = []
+    for i, (a, last, text, certain) in enumerate(rows):
+        end = min(last + 0.28, a + 1.2)
+        if i + 1 < len(rows):
+            end = min(end, rows[i + 1][0])
+        if until is not None:
+            end = min(end, until)
+        if text.strip(" .,!?;:"):
+            out.append({"start": round(start + a, 3), "end": round(start + max(end, a + 0.06), 3), "text": text, "sure": round(certain, 2)})
+    return out
+
+
+def clear_lines(words):
+    """Only the lines it was fairly sure of. Someone talking in the background comes out as a guess, and a wrong caption is
+    worse than none. Measured on a restaurant vlog: real lines average 0.61 to 0.99, guesses mostly under 0.6."""
+    out, line = [], []
+    for i, w in enumerate(words):
+        line.append(w)
+        if i + 1 == len(words) or w["text"][-1:] in ".!?" or words[i + 1]["start"] - w["end"] > 0.6:
+            marks = [x.get("sure", 1.0) for x in line]
+            mean = sum(marks) / len(marks)
+            if mean >= 0.6 and not (min(marks) < 0.25 and mean < 0.72):
+                out += line
+            line = []
+    return out
+
+
+def _strong_words(media_path, folder):
+    import sherpa_onnx
+    at = lambda name: os.path.join(folder, name)
+    reader = sherpa_onnx.OfflineRecognizer.from_transducer(
+        encoder=at("encoder.int8.onnx"), decoder=at("decoder.int8.onnx"), joiner=at("joiner.int8.onnx"), tokens=at("tokens.txt"),
+        model_type="nemo_transducer", num_threads=max(1, int(os.getenv("DIRECTOR_WHISPER_CPU_THREADS", "4"))))
+
+    def listen(first=None):
+        words = []
+        for start, samples in speech_pieces(media_path, STRONG_PIECE, 8, first):
+            stream = reader.create_stream()
+            stream.accept_waveform(RATE, samples)
+            reader.decode_stream(stream)
+            words += token_words(stream.result.tokens, stream.result.timestamps, start, len(samples) / RATE,
+                                 getattr(stream.result, "ys_log_probs", None))
+        return clear_lines(words)
+    # In a noisy room a line near the edge of a piece can be missed, so it listens twice with the edges in other places.
+    return fill_gaps(listen(), listen(STRONG_PIECE / 2))
+
+
+def fill_gaps(words, more, room=0.35):
+    """`words`, plus the lines only the second listen heard. Where both heard something, the first one stands."""
+    out, line = list(words), []
+    for w in [*more, None]:
+        if w and any(w["start"] < x["end"] + room and w["end"] > x["start"] - room for x in words):
+            w = None
+        if w and (not line or w["start"] - line[-1]["end"] < 0.6):
+            line.append(w)
+            continue
+        out += line if len(line) > 1 else []  # a single stray word is more often noise
+        line = [w] if w else []
+    return sorted(out, key=lambda w: w["start"])
+
+
+def _transcribe_strong(media_path, folder):
+    """The same answer as _transcribe_uncached from the stronger reader, or None when the small model should do it."""
+    run = run_isolated if isolate_steps() else (lambda fn, *args: fn(*args))
+    try:
+        language = run(_spoken_language, media_path)
+        if language != "en":
+            return None
+        words = run(_strong_words, media_path, folder)
+    except Exception as exc:  # out of memory ends that step only
+        print(f"Stronger speech reader unavailable, using the small one: {str(exc)[:200]}")
+        return None
+    if not words:
+        return None
+    print(f"Stronger speech reader: {len(words)} words.")
+    return _heard(media_path, " ".join(w["text"] for w in words), words, language)
+
+
+def transcribe_audio(media_path, sung=False):
+    """Transcribe source speech and return text, word-timed captions, and speech signals. `sung`: a song, which Whisper hears better."""
     digest = hashlib.sha256()
     with open(media_path, "rb") as media:
         for chunk in iter(lambda: media.read(1024 * 1024), b""):
             digest.update(chunk)
     key = digest.hexdigest()
+    folder = None if sung or key in _TRANSCRIPT_CACHE else _strong_folder()
+    if folder:
+        strong = _transcribe_strong(media_path, folder)
+        if strong:
+            _TRANSCRIPT_CACHE[key] = strong
     if key not in _TRANSCRIPT_CACHE:
         if isolate_steps():
             _TRANSCRIPT_CACHE[key] = run_isolated(_transcribe_uncached, media_path)
@@ -228,7 +374,6 @@ def transcribe_audio(media_path):
 
 
 def _transcribe_uncached(media_path):
-    soundscape = analyze_soundscape(media_path)
     model = _model()
     language = os.getenv("DIRECTOR_WHISPER_LANGUAGE", "").strip() or None
     texts, words, heard = [], [], ""
@@ -247,8 +392,13 @@ def _transcribe_uncached(media_path):
         if segments and not heard:  # one language for the whole video, from the first piece with speech in it
             heard = str(getattr(info, "language", "") or "")
             language = language or heard or None
+    return _heard(media_path, " ".join(text for text in texts if text).strip(), words, heard)
+
+
+def _heard(media_path, transcript, words, heard):
+    """What the Director reads: the words, caption lines and measurements of the sound."""
+    soundscape = analyze_soundscape(media_path)
     cues = group_word_timestamps(words)
-    transcript = " ".join(text for text in texts if text).strip()
     speech_duration = sum(max(0.0, row["end"] - row["start"]) for row in words)
     pauses = sum(1 for left, right in zip(words, words[1:]) if right["start"] - left["end"] >= 0.6)
     elapsed = max(0.1, words[-1]["end"] - words[0]["start"]) if words else 0.0
@@ -266,7 +416,7 @@ def _transcribe_uncached(media_path):
         "beatConfidence": soundscape.get("beatConfidence", 0.0),
         "silenceCount": soundscape.get("silenceCount", 0),
         "energyProfile": soundscape.get("energyProfile", ""),
-        "notes": soundscape.get("notes", "") + " Speech timing estimated from Whisper word timestamps; no specific instrument, genre, or sound effect is inferred.",
+        "notes": soundscape.get("notes", "") + " Speech timing estimated from the word timestamps; no specific instrument, genre, or sound effect is inferred.",
     }
     return {"transcript": transcript[:12000], "language": signals["language"], "signals": signals, "cues": cues,
             "words": words[:4000]}
