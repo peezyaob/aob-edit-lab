@@ -276,3 +276,11 @@ test("a script draft uses his brand and voice, comes back cleaned and saves noth
   reset({}, "down"); db.answer = { beats: [{ says: "One." }, { says: "Two." }] }; assert.equal((await call({ action: "draft-script", idea: "x" })).status, 200);
   reset({}); assert.equal((await call({ action: "draft-script", idea: " " })).status, 422); assert.equal(db.prompts.length, 0);
 });
+
+test("a video filmed from a script in sections is edited by those sections, in every look", async () => {
+  const beats = [{ says: "Paid on time?", at: 0, cues: [{ k: "section", t: "Make the claim" }, { k: "do", t: "hold up a card" }] }, { says: "Wait.", at: 2, cues: [{ k: "section", t: "Pattern interrupt" }, { k: "evil", t: "x" }, { k: "move", t: "`{\\n} to the door" }] }, null, { says: "No cues", at: 3 }];
+  const look = () => call({ action: "audio-refine", jobId: J, transcript: "Order now", signals: { audioPresent: true }, cues: [{ start: 0, end: 9, text: "Order now" }] }, "service");
+  reset({ scriptId: "s1", beats }); let r = await analyze(); assert.equal(r.status, 200, r.error); const p = db.prompts[0]; assert.match(p, /HOW HE PLANNED THIS SCRIPT/); assert.match(p, /"section":"Pattern interrupt"/); assert.match(p, /hold up a card/); assert.doesNotMatch(p, /evil|No cues/); assert.match(p, /Text PEEZ/);
+  reset({ scriptId: "s1", beats }); db.plan = plans(); r = await look(); assert.equal(r.status, 200, r.error); assert.match(db.prompts[0], /HOW HE PLANNED THIS SCRIPT/);
+  for (const card of [{ beats }, { scriptId: "s1" }, { scriptId: "s1", beats: "x" }, { scriptId: "s1", beats, projectType: "music" }]) { reset(card); r = await analyze(); assert.equal(r.status, 200, r.error); assert.doesNotMatch(db.prompts[0], /HOW HE PLANNED/); }
+});

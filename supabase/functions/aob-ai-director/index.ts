@@ -2,7 +2,7 @@ import { brandFor, brandNotes, clientOf, projectNotes, promptNotes, type Client 
 import { validPrompt } from "../_shared/performer.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import { applyAsks } from "./revise.ts";
-import { cleanStory, cleanWants, needsPick, retime, sameWants, stillBlocks, storyRules, wantsNote, watchFirst } from "./story.ts";
+import { cleanStory, cleanWants, needsPick, retime, sameWants, scriptPlan, stillBlocks, storyRules, wantsNote, watchFirst } from "./story.ts";
 import { CHOICES, RECIPE_PROMPT, ROLE_NAMES, VISUALS_MAX, anyRecipe, assignRoles, cleanAnimations, cleanEdits, cleanMoments, clientAnimations, clientRecipe, keepApart, structured } from "./recipe.ts";
 import { DecideError, GRAPHICS, applyDecisions, changedParts, endOf, forClient, graphicOf, hasTested, needsKeyword, putBack, saysAob, slim, stampOf, withRevision, without } from "./decide.ts";
 
@@ -310,7 +310,13 @@ async function aboutProject(admin: any, contentVideoId: unknown): Promise<{ writ
     if (client && !brand && !noBrands) console.warn("[aob-ai-director] the client's brand is gone or has no words, so no brand profile is sent", client.id.slice(0, 60));
     // The brief keeps the name it was written with. When the brand can be read its own name is used, so a renamed client isn't called two things.
     const project = projectNotes(card), notes = (project?.notes || []).filter((t) => !client?.name || !t.startsWith("Client: "));
-    return { written: promptNotes(brand, project && notes.length ? { ...project, notes } : null), client };
+    // The script's own sections and cues. A song sets its own shots, and a script that can't be read changes nothing.
+    let plan = ""; const scriptId = typeof card.scriptId === "string" ? card.scriptId.slice(0, 180) : "";
+    if (scriptId && card.projectType !== "music") {
+      const { data: script, error: noScript } = await admin.from("lab_docs").select("data").eq("collection", "scripts").eq("id", scriptId).maybeSingle();
+      if (noScript) console.warn("[aob-ai-director] script plan skipped", String(noScript.message || noScript).slice(0, 160)); else plan = scriptPlan(script?.data);
+    }
+    return { written: promptNotes(brand, project && notes.length ? { ...project, notes } : null) + (plan ? plan + "\n\n" : ""), client };
   } catch (e) {
     console.warn("[aob-ai-director] brand and project notes skipped", String((e as Error)?.message || e).slice(0, 160));
     return { written: "", client: { id: "", name: "" } }; // it could be a client's, so the wording stays neutral
