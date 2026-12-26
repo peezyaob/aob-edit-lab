@@ -310,6 +310,8 @@ Seen live: nine 4K clips (272 s, 559 MB). Every try died about 13 minutes in, wh
 - [x] Each upload is deleted once converted, all copies share a 600 MB budget, and FFmpeg uses two threads: 1,218 MB of disk, 363 MB of memory instead of 543. Same length and frame count
 - [x] The size budget also covers music videos, and cutting pauses uses two threads
 - [x] Merged in #110 and deployed 2026-12-25. The join passed on the real worker: joined video saved 17:41 UTC, 20 minutes after it started
+- [x] When every version failed, the project page said "Watch the 3 versions and choose one". It now says none finished, that the clips are saved, and why in plain words
+- [x] Slow upload of the same video: 2 clips took 12 minutes, nothing arrived for 37 minutes, then 7 clips took 45 seconds. That stop is what #109 handles; it isn't on the live site yet
 
 ## The worker also stopped while listening to a long video (2026-12-25)
 

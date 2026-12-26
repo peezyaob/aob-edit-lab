@@ -9,7 +9,7 @@ import {
 import { tool, isReady } from "../lib/registry";
 import { statusOf, nextOf } from "./Projects";
 import { stageOf } from "../lib/stage";
-import { RENDER_TIME, choosingNext, notInVideo, versionState } from "../lib/phases";
+import { RENDER_TIME, choosingNext, notInVideo, versionState, noneRendered, whyFailed } from "../lib/phases";
 import { forget } from "../lib/cache";
 import { retryDirector } from "../lib/upload";
 import { loadVideos } from "../lib/labDocs";
@@ -301,6 +301,7 @@ function ProjectDetail({ video: initial, onBack, onScript, onUpload, onHealth, o
   const personal = video.source === "personal", pick = picked ? chosen : null, choosing = !canPost && !video.pickedVariant && video.stage !== "posted", mine = picked && tab === chosen;
   const waiting = ready ? notInVideo(pending[tab]?.changes.length || 0, !!asks.length || !!note.trim()) : null;
   const toPost = () => { player.current?.pause(); window.scrollTo(0, 0); setEditing("post"); };
+  const noVersions = choosing && !picked && !rErr && noneRendered(versions.length, renders);
   const next = choosing && !canRetry && video.directorStatus === "ready" ? choosingNext(names, rErr ? null : renders, pick, personal) : "";
   const noFootage = video.engineId ? "The Editor has your footage." : "No footage yet. " + (!lands ? "" : sid ? "Add it from Create, and pick this video's script there." : `Add it from Create under the same title, "${video.title || ""}", and it lands here.`);
   return (
@@ -314,7 +315,7 @@ function ProjectDetail({ video: initial, onBack, onScript, onUpload, onHealth, o
       <button className="link back" onClick={onBack}><Icon n="left" size={20} />All videos</button>
       <div className="review-head">
         <h2>{video.title || "Untitled video"}</h2>
-        <span className={`state ${s.tone} stamp st-${stageOf(s)}`}>{s.label}</span>
+        {noVersions ? <span className={`state warn stamp st-${stageOf(s)}`}>Didn't render</span> : <span className={`state ${s.tone} stamp st-${stageOf(s)}`}>{s.label}</span>}
       </div>
       <NextStep text={next || nextOf(now)} target={canRetry ? "retry" : canPost ? "post" : next && picked ? "choice" : versions.length ? "watch" : ""} />
       <PhaseTrack video={now} onScript={onScript} acts={{
@@ -323,9 +324,9 @@ function ProjectDetail({ video: initial, onBack, onScript, onUpload, onHealth, o
         create: { note: video.directorStatus === "analyzing" ? "The AI Director is planning the cuts." : versions.length ? `${versions.length} version${versions.length === 1 ? "" : "s"} planned.` : "Not edited yet.", acts: [
           ...(ready ? [{ label: "Edit timeline", go: editHere }] : []),
           ...(versions.length ? [{ label: "Request changes", go: () => jumpTo("change") }] : []), { label: "Settings", go: () => jumpTo("vset-" + video.id) }] },
-        review: { note: !versions.length ? "Nothing to watch yet." : picked ? `${names[chosen]} is your choice.` : "Watch the versions, then choose one.", acts: [
+        review: { note: !versions.length ? "Nothing to watch yet." : picked ? `${names[chosen]} is your choice.` : noVersions ? "Nothing to watch: no version finished." : "Watch the versions, then choose one.", acts: [
           ...(watchable.length ? [{ label: "Full-screen review", go: openTheater }] : []),
-          ...(versions.length ? [{ label: "Watch", go: () => jumpTo("watch") }] : []), { label: "Compare and notes", go: () => jumpTo("more") }] },
+          ...(versions.length && !noVersions ? [{ label: "Watch", go: () => jumpTo("watch") }] : []), { label: "Compare and notes", go: () => jumpTo("more") }] },
         publish: { note: video.stage === "posted" ? "Posted." : video.pickedVariant ? `Picked: ${video.pickedVariant}. It posts at the next slot.` : canPost ? "The finished versions are ready to post." : video.source === "personal" ? "Personal videos aren't posted from here." : "Not ready to post yet.", acts: [
           ...(canPost ? [{ label: "Pick one to post", go: () => jumpTo("post") }] : []),
           ...(ready && video.source !== "personal" ? [{ label: "Prepare to post", go: toPost }] : []),
@@ -362,7 +363,7 @@ function ProjectDetail({ video: initial, onBack, onScript, onUpload, onHealth, o
             onPlay={e => { const v = e.currentTarget; const rest = peek.current; peek.current = -1; if (rest >= 0) v.currentTime = 0; }}
             onSeeking={e => { if (Math.abs(e.currentTarget.currentTime - peek.current) > 0.05) peek.current = -1; }} onError={() => setPlayErr("This version didn't load on this device. Reload to get a fresh link.")} /> :
             <p className="meta">{rErr ? "Can't reach the renders right now." : renders === null ? "Checking the renders…" :
-              r?.status === "failed" ? "This version didn't render: " + (r.error || "unknown error") :
+              r?.status === "failed" ? "This version didn't render: " + whyFailed(r.error) :
               busy(r) ? (r!.status === "queued" ? "In line to render" : renderLine(r)) + "…" : "Not rendered yet."}</p>}
           {r?.status === "failed" && onHealth ? <button className="btn ghost" onClick={onHealth}>See it in Health</button> : null}
         </div>

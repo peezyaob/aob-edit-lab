@@ -58,6 +58,15 @@ export function versionState(i: number, renders: Render[] | null, pick: number |
   if (r?.status === "completed" && r.output_url) return { id: "ready", label: "Ready to watch" };
   return { id: "none", label: renders ? "Not rendered yet" : "" };
 }
+/** Every version failed: there is nothing to watch or choose, whatever the video's own status says. */
+export const noneRendered = (count: number, renders: Render[] | null) => !!renders && count > 0 &&
+  Array.from({ length: count }, (_, i) => renders.find(r => r.version_index === i)).every(r => r?.status === "failed");
+/** Why a version failed, in plain words where the saved note is written for a programmer. */
+export function whyFailed(error?: string | null): string {
+  const e = String(error || "").trim();
+  if (/lease expired/i.test(e)) return "the editing machine stopped before it was finished, on every try. Your clips are safe.";
+  return e || "no reason was saved.";
+}
 /** The project page's next step while versions are being watched and chosen. "" when the video's own status says it better. */
 export function choosingNext(names: string[], renders: Render[] | null, pick: number | null, personal = false): string {
   if (!renders) return "";
@@ -67,6 +76,7 @@ export function choosingNext(names: string[], renders: Render[] | null, pick: nu
     if (s[pick] === "failed") return `${names[pick]} didn't render. Choose another version, or see why in Health.`;
     return s[pick] === "chosen" ? `${names[pick]} is chosen and finished. ${personal ? "Save it" : "Post it"}, edit it or change something.` : "";
   }
+  if (noneRendered(names.length, renders)) return `${names.length > 1 ? "None of the versions" : "The version didn't"} finish${names.length > 1 ? "ed" : ""}. Your clips are saved, so there's nothing to upload again.`;
   const n = s.filter(x => x === "ready").length;
   if (!n) return s.some(busy) ? "Nothing to do: the versions are rendering. You can leave this screen." : "";
   return n > 1 ? `Watch the ${n} finished versions, then choose one.` : `Watch the finished version${names.length > 1 && s.some(busy) ? ". You can choose it now or wait for the others." : ", then choose it."}`;

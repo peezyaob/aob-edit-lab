@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type MutableRefObject } from "react";
 import { CHANGE_TAPS, renderLine, type RenderRow } from "../lib/labDocs";
 import { finished, makeNote, nextFinished, notesFor, notReady, NOTE_MAX, sameMoment, stamp, tag, type CutNote, type Row, type ShownNote } from "../lib/project.ts";
-import { nextActions, type NextAction } from "../lib/phases";
+import { nextActions, type NextAction, whyFailed } from "../lib/phases";
 import { Icon } from "./icons";
 import { SaveVideo } from "./SaveVideo";
 import "./production.css";
@@ -125,7 +125,7 @@ export function ReviewTheater(x: TheaterProps) {
           <Cut row={rows[i]!} name={names[i]} main={k === on} clock={clock} want={want} fresh={x.onFresh} hold={e => { els.current[k] = e; }}
             onTime={tick} onDur={setDur} onPlaying={p => { setPlaying(p); if (!p) els.current[k ? 0 : 1]?.pause(); }} onTap={() => { if (k !== on) show(i); else if (playing) pause(); else play(); }} />
           {k === on && near && !panel ? <p className="rt-near"><b>{stamp(near.note.t)}</b> {near.text}</p> : null}</div>; })
-          : <p className="rt-none">{row?.status === "failed" ? `${name} didn't render: ${row.error || "unknown error"}` : row ? `${name} isn't finished: ${renderLine(row as RenderRow).toLowerCase()}.` : `${name} hasn't been rendered yet.`}</p>}
+          : <p className="rt-none">{row?.status === "failed" ? `${name} didn't render: ${whyFailed(row.error)}` : row ? `${name} isn't finished: ${renderLine(row as RenderRow).toLowerCase()}.` : `${name} hasn't been rendered yet.`}</p>}
       </div>
       <div className="rt-panel">
         <div className="rt-tabs" role="group" aria-label="Versions">{names.map((n, i) => { const no = notReady(rows[i]); return <button key={i} aria-pressed={i === tab} disabled={locked || (!!no && i !== tab)} onClick={() => show(i)}>{n}{no ? <small>{no}</small> : null}</button>; })}</div>
