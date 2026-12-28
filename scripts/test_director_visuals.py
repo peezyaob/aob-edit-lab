@@ -47,7 +47,8 @@ def spoken(ass):
 def test_catalog_matches():
     text = (ROOT / "app/src/lib/catalog.ts").read_text(encoding="utf-8")
     ids = re.findall(r'\["([a-z]+)","[^"]+","[^"]+"\]', text[text.index("export const VIS"):text.index("export const NOT_IN_RENDERS")])
-    assert set(ids) == set(dv.SCENES) and len(ids) == 24, set(ids) ^ set(dv.SCENES)
+    drawn_ = set(dv.SCENES) | set(dv.REEL)  # the reel effects are drawn by director_reelfx.py
+    assert set(ids) == drawn_ and len(ids) == 44, set(ids) ^ drawn_
     tools = {t["id"][7:]: t["status"] for t in json.loads((ROOT / "docs/director-4/tool-registry.json").read_text())["tools"] if t["id"].startswith("visual.")}
     assert tools == dict.fromkeys(ids, "working"), tools
 

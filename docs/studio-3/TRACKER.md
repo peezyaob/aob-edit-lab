@@ -468,3 +468,15 @@ From the owner: a clip filmed at the beginning can be used at the end. Place cli
 - [x] Tests: `story.test.ts`, `clientServer.test.ts`, `scripts/test_director_story.py`. The upload page checkbox itself has no browser test yet
 - [ ] Merge, update `aob-ai-director`, deploy the render worker, publish the site (together with #123)
 - [ ] Not yet run with the live AI or real footage
+
+## Reel effects (2026-12-28)
+
+- [x] 20 new visuals in the group "Reel effects": neon sign, text behind you, orbit, frame break, paper cut, doodle boil, sticker pop, vertigo, spotlight, color pop, phone mockup, polaroid drop, highlighter swipe, glass type, glitch cut, VHS rewind, storyboard deck, clone split, before and after slider, notification stack. The idea list came from a PDF Peezy sent; its prompts are not in it, so these are our own versions
+- [x] `scripts/director_reelfx.py` draws them picture by picture in the video's own colors, under borders, titles, graphics and captions. The person is cut out on the worker with the model it already has. No paid service
+- [x] Neon sign, glitch cut and VHS rewind break the "no neon, no glitch slices" rule, so the AI never picks them by itself. They come in when Peezy picks one or names it in a change
+- [x] Words are only words said in the video. The notification stack never shows sales or messages nobody said. The slider compares the edit, not a client's result
+- [x] No word over the face: with no room above the head it goes under the chin. At most 24 seconds of these per video. If one can't be drawn, the render goes on without it
+- [x] A wide clip shown whole gets only the ones that don't need one face filling the frame
+- [x] Tests: `scripts/test_director_reelfx.py`, `test_director_visuals.py`, `decisions.test.ts`, `videoCard.test.ts`
+- [ ] Merge, deploy the render worker, update `aob-ai-director`, publish the site, in that order. An older worker skips effects it doesn't know
+- [ ] Not yet run on real footage. Plans made before the update don't list the new effects; a new plan does

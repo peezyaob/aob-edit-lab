@@ -41,9 +41,9 @@ test("a video the Director planned has no rows for picks its versions don't use"
   const own = { ...v, directorPlan: undefined }; assert.ok(!directed(own)); assert.ok(checklist(own, []).rows.some(r => r.sec === "visuals")); assert.ok(checklist(own, []).open > 0);
 });
 
-test("catalog lists stay the classic size", () => {
+test("catalog lists have 13 hook effects and 44 visuals", () => {
   assert.equal(HOOKFX.length, 13);
-  assert.equal(VIS.reduce((n, g) => n + g[1].length, 0), 24);
+  assert.equal(VIS.reduce((n, g) => n + g[1].length, 0), 44);
 });
 
 test("suggestions: same, kept and open rows", () => {
@@ -105,7 +105,7 @@ test("media ids resolve to the video's own links, like the classic labBlob", () 
 test("the Studio's one catalog: sizes, what the Director gets, and the full descriptions", async () => {
   const { catalog, BASE_LAYOUTS } = await import("../../app/src/lib/catalog.ts");
   assert.equal(catalog.effects.length, 12);
-  assert.equal(catalog.visuals.length, 24);
+  assert.equal(catalog.visuals.length, 44);
   assert.deepEqual(catalog.base.map(b => b.id), ["full", "split", "raw"]);
   assert.ok(catalog.visuals.some(v => v.id === "email"), "the renderer draws every visual now");
   assert.equal(HOOKFX.find(f => f[0] === "stamp")![2], "A big rubber stamp like DENIED slams onto the screen on your key word.");

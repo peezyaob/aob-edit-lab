@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { register } from "node:module";
-import { applyDecisions, canPutBack, endOf, graphicOf, putBack, settingsOf, slim, stampOf, summaryOf, withRevision, DecideError, GRAPHICS } from "../../supabase/functions/aob-ai-director/decide.ts";
+import { applyDecisions, canPutBack, endOf, graphicOf, putBack, settingsOf, slim, stampOf, summaryOf, withRevision, DecideError, GRAPHICS, aiMay, pickOnly } from "../../supabase/functions/aob-ai-director/decide.ts";
 import { catalog } from "../../app/src/lib/catalog.ts";
 import { contextOf, decisionsOf, edit, lengthOf, missed, noteFor, playAt, savedPending, split, summary } from "../../app/src/lib/decisions.ts";
 
@@ -285,4 +285,13 @@ test("server: a new length is saved and only that version renders again, and a m
   assert.deepEqual(db.jobs[0].plan_snapshot.wants, { seconds: 60 }); assert.equal(db.jobs[0].plan_snapshot.story.pick, true); assert.deepEqual(db.jobs.map(j => j.status), ["queued", "completed", "completed"]); assert.equal(db.videos[0].director_plan.versions[1].wants, undefined); assert.deepEqual(fetched, []);
   reset(); db.videos[0].song_path = "x"; r = await decide({ stamp: stampOf(make()), changes: [{ id: "want.seconds", value: "60" }] }); assert.equal(r.status, 400); assert.match(r.body.error, /song sets/); assert.equal(db.jobs[0].status, "completed");
   reset(); r = await call({ action: "render-status", contentVideoId: VID }); assert.equal(r.body.decide.lengths, true);
+});
+
+test("neon, glitch and rewind are his to pick: the AI is never offered them unless he names one or the version has it", () => {
+  const all = catalog.visuals, ids = (x: { id?: unknown }[]) => x.map(v => String(v.id));
+  assert.deepEqual(ids(all.filter(v => pickOnly(v.id))).sort(), ["glitchcut", "neonsign", "vhsrewind"]);
+  assert.equal(aiMay(all).length, all.length - 3);
+  assert.ok(ids(aiMay(all, [], "Put a neon sign behind me")).includes("neonsign") && !ids(aiMay(all, [], "Put a neon sign behind me")).includes("glitchcut"));
+  assert.ok(ids(aiMay(all, ["vhsrewind"])).includes("vhsrewind"));
+  assert.equal(graphicOf("glitchcut")!.max, 1); assert.equal(graphicOf("storydeck")!.max, 4); assert.equal(graphicOf("orbit")!.max, undefined);
 });

@@ -188,7 +188,7 @@ def schedule(plan, duration, hook_end=3.2):
     ids = []
     for v in plan.get("visuals") or []:
         v = str(v).lower()
-        if v in SCENES and v not in ids:
+        if (v in SCENES or v in REEL) and v not in ids:
             ids.append(v)
     timed, end = [], duration - 0.05
     for m in plan.get("moments") or []:
@@ -203,6 +203,8 @@ def schedule(plan, duration, hook_end=3.2):
             a, b = max(a, 1.2), min(b, end)
             if v in COVERS:
                 b = min(b, a + 4)  # these hide the picture, so never for long
+            elif v in REEL:
+                b = min(b, a + REEL[v][1])
             timed.append([v, a, b, m])
     ids = [v for v in ids if not any(t[0] == v for t in timed)]
     out = []
@@ -236,7 +238,7 @@ def schedule(plan, duration, hook_end=3.2):
             print(f"Graphic skipped ({v}): no free time for it in this video.")
             continue
         a0, b0 = min(long, key=lambda g: max(g[0] - want, want + room - g[1], 0))
-        size = min(room, b0 - a0)
+        size = min(room, b0 - a0, REEL[v][1] if v in REEL else room)
         a = min(max(want, a0), b0 - size)
         near = [s for s in starts if a0 <= s <= b0 - size and abs(s - a) <= 1.6]
         a = min(near, key=lambda s: abs(s - a)) if near else a
@@ -1358,6 +1360,10 @@ def pullback(s):
 
 SCENES = {f.__name__: f for f in (checklist, step, pinned, sticky, window, magazine, chat, click, walkthrough, commentbar, commentthread, keywordpill,
                                   email, dm, inbox, statement, equation, beforeafter, board, papercut, phonefan, scribble, chatframe, pullback)}
+#: The reel effects change the picture itself, so director_reelfx.py draws them: id -> (needs words, longest in seconds). They are planned here like any graphic.
+REEL = {"neonsign": (True, 8), "wordbehind": (True, 8), "orbit": (True, 8), "framebreak": (False, 8), "papercutout": (False, 8), "doodleboil": (False, 8), "stickerpop": (False, 4),
+        "vertigo": (False, 4), "spotlight": (False, 8), "colorpop": (False, 8), "phonemockup": (False, 8), "polaroid": (False, 4), "highlighter": (True, 8), "glasstype": (True, 8),
+        "glitchcut": (False, 1), "vhsrewind": (False, 2), "storydeck": (False, 4), "clonesplit": (False, 8), "slider": (False, 4), "alerts": (True, 8)}
 COVERS = {"statement", "equation", "beforeafter"}  # they fill the frame on purpose, for 4 seconds at most
 NO_WORDS = {"papercut", "chatframe", "pullback"}
 
@@ -1888,7 +1894,7 @@ def _works(filters):
 
 
 def graphics(plan, tempdir, *, duration, colors=None, source=None, analysis=None, placement=None, rec=None, idx=0, zoom=1.0, tracked=False, grade=(), hook_end=3.2):
-    """{"filters": what to add to the picture, "windows": [(id, start, end)], "first": when the first comes in}. Never raises."""
+    """{"filters": what to add to the picture, "windows": [(id, start, end)], "first": when the first comes in, "reel": the effects director_reelfx.py still has to draw}. Never raises."""
     try:
         return _graphics(plan, tempdir, duration, colors, source, analysis, placement, rec, idx, zoom, tracked, grade, hook_end)
     except Exception as exc:
@@ -1898,13 +1904,16 @@ def graphics(plan, tempdir, *, duration, colors=None, source=None, analysis=None
 
 
 def _graphics(plan, tempdir, duration, colors, source, analysis, placement, rec, idx, zoom, tracked, grade, hook_end):
-    rows, moves, walls, windows, steps = [], [], [], [], {}
+    rows, moves, walls, windows, steps, reel = [], [], [], [], {}, []
     c, head = director_brand.palette(colors), face_box(analysis, source, zoom, tracked)
     top = _top(rec)
     for name, a, b, moment in schedule(plan, duration, hook_end):
         words = Words(moment, plan, a, b)
-        if name not in NO_WORDS and not words.title and not words.items:
+        if (REEL[name][0] if name in REEL else name not in NO_WORDS) and not words.title and not words.items:
             print(f"Graphic skipped ({name} at {a:.1f}s): there are no words for it.")
+            continue
+        if name in REEL:
+            reel.append((name, a, b, words, caption_band(plan, rec, placement, a, b, idx)))
             continue
         steps[name] = steps.get(name, 0) + 1
         try:
@@ -1922,12 +1931,12 @@ def _graphics(plan, tempdir, duration, colors, source, analysis, placement, rec,
         spot = (0, H) if name in COVERS or s.picture else (s.y, s.y + s.h * s.k)
         windows.append((name, round(a, 2), round(b, 2), spot))
     if not windows:
-        return dict(NOTHING)
+        return {**NOTHING, "reel": reel, "head": head}
     moving = _picture(moves, walls)
     filters = ([moving] if moving else []) + [_ass_file(os.path.join(tempdir, "graphics.ass"), rows)]
     _works(filters)
     print("Graphics: " + ", ".join(f"{n} {a:.1f}-{b:.1f}s" for n, a, b, _ in windows) + ".")
-    return {"filters": filters, "windows": windows, "first": windows[0][1], "head": head}
+    return {"filters": filters, "windows": windows, "first": windows[0][1], "head": head, "reel": reel}
 
 
 def _top(rec):
