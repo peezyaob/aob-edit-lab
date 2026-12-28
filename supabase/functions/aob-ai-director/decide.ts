@@ -3,7 +3,7 @@
 // or refuses with a plain reason. It never drops or adjusts a change quietly. No network here, so it is tested in
 // node (tests/unit/decisions.test.ts), and the Studio runs the same code to show before and after.
 import { changeWants, cleanWants } from "./story.ts";
-import { CHOICES, COVERS, COVER_MAX, VISUALS_MAX, anyRecipe, cleanAnimations, cleanEdits, type Recipe } from "./recipe.ts";
+import { CHOICES, LONGEST, VISUALS_MAX, anyRecipe, cleanAnimations, cleanEdits, type Recipe } from "./recipe.ts";
 
 /** What each recipe value looks like, in plain words. The Studio reads these too (app/src/lib/recipeView.ts). */
 export const WORDS: Record<string, Record<string, string>> = {
@@ -32,7 +32,7 @@ export function wantsNow(v: { wants?: unknown }): { seconds: string; framing: st
 }
 
 /** What scripts/director_visuals.py draws for each graphic. Since 2026-12-24 every ID is its own picture. `from` 0: no fixed
- *  time, because with no moment the renderer finds a free place and shows it once, for about 3.5 seconds. `max`: it hides the picture, so the renderer ends it there.
+ *  time, because with no moment the renderer finds a free place and shows it once, for about 3.5 seconds. `max`: it hides the picture or wears out fast, so the renderer ends it there.
  *  `always` and `aob` have no graphic now: nothing stays on for the whole video and nothing prints AOB's name. */
 export const GRAPHICS: { ids: string[]; draws: string; from: number; max?: number; always?: true; aob?: true }[] = ([
   ["pinned", "Paper notes that pin up"], ["window", "Report window with a moving highlight"], ["magazine", "Magazine cover title and teasers"],
@@ -43,12 +43,26 @@ export const GRAPHICS: { ids: string[]; draws: string; from: number; max?: numbe
   ["statement", "Full-screen line with a highlight"], ["equation", "A plus B equals C, full screen"], ["beforeafter", "Old way crossed out, new way below"],
   ["board", "Lesson board with you in a small frame"], ["papercut", "Torn paper around the frame"], ["phonefan", "Phones that fan out"],
   ["scribble", "Hand-drawn circle, underline and arrow"], ["chatframe", "Your video inside a chat window"], ["pullback", "Wall of small screens"],
-] as [string, string][]).map(([id, draws]) => ({ ids: [id], draws, from: 0, ...(COVERS.includes(id) ? { max: COVER_MAX } : {}) }));
+  // The reel effects (scripts/director_reelfx.py)
+  ["neonsign", "Neon word lit behind you"], ["wordbehind", "Giant word behind you"], ["orbit", "Line that circles your head"],
+  ["framebreak", "Your head breaks out of a frame"], ["papercutout", "You as a paper collage"], ["doodleboil", "Wobbly drawing around you"],
+  ["stickerpop", "You as a sticker"], ["vertigo", "Room that stretches behind you"], ["spotlight", "One light on you"],
+  ["colorpop", "You in color, room in gray"], ["phonemockup", "Your video inside a phone"], ["polaroid", "Instant photo that drops in"],
+  ["highlighter", "Words on marker strokes"], ["glasstype", "Word on frosted glass"], ["glitchcut", "One-second glitch"],
+  ["vhsrewind", "Old tape rewinding"], ["storydeck", "Three numbered cards from the video"], ["clonesplit", "Three of you side by side"],
+  ["slider", "Slider from plain to finished picture"], ["alerts", "Notifications that stack up"],
+] as [string, string][]).map(([id, draws]) => ({ ids: [id], draws, from: 0, ...(LONGEST[id] ? { max: LONGEST[id] } : {}) }));
 export const graphicOf = (id: unknown) => GRAPHICS.find((g) => g.ids.includes(String(id)));
 /** A graphic with AOB's own fixed words, which a client's commercial never gets. None has them now; the check stays for the next one. */
 export const saysAob = (id: unknown) => !!graphicOf(id)?.aob;
 /** Graphics that show a comment being answered or a freebie arriving. They are picked only once he has tested a keyword himself. */
 export const needsKeyword = (id: unknown) => ["commentthread", "email", "dm", "inbox"].includes(String(id));
+/** Effects his style rules keep out (no neon, no glitch slices). He can pick one or ask for it by name; the AI never chooses one by itself. */
+const PICK_ONLY: Record<string, RegExp> = { neonsign: /\bneon/i, glitchcut: /\bglitch/i, vhsrewind: /\bvhs\b|\brewind/i };
+export const pickOnly = (id: unknown) => String(id) in PICK_ONLY;
+/** What the AI may choose from: everything else, what the version already has, and what his note names. */
+export const aiMay = <T extends { id?: unknown }>(list: T[], has: unknown[] = [], note = ""): T[] =>
+  list.filter((x) => !pickOnly(x?.id) || has.map(String).includes(String(x?.id)) || PICK_ONLY[String(x?.id)].test(note));
 /** The saved keywords (profile/keywords) hold one marked Tested, read the way the Plan screen reads it. */
 // deno-lint-ignore no-explicit-any
 export const hasTested = (keywords: any): boolean => (Array.isArray(keywords?.list) ? keywords.list : []).some((k: any) => !!k?.verified);

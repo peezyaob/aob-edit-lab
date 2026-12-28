@@ -8,6 +8,7 @@ on:
       - "supabase/functions/aob-ai-director/**"
       - "supabase/functions/aob-director-render/**"
       - "scripts/*director*.py"
+      - "scripts/fonts/**"
       - "worker/**"
       - ".github/workflows/director-tests.yml"
 
@@ -53,3 +54,5 @@ jobs:
           /tmp/aob-director-speech-test/bin/python scripts/test_director_music.py
           /tmp/aob-director-speech-test/bin/python scripts/test_director_mv.py
           /tmp/aob-director-speech-test/bin/python scripts/test_director_grade.py
+          /tmp/aob-director-speech-test/bin/pip install --disable-pip-version-check opencv-python-headless==4.11.0.86 pillow
+          /tmp/aob-director-speech-test/bin/python scripts/test_director_reelfx.py

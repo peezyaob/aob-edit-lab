@@ -61,9 +61,31 @@ export const VIS: [string, Entry[]][] = [
     ["chatframe","Chat frame","Your video plays inside a chat window, like it was sent in a message."],
     ["pullback","Pullback wall","The shot pulls back to a wall of small screens: you, and eight earlier moments."],
   ]],
+  ["Reel effects", [
+    ["neonsign","Neon sign","A glowing handwritten word lights up on the wall behind you. Only when you pick it."],
+    ["wordbehind","Text behind you","One giant word stands behind your head and shoulders."],
+    ["orbit","Orbit","Your line circles your head, in front and behind."],
+    ["framebreak","Frame break","You shrink into a framed window and your head comes out over its edge."],
+    ["papercutout","Paper cut","You become a paper cut-out on a collage, with ransom-note letters."],
+    ["doodleboil","Doodle boil","A wobbly hand-drawn line traces you, with small stars and hearts."],
+    ["stickerpop","Sticker pop","You pop off the background as a sticker with a white edge, for up to 4 seconds."],
+    ["vertigo","Vertigo","The room stretches away while you stay the same size, for up to 4 seconds."],
+    ["spotlight","Spotlight","The room goes dark and one warm light lands on you."],
+    ["colorpop","Color pop","You stay in color while the room goes black and white."],
+    ["phonemockup","Phone mockup","Your video plays inside a phone over a soft blur of itself."],
+    ["polaroid","Polaroid drop","The shot freezes and drops in as an instant photo with your words, for up to 4 seconds."],
+    ["highlighter","Highlighter swipe","Your words land one line at a time on marker strokes."],
+    ["glasstype","Glass type","One word on a frosted glass plate, with your head in front of it."],
+    ["glitchcut","Glitch cut","The picture tears into slices for one second, to jump between two ideas. Only when you pick it."],
+    ["vhsrewind","VHS rewind","The last seconds run backward like an old tape, for up to 2 seconds. Only when you pick it."],
+    ["storydeck","Storyboard deck","Three moments of this video land on the table as numbered cards, for up to 4 seconds."],
+    ["clonesplit","Clone split","Three of you side by side, each from another moment of the video."],
+    ["slider","Before and after slider","A line slides across from the plain picture to the finished one. It shows the edit, never a client's result. Up to 4 seconds."],
+    ["alerts","Notification stack","Phone notifications stack up with things you said. Never made-up sales or messages."],
+  ]],
 ];
 
-/** Visuals the renderer does not draw yet: none since 2026-12-24 (scripts/director_visuals.py draws every one above). A new one waits here until it is drawn. */
+/** Visuals the renderer does not draw yet: none since 2026-12-24 (scripts/director_visuals.py draws every one above, and scripts/director_reelfx.py the Reel effects). A new one waits here until it is drawn. */
 export const NOT_IN_RENDERS: Record<string, true> = {};
 
 export const BASE_LAYOUTS: [string, string][] = [["full","Full frame"],["split","Split explainer"],["raw","Raw style"]];

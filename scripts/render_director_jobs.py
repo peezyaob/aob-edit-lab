@@ -755,6 +755,7 @@ def render(source, output, job, tempdir):
             vf.append("hue=s=0")
         if "grain" in direction or "analog texture" in direction:
             vf.append("noise=alls=3:allf=t+u")
+    under = len(vf)  # reel effects change the picture here, below borders, titles, graphics and captions
     vf.extend(director_brand.paint(base, colors))
     if rec and music and rec["captions"] == "word-pop":
         rec["captions"] = "lyric-line"  # one guessed word at a time never lands on the voice; a whole line does
@@ -791,6 +792,13 @@ def render(source, output, job, tempdir):
         import director_visuals
         spot.update(duration=duration, placement=placement, rec=rec, idx=idx, grade=look if rec else [f"eq=contrast={contrast}:saturation={saturation}"])
         shown = director_visuals.graphics(plan, tempdir, colors=colors, **spot)
+        if shown.get("reel"):
+            import director_reelfx
+            drawn, times = director_reelfx.effects(shown["reel"], tempdir, vf[:under], source=source, duration=duration, plan=plan, colors=colors, head=shown["head"],
+                                                   top=director_visuals._top(rec), whole=bool(box and box["h"] <= director_story.ROOM_FOR))
+            vf[under:under] = drawn
+            shown["windows"] = sorted(shown["windows"] + times, key=lambda w: w[1])
+            shown["first"] = shown["windows"][0][1] if shown["windows"] else None
         if not (effect == "behind" and burned):
             opener = director_visuals.hook_opener(effect, plan, tempdir, colors, until=shown["first"], **spot)
     except Exception as exc:

@@ -12,7 +12,7 @@
     "unavailable": "no execution path; must not be shown as ready"
   },
   "counts": {
-    "working": 44,
+    "working": 64,
     "approximate": 4,
     "catalog-only": 0,
     "unavailable": 13
@@ -1081,6 +1081,591 @@
       "status": "working",
       "notes": "Eight stills from earlier in the video around the live picture. Uses no words. Drawn and animated by scripts/director_visuals.py in the video's colors, from the moment's words or what is said then. No moment: shows once for about 3.5 seconds.",
       "inputs": [],
+      "params": [
+        "visual id",
+        "at",
+        "until"
+      ]
+    },
+    {
+      "supportedContent": [
+        "talking-head",
+        "educational"
+      ],
+      "provider": "native-ffmpeg",
+      "authStatus": "not-required",
+      "estCostUsd": 0,
+      "external": false,
+      "preview": "render-job MP4 (signed URL)",
+      "render": "director-renderer.yml \u2192 scripts/render_director_jobs.py (GitHub Actions, peezyaob/aob-dispute)",
+      "fallback": "render without this element",
+      "qc": "none (no automated check of the rendered file yet)",
+      "id": "visual.neonsign",
+      "name": "Neon sign",
+      "category": "visual",
+      "group": "Reel effects",
+      "description": "A glowing handwritten word lights up on the wall behind you. Only when you pick it.",
+      "status": "working",
+      "notes": "Uses only words said in the video. Drawn picture by picture by scripts/director_reelfx.py in the video's colors, 8 seconds at most, 24 seconds of reel effects per video. If it can't be drawn, the render goes on without it.",
+      "inputs": [
+        "moment text",
+        "moment items",
+        "captions",
+        "hook word"
+      ],
+      "params": [
+        "visual id",
+        "at",
+        "until"
+      ]
+    },
+    {
+      "supportedContent": [
+        "talking-head",
+        "educational"
+      ],
+      "provider": "native-ffmpeg",
+      "authStatus": "not-required",
+      "estCostUsd": 0,
+      "external": false,
+      "preview": "render-job MP4 (signed URL)",
+      "render": "director-renderer.yml \u2192 scripts/render_director_jobs.py (GitHub Actions, peezyaob/aob-dispute)",
+      "fallback": "render without this element",
+      "qc": "none (no automated check of the rendered file yet)",
+      "id": "visual.wordbehind",
+      "name": "Text behind you",
+      "category": "visual",
+      "group": "Reel effects",
+      "description": "One giant word stands behind your head and shoulders.",
+      "status": "working",
+      "notes": "Uses only words said in the video. Drawn picture by picture by scripts/director_reelfx.py in the video's colors, 8 seconds at most, 24 seconds of reel effects per video. If it can't be drawn, the render goes on without it.",
+      "inputs": [
+        "moment text",
+        "moment items",
+        "captions",
+        "hook word"
+      ],
+      "params": [
+        "visual id",
+        "at",
+        "until"
+      ]
+    },
+    {
+      "supportedContent": [
+        "talking-head",
+        "educational"
+      ],
+      "provider": "native-ffmpeg",
+      "authStatus": "not-required",
+      "estCostUsd": 0,
+      "external": false,
+      "preview": "render-job MP4 (signed URL)",
+      "render": "director-renderer.yml \u2192 scripts/render_director_jobs.py (GitHub Actions, peezyaob/aob-dispute)",
+      "fallback": "render without this element",
+      "qc": "none (no automated check of the rendered file yet)",
+      "id": "visual.orbit",
+      "name": "Orbit",
+      "category": "visual",
+      "group": "Reel effects",
+      "description": "Your line circles your head, in front and behind.",
+      "status": "working",
+      "notes": "Uses only words said in the video. Drawn picture by picture by scripts/director_reelfx.py in the video's colors, 8 seconds at most, 24 seconds of reel effects per video. If it can't be drawn, the render goes on without it.",
+      "inputs": [
+        "moment text",
+        "moment items",
+        "captions",
+        "hook word"
+      ],
+      "params": [
+        "visual id",
+        "at",
+        "until"
+      ]
+    },
+    {
+      "supportedContent": [
+        "talking-head",
+        "educational"
+      ],
+      "provider": "native-ffmpeg",
+      "authStatus": "not-required",
+      "estCostUsd": 0,
+      "external": false,
+      "preview": "render-job MP4 (signed URL)",
+      "render": "director-renderer.yml \u2192 scripts/render_director_jobs.py (GitHub Actions, peezyaob/aob-dispute)",
+      "fallback": "render without this element",
+      "qc": "none (no automated check of the rendered file yet)",
+      "id": "visual.framebreak",
+      "name": "Frame break",
+      "category": "visual",
+      "group": "Reel effects",
+      "description": "You shrink into a framed window and your head comes out over its edge.",
+      "status": "working",
+      "notes": "Uses no words. Drawn picture by picture by scripts/director_reelfx.py in the video's colors, 8 seconds at most, 24 seconds of reel effects per video. If it can't be drawn, the render goes on without it.",
+      "inputs": [],
+      "params": [
+        "visual id",
+        "at",
+        "until"
+      ]
+    },
+    {
+      "supportedContent": [
+        "talking-head",
+        "educational"
+      ],
+      "provider": "native-ffmpeg",
+      "authStatus": "not-required",
+      "estCostUsd": 0,
+      "external": false,
+      "preview": "render-job MP4 (signed URL)",
+      "render": "director-renderer.yml \u2192 scripts/render_director_jobs.py (GitHub Actions, peezyaob/aob-dispute)",
+      "fallback": "render without this element",
+      "qc": "none (no automated check of the rendered file yet)",
+      "id": "visual.papercutout",
+      "name": "Paper cut",
+      "category": "visual",
+      "group": "Reel effects",
+      "description": "You become a paper cut-out on a collage, with ransom-note letters.",
+      "status": "working",
+      "notes": "Uses only words said in the video. Drawn picture by picture by scripts/director_reelfx.py in the video's colors, 8 seconds at most, 24 seconds of reel effects per video. If it can't be drawn, the render goes on without it.",
+      "inputs": [
+        "moment text",
+        "moment items",
+        "captions",
+        "hook word"
+      ],
+      "params": [
+        "visual id",
+        "at",
+        "until"
+      ]
+    },
+    {
+      "supportedContent": [
+        "talking-head",
+        "educational"
+      ],
+      "provider": "native-ffmpeg",
+      "authStatus": "not-required",
+      "estCostUsd": 0,
+      "external": false,
+      "preview": "render-job MP4 (signed URL)",
+      "render": "director-renderer.yml \u2192 scripts/render_director_jobs.py (GitHub Actions, peezyaob/aob-dispute)",
+      "fallback": "render without this element",
+      "qc": "none (no automated check of the rendered file yet)",
+      "id": "visual.doodleboil",
+      "name": "Doodle boil",
+      "category": "visual",
+      "group": "Reel effects",
+      "description": "A wobbly hand-drawn line traces you, with small stars and hearts.",
+      "status": "working",
+      "notes": "Uses no words. Drawn picture by picture by scripts/director_reelfx.py in the video's colors, 8 seconds at most, 24 seconds of reel effects per video. If it can't be drawn, the render goes on without it.",
+      "inputs": [],
+      "params": [
+        "visual id",
+        "at",
+        "until"
+      ]
+    },
+    {
+      "supportedContent": [
+        "talking-head",
+        "educational"
+      ],
+      "provider": "native-ffmpeg",
+      "authStatus": "not-required",
+      "estCostUsd": 0,
+      "external": false,
+      "preview": "render-job MP4 (signed URL)",
+      "render": "director-renderer.yml \u2192 scripts/render_director_jobs.py (GitHub Actions, peezyaob/aob-dispute)",
+      "fallback": "render without this element",
+      "qc": "none (no automated check of the rendered file yet)",
+      "id": "visual.stickerpop",
+      "name": "Sticker pop",
+      "category": "visual",
+      "group": "Reel effects",
+      "description": "You pop off the background as a sticker with a white edge, for up to 4 seconds.",
+      "status": "working",
+      "notes": "Uses no words. Drawn picture by picture by scripts/director_reelfx.py in the video's colors, 4 seconds at most, 24 seconds of reel effects per video. If it can't be drawn, the render goes on without it.",
+      "inputs": [],
+      "params": [
+        "visual id",
+        "at",
+        "until"
+      ]
+    },
+    {
+      "supportedContent": [
+        "talking-head",
+        "educational"
+      ],
+      "provider": "native-ffmpeg",
+      "authStatus": "not-required",
+      "estCostUsd": 0,
+      "external": false,
+      "preview": "render-job MP4 (signed URL)",
+      "render": "director-renderer.yml \u2192 scripts/render_director_jobs.py (GitHub Actions, peezyaob/aob-dispute)",
+      "fallback": "render without this element",
+      "qc": "none (no automated check of the rendered file yet)",
+      "id": "visual.vertigo",
+      "name": "Vertigo",
+      "category": "visual",
+      "group": "Reel effects",
+      "description": "The room stretches away while you stay the same size, for up to 4 seconds.",
+      "status": "working",
+      "notes": "Uses no words. Drawn picture by picture by scripts/director_reelfx.py in the video's colors, 4 seconds at most, 24 seconds of reel effects per video. If it can't be drawn, the render goes on without it.",
+      "inputs": [],
+      "params": [
+        "visual id",
+        "at",
+        "until"
+      ]
+    },
+    {
+      "supportedContent": [
+        "talking-head",
+        "educational"
+      ],
+      "provider": "native-ffmpeg",
+      "authStatus": "not-required",
+      "estCostUsd": 0,
+      "external": false,
+      "preview": "render-job MP4 (signed URL)",
+      "render": "director-renderer.yml \u2192 scripts/render_director_jobs.py (GitHub Actions, peezyaob/aob-dispute)",
+      "fallback": "render without this element",
+      "qc": "none (no automated check of the rendered file yet)",
+      "id": "visual.spotlight",
+      "name": "Spotlight",
+      "category": "visual",
+      "group": "Reel effects",
+      "description": "The room goes dark and one warm light lands on you.",
+      "status": "working",
+      "notes": "Uses no words. Drawn picture by picture by scripts/director_reelfx.py in the video's colors, 8 seconds at most, 24 seconds of reel effects per video. If it can't be drawn, the render goes on without it.",
+      "inputs": [],
+      "params": [
+        "visual id",
+        "at",
+        "until"
+      ]
+    },
+    {
+      "supportedContent": [
+        "talking-head",
+        "educational"
+      ],
+      "provider": "native-ffmpeg",
+      "authStatus": "not-required",
+      "estCostUsd": 0,
+      "external": false,
+      "preview": "render-job MP4 (signed URL)",
+      "render": "director-renderer.yml \u2192 scripts/render_director_jobs.py (GitHub Actions, peezyaob/aob-dispute)",
+      "fallback": "render without this element",
+      "qc": "none (no automated check of the rendered file yet)",
+      "id": "visual.colorpop",
+      "name": "Color pop",
+      "category": "visual",
+      "group": "Reel effects",
+      "description": "You stay in color while the room goes black and white.",
+      "status": "working",
+      "notes": "Uses no words. Drawn picture by picture by scripts/director_reelfx.py in the video's colors, 8 seconds at most, 24 seconds of reel effects per video. If it can't be drawn, the render goes on without it.",
+      "inputs": [],
+      "params": [
+        "visual id",
+        "at",
+        "until"
+      ]
+    },
+    {
+      "supportedContent": [
+        "talking-head",
+        "educational"
+      ],
+      "provider": "native-ffmpeg",
+      "authStatus": "not-required",
+      "estCostUsd": 0,
+      "external": false,
+      "preview": "render-job MP4 (signed URL)",
+      "render": "director-renderer.yml \u2192 scripts/render_director_jobs.py (GitHub Actions, peezyaob/aob-dispute)",
+      "fallback": "render without this element",
+      "qc": "none (no automated check of the rendered file yet)",
+      "id": "visual.phonemockup",
+      "name": "Phone mockup",
+      "category": "visual",
+      "group": "Reel effects",
+      "description": "Your video plays inside a phone over a soft blur of itself.",
+      "status": "working",
+      "notes": "Uses no words. Drawn picture by picture by scripts/director_reelfx.py in the video's colors, 8 seconds at most, 24 seconds of reel effects per video. If it can't be drawn, the render goes on without it.",
+      "inputs": [],
+      "params": [
+        "visual id",
+        "at",
+        "until"
+      ]
+    },
+    {
+      "supportedContent": [
+        "talking-head",
+        "educational"
+      ],
+      "provider": "native-ffmpeg",
+      "authStatus": "not-required",
+      "estCostUsd": 0,
+      "external": false,
+      "preview": "render-job MP4 (signed URL)",
+      "render": "director-renderer.yml \u2192 scripts/render_director_jobs.py (GitHub Actions, peezyaob/aob-dispute)",
+      "fallback": "render without this element",
+      "qc": "none (no automated check of the rendered file yet)",
+      "id": "visual.polaroid",
+      "name": "Polaroid drop",
+      "category": "visual",
+      "group": "Reel effects",
+      "description": "The shot freezes and drops in as an instant photo with your words, for up to 4 seconds.",
+      "status": "working",
+      "notes": "Uses only words said in the video. Drawn picture by picture by scripts/director_reelfx.py in the video's colors, 4 seconds at most, 24 seconds of reel effects per video. If it can't be drawn, the render goes on without it.",
+      "inputs": [
+        "moment text",
+        "moment items",
+        "captions",
+        "hook word"
+      ],
+      "params": [
+        "visual id",
+        "at",
+        "until"
+      ]
+    },
+    {
+      "supportedContent": [
+        "talking-head",
+        "educational"
+      ],
+      "provider": "native-ffmpeg",
+      "authStatus": "not-required",
+      "estCostUsd": 0,
+      "external": false,
+      "preview": "render-job MP4 (signed URL)",
+      "render": "director-renderer.yml \u2192 scripts/render_director_jobs.py (GitHub Actions, peezyaob/aob-dispute)",
+      "fallback": "render without this element",
+      "qc": "none (no automated check of the rendered file yet)",
+      "id": "visual.highlighter",
+      "name": "Highlighter swipe",
+      "category": "visual",
+      "group": "Reel effects",
+      "description": "Your words land one line at a time on marker strokes.",
+      "status": "working",
+      "notes": "Uses only words said in the video. Drawn picture by picture by scripts/director_reelfx.py in the video's colors, 8 seconds at most, 24 seconds of reel effects per video. If it can't be drawn, the render goes on without it.",
+      "inputs": [
+        "moment text",
+        "moment items",
+        "captions",
+        "hook word"
+      ],
+      "params": [
+        "visual id",
+        "at",
+        "until"
+      ]
+    },
+    {
+      "supportedContent": [
+        "talking-head",
+        "educational"
+      ],
+      "provider": "native-ffmpeg",
+      "authStatus": "not-required",
+      "estCostUsd": 0,
+      "external": false,
+      "preview": "render-job MP4 (signed URL)",
+      "render": "director-renderer.yml \u2192 scripts/render_director_jobs.py (GitHub Actions, peezyaob/aob-dispute)",
+      "fallback": "render without this element",
+      "qc": "none (no automated check of the rendered file yet)",
+      "id": "visual.glasstype",
+      "name": "Glass type",
+      "category": "visual",
+      "group": "Reel effects",
+      "description": "One word on a frosted glass plate, with your head in front of it.",
+      "status": "working",
+      "notes": "Uses only words said in the video. Drawn picture by picture by scripts/director_reelfx.py in the video's colors, 8 seconds at most, 24 seconds of reel effects per video. If it can't be drawn, the render goes on without it.",
+      "inputs": [
+        "moment text",
+        "moment items",
+        "captions",
+        "hook word"
+      ],
+      "params": [
+        "visual id",
+        "at",
+        "until"
+      ]
+    },
+    {
+      "supportedContent": [
+        "talking-head",
+        "educational"
+      ],
+      "provider": "native-ffmpeg",
+      "authStatus": "not-required",
+      "estCostUsd": 0,
+      "external": false,
+      "preview": "render-job MP4 (signed URL)",
+      "render": "director-renderer.yml \u2192 scripts/render_director_jobs.py (GitHub Actions, peezyaob/aob-dispute)",
+      "fallback": "render without this element",
+      "qc": "none (no automated check of the rendered file yet)",
+      "id": "visual.glitchcut",
+      "name": "Glitch cut",
+      "category": "visual",
+      "group": "Reel effects",
+      "description": "The picture tears into slices for one second, to jump between two ideas. Only when you pick it.",
+      "status": "working",
+      "notes": "Uses no words. Drawn picture by picture by scripts/director_reelfx.py in the video's colors, 1 second at most, 24 seconds of reel effects per video. If it can't be drawn, the render goes on without it.",
+      "inputs": [],
+      "params": [
+        "visual id",
+        "at",
+        "until"
+      ]
+    },
+    {
+      "supportedContent": [
+        "talking-head",
+        "educational"
+      ],
+      "provider": "native-ffmpeg",
+      "authStatus": "not-required",
+      "estCostUsd": 0,
+      "external": false,
+      "preview": "render-job MP4 (signed URL)",
+      "render": "director-renderer.yml \u2192 scripts/render_director_jobs.py (GitHub Actions, peezyaob/aob-dispute)",
+      "fallback": "render without this element",
+      "qc": "none (no automated check of the rendered file yet)",
+      "id": "visual.vhsrewind",
+      "name": "VHS rewind",
+      "category": "visual",
+      "group": "Reel effects",
+      "description": "The last seconds run backward like an old tape, for up to 2 seconds. Only when you pick it.",
+      "status": "working",
+      "notes": "Uses no words. Drawn picture by picture by scripts/director_reelfx.py in the video's colors, 2 seconds at most, 24 seconds of reel effects per video. If it can't be drawn, the render goes on without it.",
+      "inputs": [],
+      "params": [
+        "visual id",
+        "at",
+        "until"
+      ]
+    },
+    {
+      "supportedContent": [
+        "talking-head",
+        "educational"
+      ],
+      "provider": "native-ffmpeg",
+      "authStatus": "not-required",
+      "estCostUsd": 0,
+      "external": false,
+      "preview": "render-job MP4 (signed URL)",
+      "render": "director-renderer.yml \u2192 scripts/render_director_jobs.py (GitHub Actions, peezyaob/aob-dispute)",
+      "fallback": "render without this element",
+      "qc": "none (no automated check of the rendered file yet)",
+      "id": "visual.storydeck",
+      "name": "Storyboard deck",
+      "category": "visual",
+      "group": "Reel effects",
+      "description": "Three moments of this video land on the table as numbered cards, for up to 4 seconds.",
+      "status": "working",
+      "notes": "Uses only words said in the video. Drawn picture by picture by scripts/director_reelfx.py in the video's colors, 4 seconds at most, 24 seconds of reel effects per video. If it can't be drawn, the render goes on without it.",
+      "inputs": [
+        "moment text",
+        "moment items",
+        "captions",
+        "hook word"
+      ],
+      "params": [
+        "visual id",
+        "at",
+        "until"
+      ]
+    },
+    {
+      "supportedContent": [
+        "talking-head",
+        "educational"
+      ],
+      "provider": "native-ffmpeg",
+      "authStatus": "not-required",
+      "estCostUsd": 0,
+      "external": false,
+      "preview": "render-job MP4 (signed URL)",
+      "render": "director-renderer.yml \u2192 scripts/render_director_jobs.py (GitHub Actions, peezyaob/aob-dispute)",
+      "fallback": "render without this element",
+      "qc": "none (no automated check of the rendered file yet)",
+      "id": "visual.clonesplit",
+      "name": "Clone split",
+      "category": "visual",
+      "group": "Reel effects",
+      "description": "Three of you side by side, each from another moment of the video.",
+      "status": "working",
+      "notes": "Uses no words. Drawn picture by picture by scripts/director_reelfx.py in the video's colors, 8 seconds at most, 24 seconds of reel effects per video. If it can't be drawn, the render goes on without it.",
+      "inputs": [],
+      "params": [
+        "visual id",
+        "at",
+        "until"
+      ]
+    },
+    {
+      "supportedContent": [
+        "talking-head",
+        "educational"
+      ],
+      "provider": "native-ffmpeg",
+      "authStatus": "not-required",
+      "estCostUsd": 0,
+      "external": false,
+      "preview": "render-job MP4 (signed URL)",
+      "render": "director-renderer.yml \u2192 scripts/render_director_jobs.py (GitHub Actions, peezyaob/aob-dispute)",
+      "fallback": "render without this element",
+      "qc": "none (no automated check of the rendered file yet)",
+      "id": "visual.slider",
+      "name": "Before and after slider",
+      "category": "visual",
+      "group": "Reel effects",
+      "description": "A line slides across from the plain picture to the finished one. It shows the edit, never a client's result. Up to 4 seconds.",
+      "status": "working",
+      "notes": "Uses no words. Drawn picture by picture by scripts/director_reelfx.py in the video's colors, 4 seconds at most, 24 seconds of reel effects per video. If it can't be drawn, the render goes on without it.",
+      "inputs": [],
+      "params": [
+        "visual id",
+        "at",
+        "until"
+      ]
+    },
+    {
+      "supportedContent": [
+        "talking-head",
+        "educational"
+      ],
+      "provider": "native-ffmpeg",
+      "authStatus": "not-required",
+      "estCostUsd": 0,
+      "external": false,
+      "preview": "render-job MP4 (signed URL)",
+      "render": "director-renderer.yml \u2192 scripts/render_director_jobs.py (GitHub Actions, peezyaob/aob-dispute)",
+      "fallback": "render without this element",
+      "qc": "none (no automated check of the rendered file yet)",
+      "id": "visual.alerts",
+      "name": "Notification stack",
+      "category": "visual",
+      "group": "Reel effects",
+      "description": "Phone notifications stack up with things you said. Never made-up sales or messages.",
+      "status": "working",
+      "notes": "Uses only words said in the video. Drawn picture by picture by scripts/director_reelfx.py in the video's colors, 8 seconds at most, 24 seconds of reel effects per video. If it can't be drawn, the render goes on without it.",
+      "inputs": [
+        "moment text",
+        "moment items",
+        "captions",
+        "hook word"
+      ],
       "params": [
         "visual id",
         "at",

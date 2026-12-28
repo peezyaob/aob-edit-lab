@@ -4,7 +4,7 @@ import { createClient } from "jsr:@supabase/supabase-js@2";
 import { applyAsks } from "./revise.ts";
 import { cleanCutaways, cleanStory, cleanWants, cutawayRules, needsPick, plannedWords, plansCutaways, quietClips, retime, sameWants, scriptPlan, stillBlocks, storyRules, wantsNote, watchFirst } from "./story.ts";
 import { CHOICES, RECIPE_PROMPT, ROLE_NAMES, VISUALS_MAX, anyRecipe, assignRoles, cleanAnimations, cleanEdits, cleanMoments, clientAnimations, clientRecipe, keepApart, structured } from "./recipe.ts";
-import { DecideError, GRAPHICS, applyDecisions, changedParts, endOf, forClient, graphicOf, hasTested, needsKeyword, putBack, saysAob, slim, stampOf, withRevision, without } from "./decide.ts";
+import { DecideError, GRAPHICS, aiMay, applyDecisions, changedParts, endOf, forClient, graphicOf, hasTested, needsKeyword, putBack, saysAob, slim, stampOf, withRevision, without } from "./decide.ts";
 
 type ScoreKey = "hook" | "retention" | "visual" | "audio" | "cta";
 type ScoreItem = { score: number; evidence: string; next: string };
@@ -538,7 +538,7 @@ Deno.serve(async (req: Request) => {
       if (secretError || !secret?.value) throw new Error("The server-side AI provider key is not configured.");
       const offered = current.catalog && typeof current.catalog === "object" ? current.catalog : null;
       const effectIdsOk = new Set<string>((Array.isArray(offered?.effects) ? offered.effects : []).map((x: any) => String(x.id)));
-      const offeredVisuals = testedOnly(tested, visualsFor(client, offered?.visuals));
+      const offeredVisuals = aiMay(testedOnly(tested, visualsFor(client, offered?.visuals)), current.versions.flatMap((v: any) => v?.visuals || []));
       const visualIdsOk = new Set<string>(offeredVisuals.map((x: any) => String(x.id)));
       const catalogNote = offered
         ? "You may swap hookFx (one effect ID) and visuals (up to eight visual IDs) when the words or footage call for something better, but only from this catalog: " + JSON.stringify({ effects: offered.effects, visuals: offeredVisuals })
@@ -970,7 +970,7 @@ Deno.serve(async (req: Request) => {
       const start = untestedOut(tested)(own(original)), took = !tested && (original.visuals || []).some(needsKeyword);
       const offered = plan.catalog && typeof plan.catalog === "object" ? plan.catalog : null;
       const effectIds = new Set<string>((Array.isArray(offered?.effects) ? offered.effects : []).map((x: any) => String(x.id)));
-      const offeredVisuals = testedOnly(tested, visualsFor(client, offered?.visuals));
+      const offeredVisuals = aiMay(testedOnly(tested, visualsFor(client, offered?.visuals)), original.visuals || [], note);
       const visualIds = new Set<string>(offeredVisuals.map((x: any) => String(x.id)));
       const graphicName = (id: string) => String((Array.isArray(offered?.visuals) ? offered.visuals : []).find((x: any) => String(x?.id) === id)?.name || graphicOf(id)?.draws || id);
       const locked = tested ? [] : GRAPHICS.flatMap((g) => g.ids).filter(needsKeyword);
@@ -1215,7 +1215,7 @@ Deno.serve(async (req: Request) => {
     const catalog = {
       layouts: layouts.map((x: any) => ({ id: String(x.id), name: String(x.name || x.id), what: String(x.what || "").slice(0, 180) })),
       effects: registryFilter(effects.map((x: any) => ({ id: String(x.id), name: String(x.name || x.id), what: String(x.what || "").slice(0, 150) })), "hookfx", registry),
-      visuals: testedOnly(tested, everyVisual),
+      visuals: aiMay(testedOnly(tested, everyVisual)),
       styles: styles.map((x: any) => ({ id: String(x.id), name: String(x.name || x.id), what: String(x.what || "").slice(0, 180), film: Array.isArray(x.film) ? x.film.slice(0, 4) : [], rules: Array.isArray(x.rules) ? x.rules.slice(0, 4) : [] })),
     };
     const { data: feedback, error: feedbackError } = await admin
@@ -1268,6 +1268,7 @@ DIRECTOR RULES
 - Version 1 is the best overall fit and the default recommendation. Versions 2 and 3 must explore meaningfully different creative directions that are still achievable from this footage.
 - For each version specify: exact styleId, hook effect ID, up to eight visual IDs, color treatment, caption treatment, pacing, transitions, sound design, graphic/animation direction, cover direction, and concise rationale grounded in the footage.
 - Use effects and visuals only from the provided catalog. If an item does not fit, omit it. Do not invent IDs.
+- Reel effects change the whole picture (catalog IDs orbit, wordbehind, framebreak, papercutout, doodleboil, stickerpop, vertigo, spotlight, colorpop, phonemockup, polaroid, highlighter, glasstype, storydeck, clonesplit, slider, alerts): at most three per version, each on the one line it fits.
 - If footage is a single talking-head angle, do not prescribe fake second-camera footage or B-roll as if it exists. Suggest optional generated overlays only where useful.
 - No fake testimonials, client documents, personal information, guaranteed credit-score results, or unsupported credit/legal claims. ${client ? "Captions are white and there is no cream border, so don't plan for AOB's colors; do" : "Keep AOB's burgundy/cream/gold identity present but do"} not make all three versions look alike.
 - Learn from the feedback history. Prefer choices the creator repeatedly keeps or approves; reduce patterns they repeatedly change or reject. Do not overfit to one isolated correction.

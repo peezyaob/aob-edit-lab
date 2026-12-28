@@ -130,8 +130,8 @@ export function cleanAnimations(raw: unknown, clipEnd: number, transcript: strin
 
 /** How many graphics one version may choose, and how many times they may appear. */
 export const VISUALS_MAX = 8, MOMENTS_MAX = 12;
-/** Graphics that hide the picture, and the longest the renderer keeps them on (COVERS in scripts/director_visuals.py). */
-export const COVERS: readonly string[] = ["statement", "equation", "beforeafter"], COVER_MAX = 4;
+/** The longest the renderer keeps some graphics on, in seconds: those that hide the picture, and the short reel effects (COVERS and REEL in scripts/director_visuals.py). */
+export const LONGEST: Record<string, number> = { statement: 4, equation: 4, beforeafter: 4, stickerpop: 4, vertigo: 4, polaroid: 4, glitchcut: 1, vhsrewind: 2, storydeck: 4, slider: 4 };
 const plain = (v: unknown) => String(v ?? "").toLowerCase().replace(/[\u2018\u2019]/g, "'").replace(/[^\p{L}\p{N}'$%]+/gu, " ").trim();
 /** The words, when every one of them was really said; otherwise nothing. */
 export function saidOnly(text: unknown, said: Set<string>, max: number): string {
@@ -147,7 +147,7 @@ export function cleanMoments(raw: unknown, visuals: string[], clipEnd: number, t
     const wrote = planned.find((p) => plain(p) && plain(p) === plain(m?.text)), text = wrote || saidOnly(m?.text, said, 60), items = (Array.isArray(m?.items) ? m.items : []).slice(0, 3).map((x: unknown) => saidOnly(x, said, 28)).filter(Boolean);
     return { at: num(m?.at), until: num(m?.until), visual: String(m?.visual || ""), why: String(m?.why || "").slice(0, 120), ...(text ? { text } : {}), ...(items.length ? { items } : {}) };
   }).filter((m) => allowed.has(m.visual) && m.at >= 1.5 && m.until - m.at >= 1 && m.until - m.at <= 8 && m.until <= limit).sort((a, b) => a.at - b.at)
-    .map((m) => COVERS.includes(m.visual) && m.until - m.at > COVER_MAX ? { ...m, until: num(m.at + COVER_MAX) } : m);
+    .map((m) => m.until - m.at > (LONGEST[m.visual] ?? 8) ? { ...m, until: num(m.at + LONGEST[m.visual]) } : m);
   for (const m of list) if (out.length < MOMENTS_MAX && (!out.length || out[out.length - 1].until <= m.at)) out.push(m);
   return out;
 }
