@@ -1168,10 +1168,10 @@ def _render_each(jobs, settled, audio_refined, analyses, joined, join_dir):
                     except Exception as audio_exc:
                         print(f"Audio refinement unavailable for {video_id}; continuing with visual plan: {str(audio_exc)[:240]}")
                 render_source, moments = source, None
-                if not _is_music(job) and (job.get("plan_snapshot") or {}).get("cutaways"):
+                if not _is_music(job) and director_story.placed(job.get("plan_snapshot")):
                     import director_cloud
                     report_stage(job, "cutting")
-                    moments = director_cloud.cutaway_cut(job, source, td, analysis)
+                    moments = director_cloud.arrange_cut(job, source, td, analysis)
                     render_source = moments or source
                 if not moments and not _is_music(job) and director_story.wants(job.get("plan_snapshot"))["seconds"]:
                     import director_cloud

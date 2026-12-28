@@ -2,16 +2,17 @@
 // `wants`. The second look answers with `story`: which seconds to keep, and the chapters. scripts/director_story.py follows both.
 // Pure, so it is tested in tests/unit/story.test.ts. A plan without `wants` is made and rendered exactly as before.
 
-export type Wants = { seconds?: 30 | 60 | 90; framing?: "whole" | "fill"; timeline?: true };
+/** `order: "mine"`: the clips play in the order he put them in. Without it the AI places them where they work best (owner, 2026-12-28). */
+export type Wants = { seconds?: 30 | 60 | 90; framing?: "whole" | "fill"; timeline?: true; order?: "mine" };
 /** `pick`: the length or timeline changed after the first render, so the AI still has to choose for this version. */
-export type Story = { keep: { start: number; end: number; score: number; why: string }[]; chapters: { at: number; name: string }[]; pick?: true };
+export type Story = { keep: { start: number; end: number; score: number; why: string }[]; chapters: { at: number; name: string }[]; pick?: true; order?: Span[] };
 export const LENGTHS = [30, 60, 90] as const;
 
 /** Only known choices. null when nothing was picked. */
 export function cleanWants(raw: any): Wants | null {
   if (!raw || typeof raw !== "object") return null;
   const seconds = LENGTHS.find((n) => n === raw.seconds), framing = raw.framing === "whole" || raw.framing === "fill" ? raw.framing : null;
-  const out: Wants = { ...(seconds ? { seconds } : {}), ...(framing ? { framing } : {}), ...(raw.timeline === true ? { timeline: true as const } : {}) };
+  const out: Wants = { ...(seconds ? { seconds } : {}), ...(framing ? { framing } : {}), ...(raw.timeline === true ? { timeline: true as const } : {}), ...(raw.order === "mine" ? { order: "mine" as const } : {}) };
   return Object.keys(out).length ? out : null;
 }
 
@@ -26,12 +27,12 @@ export function changeWants(v: { wants?: any; story?: any }, key: string, value:
   if (key === "framing") return { wants, story: v.story ?? null };
   // Moments chosen for one length don't make a good video of another. Chapters are reused when nothing about them changed.
   const pick = (!!wants?.seconds && (key === "seconds" || s.pick === true)) || (!!wants?.timeline && old.chapters.length < 2);
-  const story = { keep: key === "seconds" ? [] : old.keep, chapters: pick && key === "seconds" ? [] : old.chapters, ...(pick ? { pick: true as const } : {}) };
+  const story: Story = { keep: key === "seconds" ? [] : old.keep, chapters: pick && key === "seconds" ? [] : old.chapters, ...(key !== "seconds" && Array.isArray(s.order) ? { order: s.order } : {}), ...(pick ? { pick: true as const } : {}) };
   return { wants, story: story.keep.length || story.chapters.length || pick ? story : null };
 }
 /** This version is waiting for the AI to choose its moments or chapters. */
 export const needsPick = (v: any): boolean => { const w = cleanWants(v?.wants); return v?.story?.pick === true && !!(w?.seconds || w?.timeline); };
-export const sameWants = (a: unknown, b: unknown): boolean => { const x = cleanWants(a), y = cleanWants(b); return x?.seconds === y?.seconds && x?.framing === y?.framing && x?.timeline === y?.timeline; };
+export const sameWants = (a: unknown, b: unknown): boolean => { const x = cleanWants(a), y = cleanWants(b); return x?.seconds === y?.seconds && x?.framing === y?.framing && x?.timeline === y?.timeline && x?.order === y?.order; };
 /** Everything he had stays: the renderer leaves out what falls in a cut part, and it is back at a longer length. The AI's new ones fill the
  *  kept parts, never on top of another. */
 export function retime<T extends { at?: number; until?: number }>(old: T[], fresh: T[], keep: Story["keep"], most: number): T[] {
@@ -52,16 +53,39 @@ export function wantsNote(w: Wants | null): string {
 }
 
 /** For the second look, which has the timed words and small pictures through the whole video. */
-export function storyRules(w: Wants | null, seconds: number, pictures: boolean): string {
+export function storyRules(w: Wants | null, seconds: number, pictures: boolean, free = false): string {
   if (!w || (!w.seconds && !w.timeline)) return "";
   const cut = !!w.seconds && seconds > w.seconds * 1.1;
   return ["STORY: also return one \"story\" object for the whole video, shared by all three treatments. The footage is " + Math.round(seconds) + " seconds long." + (pictures ? " The small pictures are labeled with their second; use them for moments where nobody speaks." : ""),
-    cut ? `story.keep: the moments that make the best ${w.seconds}-second video, in time order, [{"start":seconds,"end":seconds,"score":1-10,"why":"up to 8 words"}]. Together they last ${Math.round(w.seconds! * 0.92)} to ${w.seconds} seconds, each 1.5 to 8 seconds, never overlapping, spread over the whole story from beginning to end. Start on the strongest, clearest moment near the beginning and end on a real ending. Take whole sentences: never start or stop inside a timed line, and only keep lines that make sense without what was cut. Mix talking with the best pictures without words. Leave out repeats, waiting, black or shaky pictures, and strangers' faces.` : 'story.keep: [] (nothing is cut).',
+    cut ? `story.keep: the moments that make the best ${w.seconds}-second video, in ${free ? "the order they should PLAY" : "time order"}, [{"start":seconds,"end":seconds,"score":1-10,"why":"up to 8 words"}]. Together they last ${Math.round(w.seconds! * 0.92)} to ${w.seconds} seconds, each 1.5 to 8 seconds, never overlapping, ${free ? "from anywhere in the footage. Open on the strongest moment of all, wherever it was filmed, and end on the best ending." : "spread over the whole story from beginning to end. Start on the strongest, clearest moment near the beginning and end on a real ending."} Take whole sentences: never start or stop inside a timed line, and only keep lines that make sense without what was cut. Mix talking with the best pictures without words. Leave out repeats, waiting, black or shaky pictures, and strangers' faces.` : 'story.keep: [] (nothing is cut).',
     cut ? "Every edit, animation and moment you return must fall inside a kept part. Times stay in seconds of the original footage; they are moved for you." : "",
-    w.timeline ? `story.chapters: 3 to 7 parts of the story in time order, [{"at":seconds of the original footage where it starts,"name":"1 to 3 plain words, up to 16 letters"}]. The first starts at the first ${cut ? "kept moment" : "second"}${cut ? " and every chapter has a kept moment of at least 3 seconds" : ""}. Names come from what is seen or said, never invented facts.` : "story.chapters: []"].filter(Boolean).join(" ");
+    w.timeline ? `story.chapters: 3 to 7 parts of the story in ${free ? "playing" : "time"} order, [{"at":seconds of the original footage where it starts,"name":"1 to 3 plain words, up to 16 letters"}]. The first starts at the first ${cut ? "kept moment" : "second"}${cut ? " and every chapter has a kept moment of at least 3 seconds" : ""}. Names come from what is seen or said, never invented facts.` : "story.chapters: []"].filter(Boolean).join(" ");
 }
 
 const num = (v: unknown) => typeof v === "number" && isFinite(v) ? Math.round(v * 100) / 100 : NaN;
+const tidy = (raw: unknown, end: number): Span[] => { // in the order given; seconds already used are not used again
+  const out: Span[] = [];
+  for (const r of (Array.isArray(raw) ? raw : []).slice(0, 80)) {
+    let start = Math.max(0, num((r as any)?.start)), stop = Math.min(end, num((r as any)?.end));
+    for (const o of out) { if (start >= o.start && start < o.end) start = o.end; if (o.start > start && o.start < stop) stop = o.start; }
+    if (stop - start >= 0.8) out.push({ start: num(start), end: num(stop) });
+  }
+  return out;
+};
+/** The order the parts play in, when that isn't simply the order of the footage. null: nothing moves. */
+export function cleanOrder(raw: unknown, seconds: number): Span[] | null {
+  const out = tidy(raw, seconds > 0 ? seconds : 3600);
+  return out.some((o, i) => i > 0 && o.start < out[i - 1].start) ? out : null;
+}
+/** The AI decides where every clip goes. `cut`: a length was picked, so the kept moments carry the order. */
+export function orderRules(cut: boolean, clips: Span[]): string {
+  return ["PLACING THE CLIPS: you decide where every part plays. The order the clips were filmed or uploaded in means nothing: a part from the end may open the video, one from the beginning may close it, and a clip may be split so its best moment goes where it works best." + (clips.length > 1 ? ` The clips (seconds): ${clips.map((x) => `${x.start.toFixed(1)}-${x.end.toFixed(1)}`).join(", ")}.` : ""),
+    "Watch and read everything first. Put the strongest moment, in words or picture, at the very start; build from there; place each clip without talking where its picture fits what was just said or is about to be said; and close on the best ending.",
+    "What is said must still make sense and mean the same: a question before its answer, a problem before its fix, steps and dates in their order, and words like \"that\" or \"because\" after what they point to. Never join two half sentences or make anyone seem to say something they didn't. If a shot plan is given, its line order is the story to follow, but the opening may still be a stronger moment. When the footage already plays best as it is, keep it.",
+    cut ? "Give the order through story.keep: list the parts as they should play." : 'Also return "order", shared by all three treatments: every part of the video as it should play, [{"start":seconds,"end":seconds,"why":"up to 8 words"}]. Nothing is cut here, so together the parts cover everything' + " that isn't used as a cutaway, each at least 1.5 seconds, never overlapping, and starting and ending between spoken lines. Return [] to change nothing.",
+    "Every time you return for edits, animations, graphics, cutaways and chapters stays in seconds of the original footage; they move with their part. A graphic, edit or animation must lie inside one part."].join(" ");
+}
+
 /** The answer's story, tidied. null when there is nothing usable; the worker then picks the moments itself. */
 export function cleanStory(raw: any, w: Wants | null, seconds: number): Story | null {
   if (!w || !raw || typeof raw !== "object") return null;
@@ -76,7 +100,8 @@ export function cleanStory(raw: any, w: Wants | null, seconds: number): Story | 
     for (const c of (Array.isArray(raw.chapters) ? raw.chapters : []).map((c: any) => ({ at: Math.max(0, num(c?.at)), name: typeof c?.name === "string" ? c.name.replace(/\s+/g, " ").trim().slice(0, 18).trim() : "" }))
       .filter((c: any) => c.name && c.at < end).sort((a: any, b: any) => a.at - b.at)) if (chapters.length < 7 && !(chapters.length && c.at - chapters[chapters.length - 1].at < 1)) chapters.push(c);
   }
-  return keep.length || chapters.length > 1 ? { keep, chapters } : null;
+  const order = w.seconds && w.order !== "mine" ? cleanOrder(raw.keep, end) : null;
+  return keep.length || chapters.length > 1 ? { keep, chapters, ...(order ? { order } : {}) } : null;
 }
 
 /** The whole video for the Director to watch and listen to first: what the pictures are, and how loud it is from start to end. "" with neither. */
@@ -91,9 +116,6 @@ const flat = (v: unknown, n: number) => typeof v === "string" ? v.replace(/[\p{C
 const heard = (v: unknown) => flat(v, 400).toLowerCase().replace(/[\u2018\u2019]/g, "'").split(/[^\p{L}\p{N}']+/u).filter((w) => w.length > 2);
 /** The planned shots of a script (`plan.beats`): one row per line, on camera or a cutaway. Only rows with something to follow. */
 const shotRows = (script: any): any[] => (Array.isArray(script?.plan?.beats) ? script.plan.beats : []).slice(0, 40).filter((b: any) => flat(b?.text, 160) && (b?.mode === "broll" || b?.mode === "cam"));
-
-/** Whether the script plans any cutaways. */
-export const plansCutaways = (script: any): boolean => shotRows(script).some((b) => b.mode === "broll" && flat(b.visual, 160));
 
 /** The words planned for the screen, but only next to a line that was really said: at least 60% of its words are in the transcript. */
 export function plannedWords(script: any, transcript: string): string[] {
@@ -133,10 +155,15 @@ export type Span = { start: number; end: number };
 /** `show`: from `at` to `until` the picture comes from `from`; the voice goes on. `out`: the clips the pictures came from, so they don't play again by themselves. */
 export type Cutaways = { show: { at: number; until: number; from: number; why: string }[]; out: Span[] };
 
-/** Where each uploaded clip sits in the joined video, and whether anyone talks in it. null unless there is both a clip with talking and one without. */
-export function quietClips(raw: unknown, cues: { start: number; end: number }[]): { talk: Span[]; quiet: Span[] } | null {
+/** Where each of several uploaded clips sits in the joined video. [] when it isn't known or there is only one. */
+export function clipSpots(raw: unknown): Span[] {
   const clips = (Array.isArray(raw) ? raw : []).slice(0, 20).map((c: any) => ({ start: num(c?.start), end: num(c?.end) }));
-  if (clips.length < 2 || clips.some((c, i) => !(c.start >= 0 && c.end > c.start) || (i > 0 && c.start < clips[i - 1].end - 0.1))) return null;
+  return clips.length < 2 || clips.some((c, i) => !(c.start >= 0 && c.end > c.start) || (i > 0 && c.start < clips[i - 1].end - 0.1)) ? [] : clips;
+}
+
+/** Which of them have talking and which don't. null unless there is both a clip with talking and one without. */
+export function quietClips(raw: unknown, cues: { start: number; end: number }[]): { talk: Span[]; quiet: Span[] } | null {
+  const clips = clipSpots(raw); if (!clips.length) return null;
   const spoken = (c: Span) => cues.reduce((t, q) => t + Math.max(0, Math.min(q.end, c.end) - Math.max(q.start, c.start)), 0);
   const quiet = clips.filter((c) => c.end - c.start >= 1 && spoken(c) < Math.min(1, (c.end - c.start) * 0.15)), talk = clips.filter((c) => spoken(c) >= 1);
   return quiet.length && talk.length ? { talk, quiet } : null;
@@ -144,8 +171,8 @@ export function quietClips(raw: unknown, cues: { start: number; end: number }[])
 
 export function cutawayRules(c: { talk: Span[]; quiet: Span[] }, cut: boolean): string {
   const list = (l: Span[]) => l.map((x) => `${x.start.toFixed(1)}-${x.end.toFixed(1)}`).join(", ");
-  return [`CUTAWAYS: this video is several clips joined together. Clips with talking (seconds): ${list(c.talk)}. Clips without talking: ${list(c.quiet)}. The shot plan wants cutaways, so a clip without talking can be shown over the voice of a clip with talking. Also return "cutaways", shared by all three treatments: [{"at":second the picture changes,"until":second it changes back,"from":second inside a clip without talking where the picture starts,"why":"what is really seen, up to 8 words"}].`,
-    "Look at the small pictures of each clip without talking first and use one only where it really shows what that line is about, whatever was planned. at and until are inside a clip with talking, 1 to 8 seconds apart, starting and ending on a spoken line. Never use the same seconds of a clip twice, and never run past its end. Two cutaways either touch or leave at least 1 second between them. Show the speaker's face for lines planned on camera, for the most personal line and for the ending. If no clip fits, return [].",
+  return [`CUTAWAYS: this video is several clips joined together. Clips with talking (seconds): ${list(c.talk)}. Clips without talking: ${list(c.quiet)}. A clip without talking can be shown over the voice of a clip with talking. Also return "cutaways", shared by all three treatments: [{"at":second the picture changes,"until":second it changes back,"from":second inside a clip without talking where the picture starts,"why":"what is really seen, up to 8 words"}].`,
+    "Look at the small pictures of each clip without talking first and use one only where it really shows what that line is about, whatever was planned. Pick the best spot for it anywhere in the video, not the one next to where it was filmed. at and until are inside a clip with talking, 1 to 8 seconds apart, starting and ending on a spoken line. Never use the same seconds of a clip twice, and never run past its end. Two cutaways either touch or leave at least 1 second between them. Show the speaker's face for lines planned on camera, for the most personal line and for the ending. If no clip fits, return [].",
     "A clip you use is taken out of its own place in the video, so place no graphic, edit or animation inside it." + (cut ? " Never put a clip without talking in story.keep when you use it as a cutaway." : "")].join(" ");
 }
 

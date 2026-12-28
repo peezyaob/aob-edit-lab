@@ -96,7 +96,7 @@ with tempfile.TemporaryDirectory() as td:
         wave = np.frombuffer(raw, dtype=np.int16)
         return round(float(np.argmax(np.abs(np.fft.rfft(wave * np.hanning(len(wave))))) * rate / len(wave)))
     job = {"plan_snapshot": {"cutaways": CUT, "captionCues": lines, "moments": [{"at": 22, "until": 24, "visual": "sticky"}]}}
-    laid = dc.cutaway_cut(job, joined, td, None)
+    laid = dc.arrange_cut(job, joined, td, None)
     lengths = [float(x) for x in subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=duration", "-of", "csv=p=0", laid], capture_output=True, text=True).stdout.split()]
     assert job["_keep"] == [[0, 10], [16, 30]] and all(abs(x - 24) < 0.05 for x in lengths), (job["_keep"], lengths)
     assert [look(laid, t) for t in (1, 1.95, 2.05, 4.9, 5.05, 9, 11, 13.9, 15, 16.05, 17.9, 18.05, 23)] == ["red", "red", "blue", "blue", "red", "red", "green", "green", "red", "blue", "blue", "red", "red"]
@@ -109,9 +109,34 @@ with tempfile.TemporaryDirectory() as td:
     assert 24 <= sum(b - a for a, b in kept) <= 32 and not any(a < 60 and b > 40 for a, b in kept) and kept[-1][0] >= 145, kept
     # Pauses still go, and a cutaway that goes on over a cut doesn't jump.
     assert ds.keep_with_cutaways({"cutaways": CUT}, 30, None, [[0, 3], [4, 12], [18, 30]]) == [[0, 3], [4, 10], [18, 30]]
-    assert dc.cutaway_cut({"plan_snapshot": {"cutaways": CUT}}, os.path.join(td, "missing.mp4"), td, None) is None
+    assert dc.arrange_cut({"plan_snapshot": {"cutaways": CUT}}, os.path.join(td, "missing.mp4"), td, None) is None
     seen = ds.whole_video(joined, [{"start": 0, "end": 10}, {"start": 10, "end": 16}])
     assert len(seen["clips"]) == 2 and len(seen["stills"]) == 22 and 13.0 in [x["at"] for x in seen["stills"]]
+
+    # The Director's own order: the end opens, the beginning closes, the voice moves with its picture. A missing clip stays by its neighbor.
+    assert ds.playing_order({"order": [{"start": 0, "end": 9}, {"start": 9, "end": 20}]}, 30) == [] == ds.playing_order({"order": "x"}, 30)
+    assert ds.arrange([[0, 30]], [[20, 30], [0, 10]]) == [[20, 30], [0, 20]] and ds.arrange([[0, 3], [4, 10], [18, 30]], [[20, 30], [0, 10]]) == [[18, 30], [0, 3], [4, 10]]
+    assert ds.arrange([[0, 10], [10, 16], [16, 20]], [[16, 20], [0, 5], [5, 10]]) == [[16, 20], [0, 16]]
+    moving = {"order": [{"start": 20, "end": 30}, {"start": 16, "end": 20}, {"start": 0, "end": 10}], "captionCues": lines,
+              "moments": [{"at": 20.2, "until": 23, "visual": "sticky"}, {"at": 4, "until": 6, "visual": "click"}], "edits": [{"at": 1, "until": 2, "type": "mono"}]}
+    away = [[20, 30], [0, 10]]
+    assert dc.remap_span(8, 24, away) == (0, 4) and dc.remap_span(9.5, 10.5, away) == (19.5, 20) and dc.remap_span(12, 14, away) == (0, 0) and dc.remap_span(2, 4, [[0, 3], [5, 9]]) == (2, 3)
+    job = {"plan_snapshot": {**moving, "cutaways": CUT}}
+    laid = dc.arrange_cut(job, joined, td, None)
+    assert job["_keep"] == [[20, 30], [16, 20], [0, 10]], job["_keep"]
+    assert [look(laid, t) for t in (1, 2.05, 3.95, 4.05, 6.05, 8.9, 9.5, 10.5, 13.9, 15, 16.05, 18.9, 19.1, 23)] == ["red", "blue", "blue", "red", "red", "red", "red", "green", "green", "red", "blue", "blue", "red", "red"]
+    for t, was in ((0.3, 20.3), (9.3, 29.3), (11.3, 17.3), (14.3, 0.3), (22.3, 8.3)):
+        assert abs(hear(laid, t) - hear(joined, was)) <= 4, (t, hear(laid, t), hear(joined, was))
+    done = job["plan_snapshot"]
+    assert [m["at"] for m in done["moments"]] == [1.5, 18] and done["edits"][0]["at"] == 15 and all(0 <= c["start"] < c["end"] <= 24 for c in done["captionCues"]) and done["captionCues"][0]["start"] == 0, done
+    job = {"plan_snapshot": dict(moving)}  # the same without cutaways: every clip plays, in the new order
+    plain = dc.arrange_cut(job, joined, td, None)
+    assert job["_keep"] == [[20, 30], [16, 20], [0, 16]] and [look(plain, t) for t in (1, 12, 15, 25, 29)] == ["red", "green", "red", "blue", "blue"], job["_keep"]
+    # With a length: the picked moments play in the Director's order, and stay close to that length.
+    picked = [{"start": 150, "end": 157, "score": 9}, {"start": 0, "end": 7, "score": 8}, {"start": 100, "end": 107, "score": 8}, {"start": 40, "end": 47, "score": 7}]
+    plan = {"wants": {"seconds": 30}, "captionCues": cues, "story": {"keep": sorted(picked, key=lambda k: k["start"]), "order": picked}}
+    ours = ds.arrange(ds.keep_with_cutaways(plan, 200, None), ds.playing_order(plan, 200))
+    assert [round(a / 50) for a, _ in ours] == [3, 0, 2, 1] and 24 <= sum(b - a for a, b in ours) <= 32, ours
 
     # Words over words: the caption under the title goes, the one that is clear of it stays.
     head = ("[Script Info]\nScriptType: v4.00+\nPlayResX: 1080\nPlayResY: 1920\n\n[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, Alignment, BorderStyle\n"
