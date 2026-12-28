@@ -217,6 +217,31 @@ def story_cut(job: dict, source: str, tempdir: str, analysis) -> str | None:
     return out
 
 
+def cutaway_cut(job: dict, source: str, tempdir: str, analysis) -> str | None:
+    """The clips without talking shown over the voice, as the Director chose. None when there are none or it can't be done:
+    the clips then play in the order they were uploaded, as before."""
+    import director_story
+    plan = job.get("plan_snapshot") or {}
+    try:
+        from render_director_jobs import probe_duration
+        duration = probe_duration(source)
+        show, _ = director_story.cutaways(plan, duration)
+        if not show:
+            return None
+        pauses = None
+        if _on("DIRECTOR_PAUSE_CUTS") and analysis and not _keep_pauses(plan):
+            pauses = [[float(a), float(b)] for a, b in (analysis.get("keep") or []) if float(b) > float(a)]
+            pauses = pauses if 2 <= len(pauses) <= 80 else None
+        keep = director_story.keep_with_cutaways(plan, duration, analysis, pauses)
+        out = director_story.lay_cutaways(source, keep, show, tempdir, "cutaways.mp4")
+    except Exception as exc:
+        print(f"Cutaways skipped: {str(exc)[:200]}")
+        return None
+    job["plan_snapshot"], job["_analysis"], job["_keep"] = _remap_plan(plan, keep), director_story.cut_analysis(analysis, keep), keep
+    print(f"Cutaways: {len(show)} over the voice, {sum(b - a for a, b in keep):.1f}s in {len(keep)} parts.")
+    return out
+
+
 def pause_cut(job: dict, render_source: str, tempdir: str, analysis) -> str:
     """Cut long pauses from this treatment's source and re-time its captions, visual moments, edits and animations.
 

@@ -76,6 +76,43 @@ with tempfile.TemporaryDirectory() as td:
     assert len(lengths) == 2 and all(abs(x - 30) < 0.2 for x in lengths), lengths
     assert job["_keep"] and not [f for f in os.listdir(td) if f.startswith("keep-")]
 
+    # Cutaways: a clip without talking covers the voice, which goes on. Clips: 0-10 red talks, 10-16 blue, 16-20 green stays, 20-30 red talks.
+    joined, rate = os.path.join(td, "joined.mp4"), 48000
+    subprocess.run(["ffmpeg", "-y", "-v", "error", *sum((["-f", "lavfi", "-i", f"color={c}:s=360x640:r=30:d={d}"] for c, d in (("red", 10), ("blue", 6), ("green", 4), ("red", 10))), []),
+                    "-f", "lavfi", "-i", "aevalsrc='0.4*sin(2*PI*(200+40*floor(t))*t)':s=48000:d=30", "-filter_complex", "[0][1][2][3]concat=n=4[v]", "-map", "[v]", "-map", "4:a",
+                    "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac", joined], check=True)
+    CUT = {"show": [{"at": 2, "until": 5, "from": 11}, {"at": 22, "until": 24, "from": 14}, {"at": 26, "until": 29, "from": 15}, {"at": "x"}], "out": [{"start": 10, "end": 16}]}
+    assert ds.cutaways({"cutaways": CUT}, 30) == ([(2, 5, 11), (22, 24, 14)], [[10, 16]]), "one that runs past its clip is left out"
+    assert ds.cutaways({}, 30) == ([], []) == ds.cutaways({"cutaways": {"show": CUT["show"]}}, 30) == ds.cutaways({"cutaways": "x"}, 30)
+    lines = [{"start": s, "end": s + 0.9, "text": "word"} for s in [*range(0, 10), *range(20, 30)]]
+
+    def look(path, t):
+        r, g, b = subprocess.run(["ffmpeg", "-v", "error", "-ss", f"{t:.3f}", "-i", path, "-frames:v", "1", "-vf", "scale=1:1:flags=area", "-pix_fmt", "rgb24", "-f", "rawvideo", "-"], capture_output=True).stdout[:3]
+        return "red" if r > 150 else "blue" if b > 150 else "green" if g > 80 else "?"
+
+    def hear(path, t):
+        import numpy as np
+        raw = subprocess.run(["ffmpeg", "-v", "error", "-ss", f"{t:.3f}", "-t", "0.4", "-i", path, "-map", "0:a:0", "-ac", "1", "-ar", str(rate), "-f", "s16le", "-"], capture_output=True).stdout
+        wave = np.frombuffer(raw, dtype=np.int16)
+        return round(float(np.argmax(np.abs(np.fft.rfft(wave * np.hanning(len(wave))))) * rate / len(wave)))
+    job = {"plan_snapshot": {"cutaways": CUT, "captionCues": lines, "moments": [{"at": 22, "until": 24, "visual": "sticky"}]}}
+    laid = dc.cutaway_cut(job, joined, td, None)
+    lengths = [float(x) for x in subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=duration", "-of", "csv=p=0", laid], capture_output=True, text=True).stdout.split()]
+    assert job["_keep"] == [[0, 10], [16, 30]] and all(abs(x - 24) < 0.05 for x in lengths), (job["_keep"], lengths)
+    assert [look(laid, t) for t in (1, 1.95, 2.05, 4.9, 5.05, 9, 11, 13.9, 15, 16.05, 17.9, 18.05, 23)] == ["red", "red", "blue", "blue", "red", "red", "green", "green", "red", "blue", "blue", "red", "red"]
+    for t, was in ((1.3, 1.3), (3.3, 3.3), (4.3, 4.3), (11.3, 17.3), (17.3, 23.3), (22.3, 28.3)):
+        assert abs(hear(laid, t) - hear(joined, was)) <= 4, (t, hear(laid, t), hear(joined, was))
+    assert job["plan_snapshot"]["moments"][0]["at"] == 16 and job["plan_snapshot"]["captionCues"][10]["start"] == 14 and not [f for f in os.listdir(td) if f.startswith(("cover", "voice"))]
+    # With a length picked, the best moments come from what is left, on the original clock, and never from a clip used as a cutaway.
+    kept = ds.keep_with_cutaways({"wants": {"seconds": 30}, "cutaways": {"show": [{"at": 2, "until": 5, "from": 41}], "out": [{"start": 40, "end": 60}]}, "captionCues": cues,
+                                  "story": {"keep": [{"start": s, "end": s + 7, "score": 5} for s in (0, 20, 41, 100, 150)]}}, 200, None)
+    assert 24 <= sum(b - a for a, b in kept) <= 32 and not any(a < 60 and b > 40 for a, b in kept) and kept[-1][0] >= 145, kept
+    # Pauses still go, and a cutaway that goes on over a cut doesn't jump.
+    assert ds.keep_with_cutaways({"cutaways": CUT}, 30, None, [[0, 3], [4, 12], [18, 30]]) == [[0, 3], [4, 10], [18, 30]]
+    assert dc.cutaway_cut({"plan_snapshot": {"cutaways": CUT}}, os.path.join(td, "missing.mp4"), td, None) is None
+    seen = ds.whole_video(joined, [{"start": 0, "end": 10}, {"start": 10, "end": 16}])
+    assert len(seen["clips"]) == 2 and len(seen["stills"]) == 22 and 13.0 in [x["at"] for x in seen["stills"]]
+
     # Words over words: the caption under the title goes, the one that is clear of it stays.
     head = ("[Script Info]\nScriptType: v4.00+\nPlayResX: 1080\nPlayResY: 1920\n\n[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, Alignment, BorderStyle\n"
             "Style: {0},DejaVu Sans,90,&H00FFFFFF,5,1\n\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n")

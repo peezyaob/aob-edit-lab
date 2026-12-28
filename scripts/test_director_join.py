@@ -58,7 +58,10 @@ def main():
         assert abs(int(video["nb_frames"]) - 135) <= 3, video  # 4.5 s at 30 fps
         assert len(audio) == 1, "joined clip must keep one audio track"
         assert abs(duration - 4.5) < 0.35, duration
-        assert sorted(os.listdir(td)) == ["a.mov", "b.mp4", "c.mov", "joined-parts.txt", "joined.mp4"], os.listdir(td)
+        assert sorted(os.listdir(td)) == ["a.mov", "b.mp4", "c.mov", "joined-parts.txt", "joined.mp4", "joined.mp4.clips.json"], os.listdir(td)
+        spots = director_join.clips_of(out)
+        assert len(spots) == 3 and spots[0]["start"] == 0 and spots[1]["start"] == spots[0]["end"] and abs(spots[2]["end"] - duration) < 0.2, spots
+        assert director_join.clips_of(None) == [] == director_join.clips_of(a)
         print(f"join_clips: 3 clips -> 540x960 @30fps, {duration:.2f}s, audio kept")
 
         # Long videos: the copies share one budget, and each upload goes as soon as it is converted.
@@ -77,7 +80,7 @@ def main():
         finally:
             director_join.normalize = whole
         assert seen == [["part-01", "part-02", "part-03"], ["part-02", "part-03"], ["part-03"]], seen
-        assert sorted(os.listdir(work)) == ["joined-parts.txt", "joined-source.mp4"], os.listdir(work)
+        assert sorted(os.listdir(work)) == ["joined-parts.txt", "joined-source.mp4", "joined-source.mp4.clips.json"], os.listdir(work)
         shutil.rmtree(work)
         print("long joins: one size budget, uploads deleted as they are converted")
 

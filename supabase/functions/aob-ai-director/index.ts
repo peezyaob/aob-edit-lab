@@ -2,7 +2,7 @@ import { brandFor, brandNotes, clientOf, projectNotes, promptNotes, type Client 
 import { validPrompt } from "../_shared/performer.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import { applyAsks } from "./revise.ts";
-import { cleanStory, cleanWants, needsPick, retime, sameWants, scriptPlan, stillBlocks, storyRules, wantsNote, watchFirst } from "./story.ts";
+import { cleanCutaways, cleanStory, cleanWants, cutawayRules, needsPick, plannedWords, plansCutaways, quietClips, retime, sameWants, scriptPlan, stillBlocks, storyRules, wantsNote, watchFirst } from "./story.ts";
 import { CHOICES, RECIPE_PROMPT, ROLE_NAMES, VISUALS_MAX, anyRecipe, assignRoles, cleanAnimations, cleanEdits, cleanMoments, clientAnimations, clientRecipe, keepApart, structured } from "./recipe.ts";
 import { DecideError, GRAPHICS, applyDecisions, changedParts, endOf, forClient, graphicOf, hasTested, needsKeyword, putBack, saysAob, slim, stampOf, withRevision, without } from "./decide.ts";
 
@@ -295,7 +295,7 @@ async function toolRegistry(): Promise<Map<string, { status: string; notes: stri
 const READY = new Set(["working", "approximate"]);
 // The brand's words and this project's own notes, as data for every look at a video, and the client when the project is a client's commercial.
 // Optional: any problem means the work goes on without them. AOB's words never stand in for a client's.
-async function aboutProject(admin: any, contentVideoId: unknown): Promise<{ written: string; client: Client | null }> {
+async function aboutProject(admin: any, contentVideoId: unknown): Promise<{ written: string; client: Client | null; script?: any }> {
   try {
     const id = String(contentVideoId || "");
     if (!/^[0-9a-f-]{36}$/i.test(id)) return { written: "", client: null };
@@ -311,12 +311,12 @@ async function aboutProject(admin: any, contentVideoId: unknown): Promise<{ writ
     // The brief keeps the name it was written with. When the brand can be read its own name is used, so a renamed client isn't called two things.
     const project = projectNotes(card), notes = (project?.notes || []).filter((t) => !client?.name || !t.startsWith("Client: "));
     // The script's own sections and cues. A song sets its own shots, and a script that can't be read changes nothing.
-    let plan = ""; const scriptId = typeof card.scriptId === "string" ? card.scriptId.slice(0, 180) : "";
+    let plan = "", found: any = null; const scriptId = typeof card.scriptId === "string" ? card.scriptId.slice(0, 180) : "";
     if (scriptId && card.projectType !== "music") {
       const { data: script, error: noScript } = await admin.from("lab_docs").select("data").eq("collection", "scripts").eq("id", scriptId).maybeSingle();
-      if (noScript) console.warn("[aob-ai-director] script plan skipped", String(noScript.message || noScript).slice(0, 160)); else plan = scriptPlan(script?.data);
+      if (noScript) console.warn("[aob-ai-director] script plan skipped", String(noScript.message || noScript).slice(0, 160)); else { found = script?.data ?? null; plan = scriptPlan(found); }
     }
-    return { written: promptNotes(brand, project && notes.length ? { ...project, notes } : null) + (plan ? plan + "\n\n" : ""), client };
+    return { written: promptNotes(brand, project && notes.length ? { ...project, notes } : null) + (plan ? plan + "\n\n" : ""), client, script: found };
   } catch (e) {
     console.warn("[aob-ai-director] brand and project notes skipped", String((e as Error)?.message || e).slice(0, 160));
     return { written: "", client: { id: "", name: "" } }; // it could be a client's, so the wording stays neutral
@@ -403,8 +403,8 @@ async function savePlan(admin: any, id: string, plan: any, seenAt: string | null
 }
 /** The moments and chapters of one version whose length or timeline changed after its first render: one AI call, saved only if the
  *  version is still the one it was made for. null when there is no usable answer. */
-async function pickStory(admin: any, job: any, index: number, plan: any, client: Client | null | undefined, written: string, body: any): Promise<any | null> {
-  const v = plan.versions[index], wants = cleanWants(v.wants), cues = Array.isArray(v.captionCues) ? v.captionCues : [], said = cues.map((c: any) => String(c?.text || "")).join(" ");
+async function pickStory(admin: any, job: any, index: number, plan: any, client: Client | null | undefined, written: string, body: any, script: any = null): Promise<any | null> {
+  const v = plan.versions[index], wants = cleanWants(v.wants), cues = Array.isArray(v.captionCues) ? v.captionCues : [], said = cues.map((c: any) => String(c?.text || "")).join(" "), planned = plannedWords(script, said), gone = Array.isArray(v.cutaways?.out) ? v.cutaways.out : [];
   const talk = Math.max(0, ...cues.map((c: any) => Number(c?.end) || 0)), length = Math.max(talk, Math.min(3600, Number(body.duration) || 0)), pictures = stillBlocks(body.stills);
   const rules = storyRules(wants, length, pictures.length > 0);
   if (!rules || !length) return null;
@@ -419,6 +419,7 @@ async function pickStory(admin: any, job: any, index: number, plan: any, client:
     ...(written ? [written.trim()] : []),
     ...(watchFirst(pictures.length / 2, body.loudness) ? [watchFirst(pictures.length / 2, body.loudness)] : []),
     rules,
+    ...(gone.length ? [`Some clips are already shown as cutaways over the voice and are taken out of their own place. Never keep anything from these seconds: ${gone.map((o: any) => `${o.start}-${o.end}`).join(", ")}.`] : []),
     cut ? `The graphics, edits and animations it has now are listed below. Those inside a kept part stay. For the kept parts without any, return new ones in the same style: moments [{"at","until","visual","text","items":[],"why"}] only with these visuals: ${JSON.stringify(visuals)}, edits [{"at","until","type":"punch-in|hard-punch|mono","why"}], animations [{"at","until","type":"flash|shake|word-pop|gold-sweep","text","why"}]. ${WORDS_RULE} One graphic at a time, 1.5 to 6 seconds, on the words they show.` : "moments, edits and animations: [].",
     "Use only the timed lines and the pictures. Never invent words, claims or facts.",
     'Return strict JSON only: {"story":{"keep":[],"chapters":[]},"moments":[],"edits":[],"animations":[]}',
@@ -432,7 +433,7 @@ async function pickStory(admin: any, job: any, index: number, plan: any, client:
   if (!story || (cut && !story.keep.length)) return null;
   const own = (list: any[]) => client?.id ? clientAnimations(list) : list;
   const place = (x: any) => ({ ...x, story, ...(cut ? {
-    moments: retime(x.moments || [], cleanMoments(r.moments, visuals, length, said), story.keep, 12),
+    moments: retime(x.moments || [], cleanMoments(r.moments, visuals, length, said, planned), story.keep, 12),
     ...(x.recipe ? { edits: retime(x.edits || [], cleanEdits(r.edits, length), story.keep, 40), animations: retime(x.animations || [], own(cleanAnimations(r.animations, length, said)), story.keep, 40) } : {}),
   } : {}) });
   // Another version may have been changed meanwhile, so this goes onto the plan as it is now.
@@ -507,7 +508,7 @@ Deno.serve(async (req: Request) => {
       let current = video?.director_plan;
       if (!current || !Array.isArray(current.versions) || current.versions.length !== 3) return reply({ error: "A complete three-treatment plan is required" }, 409);
       // Every render passes here, so a client picked after the plan was made is respected too. If nobody can say whose it is, it stays neutral.
-      const [{ written, client }, music] = await Promise.all([aboutProject(admin, job.content_video_id), musicNotes(admin, job.content_video_id)]);
+      const [{ written, client, script }, music] = await Promise.all([aboutProject(admin, job.content_video_id), musicNotes(admin, job.content_video_id)]);
       if (client) current = { ...current, versions: current.versions.map(forClient) };
       // The second look runs once per video (owner, 2026-12-19). A later render of the same video, such as
       // one he asked for with "Change something", keeps the saved plan so his revision is not overwritten.
@@ -515,7 +516,7 @@ Deno.serve(async (req: Request) => {
         // Only a version whose length or timeline he just changed asks the AI again, and only for that. If it can't answer, the worker picks.
         const index = Number(job.version_index);
         if (!music && needsPick(current.versions[index])) try {
-          const picked = await pickStory(admin, job, index, current, client, written, body);
+          const picked = await pickStory(admin, job, index, current, client, written, body, script);
           if (picked) current = { ...current, versions: current.versions.map((v: any, i: number) => i === index ? picked : v) };
         } catch (e) { console.warn("[aob-ai-director] moments for a new length were not picked", String((e as Error)?.message || e).slice(0, 200)); }
         return reply({ ok: true, reused: true, transcript: String(current.audio.transcript || ""), signals,
@@ -546,7 +547,9 @@ Deno.serve(async (req: Request) => {
       // The same for all three versions, and never for a music video: the song sets its length and its shots.
       const wants = music ? null : cleanWants(current.versions[0]?.wants), length = Math.max(clipEnd, Math.min(3600, Number(body.duration) || 0));
       const pictures = music ? [] : stillBlocks(body.stills), watch = music ? "" : watchFirst(pictures.length / 2, body.loudness), storyPrompt = storyRules(wants, length, pictures.length > 0);
-      const timedLines = cues.slice(0, storyPrompt ? 400 : 160).map((c: any) => `[${c.start.toFixed(1)}-${c.end.toFixed(1)}] ${c.text}`).join("\n").slice(0, storyPrompt ? 20000 : 9000);
+      // Cutaways only when the script plans them and there really is a clip without talking to use.
+      const clips = !music && pictures.length && plansCutaways(script) ? quietClips(body.clips, cues) : null, planned = music ? [] : plannedWords(script, transcript);
+      const timedLines = cues.slice(0, storyPrompt || clips ? 400 : 160).map((c: any) => `[${c.start.toFixed(1)}-${c.end.toFixed(1)}] ${c.text}`).join("\n").slice(0, storyPrompt || clips ? 20000 : 9000);
       const prompt = [
         (client ? "You are an AI Director" : "You are AOB's AI Director") + " taking a second look at three short-form video treatments, now with the real transcript (timed lines), measured audio and measured footage. The first plan was made from six still frames only.",
         ...(client ? [clientRule(client)] : []),
@@ -559,11 +562,12 @@ Deno.serve(async (req: Request) => {
         MIX,
         ...(watch ? [watch] : []),
         ...(storyPrompt ? [storyPrompt] : []),
+        ...(clips ? [cutawayRules(clips, !!wants?.seconds)] : []),
         ...(wants ? [wantsNote(wants).trim()] : []),
-        "MOMENTS: for each treatment, give up to 12 moments [{\"at\":seconds,\"until\":seconds,\"visual\":\"a visual ID from that treatment's visuals\",\"text\":\"the line on the graphic, up to 60 letters\",\"items\":[\"up to 3 short parts, up to 28 letters each, only for a list, steps, before and after or an equation\"],\"why\":\"the words said then\"}]. " + WORDS_RULE + " Place each while the matching words are actually said (use the timed lines), 1.5 to 6 seconds long, one on screen at a time, and never during the first 1.5 seconds (the hook). Use FOOTAGE emphasisHits and shotChanges to land them on real beats. Omit moments you cannot ground in the transcript.",
+        "MOMENTS: for each treatment, give up to 12 moments [{\"at\":seconds,\"until\":seconds,\"visual\":\"a visual ID from that treatment's visuals\",\"text\":\"the line on the graphic, up to 60 letters\",\"items\":[\"up to 3 short parts, up to 28 letters each, only for a list, steps, before and after or an equation\"],\"why\":\"the words said then\"}]. " + WORDS_RULE + (planned.length ? " One exception: these words from the script's shot plan may be the text of a graphic while their line is said, written exactly like this: " + JSON.stringify(planned) + "." : "") + " Place each while the matching words are actually said (use the timed lines), 1.5 to 6 seconds long, one on screen at a time, and never during the first 1.5 seconds (the hook). Use FOOTAGE emphasisHits and shotChanges to land them on real beats. Omit moments you cannot ground in the transcript.",
         "Keep all three treatments distinct. hookWord must be grounded in the transcript or empty.",
         'Also include an assessment object. audio: integer score 0–100 with evidence and next, only if the measurements support it. Now that you have the real words, you may also rescore hook, retention and cta the same way (score, evidence, next; each observation and edit under 14 words; never forecast views). Omit anything unsupported.',
-        'Return strict JSON only: {"assessment":{},' + (storyPrompt ? '"story":{"keep":[],"chapters":[]},' : "") + '"versions":[{"styleId":"same exact ID","sound":"...","captionStyle":"...","pacing":"...","transitions":"...","motion":"...","hookWord":"...","hookFx":"catalog ID or same as before","visuals":["catalog IDs"],"moments":[{"at":0,"until":0,"visual":"ID","text":"...","items":[],"why":"..."}],"edits":[],"animations":[],"audioRationale":"..."}]}',
+        'Return strict JSON only: {"assessment":{},' + (storyPrompt ? '"story":{"keep":[],"chapters":[]},' : "") + (clips ? '"cutaways":[],' : "") + '"versions":[{"styleId":"same exact ID","sound":"...","captionStyle":"...","pacing":"...","transitions":"...","motion":"...","hookWord":"...","hookFx":"catalog ID or same as before","visuals":["catalog IDs"],"moments":[{"at":0,"until":0,"visual":"ID","text":"...","items":[],"why":"..."}],"edits":[],"animations":[],"audioRationale":"..."}]}',
         "TIMED TRANSCRIPT LINES (seconds):", timedLines || "No intelligible speech detected.", "AUDIO SIGNAL ANALYSIS:", JSON.stringify(signals), "CURRENT TREATMENTS:", JSON.stringify(current.versions.map((v: any) => { const { captionCues, ...rest } = slim(v || {}); return rest; }))
       ].join("\n\n");
       const { response, raw } = await callClaude(String(secret.value), { max_tokens: 16000, output_config: { effort: "medium" }, messages: [{ role: "user", content: pictures.length ? [{ type: "text", text: prompt }, ...pictures] : prompt }] });
@@ -616,17 +620,17 @@ Deno.serve(async (req: Request) => {
         const visualsOut = picked;
         const fxName = hookFx === String(original.hookFx || "") ? String(original.fxName || "")
           : String((offered?.effects || []).find((x: any) => String(x.id) === hookFx)?.name || "");
-        const moments = cleanMoments(candidate.moments, visualsOut.map(String), clipEnd, transcript);
+        const moments = cleanMoments(candidate.moments, visualsOut.map(String), clipEnd, transcript, planned);
         return { hookFx, fxName, visuals: visualsOut, moments };
       };
-      const story = cleanStory(refined.story, wants, length);
+      const story = cleanStory(refined.story, wants, length), cutaways = cleanCutaways(refined.cutaways, clips), over = cutaways ? { cutaways } : {};
       const own = (list: any[]) => client?.id ? clientAnimations(list) : list;
       const versions = current.versions.map((original: any) => {
         const candidate = refined.versions.find((x: any) => String(x.styleId || "") === String(original.styleId || ""));
         if (!candidate) throw new Error("Audio refinement changed or omitted a treatment identity.");
         // A version Peezy already changed keeps those settings if the second look runs late.
-        if (Array.isArray(original.revisions) && original.revisions.length) return { ...original, captionCues: cues, ...(story && sameWants(original.wants, wants) ? { story } : {}) };
-        return { ...original, captionCues: cues, ...(story && sameWants(original.wants, wants) ? { story } : {}),
+        if (Array.isArray(original.revisions) && original.revisions.length) return { ...original, captionCues: cues, ...over, ...(story && sameWants(original.wants, wants) ? { story } : {}) };
+        return { ...original, captionCues: cues, ...over, ...(story && sameWants(original.wants, wants) ? { story } : {}),
           sound: String(candidate.sound || original.sound || "").slice(0, 220),
           captionStyle: String(candidate.captionStyle || original.captionStyle || "").slice(0, 220),
           pacing: String(candidate.pacing || original.pacing || "").slice(0, 220),
@@ -1024,7 +1028,7 @@ Deno.serve(async (req: Request) => {
             revised.fxName = r.hookFx === original.hookFx ? original.fxName || "" : String((offered.effects || []).find((x: any) => String(x.id) === r.hookFx)?.name || "");
           }
           if (Array.isArray(r.visuals)) revised.visuals = [...new Set(r.visuals.map((x: any) => String(x)).filter((id: string) => visualIds.has(id)))].slice(0, VISUALS_MAX);
-          revised.moments = cleanMoments(r.moments, (revised.visuals || []).map(String), Math.max(0, ...cues.map((c: any) => Number(c.end) || 0)), cues.map((c: any) => String(c.text || "")).join(" "));
+          revised.moments = cleanMoments(r.moments, (revised.visuals || []).map(String), Math.max(0, ...cues.map((c: any) => Number(c.end) || 0)), cues.map((c: any) => String(c.text || "")).join(" "), (original.moments || []).map((m: any) => String(m?.text || "")).filter(Boolean));
         }
         if (original.recipe) {
           const end = Math.max(0, ...cues.map((c: any) => Number(c.end) || 0));

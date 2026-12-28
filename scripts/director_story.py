@@ -163,12 +163,14 @@ def chapters(plan, duration):
     return [(0.0, out[0][1])] + out[1:7]
 
 
-def stills(source, duration, most=36):
+def stills(source, duration, most=36, clips=()):
     """Small pictures through the whole video, so the Director sees all of it before it decides anything."""
     n = int(max(8, min(most, duration / 1.5)))
     out = []
-    for i in range(n):
-        at = duration * (i + 0.5) / n
+    times = [duration * (i + 0.5) / n for i in range(n)]
+    if len(clips) > 1:  # every clip is seen at least once, however short
+        times += [(c["start"] + c["end"]) / 2 for c in clips[:10]]
+    for at in sorted(times):
         raw = subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-threads", "1", "-ss", f"{at:.2f}", "-i", source, "-frames:v", "1",
                               "-vf", "scale=320:320:force_original_aspect_ratio=decrease:force_divisible_by=2", "-q:v", "7", "-c:v", "mjpeg", "-f", "image2pipe", "-"],
                              capture_output=True, timeout=60).stdout
@@ -192,18 +194,141 @@ def loudness(source, duration, most=120):
     return {"every": every, "levels": levels[:most + 1]}
 
 
-def whole_video(source):
+def whole_video(source, clips=()):
     """What the Director watches and listens to before the edit: pictures and loudness from start to end. Never stops a render."""
     from render_director_jobs import probe_duration
     out = {}
     try:
         length = out["duration"] = probe_duration(source)
-        out["stills"] = stills(source, length)
+        out["stills"] = stills(source, length, clips=clips)
+        if len(clips) > 1:
+            out["clips"] = list(clips)
         sound = loudness(source, length)
         if sound:
             out["loudness"] = sound
     except Exception as exc:
         print(f"Watching the whole video skipped: {str(exc)[:200]}")
+    return out
+
+
+# ---- Cutaways (owner, 2026-12-28) ----
+FPS = 30  # the rate every joined video has
+
+
+def cutaways(plan, duration):
+    """([(at, until, from)], [[start, end]]): when another clip's picture covers the voice, and the clips it comes from."""
+    raw = (plan or {}).get("cutaways")
+    raw = raw if isinstance(raw, dict) else {}
+
+    def spans(rows, *keys):
+        out = []
+        for r in (rows if isinstance(rows, list) else [])[:40]:
+            try:
+                row = [float(r[k]) for k in keys]
+            except (KeyError, TypeError, ValueError):
+                continue
+            if all(math.isfinite(v) for v in row) and 0 <= row[0] < row[1] <= duration + 0.1:
+                out.append(row)
+        return sorted(out)
+    out, show = spans(raw.get("out"), "start", "end"), []
+    for at, until, start in spans(raw.get("show"), "at", "until", "from"):
+        if (not show or at >= show[-1][1] - 0.01) and any(a - 0.05 <= start and start + until - at <= b + 0.1 for a, b in out):
+            show.append((at, until, start))
+    return (show, out) if show and out else ([], [])
+
+
+def without(out, duration):
+    """The parts of the video left when these are taken out."""
+    keep, at = [], 0.0
+    for a, b in out:
+        if a - at > 0.1:
+            keep.append([at, a])
+        at = max(at, b)
+    return keep + ([[at, duration]] if duration - at > 0.1 else [])
+
+
+def _both(one, two):
+    """The parts that are in both lists."""
+    rows = [[max(a, c), min(b, d)] for a, b in one for c, d in two]
+    return sorted([round(a, 3), round(b, 3)] for a, b in rows if b - a > 0.15)
+
+
+def _original(rows, keep):
+    """Parts of the shorter copy, back on the original clock."""
+    out, base = [], 0.0
+    for a, b in keep:
+        for x, y in rows:
+            c, d = max(x, base) - base + a, min(y, base + b - a) - base + a
+            if d - c > 0.15:
+                out.append([round(c, 3), round(d, 3)])
+        base += b - a
+    return sorted(out)
+
+
+def keep_with_cutaways(plan, duration, analysis, pauses=None):
+    """What to keep when some clips are only pictures for the cutaways: never those clips by themselves, and the best moments
+    or the pauses taken out of the rest."""
+    from director_cloud import _remap_plan, remap_time
+    rest = without(cutaways(plan, duration)[1], duration)
+    length = sum(b - a for a, b in rest)
+    short = _remap_plan(plan, rest)
+    if isinstance(short.get("story"), dict):
+        rows = []
+        for r in short["story"].get("keep") or []:
+            try:
+                rows.append({**r, "start": remap_time(float(r["start"]), rest), "end": remap_time(float(r["end"]), rest)})
+            except (KeyError, TypeError, ValueError):
+                continue
+        short["story"] = {**short["story"], "keep": rows}
+    best = best_moments(short, length, cut_analysis(analysis, rest))
+    if best:
+        return _original(best, rest)
+    return (_both(rest, pauses) if pauses else None) or rest
+
+
+def lay_cutaways(source, keep, show, tempdir, name):
+    """A copy with only these parts, where the cutaways cover the picture and the voice goes on underneath. Everything sits on
+    whole frames, so picture and sound stay together. One short piece at a time, to keep memory low."""
+    grid = lambda t: round(t * FPS)
+    run = lambda cmd: subprocess.run(["ffmpeg", "-nostdin", "-y", "-v", "error", *cmd], check=True, timeout=900, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+    parts = [(grid(a), grid(b)) for a, b in keep if grid(b) > grid(a)]
+    covers = [[grid(a), grid(b), grid(start)] for a, b, start in show if grid(b) > grid(a)]
+    pictures = []  # (first frame, frames)
+    for a, b in parts:
+        t = a
+        for c in covers:
+            s, e = max(t, c[0]), min(b, c[1])
+            if s >= e:
+                continue
+            if s > t:
+                pictures.append((t, s - t))
+            pictures.append((c[2], e - s))
+            c[2] += e - s  # after a cut in the voice the cutaway goes on where it was, without a jump
+            t = e
+        if b > t:
+            pictures.append((t, b - t))
+    files, sounds = [], []
+    for i, (first, frames) in enumerate(pictures):
+        files.append(os.path.join(tempdir, f"cover-{i:03d}.mov"))
+        run(["-threads", "2", "-ss", f"{max(0.0, first / FPS - 0.005):.4f}", "-i", source, "-map", "0:v:0", "-an", "-vf", f"fps={FPS},tpad=stop_mode=clone:stop_duration=1",
+             "-frames:v", str(frames), "-c:v", "libx264", "-threads", "2", "-preset", "veryfast", "-crf", "18", "-video_track_timescale", "15360", files[-1]])
+    for i, (a, b) in enumerate(parts):
+        long = (b - a) / FPS
+        sounds.append(os.path.join(tempdir, f"voice-{i:03d}.wav"))
+        run(["-ss", f"{a / FPS:.4f}", "-i", source, "-t", f"{long:.4f}", "-map", "0:a:0", "-vn", "-af", f"aresample=48000:async=1:first_pts=0,apad=whole_dur={long:.4f},atrim=end={long:.4f},"
+             f"afade=t=in:d=0.03,afade=t=out:st={max(0.0, long - 0.03):.4f}:d=0.03", "-ac", "2", "-c:a", "pcm_s16le", sounds[-1]])
+    lists = []
+    for kind, rows in (("cover", files), ("voice", sounds)):
+        lists.append(os.path.join(tempdir, kind + ".txt"))
+        with open(lists[-1], "w", encoding="utf-8") as f:
+            f.write("".join(f"file '{p}'\n" for p in rows))
+    out = os.path.join(tempdir, name)
+    run(["-f", "concat", "-safe", "0", "-i", lists[0], "-f", "concat", "-safe", "0", "-i", lists[1], "-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k",
+         "-movflags", "+faststart", out])
+    for p in files + sounds + lists:
+        os.remove(p)
+    if not os.path.exists(out) or os.path.getsize(out) < 10_000:
+        raise RuntimeError("the copy with cutaways is empty")
     return out
 
 

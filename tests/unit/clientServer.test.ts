@@ -284,3 +284,26 @@ test("a video filmed from a script in sections is edited by those sections, in e
   reset({ scriptId: "s1", beats }); db.plan = plans(); r = await look(); assert.equal(r.status, 200, r.error); assert.match(db.prompts[0], /HOW HE PLANNED THIS SCRIPT/);
   for (const card of [{ beats }, { scriptId: "s1" }, { scriptId: "s1", beats: "x" }, { scriptId: "s1", beats, projectType: "music" }]) { reset(card); r = await analyze(); assert.equal(r.status, 200, r.error); assert.doesNotMatch(db.prompts[0], /HOW HE PLANNED/); }
 });
+
+// ---- The shot plan and cutaways (2026-12-28) ----
+const SHOTS = { beats: [{ mode: "cam", text: "They sold your debt", tone: "calm", screen: "SOLD. AGAIN.", visual: "", spot: "Setup 1: car" }, { mode: "broll", text: "Then the letter came", screen: "NEVER SAID", visual: "hand opens `a` letter" }, { mode: "evil", text: "x" }, null, { mode: "cam", text: 4 }] };
+const HEARD = [{ start: 0, end: 4, text: "They sold your debt" }, { start: 4, end: 9, text: "and they did it twice" }], THREE = [{ start: 0, end: 10 }, { start: 10, end: 16 }, { start: 16, end: 20 }];
+const cover = (more: Row = {}) => call({ action: "audio-refine", jobId: J, transcript: "They sold your debt and they did it twice", signals: { audioPresent: true }, cues: HEARD, duration: 20, stills: [{ at: 1, image: "AAAA" }], clips: THREE, ...more }, "service");
+const planVideo = (card: Row, cutaways: any) => { reset(card); db.plan = plans(); db.plan.versions = db.plan.versions.map((v: Row) => ({ ...v, visuals: ["sticky"] })); db.answer = { cutaways, versions: db.plan.versions.map((v: Row) => ({ ...v, moments: [{ at: 2, until: 4, visual: "sticky", text: "Sold. Again." }, { at: 5, until: 7, visual: "sticky", text: "NEVER SAID" }] })) }; };
+
+test("a script with a shot plan: its lines, cutaways and screen words reach the edit, and only what was really said or filmed is used", async () => {
+  planVideo({ scriptId: "s1", plan: SHOTS }, [{ at: 4, until: 7, from: 11, why: "a letter" }, { at: 12, until: 14, from: 17 }, { at: 8, until: 9.5, from: 2 }]);
+  const r = await cover(), p = db.prompts[0]; assert.equal(r.status, 200, r.error); assert.match(p, /THE SHOT PLAN/); assert.match(p, /"shot":"cutaway","see":"hand opens a letter"/); assert.doesNotMatch(p, /evil|HOW HE PLANNED/); assert.match(p, /CUTAWAYS: .*talking \(seconds\): 0\.0-10\.0\. Clips without talking: 10\.0-16\.0, 16\.0-20\.0/); assert.match(p, /exactly like this: \["SOLD\. AGAIN\."\]/);
+  const want = { show: [{ at: 4, until: 7, from: 11, why: "a letter" }], out: [{ start: 10, end: 16 }] }; for (const v of [...r.versions, ...db.plan.versions]) assert.deepEqual(v.cutaways, want); assert.deepEqual(r.versions[0].moments.map((m: Row) => m.text), ["SOLD. AGAIN.", undefined], "planned words keep their spelling, words for a line nobody said are dropped");
+});
+test("without a shot plan, a clip without talking, the clips or the pictures, nothing about the order changes", async () => {
+  const card = { scriptId: "s1", plan: SHOTS }, rows = [{ at: 4, until: 7, from: 11 }];
+  for (const [c, more] of [[{}, {}], [{ scriptId: "s1", plan: { beats: [SHOTS.beats[0]] } }, {}], [{ ...card, projectType: "music" }, {}], [card, { clips: undefined }], [card, { clips: [{ start: 0, end: 20 }] }], [card, { stills: [] }], [card, { clips: [{ start: 0, end: 5 }, { start: 5, end: 9 }] }], [card, { clips: [{ start: 5, end: 9 }, { start: 0, end: 5 }] }]] as [Row, Row][]) { planVideo(c, rows); const r = await cover(more); assert.equal(r.status, 200, r.error); assert.doesNotMatch(db.prompts[0], /CUTAWAYS:/); assert.ok(r.versions.every((v: Row) => !("cutaways" in v))); }
+  planVideo(card, "nonsense"); const r = await cover(); assert.equal(r.status, 200, r.error); assert.ok(!("cutaways" in r.versions[0]));
+});
+test("cutaways are kept inside their clips, never overlap and never show the same seconds twice", async () => {
+  const { cleanCutaways } = await import("../../supabase/functions/aob-ai-director/story.ts"), c = { talk: [{ start: 0, end: 30 }], quiet: [{ start: 30, end: 36 }, { start: 36, end: 60 }] }, show = (raw: any) => cleanCutaways(raw, c)?.show.map(x => [x.at, x.until, x.from]) ?? null;
+  assert.deepEqual(show([{ at: 1, until: 5, from: 34 }]), [[1, 3, 34]]); assert.deepEqual(show([{ at: 1, until: 20, from: 40 }]), [[1, 9, 40]]); assert.deepEqual(show([{ at: 28, until: 33, from: 40 }]), [[28, 30, 40]]);
+  assert.deepEqual(show([{ at: 1, until: 4, from: 40 }, { at: 3, until: 6, from: 31 }, { at: 6.3, until: 9, from: 50 }]), [[1, 4, 40], [4, 6, 32], [6, 9, 50]]); assert.deepEqual(show([{ at: 1, until: 4, from: 40 }, { at: 10, until: 14, from: 41 }, { at: 20, until: 24, from: 38 }]), [[1, 4, 40], [20, 22, 38]]);
+  for (const bad of [null, [], [{ at: 40, until: 44, from: 31 }], [{ at: 5, until: 4, from: 31 }], [{ at: 1, until: 4, from: 80 }], [{ at: "1", until: 4, from: 31 }]]) assert.equal(show(bad), null); assert.equal(cleanCutaways([{ at: 1, until: 4, from: 31 }], null), null);
+});

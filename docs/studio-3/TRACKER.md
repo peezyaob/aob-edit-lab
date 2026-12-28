@@ -434,4 +434,22 @@ From the owner's screen recording: a script split into named sections, orange fo
 - [x] An Approved filter next to Favorites, shown once a script is approved
 - [x] A Topic picker on each script. It saves the existing `topic` field, with Undo. A script started inside a topic gets that topic
 - [x] Tests: `scriptTopics.test.ts`, `tests/browser/scripts.mjs`
-- [ ] Merge and publish the site. No server or worker change
+- [x] Merged in #122, site published 23:14 UTC Dec 26. No server or worker change
+
+## Shot plan, places and filming plan (2026-12-28)
+
+The edit follows the shot plan:
+- [x] The AI Director reads each line of a script's shot plan (`plan.beats`): on camera or cutaway, what is seen, the mood, the words for the screen
+- [x] A clip without talking can cover the picture while the voice of another clip goes on. The AI picks which clip fits which line from what is really in it, and the server drops anything that can't be made
+- [x] A clip used that way leaves its own place in the video. The original upload is never changed. If the cutaways can't be made, the clips play in upload order as before
+- [x] Planned screen words may be used, exactly as written, only when at least 60% of their line was really said
+- [x] Only for a script with planned cutaways, two or more clips, at least one with talking and one without. Music videos, single clips and freestyle uploads work as before
+- [x] Works with a picked length, the pause cuts, captions and graphics. The DaVinci Resolve file has the cuts but not the cutaways
+
+Film day and calendar:
+- [x] Film day and Home group about 30 spots into a few places. "Couch or kitchen" goes to the place with the most scripts. The saved `setup` is not changed
+- [x] Calendar has a Filming plan: approved scripts over the next seven days, up to five a day, at most two places. Shown first, saved on a tap, with Undo
+- [x] One new optional field on a script, `filmDate`. It never touches `postDate`. Also a "Filming day" on each script
+- [x] Tests: `filmPlan.test.ts`, `clientServer.test.ts`, `scripts/test_director_story.py`, `test_director_join.py`, `tests/browser/scripts.mjs`
+- [ ] Merge, update `aob-ai-director`, deploy the render worker, publish the site
+- [ ] Not yet run with the live AI or real multi-clip footage

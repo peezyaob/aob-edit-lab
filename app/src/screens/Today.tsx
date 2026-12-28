@@ -6,6 +6,8 @@ import { Icon } from "./icons";
 import { HowItWorks } from "./HowItWorks";
 import { useEffect, useState } from "react";
 import { loadVideos, type Video } from "../lib/labDocs";
+import { byPlace, todayLA, unplanned } from "../lib/filmPlan.ts";
+import type { Script } from "../lib/scriptModel.ts";
 import { changeDoc, loadCollection, loadDoc, addDoc, rowsOf, type Doc } from "../lib/studioDocs";
 import { useWords } from "../lib/words";
 
@@ -21,7 +23,6 @@ const TEAM: [string, string][] = [["don", "Don"], ["editor", "Editor"], ["stan",
 const STALE: Record<string, number> = { don: 30, editor: 16, coach: 30, stan: 192, joan: 192 };
 const hoursSince = (t: unknown) => { const d = new Date(String(t)).getTime(); return isNaN(d) ? 1e9 : (Date.now() - d) / 3600000; };
 const fmtDay = (d: Date) => { try { return new Intl.DateTimeFormat("en-US", { timeZone: "America/Los_Angeles", weekday: "short", month: "short", day: "numeric" }).format(d); } catch { return d.toDateString(); } };
-const setupOf = (sc: Doc) => { if (sc.setup) return String(sc.setup); const m = /^\s*([A-Za-z][A-Za-z ]{1,18}?)\s+SETUP/i.exec(String(sc.filming || "")); if (!m) return "Any spot"; const w = m[1].trim().toLowerCase(); return w[0].toUpperCase() + w.slice(1); };
 const isHttps = (x: unknown) => typeof x === "string" && x.startsWith("https://");
 
 const sameTodo = (a: Todo, b: Todo) => !!a && a.text === b.text && a.at === b.at;
@@ -77,8 +78,9 @@ export function Today({ go, onUpload, waiting }: { waiting: number; onUpload: ()
 
   const unr = d.inbox.filter(m => !m.read).length;
   vids.forEach(v => { if (!v.engineId && v.stage === "dropped" && v.code && v.upload?.done && hoursSince((v.upload as any).at) > 20) add("A clip never arrived", v.title || "", 1, () => go("videos", v), true); });
-  const g: Record<string, number> = {}; live.filter(x => x.approved).forEach(x => { const k = setupOf(x); g[k] = (g[k] || 0) + 1; });
-  Object.keys(g).sort((a, b) => g[b] - g[a]).slice(0, 3).forEach(k => add(`Film ${g[k]} ${g[k] === 1 ? "script" : "scripts"}: ${k}`, "", g[k] * 6, () => go("scripts")));
+  const ready = live.filter(x => x.approved) as Script[], day = todayLA(), set = ready.filter(x => x.filmDate === day), toFilm = (n: number) => `Film ${n} ${n === 1 ? "script" : "scripts"}`;
+  if (set.length) add(toFilm(set.length) + " today", byPlace(set).map(x => x.place).join(", "), set.length * 6, () => go("scripts"));
+  byPlace(unplanned(ready, day)).slice(0, 3).forEach(x => add(`${toFilm(x.scripts.length)}: ${x.place}`, "", x.scripts.length * 6, () => go("scripts")));
   const unread = live.filter(x => !x.approved).length; if (unread) add(`Read ${unread} ${unread === 1 ? "script" : "scripts"} to approve`, "", unread, () => go("scripts"));
   const up = Array.isArray(d.cal?.upcoming) ? d.cal!.upcoming : [], mains = up.filter((x: any) => x.role !== "drip" && new Date(x.at).getTime() > Date.now());
   if (d.cal && !mains.length) add("Nothing new is scheduled to post", "Pick a version or drop a clip", 0, () => go("calendar"), true);

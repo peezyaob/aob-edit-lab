@@ -1103,6 +1103,7 @@ BAR_ROOM = 360  # with a story timeline on top, everything else starts under thi
 
 def _render_each(jobs, settled, audio_refined, analyses, joined, join_dir):
     import director_story
+    from director_join import clips_of
     failures = 0
     for job in jobs:
         jid = job["id"]
@@ -1139,7 +1140,7 @@ def _render_each(jobs, settled, audio_refined, analyses, joined, join_dir):
                                 audio = {**audio, "cues": timed, "transcript": " ".join(lyrics.split())[:12000]}
                                 print(f"Captions use the typed lyrics: {len(timed)} timed lines.")
                         report_stage(job, "directing")
-                        pictures = {} if _is_music(job) else director_story.whole_video(source)  # a song sets its own shots
+                        pictures = {} if _is_music(job) else director_story.whole_video(source, clips_of(joined.get(video_id)))  # a song sets its own shots
                         refined = request({
                             **pictures,
                             "action": "audio-refine",
@@ -1159,7 +1160,12 @@ def _render_each(jobs, settled, audio_refined, analyses, joined, join_dir):
                     except Exception as audio_exc:
                         print(f"Audio refinement unavailable for {video_id}; continuing with visual plan: {str(audio_exc)[:240]}")
                 render_source, moments = source, None
-                if not _is_music(job) and director_story.wants(job.get("plan_snapshot"))["seconds"]:
+                if not _is_music(job) and (job.get("plan_snapshot") or {}).get("cutaways"):
+                    import director_cloud
+                    report_stage(job, "cutting")
+                    moments = director_cloud.cutaway_cut(job, source, td, analysis)
+                    render_source = moments or source
+                if not moments and not _is_music(job) and director_story.wants(job.get("plan_snapshot"))["seconds"]:
                     import director_cloud
                     report_stage(job, "cutting")
                     moments = director_cloud.story_cut(job, source, td, analysis)
