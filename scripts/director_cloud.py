@@ -105,14 +105,26 @@ def _keep_pauses(plan: dict) -> bool:
 
 def remap_time(t: float, keep: list) -> float:
     """Where time t of the original clip lands after the cuts (a cut moment snaps to the next kept part)."""
-    out = 0.0
-    for a, b in keep:
-        if t < a:
-            return round(out, 3)
-        if t <= b:
+    out, later = 0.0, []
+    for a, b in keep:  # the parts may play in another order than they were filmed in
+        if a <= t <= b:
             return round(out + (t - a), 3)
+        if t < a:
+            later.append((a, out))
         out += b - a
-    return round(out, 3)
+    return round(min(later)[1] if later else out, 3)
+
+
+def remap_span(a: float, b: float, keep: list) -> tuple[float, float]:
+    """Where a..b lands. When parts changed places, only the piece inside one part counts: the rest plays somewhere else."""
+    if keep != sorted(keep):
+        c, d = max(keep, key=lambda k: min(b, k[1]) - max(a, k[0]))
+        a, b = max(a, c), min(b, d)
+        if b <= a:
+            return 0.0, 0.0
+        start = remap_time((a + b) / 2, keep) - (b - a) / 2  # the middle is in that part only, also where two parts touch
+        return round(start, 3), round(start + b - a, 3)
+    return remap_time(a, keep), remap_time(b, keep)
 
 
 def _remap_plan(plan: dict, keep: list) -> dict:
@@ -120,19 +132,21 @@ def _remap_plan(plan: dict, keep: list) -> dict:
     cues = []
     for c in plan.get("captionCues") or []:
         try:
-            a, b = remap_time(float(c["start"]), keep), remap_time(float(c["end"]), keep)
+            a, b = remap_span(float(c["start"]), float(c["end"]), keep)
         except (KeyError, TypeError, ValueError):
             continue
         if b - a >= 0.08:  # a line spoken entirely inside a cut pause would be empty; drop it
             cues.append({**c, "start": a, "end": b})
     if plan.get("captionCues") is not None:
-        plan["captionCues"] = cues
+        plan["captionCues"] = sorted(cues, key=lambda c: c["start"])
     moments = []
     for m in plan.get("moments") or []:
         try:
-            a, b = remap_time(float(m["at"]), keep), remap_time(float(m["until"]), keep)
+            a, b = remap_span(float(m["at"]), float(m["until"]), keep)
         except (KeyError, TypeError, ValueError):
             continue
+        if keep != sorted(keep) and b > a:  # one that now lands on the opening title waits for it
+            a = max(a, 1.5)
         if b - a >= 1.0:
             moments.append({**m, "at": a, "until": b})
     if plan.get("moments") is not None:
@@ -141,7 +155,7 @@ def _remap_plan(plan: dict, keep: list) -> dict:
         gone = shows(plan["moments"]) - shows(moments)
         if gone and isinstance(plan.get("visuals"), list):
             plan["visuals"] = [v for v in plan["visuals"] if str(v).lower() not in gone]
-        plan["moments"] = moments
+        plan["moments"] = sorted(moments, key=lambda m: m["at"])
     if isinstance(plan.get("story"), dict):  # the chapters of the story timeline move with the footage
         rows = []
         for c in plan["story"].get("chapters") or []:
@@ -160,7 +174,7 @@ def _remap_plan(plan: dict, keep: list) -> dict:
                 a0, b0 = float(x["at"]), float(x["until"])
             except (KeyError, TypeError, ValueError):
                 continue
-            a, b = remap_time(a0, keep), remap_time(b0, keep)
+            a, b = remap_span(a0, b0, keep)
             if b - a < 0.02:  # all of it was in a cut pause
                 continue
             b = min(total, max(b, a + min(0.3, b0 - a0)))  # a flash or shake clipped by a cut still shows
@@ -217,28 +231,30 @@ def story_cut(job: dict, source: str, tempdir: str, analysis) -> str | None:
     return out
 
 
-def cutaway_cut(job: dict, source: str, tempdir: str, analysis) -> str | None:
-    """The clips without talking shown over the voice, as the Director chose. None when there are none or it can't be done:
-    the clips then play in the order they were uploaded, as before."""
+def arrange_cut(job: dict, source: str, tempdir: str, analysis) -> str | None:
+    """Every part where the Director placed it, and clips without talking over the voice. None when nothing moves or it can't be
+    done: the clips then play in the order they were uploaded, as before."""
     import director_story
     plan = job.get("plan_snapshot") or {}
     try:
         from render_director_jobs import probe_duration
         duration = probe_duration(source)
         show, _ = director_story.cutaways(plan, duration)
-        if not show:
+        order = director_story.playing_order(plan, duration)
+        if not show and not order:
             return None
         pauses = None
         if _on("DIRECTOR_PAUSE_CUTS") and analysis and not _keep_pauses(plan):
             pauses = [[float(a), float(b)] for a, b in (analysis.get("keep") or []) if float(b) > float(a)]
             pauses = pauses if 2 <= len(pauses) <= 80 else None
         keep = director_story.keep_with_cutaways(plan, duration, analysis, pauses)
-        out = director_story.lay_cutaways(source, keep, show, tempdir, "cutaways.mp4")
+        keep = director_story.arrange(keep, order)
+        out = director_story.lay_cutaways(source, keep, show, tempdir, "arranged.mp4") if show else _keep_only(source, keep, tempdir, "arranged.mp4", soft=True)
     except Exception as exc:
-        print(f"Cutaways skipped: {str(exc)[:200]}")
+        print(f"Placing the clips skipped: {str(exc)[:200]}")
         return None
     job["plan_snapshot"], job["_analysis"], job["_keep"] = _remap_plan(plan, keep), director_story.cut_analysis(analysis, keep), keep
-    print(f"Cutaways: {len(show)} over the voice, {sum(b - a for a, b in keep):.1f}s in {len(keep)} parts.")
+    print(f"Clips placed: {'a new order' if keep != sorted(keep) else 'upload order'}, {len(show)} cutaway(s) over the voice, {sum(b - a for a, b in keep):.1f}s in {len(keep)} parts.")
     return out
 
 

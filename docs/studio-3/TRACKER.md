@@ -451,5 +451,20 @@ Film day and calendar:
 - [x] Calendar has a Filming plan: approved scripts over the next seven days, up to five a day, at most two places. Shown first, saved on a tap, with Undo
 - [x] One new optional field on a script, `filmDate`. It never touches `postDate`. Also a "Filming day" on each script
 - [x] Tests: `filmPlan.test.ts`, `clientServer.test.ts`, `scripts/test_director_story.py`, `test_director_join.py`, `tests/browser/scripts.mjs`
-- [ ] Merge, update `aob-ai-director`, deploy the render worker, publish the site
+- [x] Merged in #123
+- [ ] Render worker deploy and site publish
 - [ ] Not yet run with the live AI or real multi-clip footage
+
+## The AI places every clip (2026-12-28)
+
+From the owner: a clip filmed at the beginning can be used at the end. Place clips where they fit best, not in order.
+
+- [x] With several clips the AI picks the playing order of the whole video, can split a clip, and opens on the strongest moment. With a picked length it does this for one long clip too
+- [x] Clips without talking can go over the voice on any upload, not only with a shot plan
+- [x] Captions, graphics, zooms, chapters and the DaVinci Resolve cuts move with their part
+- [x] Rules: a question before its answer, steps in order, no half sentences joined, nobody made to say something they didn't. A part the AI forgets stays next to what it was filmed with
+- [x] "Play my clips in this order" on the upload page keeps the uploader's order (`wants.order: "mine"`, optional)
+- [x] Music videos and videos made before this are unchanged. If placing fails, the clips play in upload order
+- [x] Tests: `story.test.ts`, `clientServer.test.ts`, `scripts/test_director_story.py`. The upload page checkbox itself has no browser test yet
+- [ ] Merge, update `aob-ai-director`, deploy the render worker, publish the site (together with #123)
+- [ ] Not yet run with the live AI or real footage

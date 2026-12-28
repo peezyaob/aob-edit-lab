@@ -52,8 +52,8 @@ export function Upload({ onBack, onDone, music = false, into = null }: { music?:
   const [song, setSong] = useState(music || !!songTitle || !!lyrics || (!!card && typeOf(card) === "music"));
   const [old, setOld] = useState(!card && !!(title || songTitle || lyrics)); // words from last time
   const [songFile, setSongFile] = useState<File | null>(null);
-  const [seconds, setSeconds] = useState<0 | 30 | 60 | 90>(0), [whole, setWhole] = useState(true), [bar, setBar] = useState(false);
-  const wants: Wants = { ...(seconds ? { seconds } : {}), framing: whole ? "whole" : "fill", timeline: bar };
+  const [seconds, setSeconds] = useState<0 | 30 | 60 | 90>(0), [whole, setWhole] = useState(true), [bar, setBar] = useState(false), [mineOrder, setMineOrder] = useState(false);
+  const wants: Wants = { ...(seconds ? { seconds } : {}), framing: whole ? "whole" : "fill", timeline: bar, ...(mineOrder ? { order: "mine" as const } : {}) };
   const songInput = useRef<HTMLInputElement>(null);
   const [say, setSay] = useState("");
   const [busy, setBusy] = useState(false);
@@ -162,7 +162,6 @@ export function Upload({ onBack, onDone, music = false, into = null }: { music?:
   </section>;
 
   const percent = busy ? say.match(/^Uploading .*?(\d+)% of /)?.[1] : undefined;
-  const beats = (scripts?.find(x => x.id === scriptId)?.plan as { beats?: unknown } | undefined)?.beats, cutaways = Array.isArray(beats) && beats.some(b => (b as { mode?: string })?.mode === "broll");
   const total = files.reduce((t, f) => t + f.size, 0);
   return (
     <section className={over ? "upload over" : "upload"}>
@@ -180,7 +179,7 @@ export function Upload({ onBack, onDone, music = false, into = null }: { music?:
           <span className="btn wide">＋ Add clips · {files.length}/10</span>
         </label> : null}
         {files.length > 0 && (
-          <p className="meta">{files.length > 1 ? `${files.length} clips, ${mb(total)}. ${song && songFile ? "They're lined up with the song." : cutaways ? "Clips without talking can go over your words, like your shot plan." : "They’ll play in the order below."}` : `${files[0].name}, ${mb(total)}`}</p>
+          <p className="meta">{files.length > 1 ? `${files.length} clips, ${mb(total)}. ${song && songFile ? "They're lined up with the song." : mineOrder || song ? "They’ll play in the order below." : "The AI places each clip where it fits best."}` : `${files[0].name}, ${mb(total)}`}</p>
         )}
         {files.length > 0 && !busy && (
           <div className="clipQueue">
@@ -223,6 +222,7 @@ export function Upload({ onBack, onDone, music = false, into = null }: { music?:
           {seconds ? <p className="meta">The AI keeps the best moments.</p> : null}
           <label><input type="checkbox" checked={whole} onChange={e => setWhole(e.target.checked)} />Keep my framing, no zoom</label>
           <label><input type="checkbox" checked={bar} onChange={e => setBar(e.target.checked)} />Story timeline with chapter names</label>
+          {files.length > 1 ? <label><input type="checkbox" checked={mineOrder} onChange={e => setMineOrder(e.target.checked)} />Play my clips in this order</label> : null}
         </fieldset> : null}
         {!song ? <button type="button" className="link" disabled={busy} onClick={() => setSong(true)}>+ Music video: add the song</button> : (
           <div className="song">

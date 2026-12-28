@@ -289,7 +289,7 @@ async function directorError(error: any): Promise<Error> {
 
 // --- The whole flow: card -> upload -> AI Director ---
 /** What the finished edit should be like. Saved on the card as `editWants`, so a retry asks for the same. Music videos follow their song instead. */
-export type Wants = { seconds?: 30 | 60 | 90; framing?: "whole" | "fill"; timeline?: boolean };
+export type Wants = { seconds?: 30 | 60 | 90; framing?: "whole" | "fill"; timeline?: boolean; order?: "mine" };
 export type UploadInput = { manualOrder?: boolean; files: File[]; title: string; scriptId?: string; songTitle?: string; lyrics?: string; song?: File | null; wants?: Wants };
 export async function uploadAndDirect(input: UploadInput, tell: Progress): Promise<{ videoId: string; analyzed: boolean }> {
   const sorted = uploadOrder(input.files, input);

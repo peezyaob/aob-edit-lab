@@ -137,8 +137,8 @@ def cut_analysis(analysis, keep):
     inside = lambda t: any(a <= t <= b for a, b in keep)
     move = lambda rows: [remap_time(float(t), keep) for t in rows or [] if inside(float(t))]
     hints = dict(analysis.get("hints") or {})
-    hints["zoomAt"] = move(hints.get("zoomAt"))
-    return {**analysis, "hints": hints, "shots": move(analysis.get("shots"))}
+    hints["zoomAt"] = sorted(move(hints.get("zoomAt")))
+    return {**analysis, "hints": hints, "shots": sorted(move(analysis.get("shots")))}
 
 
 def chapters(plan, duration):
@@ -284,6 +284,58 @@ def keep_with_cutaways(plan, duration, analysis, pauses=None):
     if best:
         return _original(best, rest)
     return (_both(rest, pauses) if pauses else None) or rest
+
+
+def placed(plan):
+    """Whether the Director moved clips or laid any over the voice."""
+    plan = plan or {}
+    story = plan.get("story") if isinstance(plan.get("story"), dict) else {}
+    return bool(plan.get("cutaways") or plan.get("order") or story.get("order"))
+
+
+def playing_order(plan, duration):
+    """[[start, end]] in the order the Director wants them to play, off the middle of spoken lines, or [] when nothing moves."""
+    story = plan.get("story") if isinstance(plan.get("story"), dict) else {}
+    raw, cues, out = story.get("order") or plan.get("order"), _cues(plan), []
+    for r in (raw if isinstance(raw, list) else [])[:80]:
+        try:
+            a, b = float(r["start"]), float(r["end"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if math.isfinite(a) and math.isfinite(b) and 0 <= a < b <= duration + 0.5:
+            a, b = snap(a, min(b, duration), cues, duration)
+            if b - a >= 0.5:
+                out.append([a, b])
+    return out if out != sorted(out) else []
+
+
+def arrange(keep, order):
+    """The kept parts in playing order. Whatever the Director left out of the order stays next to what it was filmed with."""
+    if not order:
+        return keep
+    rows, before = [], -1.0
+    for a, b in sorted(keep):
+        edges = [a] + sorted({t for o in order for t in o if a < t < b}) + [b]
+        pieces = []
+        for c, d in zip(edges, edges[1:]):
+            at = next((i for i, (x, y) in enumerate(order) if x <= (c + d) / 2 <= y), None)
+            pieces.append([c, d, at])
+        for i, (c, d, at) in enumerate(pieces):
+            if at is None:
+                left = next((p[2] for p in reversed(pieces[:i]) if p[2] is not None), None)
+                right = next((p[2] for p in pieces[i + 1:] if p[2] is not None), None)
+                spot = left + 0.25 if left is not None else right - 0.25 if right is not None else before + 0.5
+            else:
+                spot = before = float(at)
+            rows.append((spot, c, d))
+    out = []
+    for _, c, d in sorted(rows):
+        if out and abs(c - out[-1][1]) < 0.02:
+            out[-1][1] = d
+        else:
+            out.append([c, d])
+    # A sliver that ended up alone would only flash by.
+    return [[round(c, 3), round(d, 3)] for c, d in out if d - c >= 0.4] or keep
 
 
 def lay_cutaways(source, keep, show, tempdir, name):
