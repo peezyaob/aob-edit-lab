@@ -296,10 +296,22 @@ test("a script with a shot plan: its lines, cutaways and screen words reach the 
   const r = await cover(), p = db.prompts[0]; assert.equal(r.status, 200, r.error); assert.match(p, /THE SHOT PLAN/); assert.match(p, /"shot":"cutaway","see":"hand opens a letter"/); assert.doesNotMatch(p, /evil|HOW HE PLANNED/); assert.match(p, /CUTAWAYS: .*talking \(seconds\): 0\.0-10\.0\. Clips without talking: 10\.0-16\.0, 16\.0-20\.0/); assert.match(p, /exactly like this: \["SOLD\. AGAIN\."\]/);
   const want = { show: [{ at: 4, until: 7, from: 11, why: "a letter" }], out: [{ start: 10, end: 16 }] }; for (const v of [...r.versions, ...db.plan.versions]) assert.deepEqual(v.cutaways, want); assert.deepEqual(r.versions[0].moments.map((m: Row) => m.text), ["SOLD. AGAIN.", undefined], "planned words keep their spelling, words for a line nobody said are dropped");
 });
-test("without a shot plan, a clip without talking, the clips or the pictures, nothing about the order changes", async () => {
-  const card = { scriptId: "s1", plan: SHOTS }, rows = [{ at: 4, until: 7, from: 11 }];
-  for (const [c, more] of [[{}, {}], [{ scriptId: "s1", plan: { beats: [SHOTS.beats[0]] } }, {}], [{ ...card, projectType: "music" }, {}], [card, { clips: undefined }], [card, { clips: [{ start: 0, end: 20 }] }], [card, { stills: [] }], [card, { clips: [{ start: 0, end: 5 }, { start: 5, end: 9 }] }], [card, { clips: [{ start: 5, end: 9 }, { start: 0, end: 5 }] }]] as [Row, Row][]) { planVideo(c, rows); const r = await cover(more); assert.equal(r.status, 200, r.error); assert.doesNotMatch(db.prompts[0], /CUTAWAYS:/); assert.ok(r.versions.every((v: Row) => !("cutaways" in v))); }
-  planVideo(card, "nonsense"); const r = await cover(); assert.equal(r.status, 200, r.error); assert.ok(!("cutaways" in r.versions[0]));
+const KEEPS = { order: [{ start: 16, end: 20 }, { start: 4, end: 10 }, { start: 0, end: 4 }] };
+test("the AI places every clip where it fits, with or without a script, and lays quiet ones over the voice", async () => {
+  planVideo({}, [{ at: 4, until: 7, from: 11 }]); db.answer.order = KEEPS.order.map(x => ({ ...x, why: "x" })); const r = await cover(), p = db.prompts[0]; assert.equal(r.status, 200, r.error); assert.match(p, /PLACING THE CLIPS: .*means nothing.*0\.0-10\.0, 10\.0-16\.0, 16\.0-20\.0/); assert.match(p, /CUTAWAYS:/); assert.match(p, /"order":\[\]/);
+  for (const v of [...r.versions, ...db.plan.versions]) { assert.deepEqual(v.order, KEEPS.order); assert.equal(v.cutaways.show.length, 1); }
+  for (const order of [[], "x", [{ start: 0, end: 10 }, { start: 10, end: 20 }]]) { planVideo({}, []); db.answer.order = order; assert.ok(!("order" in (await cover()).versions[0])); }
+});
+test("with a length, the order of the picked moments is the playing order, also when the length changes later", async () => {
+  const picked = [{ start: 60, end: 75, score: 9 }, { start: 5, end: 18, score: 8 }], order = picked.map(({ start, end }) => ({ start, end })), wants = { seconds: 30 };
+  planVideo({}, []); db.plan.versions = db.plan.versions.map((v: Row) => ({ ...v, wants })); db.answer.story = { keep: picked }; let r = await cover({ duration: 100, clips: undefined }); assert.equal(r.status, 200, r.error); assert.match(db.prompts[0], /order they should PLAY/); assert.match(db.prompts[0], /through story\.keep/); assert.doesNotMatch(db.prompts[0], /"order":\[\]/);
+  assert.deepEqual(r.versions[1].story.order, order); assert.deepEqual(r.versions[1].story.keep.map((k: Row) => k.start), [5, 60]);
+  relength(); db.answer.story = { keep: [PICKED.keep[1], PICKED.keep[0]], chapters: PICKED.chapters }; r = await again(); assert.deepEqual(r.versions[0].story.order, [{ start: 90, end: 99 }, { start: 40, end: 48 }]);
+});
+test("his own order, a music video, one whole clip or no pictures: nothing moves", async () => {
+  const mine = () => { db.plan.versions = db.plan.versions.map((v: Row) => ({ ...v, wants: { order: "mine" } })); };
+  for (const [c, more, set] of [[{}, {}, mine], [{ projectType: "music" }, {}], [{}, { clips: undefined }], [{}, { clips: [{ start: 0, end: 20 }] }], [{}, { stills: [] }], [{}, { clips: [{ start: 5, end: 9 }, { start: 0, end: 5 }] }]] as [Row, Row, (() => void)?][]) { planVideo(c, [{ at: 4, until: 7, from: 11 }]); db.answer.order = KEEPS.order; set?.(); const r = await cover(more); assert.equal(r.status, 200, r.error); assert.doesNotMatch(db.prompts[0], /CUTAWAYS:|PLACING/); assert.ok(r.versions.every((v: Row) => !("cutaways" in v) && !("order" in v))); }
+  planVideo({}, "nonsense"); const r = await cover(); assert.equal(r.status, 200, r.error); assert.ok(!("cutaways" in r.versions[0]));
 });
 test("cutaways are kept inside their clips, never overlap and never show the same seconds twice", async () => {
   const { cleanCutaways } = await import("../../supabase/functions/aob-ai-director/story.ts"), c = { talk: [{ start: 0, end: 30 }], quiet: [{ start: 30, end: 36 }, { start: 36, end: 60 }] }, show = (raw: any) => cleanCutaways(raw, c)?.show.map(x => [x.at, x.until, x.from]) ?? null;

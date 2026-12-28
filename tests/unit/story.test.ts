@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { cleanStory, cleanWants, stillBlocks, storyRules, wantsNote } from "../../supabase/functions/aob-ai-director/story.ts";
+import { changeWants, cleanOrder, cleanStory, cleanWants, stillBlocks, storyRules, wantsNote } from "../../supabase/functions/aob-ai-director/story.ts";
 
 test("only known choices are kept, and nothing picked means nothing changes", () => {
   assert.deepEqual(cleanWants({ seconds: 60, framing: "whole", timeline: true, other: 1 }), { seconds: 60, framing: "whole", timeline: true });
@@ -30,4 +30,11 @@ test("pictures: only real ones, labeled with their second", () => {
   const b = stillBlocks([{ at: 3.8, image: "AAAA" }, { at: 5, image: "data:image/png,x" }, { at: "x", image: "AAAA" }, null]);
   assert.equal(b.length, 2); assert.equal(b[0].text, "3.8s"); assert.equal(b[1].source.media_type, "image/jpeg");
   assert.equal(stillBlocks(Array.from({ length: 90 }, (_, i) => ({ at: i, image: "AAAA" }))).length, 96);
+});
+
+test("an order is only saved when something moves, and never plays the same seconds twice", () => {
+  assert.equal(cleanOrder([{ start: 0, end: 5 }, { start: 5, end: 9 }], 20), null); assert.deepEqual(cleanOrder([{ start: 10, end: 16 }, { start: 0, end: 12 }, { start: 11, end: 15 }, { start: 14, end: 30 }], 20), [{ start: 10, end: 16 }, { start: 0, end: 10 }, { start: 16, end: 20 }]);
+  assert.deepEqual(cleanWants({ order: "mine" }), { order: "mine" }); assert.equal(cleanWants({ order: "ai" }), null);
+  const keep = [{ start: 5, end: 9 }, { start: 20, end: 24 }], order = [keep[1], keep[0]], v = { wants: { seconds: 30 }, story: { keep, chapters: [], order } };
+  assert.equal(cleanStory({ keep: order }, { seconds: 30, order: "mine" }, 60)!.order, undefined); assert.deepEqual(changeWants(v, "timeline", "on")!.story!.order, order); assert.equal(changeWants(v, "seconds", "60")!.story!.order, undefined);
 });
