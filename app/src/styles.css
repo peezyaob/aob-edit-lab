@@ -350,6 +350,7 @@ a.btn{display:flex;align-items:center;justify-content:center;text-decoration:non
 /* Scripts part 3: teleprompter, Film day, Search (owner, 2026-12-21). Teleprompter colors match the classic #tp. */
 .scripts .modes{grid-template-columns:1fr 1fr;margin-bottom:12px}
 .scripts .modes .cut{text-align:center;font-weight:700}
+.film-day{display:grid;gap:2px}.film-day ul{list-style:none;margin:0;padding:0}.film-day p{margin:0}.film-day .cc-w{margin-top:10px}
 .filmday{display:grid;gap:8px;padding:14px;margin-bottom:14px}
 .filmday h2,.filmday p{margin:0}
 .libq{display:grid;gap:4px;font-weight:500;margin-bottom:12px}

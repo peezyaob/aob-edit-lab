@@ -111,6 +111,19 @@ def normalize(path: str, out: str, width: int, height: int, lut: str | None = No
     subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=1800)
 
 
+def clips_file(joined: str) -> str:
+    return joined + ".clips.json"
+
+
+def clips_of(joined) -> list[dict]:
+    """[{"start", "end"}] of every clip in a joined video, or [] when it isn't known."""
+    try:
+        with open(clips_file(joined), encoding="utf-8") as handle:
+            return json.load(handle)
+    except (OSError, TypeError, ValueError):
+        return []
+
+
 def join_clips(parts: list[str], out: str, workdir: str, luts: list[str | None] | None = None,
                drop: bool = False) -> str:
     """Join local clip files, in order, into one MP4 at `out`. `drop` deletes each one once it is converted."""
@@ -126,6 +139,13 @@ def join_clips(parts: list[str], out: str, workdir: str, luts: list[str | None] 
         if drop:
             os.remove(part)
         print(f"Clip {index} of {len(parts)} ready.", flush=True)
+    # Where each clip sits in the joined video, so the Director can tell a cutaway from a talking clip.
+    spots, at = [], 0.0
+    for fixed in ready:
+        spots.append({"start": round(at, 3), "end": round(at + seconds_of(fixed), 3)})
+        at = spots[-1]["end"]
+    with open(clips_file(out), "w", encoding="utf-8") as handle:
+        json.dump(spots, handle)
     listing = os.path.join(workdir, "joined-parts.txt")
     with open(listing, "w", encoding="utf-8") as handle:
         for fixed in ready:

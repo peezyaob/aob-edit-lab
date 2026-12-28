@@ -2,6 +2,7 @@ import { Icon } from "./icons";
 import { useEffect, useRef, useState } from "react";
 import { scriptStage } from "../lib/stage";
 import { loadVideos, planScript, type Video } from "../lib/labDocs";
+import { byPlace, todayLA } from "../lib/filmPlan.ts";
 import { addDoc, loadCollection, loadDoc, type Doc } from "../lib/studioDocs";
 import { recordGroups, type RecData } from "../lib/record";
 import { Teleprompter } from "./Teleprompter";
@@ -219,16 +220,14 @@ function ScriptRow({ s, open, onToggle, onTp, children }: { s: Script; open: boo
   );
 }
 
-/** Classic filmDay: group what's left to film by setup; one tap runs them all in the teleprompter. */
+/** Classic filmDay: group what's left to film by place (lib/filmPlan.ts); one tap runs them all in the teleprompter. */
 function FilmDay({ todo, onPick }: { todo: Script[]; onPick: (l: Script[]) => void }) {
   if (!todo.length) return null;
-  const g: Record<string, Script[]> = Object.create(null);
-  todo.forEach(x => { (g[setupOf(x)] ||= []).push(x); });
-  const keys = Object.keys(g).sort((a, b) => g[b].length - g[a].length);
+  const day = todayLA(), today = todo.filter(x => x.filmDate === day), stops = [...(today.length ? [{ place: "Planned for today", scripts: byPlace(today).flatMap(x => x.scripts) }] : []), ...byPlace(todo)];
   return <div className="msg filmday">
     <h2>Film day</h2>
-    <p className="meta">Tap a setup to read its scripts in order.</p>
-    <div className="hookpick filmhook">{keys.map(k => <button key={k} className="cut" onClick={() => onPick(g[k])}>{k} · {g[k].length}</button>)}</div>
+    <p className="meta">Tap a place to read its scripts in order.</p>
+    <div className="hookpick filmhook">{stops.map(x => <button key={x.place} className="cut" onClick={() => onPick(x.scripts)}>{x.place} · {x.scripts.length}</button>)}</div>
   </div>;
 }
 

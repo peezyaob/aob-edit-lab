@@ -139,11 +139,12 @@ export function saidOnly(text: unknown, said: Set<string>, max: number): string 
   return t && t.length <= max && plain(t) && plain(t).split(" ").every((w) => said.has(w)) ? t : "";
 }
 /** Timed graphics: only chosen ones, after the hook, inside the clip, one on screen at a time, with words that were said. */
-export function cleanMoments(raw: unknown, visuals: string[], clipEnd: number, transcript: string) {
+/** `planned`: words the script put on the screen for a line that was said. They may be used too, but only as written. */
+export function cleanMoments(raw: unknown, visuals: string[], clipEnd: number, transcript: string, planned: string[] = []) {
   const allowed = new Set(visuals.map(String)), said = new Set(plain(transcript).split(" ")), limit = clipEnd > 0 ? clipEnd + 0.5 : 3600;
   const out: { at: number; until: number; visual: string; why: string; text?: string; items?: string[] }[] = [];
   const list = (Array.isArray(raw) ? raw : []).slice(0, 40).map((m: any) => {
-    const text = saidOnly(m?.text, said, 60), items = (Array.isArray(m?.items) ? m.items : []).slice(0, 3).map((x: unknown) => saidOnly(x, said, 28)).filter(Boolean);
+    const wrote = planned.find((p) => plain(p) && plain(p) === plain(m?.text)), text = wrote || saidOnly(m?.text, said, 60), items = (Array.isArray(m?.items) ? m.items : []).slice(0, 3).map((x: unknown) => saidOnly(x, said, 28)).filter(Boolean);
     return { at: num(m?.at), until: num(m?.until), visual: String(m?.visual || ""), why: String(m?.why || "").slice(0, 120), ...(text ? { text } : {}), ...(items.length ? { items } : {}) };
   }).filter((m) => allowed.has(m.visual) && m.at >= 1.5 && m.until - m.at >= 1 && m.until - m.at <= 8 && m.until <= limit).sort((a, b) => a.at - b.at)
     .map((m) => COVERS.includes(m.visual) && m.until - m.at > COVER_MAX ? { ...m, until: num(m.at + COVER_MAX) } : m);

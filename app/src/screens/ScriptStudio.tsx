@@ -150,7 +150,7 @@ export function ScriptStudio({ s, topics = [], start = "words", onSet, onSave, o
 
     {part === "post" ? <div className="ss-grid">
       {!filmed && !writing && aiIsOlder(s) ? <p className="meta ss-wide">Your words changed since the AI wrote these. Read them over.</p> : null}
-      {filmed ? null : <PostDate s={s} onSet={onSet} />}
+      {filmed ? null : <><PlanDate s={s} onSet={onSet} k="filmDate" label="Filming day" /><PlanDate s={s} onSet={onSet} k="postDate" label="Planned post date" note="Your plan only. Nothing posts from this date." /></>}
       <Text label="On-screen hook" max={90} {...plain("onScreenHook")} />
       <Text label="Cover headline" max={60} {...plain("cover")} />
       <Text label="Post caption" max={2200} rows={5} {...plain("caption")} />
@@ -367,15 +367,15 @@ function HookPick({ s, onSet }: { s: Script; onSet: OnSet }) {
   </div></Field>;
 }
 
-/** Classic dateField: your plan for the content calendar, not a schedule. Saves {postDate} ("" clears it). */
-function PostDate({ s, onSet }: { s: Script; onSet: OnSet }) {
-  const [v, setV] = useState(okDate(s.postDate) ? s.postDate : "");
-  useEffect(() => setV(okDate(s.postDate) ? s.postDate : ""), [s.postDate]);
-  const id = "pd-s-" + s.id;
+/** Classic dateField: your plan for the calendar, not a schedule. Saves {postDate} or {filmDate} ("" clears it). */
+function PlanDate({ s, onSet, k, label, note }: { s: Script; onSet: OnSet; k: "postDate" | "filmDate"; label: string; note?: string }) {
+  const was = okDate(s[k]) ? String(s[k]) : "", [v, setV] = useState(was);
+  useEffect(() => setV(was), [was]);
+  const id = (k === "postDate" ? "pd-s-" : "fd-s-") + s.id;
   return <div className="field">
-    <label className="label" htmlFor={id}>Planned post date</label>
-    <input id={id} type="date" value={v} onChange={e => { const d = e.target.value; setV(d); if (d === "" || okDate(d)) void onSet({ postDate: d }); }} />
-    <p className="meta">Your plan only. Nothing posts from this date.</p>
+    <label className="label" htmlFor={id}>{label}</label>
+    <input id={id} type="date" value={v} onChange={e => { const d = e.target.value; setV(d); if (d === "" || okDate(d)) void onSet({ [k]: d }); }} />
+    {note ? <p className="meta">{note}</p> : null}
   </div>;
 }
 

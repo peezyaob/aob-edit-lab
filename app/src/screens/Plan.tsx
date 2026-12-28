@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import { loadVideos, type Video } from "../lib/labDocs";
 import { Carousels } from "./Carousels";
 import { Learn } from "./Learn";
+import { FilmPlan } from "./FilmPlan";
+import type { Script } from "../lib/scriptModel.ts";
 import { changeDoc, loadCollection, loadDoc, rowsOf, updateDoc, addDoc, deleteDoc, restoreDoc, type Doc } from "../lib/studioDocs";
 
 // Plan tab, moved from the classic page (index.html renderCC, renderPlan, renderTeam): content calendar
@@ -44,7 +46,7 @@ export function Plan({ part, focus }: { part: "carousels" | "calendar" | "librar
   return <section className="plan">
     {say ? <p className="say" role="status">{say}</p> : null}
     {part === "carousels" ? <Carousels focus={focus} />
-      : part === "calendar" ? <><ContentCalendar d={d} say={setSay} reload={reload} /><PostingCalendar cal={d.cal} /><Mix cal={d.cal} mix={d.mix} /></>
+      : part === "calendar" ? <><FilmPlan scripts={d.scripts as Script[]} reload={reload} /><ContentCalendar d={d} say={setSay} reload={reload} /><PostingCalendar cal={d.cal} /><Mix cal={d.cal} mix={d.mix} /></>
       : part === "library" ? <><Broll broll={d.broll} /><Keywords kws={d.kws} say={setSay} reload={reload} /><Vault vault={d.vault} say={setSay} reload={reload} /></>
       : <><CheckIns health={d.health} /><Report reports={d.reports} /><Learn /></>}
   </section>;
@@ -54,7 +56,7 @@ function ContentCalendar({ d, say, reload }: { d: Data; say: (m: string) => void
   const [text, setText] = useState(""), [date, setDate] = useState(""), [busy, setBusy] = useState(false);
   const rows: { d: string; k: string; t: string; s: string }[] = [];
   d.ideas.filter(x => x.status !== "done").forEach(x => rows.push({ d: okDate(x.postDate) ? x.postDate : "", k: "Idea", t: s(x.text).slice(0, 90), s: "Waiting on Don" }));
-  d.scripts.filter(x => x.status !== "filmed" && x.status !== "skipped").forEach(x => rows.push({ d: okDate(x.postDate) ? x.postDate : "", k: "Script", t: s(x.title) || "Untitled script", s: "To film" }));
+  d.scripts.filter(x => x.status !== "filmed" && x.status !== "skipped").forEach(x => rows.push({ d: okDate(x.postDate) ? x.postDate : "", k: "Script", t: s(x.title) || "Untitled script", s: okDate(x.filmDate) ? "Filming " + ccDay(x.filmDate) : "To film" }));
   (d.videos as (Video & Record<string, any>)[]).filter(x => x.stage !== "posted" && x.source !== "personal").forEach(x => rows.push({ d: okDate(x.postDate) ? x.postDate : "", k: "Video", t: x.title || "Untitled video", s: needsYou(x) ? "Your move" : "With the Editor" }));
   (Array.isArray(d.cal?.upcoming) ? d.cal!.upcoming : []).forEach((x: any) => {
     const dt = new Date(x?.at); if (isNaN(+dt)) return;

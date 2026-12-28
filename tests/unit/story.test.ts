@@ -29,5 +29,5 @@ test("no usable answer is null, so the worker picks", () => {
 test("pictures: only real ones, labeled with their second", () => {
   const b = stillBlocks([{ at: 3.8, image: "AAAA" }, { at: 5, image: "data:image/png,x" }, { at: "x", image: "AAAA" }, null]);
   assert.equal(b.length, 2); assert.equal(b[0].text, "3.8s"); assert.equal(b[1].source.media_type, "image/jpeg");
-  assert.equal(stillBlocks(Array.from({ length: 90 }, (_, i) => ({ at: i, image: "AAAA" }))).length, 80);
+  assert.equal(stillBlocks(Array.from({ length: 90 }, (_, i) => ({ at: i, image: "AAAA" }))).length, 96);
 });

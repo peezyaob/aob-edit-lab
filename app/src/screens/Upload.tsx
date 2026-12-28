@@ -162,6 +162,7 @@ export function Upload({ onBack, onDone, music = false, into = null }: { music?:
   </section>;
 
   const percent = busy ? say.match(/^Uploading .*?(\d+)% of /)?.[1] : undefined;
+  const beats = (scripts?.find(x => x.id === scriptId)?.plan as { beats?: unknown } | undefined)?.beats, cutaways = Array.isArray(beats) && beats.some(b => (b as { mode?: string })?.mode === "broll");
   const total = files.reduce((t, f) => t + f.size, 0);
   return (
     <section className={over ? "upload over" : "upload"}>
@@ -179,7 +180,7 @@ export function Upload({ onBack, onDone, music = false, into = null }: { music?:
           <span className="btn wide">＋ Add clips · {files.length}/10</span>
         </label> : null}
         {files.length > 0 && (
-          <p className="meta">{files.length > 1 ? `${files.length} clips, ${mb(total)}. ${song && songFile ? "They're lined up with the song." : "They’ll play in the order below."}` : `${files[0].name}, ${mb(total)}`}</p>
+          <p className="meta">{files.length > 1 ? `${files.length} clips, ${mb(total)}. ${song && songFile ? "They're lined up with the song." : cutaways ? "Clips without talking can go over your words, like your shot plan." : "They’ll play in the order below."}` : `${files[0].name}, ${mb(total)}`}</p>
         )}
         {files.length > 0 && !busy && (
           <div className="clipQueue">
