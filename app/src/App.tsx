@@ -39,6 +39,8 @@ const Scripts = lazy(() => import("./screens/Scripts").then(m => ({ default: m.S
 const YourStudio = lazy(() => import("./screens/YourStudio").then(m => ({ default: m.YourStudio })).catch(() => ({ default: ScreenUnavailable })));
 const Ideas = lazy(() => import("./screens/Ideas").then(m => ({ default: m.Ideas })).catch(() => ({ default: ScreenUnavailable })));
 const Plan = lazy(() => import("./screens/Plan").then(m => ({ default: m.Plan })).catch(() => ({ default: ScreenUnavailable })));
+const PostKit = lazy(() => import("./screens/PostKit").then(m => ({ default: m.PostKit })).catch(() => ({ default: ScreenUnavailable })));
+const Sounds = lazy(() => import("./screens/Sounds").then(m => ({ default: m.Sounds })).catch(() => ({ default: ScreenUnavailable })));
 const Results = lazy(() => import("./screens/Results").then(m => ({ default: m.Results })).catch(() => ({ default: ScreenUnavailable })));
 const Inbox = lazy(() => import("./screens/Inbox").then(m => ({ default: m.Inbox })).catch(() => ({ default: ScreenUnavailable })));
 const Design = lazy(() => import("./screens/Design").then(m => ({ default: m.Design })).catch(() => ({ default: ScreenUnavailable })));
@@ -74,12 +76,12 @@ function Offline() {
 }
 
 type Place = "home" | "projects" | "assets" | "mind";
-type ProjectsPart = "videos" | "designs" | "scripts" | "carousels" | "calendar";
-type AssetsPart = "brand" | "library" | "effects" | "favorites" | "templates" | "presets" | "fonts" | "phone";
+type ProjectsPart = "videos" | "designs" | "scripts" | "postkit" | "carousels" | "calendar";
+type AssetsPart = "brand" | "library" | "effects" | "sounds" | "favorites" | "templates" | "presets" | "fonts" | "phone";
 type MindPart = "decide" | "results" | "team" | "spend" | "health";
 const PARTS = {
-  projects: [["videos", "Videos"], ["scripts", "Scripts"], ["carousels", "Carousels"], ["designs", "Designs"], ["calendar", "Calendar"]],
-  assets: [["brand", "Brand"], ["library", "Library"], ["effects", "Effects"], ["favorites", "Favorites"], ["templates", "Templates"], ["presets", "Presets"], ["fonts", "Fonts"], ["phone", "This device"]],
+  projects: [["videos", "Videos"], ["scripts", "Scripts"], ["postkit", "Post kit"], ["carousels", "Carousels"], ["designs", "Designs"], ["calendar", "Calendar"]],
+  assets: [["brand", "Brand"], ["library", "Library"], ["effects", "Effects"], ["sounds", "Sounds"], ["favorites", "Favorites"], ["templates", "Templates"], ["presets", "Presets"], ["fonts", "Fonts"], ["phone", "This device"]],
   mind: [["decide", "Decisions"], ["results", "Results"], ["team", "Team"], ["spend", "AI clips"], ["health", "Health"]],
 } as const;
 const DOCK: [Place, string, string][] = [["home", "Home", "home"], ["projects", "Projects", "projects"], ["assets", "Assets", "assets"], ["mind", "Intelligence", "mind"]];
@@ -160,7 +162,7 @@ function AccountWorkspace() {
   const upload = (kind: "clip" | "music", to?: Video) => { window.scrollTo(0, 0); setInto(to || null); setOpenRaw(null); setUploading(kind); };
   const under = useRef(0), endDesign = () => { setDesigning(null); requestAnimationFrame(() => requestAnimationFrame(() => window.scrollTo(0, under.current))); };
   const design = (ask?: DesignAsk, start?: DesignStart) => { under.current = window.scrollY; window.scrollTo(0, 0); setWish(""); setUploading(""); setDesigning({ ask, start }); }, designAt = (start?: DesignStart) => design(undefined, start);
-  const go: Go = (t, v, c) => { if (t === "plan") toCarousel(c); else if (t === "calendar") toProjects("calendar"); else if (t === "scripts") toProjects("scripts"); else if (t === "inbox") { setPlace("mind"); setMind("decide"); } else if (t === "studio" || t === "team") { setPlace("mind"); setMind("team"); } else toProjects("videos"); if (v) setOpen(v); };
+  const go: Go = (t, v, c) => { if (t === "plan") toCarousel(c); else if (t === "calendar" || t === "postkit") toProjects(t); else if (t === "scripts") toProjects("scripts"); else if (t === "inbox") { setPlace("mind"); setMind("decide"); } else if (t === "studio" || t === "team") { setPlace("mind"); setMind("team"); } else toProjects("videos"); if (v) setOpen(v); };
   const sending = useRef(false); // a note or idea on its way from the search: closing it now would lose the words if it fails
   const endFind = () => { setAsked(""); setFinding(false); findBtn.current?.focus(); };
   function goTo(to: Where) {
@@ -206,10 +208,11 @@ function AccountWorkspace() {
           : place === "home" ? <Today waiting={unread} onUpload={() => upload("clip")} go={go} />
           : place === "projects" ? projects === "videos" ? <Projects onScript={id => id ? toScript(id) : toProjects("scripts")} onOpen={setOpen} onUpload={() => upload("clip")} filter={filter} onFilter={setFilter} onResults={() => { setPlace("mind"); setMind("results"); }} />
             : projects === "scripts" ? <><Scripts focus={focus} write={write} onWritten={() => setWrite(0)} /><Ideas /></>
+            : projects === "postkit" ? <PostKit />
             : projects === "designs" ? <Designs onDesign={designAt} />
             : <Plan key={projects} part={projects} focus={carFocus} />
           : place === "assets" ? assets === "brand" ? <><YourStudio only={["house", "rot", "guides"]} title="Your brand" note="A rule you change here applies from the next video." /><Brands /><Profile /></>
-            : assets === "library" ? <Plan key="library" part="library" /> : assets === "effects" ? <Effects />
+            : assets === "library" ? <Plan key="library" part="library" /> : assets === "effects" ? <Effects /> : assets === "sounds" ? <Sounds />
             : assets === "favorites" ? <Favorites onDesign={designAt} onPhone={setPhone} onPart={setAssets} /> : assets === "templates" ? <Templates onDesign={designAt} onBrand={() => setAssets("brand")} onVideos={() => toProjects("videos")} />
             : assets === "presets" ? <Presets onDesign={designAt} /> : assets === "fonts" ? <Fonts /> : <PhoneFiles onEdit={setPhone} />
           : mind === "decide" ? <><Inbox onUnread={onUnread} onOpen={d => { if (d.videoId) void openById(d.videoId); else if (d.kind === "scripts") toProjects("scripts"); else toCarousel(d.carouselId); }} /><TellTeam /></>

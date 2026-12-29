@@ -1,0 +1,15 @@
+/* Post kit, Sounds and the Home numbers. Tokens come from theme.css. */
+.kit{display:grid;gap:14px;min-width:0}.kit>*{margin:0;min-width:0}.kit .box-s{gap:12px}.kit .box-s>*{margin:0}
+.kit textarea{box-sizing:border-box;width:100%;min-width:0;font:16px/1.45 var(--body)}
+.kit-copy{display:grid;gap:8px;justify-items:start;min-width:0}.kit-copy .btn{display:inline-flex;align-items:center;gap:8px;max-width:100%;height:auto;min-height:44px;white-space:normal;text-align:left}.kit-copy .ico{flex:none}
+.kit-words{display:flex;flex-wrap:wrap;gap:6px}
+.kit-acts{display:flex;flex-wrap:wrap;gap:8px}
+.sound-row{display:flex;align-items:center;gap:12px;width:100%;min-height:56px;padding:8px 0;border:0;border-top:1px solid var(--line);background:none;color:var(--ivory);font:inherit;text-align:left;cursor:pointer}
+.sound-row>span:first-child{flex:1;min-width:0;overflow-wrap:anywhere}.sound-row small{display:block;color:var(--silver);font-size:.85rem}
+.sound-row i{flex:none;width:46px;height:28px;border-radius:14px;background:#3a3a45;position:relative}.sound-row i:after{content:"";position:absolute;top:3px;left:3px;width:22px;height:22px;border-radius:50%;background:var(--ivory);transition:transform .16s}
+.sound-row[aria-checked=true] i{background:var(--ruby)}.sound-row[aria-checked=true] i:after{transform:translateX(18px)}
+.sound-next{font:800 1.7rem/1.1 var(--display);overflow-wrap:anywhere}
+.nums{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,140px),1fr));gap:9px}
+.nums>button{display:grid;gap:2px;min-width:0;min-height:88px;padding:12px 14px;border:0;border-radius:18px;background:linear-gradient(165deg,#1f1f27,#15151b);box-shadow:var(--rim);color:var(--ivory);font:inherit;text-align:left;cursor:pointer}
+.nums span,.nums small{color:var(--silver);font-size:.85rem;overflow-wrap:anywhere}.nums b{font:800 1.8rem/1.1 var(--display);overflow-wrap:anywhere}
+.kit .box-s div>p{margin:0 0 4px}

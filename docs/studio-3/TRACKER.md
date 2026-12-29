@@ -480,3 +480,10 @@ From the owner: a clip filmed at the beginning can be used at the end. Place cli
 - [x] Tests: `scripts/test_director_reelfx.py`, `test_director_visuals.py`, `decisions.test.ts`, `videoCard.test.ts`
 - [ ] Merge, deploy the render worker, update `aob-ai-director`, publish the site, in that order. An older worker skips effects it doesn't know
 - [ ] Not yet run on real footage. Plans made before the update don't list the new effects; a new plan does
+
+## Post kit, Sounds and Home numbers (2026-12-29)
+
+- [x] Trial hooks and an approved caption for each video, prompts to copy, a sound pool, and numbers on Home
+- [x] Tests: `postKit.test.ts`, `tests/browser/postkit.mjs`, and both pages in `shell.mjs` and `a11y.mjs`, all with the pretend Lab
+- [ ] Merge and publish the site. No server, worker or database change
+- [ ] Not yet used with the real Lab data

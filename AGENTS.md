@@ -311,3 +311,11 @@ Status, limits and test results live in `docs/studio-3/TRACKER.md`; keep it curr
 - Run `tests/browser/data.mjs` after changing how anything is saved.
 - The computer layout is `app/src/desktop.css` (loaded last; editor rules sit at the end of `editor.css`). `.watch-col` is `display:contents` on phones, so phone rules still see its children as the project page's own. Run `tests/browser/desktop.mjs` after changing the menu, the project page or editor keys.
 - `tests/browser/export.mjs` records in real time. On a cloud machine a few timing checks miss by a small margin, a different few each run, even when it runs alone. Compare with `main` over several runs before blaming a change.
+
+## Post kit, Sounds and Home numbers (2026-12-29)
+Peezy asked to bring his "Viral Engine" dashboard into the Lab. Only what the Lab didn't have was added; ideas, to-dos, scripts, approvals, the calendar and house style stay where they were.
+- Projects, Post kit (`PostKit.tsx`, `lib/postKit.ts`): three trial hooks and one caption per video. New optional `videos` field `postKit` `{hooks (3 strings), audience, keywords, caption, tags, approvedAt, updatedAt}`; keep unknown keys. Only this app reads it. It is saved with `keepDate`, so writing a caption never hides a stuck edit. A new caption or hashtags clears `approvedAt`. Approving never posts, schedules or changes `approved`, `stage` or `turn`; Prepare to post can start from it.
+- Assets, Sounds (`Sounds.tsx`): new document `profile/sounds` `{off: [names], last, updatedAt}`. The AI Director and the renderer don't read it, and the page must keep saying so.
+- Home, Your numbers (`Numbers.tsx`): new document `profile/numbers` `{views30, views30At, updatedAt}`, only what Peezy types. Never fill it in for him.
+- "Copy a prompt" buttons only copy text. No AI call. A prompt names only tested keywords, and a client's commercial uses only the client's words.
+- Run `tests/browser/postkit.mjs` after changing these.

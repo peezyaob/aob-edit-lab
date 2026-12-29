@@ -11,7 +11,7 @@ import { DESTS, fileChecks, fullCaption, readiness, tagList, textChecks, type Ch
 
 type Props = {
   videoId: string; title: string; versionName: string; renderId: string; url: string;
-  posted: boolean; suggestedCaption?: string; cues: { start: number; end: number; text: string }[];
+  posted: boolean; suggestedCaption?: string; /** Approved in the Post kit. It wins over a version's own caption. */ approved?: { caption: string; tags: string }; cues: { start: number; end: number; text: string }[];
   /** Set when this is a client's commercial. */
   client?: { id: string; name: string };
   /** A new link to this version, for saving it. */
@@ -20,10 +20,13 @@ type Props = {
 };
 const key = (p: Props, d: Dest) => `studio.pub.v1.${p.videoId}.${p.renderId}.${d}`;
 const tz = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || "local"; } catch { return "local"; } };
-const blank = (p: Props): PostDraft => ({ renderId: p.renderId, title: p.title, caption: p.suggestedCaption || "", cta: "", hashtags: "",
+const blank = (p: Props): PostDraft => ({ renderId: p.renderId, title: p.title, caption: p.approved?.caption || p.suggestedCaption || "", cta: "", hashtags: p.approved?.tags || "",
   alt: "", firstComment: "", coverAt: 0, when: "", tz: tz() });
 function load(p: Props, d: Dest): PostDraft {
-  try { const raw = localStorage.getItem(key(p, d)); if (raw) { const x = JSON.parse(raw); if (x && x.renderId === p.renderId) return { ...blank(p), ...x }; } } catch { /* ignore */ }
+  try { const raw = localStorage.getItem(key(p, d)); if (raw) { const x = JSON.parse(raw); if (x && x.renderId === p.renderId) {
+      const d = { ...blank(p), ...x } as PostDraft; // a draft opened before there was a caption still gets the one written since
+      return !d.caption.trim() && !d.hashtags.trim() ? { ...d, caption: p.approved?.caption || p.suggestedCaption || "", hashtags: p.approved?.tags || "" } : d;
+    } } } catch { /* ignore */ }
   return blank(p);
 }
 const srtTime = (s: number) => { const ms = Math.round(s * 1000); const p = (n: number, w = 2) => String(n).padStart(w, "0");
@@ -102,6 +105,7 @@ export function Publish(p: Props) {
     <div className="stack">
       {dest === "youtube" ? <label>Title<input value={d.title} maxLength={140} onChange={e => set({ title: e.target.value })} /></label> : null}
       <label>Caption<textarea ref={capBox} value={d.caption} rows={5} onChange={e => set({ caption: e.target.value })} /></label>
+      {p.approved && (d.caption.trim() !== p.approved.caption || d.hashtags.trim() !== p.approved.tags) ? <button className="btn ghost wide" onClick={() => set({ caption: p.approved!.caption, hashtags: p.approved!.tags })}>Use the caption you approved</button> : null}
       <label>Call to action<input value={d.cta} placeholder={!p.client ? "Comment CREDIT and I'll send the guide" : brand?.cta.trim() || "What people should do next"} onChange={e => set({ cta: e.target.value })} /></label>
       <label>Hashtags<input value={d.hashtags} placeholder={p.client ? "Tags that fit this client" : "#creditrepair #businesscredit"} onChange={e => set({ hashtags: e.target.value })} />
         <span className="meta">{tagList(d.hashtags).length} of {rules.tags}</span></label>

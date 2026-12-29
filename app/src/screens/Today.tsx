@@ -4,6 +4,7 @@ import { decisionsOf } from "../lib/decide";
 import { isArchived } from "../lib/library.ts";
 import { Icon } from "./icons";
 import { HowItWorks } from "./HowItWorks";
+import { Numbers } from "./Numbers";
 import { useEffect, useState } from "react";
 import { loadVideos, type Video } from "../lib/labDocs";
 import { byPlace, todayLA, unplanned } from "../lib/filmPlan.ts";
@@ -16,7 +17,7 @@ import { useWords } from "../lib/words";
 // quick idea → ideas add {text, link: "", status: "new", at, createdAt}; to-dos → profile/todos
 // {list, updatedAt}, each change on a fresh copy; goal → profile/goal {label, days, postsPerWeek, startDate, updatedAt}.
 
-export type Go = (tab: "videos" | "scripts" | "plan" | "calendar" | "inbox" | "team" | "studio", video?: Video, carouselId?: string) => void;
+export type Go = (tab: "videos" | "scripts" | "postkit" | "plan" | "calendar" | "inbox" | "team" | "studio", video?: Video, carouselId?: string) => void;
 type Todo = { text?: string; p?: number; done?: boolean; at?: string };
 type Item = { title: string; sub?: string; mins?: number; alert?: boolean; p: number; go?: () => void; todo?: number };
 const TEAM: [string, string][] = [["don", "Don"], ["editor", "Editor"], ["stan", "Stan"], ["joan", "Joan"]];
@@ -28,7 +29,7 @@ const isHttps = (x: unknown) => typeof x === "string" && x.startsWith("https://"
 const sameTodo = (a: Todo, b: Todo) => !!a && a.text === b.text && a.at === b.at;
 
 export function Today({ go, onUpload, waiting }: { waiting: number; onUpload: () => void; go: Go }) {
-  const [d, setD] = useState<{ videos: Video[]; cars: Doc[]; scripts: Doc[]; inbox: Doc[]; health: Doc[]; cal: Record<string, any> | null; goal: Record<string, any> | null } | null>(null);
+  const [d, setD] = useState<{ videos: Video[]; cars: Doc[]; scripts: Doc[]; inbox: Doc[]; health: Doc[]; cal: Record<string, any> | null; goal: Record<string, any> | null; nums: Record<string, unknown> | null | "failed" } | null>(null);
   // To-dos show at once: the saved list with the changes still on their way. One that fails is taken back off.
   const [kept, setKept] = useState<Todo[]>([]), [sending, setSending] = useState<((l: Todo[]) => Todo[])[]>([]), todos = sending.reduce((l, f) => f(l), kept);
   const [err, setErr] = useState(""), [say, setSay] = useState(""), [all, setAll] = useState(false);
@@ -36,10 +37,10 @@ export function Today({ go, onUpload, waiting }: { waiting: number; onUpload: ()
   useEffect(() => {
     let live = true;
     (async () => {
-      const [videos, cars, scripts, inbox, health, cal, goal, todo] = await Promise.all([loadVideos(), loadCollection("carousels"), loadCollection("scripts"),
-        loadCollection("inbox"), loadCollection("health"), loadDoc("calendar", "current"), loadDoc("profile", "goal"), loadDoc("profile", "todos")]);
+      const [videos, cars, scripts, inbox, health, cal, goal, todo, nums] = await Promise.all([loadVideos(), loadCollection("carousels"), loadCollection("scripts"),
+        loadCollection("inbox"), loadCollection("health"), loadDoc("calendar", "current"), loadDoc("profile", "goal"), loadDoc("profile", "todos"), loadDoc("profile", "numbers").catch(() => "failed" as const)]);
       if (!live) return;
-      setD({ videos, cars, scripts, inbox, health, cal, goal });
+      setD({ videos, cars, scripts, inbox, health, cal, goal, nums });
       setKept(rowsOf(todo));
     })().catch(e => { if (live) setErr(String(e?.message || e)); });
     return () => { live = false; };
@@ -143,6 +144,7 @@ export function Today({ go, onUpload, waiting }: { waiting: number; onUpload: ()
       <select aria-label="Priority" value={tp} onChange={e => setTp(e.target.value)}><option value="1">P1</option><option value="2">P2</option><option value="3">P3</option></select>
       <button className="btn" type="submit" disabled={!td.trim()}>Add</button>
     </form>
+    <Numbers videos={vids} scripts={d.scripts} saved={d.nums} onScripts={() => go("scripts")} onVideos={() => go("videos")} onKit={() => go("postkit")} />
     <Goal goal={goal} say={setSay} />
     <HowItWorks />
   </section>;
