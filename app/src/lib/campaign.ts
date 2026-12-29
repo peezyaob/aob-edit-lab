@@ -115,7 +115,8 @@ export function sentences(cues: Cue[]): (Said & { start: number; end: number })[
 const plain = (text: string): Said[] => parts(text).map(t => ({ text: t, start: null, end: null }));
 const DANGLES = /^(and|but|so|because|or|then|also|it|it's|its|this|that|that's|they|they're|he|she|which|these|those|them|like|um|uh)\b/i;
 const ASKS = /\b(comment|follow|link in (my |the )?bio|dm me|send me|share this|save this|subscribe|tap)\b/i;
-const PROMISE = /guarant|promise|\bdelet|\berase|\bremov(e|al|ing)|\bwip(e|ing)\b|\b(\d+\+?|hundred|fifty) points?\b|\b(raise|boost|increase|improve|fix)\b.*\b(score|credit)\b|\bin \d+ (days|weeks)\b|\bovernight\b|\bapproved for\b|\$\s?\d/i;
+/** Wording that can read as a promise of a result. */
+export const PROMISE = /guarant|promise|\bdelet|\berase|\bremov(e|al|ing)|\bwip(e|ing)\b|\b(\d+\+?|hundred|fifty) points?\b|\b(raise|boost|increase|improve|fix)\b.*\b(score|credit)\b|\bin \d+ (days|weeks)\b|\bovernight\b|\bapproved for\b|\$\s?\d/i;
 const DO = /\b(never|not|don't|dont|stop|instead|before|only|first|always|won't|can't|isn't|doesn't)\b/i;
 const words = (t: string) => t.split(/\s+/).filter(Boolean).length;
 /** Ends like a sentence. A long pause can cut one short, and that piece is not a whole sentence. */

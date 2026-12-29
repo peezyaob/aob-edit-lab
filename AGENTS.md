@@ -56,7 +56,7 @@ Peezy chose to rebuild the Lab as a full app (AI Director 4.0, `docs/director-4/
 - Every rule in "What you must never change" still applies to the new app: same `lab_docs` collections, ids, fields and meanings, same Supabase project and publishable key, same buttons saving the same things. The AI team must not notice the switch.
 - The new app starts read-only. Each write path is ported one screen at a time and checked against what the classic page saves.
 - `docs/director-4/tool-registry.json` lists every editing tool and its real status. Nothing that isn't `working` or `approximate` may be shown as ready.
-- Brand for the new app: Barlow Condensed ExtraBold headings and DM Sans body, from the Director 4.0 brief. Same cream, charcoal, burgundy and gold, with brighter burgundy and gold accents where contrast needs it.
+- Look of the new app: the cream dashboard look under "Dashboard look (2026-12-29)" below. It replaces the Director 4.0 look (Barlow Condensed and DM Sans), which now appears only in designs and videos.
 - No GitHub Actions for the Lab pages. `npm run typecheck` and `npm run build` run locally before pushing.
 
 ## Approved Guides and AI clips (2026-12-18)
@@ -239,7 +239,7 @@ Status, limits and test results live in `docs/studio-3/TRACKER.md`; keep it curr
 - `compose.ts` draws both the preview and the saved file. Never add an effect to one without the other.
 - Added music, pictures and voice are kept in IndexedDB `studio-media` on the device. The editor still writes nothing to `lab_docs` and uploads nothing.
 - The original footage has its own draft (`source-<uploadId>`); the finished render's draft is separate.
-- Palette: Obsidian #09090D, Carbon #141419, Graphite #212129, Ruby Burgundy #A30D40, Electric Crimson #E32661, Champagne Gold #E8C581, Warm Ivory #FFF8ED, Silver #B7B7C5. JetBrains Mono is for timecodes and technical values only.
+- Palette: replaced on 2026-12-29, see "Dashboard look" below. The old colors (Champagne #E8C581, Crimson #E32661 and the rest) are still choices for text and shapes inside a video.
 - Five destinations replace the old tabs: Home, Projects, Create, Assets, Intelligence (`App.tsx`). Old hash links must keep working. Moving a screen is fine; losing one is not: update `tests/browser/shell.mjs` when you move something.
 - `theme.css` loads after `styles.css` and holds the visual system. Put new shared styling there.
 - The six project phases (`lib/phases.ts`) are read from existing fields (`stage`, `directorStatus`, `scriptId`). Never store a phase, and never show a skipped phase as done.
@@ -280,7 +280,7 @@ Status, limits and test results live in `docs/studio-3/TRACKER.md`; keep it curr
 - Fonts page: keep `APP_FONTS` and `VIDEO_FONTS` true. `tests/unit/library.test.ts` compares them with the real files.
 - `Design` takes `start` ({open: id} or {kind}) and `Scripts` takes `focus.part`. Don't wrap `Scripts` in an element: CSS hides Ideas by its place next to it. Project's `onDesign` passes the current video as its second argument, so coming back never uses an old copy.
 - Motion lives in `motion.css`: transform and opacity only, 160 to 340 ms, nothing endless except loading. Any dialog with class `make-sheet` can be pulled down to close, never with typed words in it. `access.css` holds large-text and target rules.
-- No text under 12px. `--badge`, not `--crim`, behind small white text. One hidden h1 per screen, set in `App.tsx`.
+- No text under 12px. `--badge`, not `--crim`, behind small white text. One h1 per screen, set in `App.tsx`: shown as the page heading on the tab screens, hidden on Home and inside a project.
 - Run `tests/browser/a11y.mjs [screens|dialogs|motion]` after changing a screen, and add new screens to its `SCREENS`. Don't edit app files while browser tests run: the dev server reloads the page and they fail.
 
 ## Color lab and music video tools in the editor (2026-12-23)
@@ -311,3 +311,20 @@ Status, limits and test results live in `docs/studio-3/TRACKER.md`; keep it curr
 - Run `tests/browser/data.mjs` after changing how anything is saved.
 - The computer layout is `app/src/desktop.css` (loaded last; editor rules sit at the end of `editor.css`). `.watch-col` is `display:contents` on phones, so phone rules still see its children as the project page's own. Run `tests/browser/desktop.mjs` after changing the menu, the project page or editor keys.
 - `tests/browser/export.mjs` records in real time. On a cloud machine a few timing checks miss by a small margin, a different few each run, even when it runs alone. Compare with `main` over several runs before blaming a change.
+
+## Post kit, Sounds and Home numbers (2026-12-29)
+Peezy asked to bring his "Viral Engine" dashboard into the Lab. Only what the Lab didn't have was added; ideas, to-dos, scripts, approvals, the calendar and house style stay where they were.
+- Projects, Post kit (`PostKit.tsx`, `lib/postKit.ts`): three trial hooks and one caption per video. New optional `videos` field `postKit` `{hooks (3 strings), audience, keywords, caption, tags, approvedAt, updatedAt}`; keep unknown keys. Only this app reads it. It is saved with `keepDate`, so writing a caption never hides a stuck edit. A new caption or hashtags clears `approvedAt`. Approving never posts, schedules or changes `approved`, `stage` or `turn`; Prepare to post can start from it.
+- Assets, Sounds (`Sounds.tsx`): new document `profile/sounds` `{off: [names], last, updatedAt}`. The AI Director and the renderer don't read it, and the page must keep saying so.
+- Home, Your numbers (`Numbers.tsx`): new document `profile/numbers` `{views30, views30At, updatedAt}`, only what Peezy types. Never fill it in for him.
+- "Copy a prompt" buttons only copy text. No AI call. A prompt names only tested keywords, and a client's commercial uses only the client's words.
+- Run `tests/browser/postkit.mjs` after changing these.
+
+## Dashboard look (2026-12-29)
+Peezy asked for the design of his content dashboard template across the Lab, not only its features. Tokens and shared parts are in `theme.css`.
+- Warm cream page, white cards with a thin line, near-black ink, champagne gold. Newsreader for headings, names and numbers, with one word in gold italics. Inter for everything read or pressed. JetBrains Mono for the small labels over headings and for timecodes. The app is always light.
+- Token names stayed, their values changed: `--ivory` is the text color (ink), `--champ` is gold text that passes 4.5:1, `--cham` is the champagne fill, `--go` is the main button, `--panel` a card, `--metric` the dark number card. Use a token, never a color, in a screen's CSS.
+- Dark on purpose: the editor (`.ws`), players, the full-screen review, the teleprompter and words over a picture. The list at the top of `theme.css` gives those the dark values of the same tokens.
+- Barlow Condensed and DM Sans are still loaded, because designs and videos are drawn with them. Don't remove them from `index.html`.
+- Home runs: greeting, idea box, Today with to-dos beside the numbers, then the video that waits on Peezy. That video is also the first line of Today.
+- A bar in a number card shows only a part of a whole the Lab knows.
