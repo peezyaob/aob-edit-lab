@@ -487,3 +487,11 @@ From the owner: a clip filmed at the beginning can be used at the end. Place cli
 - [x] Tests: `postKit.test.ts`, `tests/browser/postkit.mjs`, and both pages in `shell.mjs` and `a11y.mjs`, all with the pretend Lab
 - [ ] Merge and publish the site. No server, worker or database change
 - [ ] Not yet used with the real Lab data
+
+## Dashboard look (2026-12-29)
+
+- [x] Peezy's dashboard design on every screen: cream page, white cards, serif headings with gold italics, pill tabs, dark number cards. The editor, players and teleprompter stay dark, in the same warm colors
+- [x] No change to what any button saves
+- [x] Tests: contrast, text size, tap size and focus in `a11y.mjs`, and the browser tests for each screen, all with the pretend Lab
+- [ ] Merge and publish the site
+- [ ] Not yet seen on a real phone

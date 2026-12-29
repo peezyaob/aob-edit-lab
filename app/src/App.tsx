@@ -84,6 +84,8 @@ const PARTS = {
   assets: [["brand", "Brand"], ["library", "Library"], ["effects", "Effects"], ["sounds", "Sounds"], ["favorites", "Favorites"], ["templates", "Templates"], ["presets", "Presets"], ["fonts", "Fonts"], ["phone", "This device"]],
   mind: [["decide", "Decisions"], ["results", "Results"], ["team", "Team"], ["spend", "AI clips"], ["health", "Health"]],
 } as const;
+/** The name over each screen. The second word is set in gold italics. */
+const TITLES: Record<string, [string, string]> = { postkit: ["Post", "kit"], phone: ["This", "device"], decide: ["Your", "decisions"], spend: ["AI", "clips"], health: ["Lab", "health"] };
 const DOCK: [Place, string, string][] = [["home", "Home", "home"], ["projects", "Projects", "projects"], ["assets", "Assets", "assets"], ["mind", "Intelligence", "mind"]];
 /** Old links and home-screen shortcuts keep working. */
 function fromHash(): { place: Place; projects?: ProjectsPart; assets?: AssetsPart; mind?: MindPart } {
@@ -182,6 +184,7 @@ function AccountWorkspace() {
   const sheets = creating || !!starting, had = useRef(false);
   useEffect(() => { if (had.current && !sheets && menu && document.activeElement === document.body) makeBtn.current?.focus(); had.current = sheets; }, [sheets, menu]);
   const part = place === "projects" ? projects : place === "assets" ? assets : mind;
+  const titled = uploading || designing || open || place === "home" ? null : TITLES[part] || ["Your", part];
   const setPart = (id: string) => { if (place === "projects") setProjects(id as ProjectsPart); else if (place === "assets") setAssets(id as AssetsPart); else setMind(id as MindPart); };
 
   const make = <button ref={makeBtn} className="make" aria-label="Create" aria-haspopup="dialog" onClick={() => setCreating(true)}><Icon n="plus" size={28} /><span aria-hidden="true">Create</span></button>;
@@ -193,6 +196,7 @@ function AccountWorkspace() {
       {shell ? <header className="bar">
         <button className="brand" aria-label="Home" onClick={() => setPlace("home")}><Mark /><span>AOB <b>Edit Lab</b></span></button>
         <button ref={findBtn} className="icon-btn" aria-label="Search your Lab" title="Search your Lab ( / )" aria-expanded={finding} onClick={() => { if (finding && sending.current) return; setAsked(""); setFinding(!finding); }}><Icon n={finding ? "close" : "search"} /></button>
+        <span className="av" aria-hidden="true">P</span>
       </header> : null}
       <Offline />
       {shell && finding ? <Assistant sending={sending} words={asked} onClose={endFind} onGo={goTo} onDesign={(id, q) => { setAsked(q); designAt({ open: id }); }} onVideo={(v, words) => { setFinding(false); toProjects("videos"); setOpen(v); setWish(words || ""); }}
@@ -201,7 +205,8 @@ function AccountWorkspace() {
         <button key={id} aria-current={part === id ? "page" : undefined} onClick={() => setPart(id)} ref={el => { if (el && part === id) el.parentElement!.scrollTo({ left: el.offsetLeft - 60 }); }}>{label}{id === "decide" && unread ? <small aria-label={unread + " waiting"}>{unread > 99 ? "99+" : unread}</small> : null}</button>)}</nav> : null}
       <Suspense fallback={<Loading />}>
         <div className="screen" key={spot} ref={screen} tabIndex={-1}>
-        <h1 className="sr-only">{uploading ? "Upload" : designing ? "Design" : open ? open.title || "Project" : place === "home" ? "Home" : (PARTS[place] as readonly (readonly [string, string])[]).find(x => x[0] === part)?.[1]}</h1>
+        {titled ? <p className="kick at">{DOCK.find(d => d[0] === place)![1]}</p> : null}
+        <h1 className={titled ? "page-h" : "sr-only"}>{titled ? <>{titled[0]} <i>{titled[1]}</i></> : uploading ? "Upload" : designing ? "Design" : open ? open.title || "Project" : place === "home" ? "Home" : ""}</h1>
         {uploading ? <Upload music={uploading === "music"} into={into} onBack={() => { setUploading(""); if (into) setOpen(into); }} onDone={openById} />
           : designing ? <Design ask={designing.ask} start={designing.start} onBack={endDesign} />
           : open ? <Project key={again} video={open} words={wish} campaign={campaign} onBack={() => setOpen(null)} onUpload={v => upload("clip", v)} onHealth={() => { setOpenRaw(null); setPlace("mind"); setMind("health"); }} onDesign={(ask, now) => { setOpenRaw(now); setCampaign(true); if (ask.open) designAt({ open: ask.open }); else design(ask); }} onCarousel={id => { setOpenRaw(null); toCarousel(id); }} onScript={(id, filmed) => { setOpenRaw(null); toScript(id, filmed); }} />

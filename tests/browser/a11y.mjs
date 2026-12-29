@@ -55,6 +55,8 @@ const scan = root => {
 // Contrast: the same screen is pictured with its text made invisible, and each text box is compared with the pixels there.
 const eye = await (await b.newContext()).newPage(), HIDE = "*,*:before,*:after{color:transparent!important;-webkit-text-fill-color:transparent!important;text-shadow:none!important;caret-color:transparent!important}*::placeholder{color:transparent!important}";
 async function contrast(p, texts, full) {
+  // A picture of the window alone starts where the page is scrolled to; the boxes are measured from the top of the page.
+  if (!full) { const [sx, sy] = await p.evaluate(() => [scrollX, scrollY]); texts = texts.map(t => ({ ...t, boxes: t.boxes.map(([x, y, w, h]) => [x - sx, y - sy, w, h]) })); }
   const tag = await p.addStyleTag({ content: HIDE }); await p.waitForTimeout(30); const png = await p.screenshot({ fullPage: full, scale: "css" }); await tag.evaluate(e => e.remove());
   return eye.evaluate(async ([src, list]) => {
     const im = new Image(); im.src = src; await im.decode(); const c = document.createElement("canvas"); c.width = im.width; c.height = im.height; const g = c.getContext("2d", { willReadFrequently: true }); g.drawImage(im, 0, 0);

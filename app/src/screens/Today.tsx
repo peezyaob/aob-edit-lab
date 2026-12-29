@@ -67,7 +67,7 @@ export function Today({ go, onUpload, waiting }: { waiting: number; onUpload: ()
   const vids = d.videos as (Video & Record<string, any>)[];
   const retry = (v: Video) => v.directorStatus === "needs_retry";
   const next = vids.find(v => v.turn === "you" && v.stage === "review" && !retry(v));
-  if (next) mins += 5;
+  if (next) add("Watch the edit and approve it", next.title || "", 5, () => go("videos", next));
   vids.filter(v => v !== next).filter(v => (v.turn === "you" && v.stage !== "posted" && v.stage !== "dropped") || retry(v)).forEach(v => {
     const st = v.stage, t: [string, number] = retry(v) ? [v.directorStatus === "analyzing" ? "Check analysis" : "Retry analysis", 1]
       : st === "variants" ? ["Pick the version to post", 3] : st === "review" ? ["Watch the edit and approve it", 5] : st === "cut" ? ["Approve the cut", 4] : ["Approve the storyboard", 4];
@@ -88,7 +88,7 @@ export function Today({ go, onUpload, waiting }: { waiting: number; onUpload: ()
   TEAM.forEach(([id, name]) => { const h = d.health.find(x => x.id === id); if (h && (h.ok === false || hoursSince(h.at) > STALE[id])) add("Check on " + name, h.ok === false ? String(h.note || "The last run reported a problem") : "No check-in since " + fmtDay(new Date(String(h.at))), 0, () => go("team"), true); });
   todos.forEach((t, i) => { if (t && t.text) items.push({ title: String(t.text), p: (Number(t.p) || 2) - 0.5 + (t.done ? 10 : 0), todo: i }); });
   items.sort((a, b) => a.p - b.p);
-  const shown = all ? items : items.slice(0, 3);
+  const shown = all ? items : items.slice(0, 4);
   // classic hello(): day N of D, counted from midnight of startDate and capped at D
   const goal = d.goal, start = goal?.startDate ? new Date(String(goal.startDate) + "T00:00:00") : null;
   const dayN = start && !isNaN(+start) && Number(goal?.days) > 0 ? Math.max(1, Math.min(Math.floor((Date.now() - +start) / 86400000) + 1, Number(goal!.days))) : null;
@@ -102,7 +102,35 @@ export function Today({ go, onUpload, waiting }: { waiting: number; onUpload: ()
   const film = d.scripts.filter(x => x.status !== "filmed" && x.status !== "skipped" && x.approved).length;
   const hour = new Date().getHours(), hello = hour < 5 ? "Late night" : hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
   return <section className="today">
-    <div className="hello"><p>{dayN ? `Day ${dayN} of ${Number(goal!.days)}${goal!.label ? ", " + String(goal!.label) : ""}` : fmtDay(new Date())}</p><h2>{hello}, Peezy</h2></div>
+    <div className="hello"><p className="kick">{dayN ? `Day ${dayN} of ${Number(goal!.days)}${goal!.label ? ", " + String(goal!.label) : ""}` : fmtDay(new Date())}</p><h2>{hello}, <i>Peezy</i></h2></div>
+    <form className="qi" onSubmit={e => { e.preventDefault(); void quickIdea(); }}>
+      <label className="sr-only" htmlFor="qi-in">New idea</label>
+      <input id="qi-in" maxLength={600} value={idea} placeholder="Catch an idea before it's gone" autoComplete="off" onChange={e => setIdea(e.target.value)} />
+      <button className="btn" type="submit" disabled={!idea.trim()}>Save</button>
+    </form>
+    {say ? <p className="say" role="status">{say}</p> : null}
+    <div className="day"><div className="day-card">
+      <div className="day-h"><h3>Today</h3>{todos.some(x => x && x.done) ? <button className="link" onClick={() => saveTodos(l => l.filter(x => x && !x.done))}>Clear done</button> : null}</div>
+      <p className="meta">{items.some(x => x.todo === undefined) ? (mins ? `Today: about ${mins} minutes.` : "Today: a couple of things to look at.") : unr ? "Your team left an update." : "Nothing needs you right now."}</p>
+    <ul className="list">{shown.map((it, k) => it.todo !== undefined ? <li key={"t" + k} className="todo mine">
+      <button className={"ck" + (todos[it.todo].done ? " on" : "")} aria-label={todos[it.todo].done ? "Mark not done" : "Mark done"}
+        onClick={() => { const one = todos[it.todo!], done = !one.done; saveTodos(l => l.map(x => sameTodo(x, one) ? { ...x, done } : x)); }}>{todos[it.todo].done ? <Icon n="check" size={18} /> : null}</button>
+      <span className={"pb p" + (Number(todos[it.todo].p) || 2)}>P{Number(todos[it.todo].p) || 2}</span>
+      <b className={todos[it.todo].done ? "x done" : "x"}>{it.title}</b>
+      <button className="link" onClick={() => { const one = todos[it.todo!]; saveTodos(l => l.filter(x => !sameTodo(x, one))); }}>Remove</button>
+    </li> : <li key={k}><button className={"todo" + (it.alert ? " alert" : "")} onClick={it.go}>
+      <span className={"pb p" + it.p}>P{it.p}</span><span className="x"><b>{it.title}</b>{it.sub ? <span className="meta">{it.sub}</span> : null}</span>
+      {it.mins ? <span className="m">{it.mins} min</span> : null}</button></li>)}</ul>
+    {items.length > 4 ? <button className="btn ghost wide" onClick={() => setAll(a => !a)}>{all ? "Show less" : `Show ${items.length - 4} more`}</button> : null}
+    <form className="qi dk" onSubmit={e => { e.preventDefault(); const tx = td.trim(); if (!tx) return; const one = { text: tx.slice(0, 140), p: Number(tp) || 2, done: false, at: new Date().toISOString() }; saveTodos(l => [...l, one], () => setTd(t => t || tx)); setTd(""); }}>
+      <label className="sr-only" htmlFor="td-in">New to-do</label>
+      <input id="td-in" maxLength={140} value={td} placeholder="Add a to-do" autoComplete="off" onChange={e => setTd(e.target.value)} />
+      <select aria-label="Priority" value={tp} onChange={e => setTp(e.target.value)}><option value="1">P1</option><option value="2">P2</option><option value="3">P3</option></select>
+      <button className="btn" type="submit" disabled={!td.trim()}>Add</button>
+    </form>
+    </div>
+    <Numbers videos={vids} scripts={d.scripts} saved={d.nums} onScripts={() => go("scripts")} onVideos={() => go("videos")} onKit={() => go("postkit")} />
+    </div>
     {lead ? <button className="lead" onClick={() => go("videos", lead)}>
       <Thumb v={lead} cover />
       <span className={"stamp st-" + stageOf(statusOf(lead))}>{next ? "Your turn" : statusOf(lead).label}</span>
@@ -119,32 +147,6 @@ export function Today({ go, onUpload, waiting }: { waiting: number; onUpload: ()
       <Thumb v={v} /><span><b>{v.title || "Untitled video"}</b><small>{statusOf(v).label}</small></span><i className="pulse" aria-hidden="true"><b /><b /><b /></i></button></li>)}</ul></> : null}
     {recent.length ? <><h3 className="rail-h">Recent projects <button className="link" onClick={() => go("videos")}>See all</button></h3>
       <ul className="rail">{recent.map(v => <li key={v.id}><button className="poster" onClick={() => go("videos", v)}><Thumb v={v} cover /><b>{v.title || "Untitled video"}</b><small>{statusOf(v).label}</small></button></li>)}</ul></> : null}
-    <h3 className="rail-h">Up next</h3>
-    {say ? <p className="say" role="status">{say}</p> : null}
-    <p className="meta">{next || items.some(x => x.todo === undefined) ? (mins ? `Today: about ${mins} minutes.` : "Today: a couple of things to look at.") : unr ? "Your team left an update." : "Nothing needs you right now."}</p>
-    <ul className="list">{shown.map((it, k) => it.todo !== undefined ? <li key={"t" + k} className="todo mine">
-      <button className={"ck" + (todos[it.todo].done ? " on" : "")} aria-label={todos[it.todo].done ? "Mark not done" : "Mark done"}
-        onClick={() => { const one = todos[it.todo!], done = !one.done; saveTodos(l => l.map(x => sameTodo(x, one) ? { ...x, done } : x)); }}>{todos[it.todo].done ? <Icon n="check" size={18} /> : null}</button>
-      <span className={"pb p" + (Number(todos[it.todo].p) || 2)}>P{Number(todos[it.todo].p) || 2}</span>
-      <b className={todos[it.todo].done ? "x done" : "x"}>{it.title}</b>
-      <button className="link" onClick={() => { const one = todos[it.todo!]; saveTodos(l => l.filter(x => !sameTodo(x, one))); }}>Remove</button>
-    </li> : <li key={k}><button className={"todo" + (it.alert ? " alert" : "")} onClick={it.go}>
-      <span className={"pb p" + it.p}>P{it.p}</span><span className="x"><b>{it.title}</b>{it.sub ? <span className="meta">{it.sub}</span> : null}</span>
-      {it.mins ? <span className="m">{it.mins} min</span> : null}</button></li>)}</ul>
-    {items.length > 3 ? <button className="btn ghost wide" onClick={() => setAll(a => !a)}>{all ? "Show less" : `Show ${items.length - 3} more`}</button> : null}
-    {todos.some(x => x && x.done) ? <button className="btn ghost wide" onClick={() => saveTodos(l => l.filter(x => x && !x.done))}>Clear done</button> : null}
-    <form className="qi" onSubmit={e => { e.preventDefault(); void quickIdea(); }}>
-      <label className="sr-only" htmlFor="qi-in">New idea</label>
-      <input id="qi-in" maxLength={600} value={idea} placeholder="Catch an idea before it's gone" autoComplete="off" onChange={e => setIdea(e.target.value)} />
-      <button className="btn" type="submit" disabled={!idea.trim()}>Save</button>
-    </form>
-    <form className="qi" onSubmit={e => { e.preventDefault(); const tx = td.trim(); if (!tx) return; const one = { text: tx.slice(0, 140), p: Number(tp) || 2, done: false, at: new Date().toISOString() }; saveTodos(l => [...l, one], () => setTd(t => t || tx)); setTd(""); }}>
-      <label className="sr-only" htmlFor="td-in">New to-do</label>
-      <input id="td-in" maxLength={140} value={td} placeholder="Add a to-do" autoComplete="off" onChange={e => setTd(e.target.value)} />
-      <select aria-label="Priority" value={tp} onChange={e => setTp(e.target.value)}><option value="1">P1</option><option value="2">P2</option><option value="3">P3</option></select>
-      <button className="btn" type="submit" disabled={!td.trim()}>Add</button>
-    </form>
-    <Numbers videos={vids} scripts={d.scripts} saved={d.nums} onScripts={() => go("scripts")} onVideos={() => go("videos")} onKit={() => go("postkit")} />
     <Goal goal={goal} say={setSay} />
     <HowItWorks />
   </section>;
