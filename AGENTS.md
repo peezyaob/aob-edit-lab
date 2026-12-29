@@ -328,3 +328,12 @@ Peezy asked for the design of his content dashboard template across the Lab, not
 - Barlow Condensed and DM Sans are still loaded, because designs and videos are drawn with them. Don't remove them from `index.html`.
 - Home runs: greeting, idea box, Today with to-dos beside the numbers, then the video that waits on Peezy. That video is also the first line of Today.
 - A bar in a number card shows only a part of a whole the Lab knows.
+
+## Approved: the new Lab, built beside this one (2026-12-29)
+Peezy asked for a full redesign and rebuild, section by section. He picked the "Screening room" look and said to start building from the Home, Calendar and Edit designs. It lives at `/new/` (`app/new/index.html`, `app/src/room/`). The Lab at `/` stays as it is until he says to switch.
+- It keeps its own records in one new collection, `room_posts`: `{title, mode (cinematic|yap|music), stage (idea|script|filmed|cut|approved|posted), postDate ("YYYY-MM-DD" or ""), asks [{mode, part, text, at}], createdAt, updatedAt}`. An idea is a post with no date. Keep unknown fields. No other app reads it.
+- He does not want old scripts, styles or lessons carried over: he redoes them first. The new Lab must not read or write any other collection until he says so for that one.
+- A mode locks the order of a video. Parts are in `modes.ts`; part ids are saved on posts, so never rename one. Changes asked for in one mode are kept, not shown, in another.
+- Nothing cuts video here yet and the screen says so. Change that line only when the Director really works from `asks`. "Watch a video" plays a file from the device and uploads nothing.
+- Its look is only in `room.css`, with its own tokens. Don't mix it with `theme.css`.
+- Run `tests/browser/room.mjs` after changing it.
