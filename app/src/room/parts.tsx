@@ -1,0 +1,47 @@
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import cinematic from "./art/cinematic.svg";
+import yap from "./art/yap.svg";
+import music from "./art/music.svg";
+import curtain from "./art/curtain.svg";
+import { MODES, type ModeId } from "./modes";
+import { addPost, type Post } from "./posts";
+import type { Lab } from "./Room";
+
+const PATHS: Record<string, string> = { home: "M4 11l8-7 8 7v9h-5v-6H9v6H4z", calendar: "M4 6h16v14H4zM4 10h16M8 3v5M16 3v5", edit: "M4 5h16v14H4zM8 5v14M16 5v14M4 12h16",
+  lock: "M7 11V8a5 5 0 0110 0v3M5 11h14v9H5z", back: "M15 5l-7 7 7 7", next: "M9 5l7 7-7 7" };
+export const Icon = ({ name }: { name: string }) => <svg className="icon" viewBox="0 0 24 24" aria-hidden="true"><path d={PATHS[name]} /></svg>;
+export const STILL: Record<ModeId, string> = { cinematic, yap, music };
+export const Still = ({ mode }: { mode: ModeId }) => <img className="still" src={STILL[mode]} alt="" />;
+export const Stage = ({ children, className = "" }: { children: ReactNode; className?: string }) =>
+  <div className={"stage " + className}>{children}<img className="curtain" src={curtain} alt="" /><img className="curtain right" src={curtain} alt="" /></div>;
+
+export function ModeKeys({ value, pick, notes = false }: { value: ModeId | ""; pick: (m: ModeId) => void; notes?: boolean }) {
+  return <div className="modes" role="group" aria-label="Mode">{MODES.map(m =>
+    <button key={m.id} type="button" aria-pressed={value === m.id} onClick={() => pick(m.id)}><b>{m.name}</b>{notes ? <span>{m.note}</span> : null}</button>)}</div>;
+}
+
+/** Words not saved yet stay on this device until they are. */
+export function useKept(key: string) {
+  const [text, setText] = useState(() => { try { return localStorage.getItem(key) || ""; } catch { return ""; } });
+  useEffect(() => { try { if (text) localStorage.setItem(key, text); else localStorage.removeItem(key); } catch { /* private mode */ } }, [key, text]);
+  return [text, setText] as const;
+}
+
+/** A new idea: one line and a mode. */
+export function NewIdea({ lab, mode, setMode, button = "Save idea", done }: { lab: Lab; mode: ModeId; setMode?: (m: ModeId) => void; button?: string; done?: (p: Post) => void }) {
+  const [text, setText] = useKept("room.idea"), [busy, setBusy] = useState(false);
+  async function save(e: FormEvent) {
+    e.preventDefault();
+    if (busy) return;
+    if (!text.trim()) return lab.tell("Type the idea first.");
+    setBusy(true);
+    try { const p = await addPost(text, mode); setText(""); lab.add(p); if (done) done(p); else lab.tell(`Saved ${p.title}.`); }
+    catch { lab.tell("That didn't save. Your words are still here, so try again."); }
+    setBusy(false);
+  }
+  return <form className="idea" onSubmit={save}>
+    <label htmlFor="new-idea">New idea</label>
+    <div className="line"><input id="new-idea" value={text} maxLength={200} placeholder="Say it in a line" onChange={e => setText(e.target.value)} /><button className="gold" disabled={busy}>{button}</button></div>
+    {setMode ? <ModeKeys value={mode} pick={setMode} /> : null}
+  </form>;
+}
