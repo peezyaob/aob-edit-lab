@@ -100,8 +100,36 @@ try {
     console.log(`ok ${w}: select, preview, cancel, accept and undo`);
   }
   const { p, c, errors } = await open(390, 844, false), d = await suggestions(p);
-  assert.equal(await d.getByRole("button", { name: "Reel effects", exact: true }).count(), 0, "finished footage stays on standard suggestions");
+  assert.equal(await d.getByRole("button", { name: "Reel effects", exact: true }).count(), 0, "source effects remain restricted");
+  assert.equal(await d.getByRole("button", { name: "Finish polish" }).getAttribute("aria-pressed"), "true");
+  const original = await saved(p);
+  await d.getByRole("button", { name: /^Change Golden hour/ }).click();
+  await d.getByRole("combobox", { name: /^Effect style at/ }).selectOption("burgundy-tint");
+  assert.match(await d.locator(".auto li").innerText(), /brand tint/);
+  assert.equal((await saved(p)).layers.length, 0);
+  await d.getByRole("button", { name: "Add finish", exact: true }).click();
+  await waitLayers(p, 1);
+  assert.equal((await saved(p)).layers[0].effect, "burgundy-tint");
+  await button(p, "Undo").click();
+  await waitLayers(p, 0);
+  await suggestions(p);
+  await d.getByRole("button", { name: "Best 3", exact: true }).click();
+  assert.equal(await d.getByRole("combobox", { name: "Effect type" }).count(), 0);
+  const best = d.getByRole("radiogroup", { name: "Best effect recommendations" });
+  assert.equal(await best.getByRole("radio").count(), 3);
+  await best.getByRole("radio", { name: /^Night blue/ }).check();
+  assert.equal((await saved(p)).layers.length, 0);
+  await d.getByRole("button", { name: "Add selected effect" }).click();
+  await waitLayers(p, 1);
+  const finished = await saved(p);
+  assert.equal(finished.layers[0].effect, "night-blue");
+  assert.deepEqual(finished.base, original.base);
+  assert.deepEqual(finished.clips, original.clips);
+  assert.deepEqual(finished.captions, original.captions);
+  await button(p, "Undo").click();
+  await waitLayers(p, 0);
   assert.deepEqual(errors, []);
   await c.close();
   console.log("ok finished version restrictions");
 } finally { await b.close(); }
+

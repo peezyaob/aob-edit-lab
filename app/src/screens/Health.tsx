@@ -143,8 +143,7 @@ export function Health({ onOpen }: { onOpen: (videoId: string) => void }) {
   };
   const group = (title: string, list: Line[], note?: ReactNode) => list.length ? <section className="hl-group"><h3>{title} <span className="count">{list.length}</span></h3>{note}<ul>{list.map(item)}</ul></section> : null;
 
-  return <section className="health">
-    <h2>Health</h2>
+  return <section className="health"><h2 className="sr-only">Health</h2>
     <p className="meta" role="status">{videos === null ? err ? "" : "Loading your videos…" : !videos.length ? "No uploaded videos are waiting on a render." :
       checking ? `Checking… ${checked} of ${videos.length} done.` : `Checked ${checked} of ${videos.length} videos that aren't posted${at ? ` at ${clock(at)}` : ""}.`}</p>
     {err ? <p className="warn" role="alert">{err}</p> : null}

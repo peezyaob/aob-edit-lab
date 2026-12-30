@@ -82,7 +82,7 @@ export function Inbox({ onUnread, onOpen }: { onUnread: (n: number) => void; onO
     catch { setSay("That could not be undone. Check your connection and try again."); }
   }
 
-  const decide = <><h2>Decide</h2><Decide onOpen={onOpen} onDecisions={setDecisions} /></>;
+  const decide = <><h2 className="sr-only">Decide</h2><Decide onOpen={onOpen} onDecisions={setDecisions} /></>;
   if (err) return <section className="inbox">{decide}<p className="warn">Could not load your messages: {err}</p></section>;
   if (!msgs) return <section className="inbox">{decide}<p className="meta">Loading your messages…</p></section>;
   const unread = msgs.filter(m => !m.read);

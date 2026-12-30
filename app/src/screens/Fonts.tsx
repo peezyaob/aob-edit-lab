@@ -3,7 +3,7 @@ import "./library.css";
 
 /** Assets, Fonts: what can really be drawn, and where. */
 export function Fonts() {
-  return <section className="lib"><h2>Fonts</h2>
+  return <section className="lib">
     <ul className="lib-rows">{APP_FONTS.map(f => <li key={f.id}><p className="lib-font" style={{ font: f.css.replace("$", "26") }}>Your credit is your street rep 720</p><b>{f.name}</b><p>{f.where.join(". ")}.</p></li>)}</ul>
     <h2>In videos the AI Director makes</h2>
     <p className="meta">Your brand fonts aren't used in these.</p>

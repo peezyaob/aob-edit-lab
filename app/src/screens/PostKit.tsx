@@ -24,13 +24,13 @@ export function PostKit() {
       .then(([videos, scripts, brands, voice, keywords, goal, cal]) => { if (live) setD({ videos, scripts: scripts || [], brands, voice, keywords, goal, cal, missed }); }, () => { if (live) setBad(true); });
     return () => { live = false; };
   }, [tries]);
-  if (bad) return <section className="lib kit"><h2>Post kit</h2><p className="warn" role="alert">Your videos didn't load. Check your connection.</p><button className="btn ghost" onClick={() => setTries(n => n + 1)}>Try again</button></section>;
-  if (!d) return <section className="lib kit"><h2>Post kit</h2><p className="meta" role="status">Loading…</p></section>;
+  if (bad) return <section className="lib kit"><h2 className="sr-only">Post kit</h2><p className="warn" role="alert">Your videos didn't load. Check your connection.</p><button className="btn ghost" onClick={() => setTries(n => n + 1)}>Try again</button></section>;
+  if (!d) return <section className="lib kit"><h2 className="sr-only">Post kit</h2><p className="meta" role="status">Loading…</p></section>;
   const list = kitVideos(d.videos), video = list.find(v => v.id === id) || list[0], aob = d.brands?.find(b => b.id === "aob") || null;
   const me: Maker = { brand: aob, client: null, voice: d.voice, keywords: d.keywords }, client = video ? clientOfVideo(video) : null;
   const maker: Maker = client ? { brand: d.brands?.find(b => b.id === client.id) || null, client, voice: null, keywords: null } : me;
   const goal = Number(d.goal?.postsPerWeek) || 0, soon = scheduledSoon(d.cal), ready = list.filter(v => v.pickedVariant && v.stage !== "posted").map(v => v.title || "Untitled video");
-  return <section className="lib kit"><h2>Post kit</h2>
+  return <section className="lib kit"><h2 className="sr-only">Post kit</h2>
     <p>Three trial hooks and a caption for each video. Nothing here posts or schedules.</p>
     {d.missed ? <p className="warn" role="alert">Some of your details didn't load, so the prompts may leave them out. <button className="link" onClick={() => setTries(n => n + 1)}>Try again</button></p> : null}
     {video ? <><label>Video<select aria-label="Video" value={video.id} onChange={e => setId(e.target.value)}>{list.map(v => <option key={v.id} value={v.id}>{v.title || "Untitled video"} ({statusOf(v).label})</option>)}</select></label>

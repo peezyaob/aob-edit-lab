@@ -38,7 +38,7 @@ export function Favorites({ onDesign, onPhone, onPart }: { onDesign: (start?: De
     : <div className="lib-open"><Icon n={icon} size={20} /><span><b>{r.name}</b><small>{r.note}</small></span></div>}<Fav favs={favs} kind={r.kind} id={r.id} name={r.name} /></li>;
   const mine = LABEL.map(([k, label, icon]) => ({ k, label, icon, rows: favs.list.filter(f => f.kind === k).map((f): Row => all[k]?.find(r => r.id === f.id) || { ...f, note: !all[k] && !failed(k) ? "Loading…" : failed(k) ? "Couldn't be checked just now" : "No longer there" }) })).filter(g => g.rows.length);
   const now = LABEL.find(l => l[0] === tab), rows = tab ? all[tab] : null, hits = (rows || []).filter(r => !t || (r.name + " " + r.note).toLowerCase().includes(t));
-  return <section className="lib"><h2>Favorites</h2>
+  return <section className="lib">
     <p className="meta">Kept in this browser only.</p>
     <FavFull favs={favs} />{say ? <p className="warn" role="alert">{say}</p> : null}
     <div className="chips scroll" role="group" aria-label="Show">{[["", "Favorites"] as const, ...LABEL].map(([k, l]) => <button key={k} className={"chip" + (tab === k ? " on" : "")} aria-pressed={tab === k} onClick={() => { setTab(k); setQ(""); }}>{l}</button>)}</div>

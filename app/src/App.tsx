@@ -218,7 +218,7 @@ function AccountWorkspace() {
           : part === "niche" ? inRoom(<Niche lab={lab} />)
           : part === "health" ? <Health onOpen={x => void openById(x)} />
           : part === "team" ? <><Plan key="team" part="team" /><YourStudio only={["team", "learn"]} title="Your team" note="" /></>
-          : <YourStudio only={["ai"]} title="AI clips" note="Nothing is made or charged until you approve its price." />}
+          : <YourStudio only={["ai"]} title="" note="Nothing is made or charged until you approve its price." />}
         </div>
       </Suspense>
       {menu ? <nav className={shell ? "dockbar" : "dockbar beside"} aria-label="Sections">

@@ -465,7 +465,7 @@ function Workspace(p: Space) {
       {panel === "ai" ? <Sheet title="AI Tools" onClose={() => setPanel("")}>
         <div className="rows">
           <button className="rowbtn" onClick={() => { setTrial(null); setPanel("rev"); }}><Icon n="ai" /><span><b>One-tap changes</b><small>More energy, stronger hook, cut dead space</small></span></button>
-          <button className="rowbtn" onClick={() => { player.current?.pause(); setTrial(null); setPanel("auto"); }}><Icon n="effects" /><span><b>Suggest effects</b><small>{burned ? "Small zooms" : "Auto plan or best 3 Reel effects"} </small></span></button>
+          <button className="rowbtn" onClick={() => { player.current?.pause(); setTrial(null); setPanel("auto"); }}><Icon n="effects" /><span><b>Suggest effects</b><small>{burned ? "Finish polish or best 3" : "Auto plan or best 3 Reel effects"} </small></span></button>
           {!burned && (p.edits?.length || p.animations?.length) ? <button className="rowbtn" onClick={usePlan}><Icon n="effects" /><span><b>Add the Director's effects</b><small>Added as layers you can change</small></span></button> : null}
           <button className="rowbtn" onClick={findBeats}><Icon n="music" /><span><b>Find the beats</b><small>Edits snap to them</small></span></button>
           {p.toSource ? <button className="rowbtn" disabled={opening} onClick={() => leave(() => void openSource())}><Icon n="video" /><span><b>{opening ? "Opening the original…" : "Edit the original footage"}</b><small>A separate draft with no captions or effects</small></span></button> : null}
@@ -494,3 +494,4 @@ function download(name: string, text: string | Blob, type: string) {
   a.href = URL.createObjectURL(typeof text === "string" ? new Blob([text], { type }) : text); a.download = name; a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 60000);
 }
+
