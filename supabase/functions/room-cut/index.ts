@@ -6,6 +6,7 @@
 import Anthropic from "npm:@anthropic-ai/sdk@1.25.0";
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import { checkCut, cleanHeard, CUTS, CUT_SCHEMA, cutPrompt, planOf, STAGE_TEXT, unseen } from "../_shared/cut.ts";
+import { cleanColorReport, matchingReport } from "../_shared/colorReport.ts";
 import { clipSources, jobColor, needsConversion } from "../_shared/clipProfiles.ts";
 import { validLease } from "../_shared/lease.ts";
 import { cleanKnown, cleanWork, modeOf, systemFor } from "../_shared/room.ts";
@@ -41,7 +42,7 @@ Deno.serve(async (req: Request) => {
     const doc = async (collection: string, id: string) => (must(await admin.from("lab_docs").select("data").eq("collection", collection).eq("id", id).maybeSingle()) as any)?.data;
     const postOf = (id: string) => doc("room_posts", id);
 
-    if (action === "cut" || action === "color" || action === "missed") {
+    if (action === "cut" || action === "color" || action === "color-report" || action === "missed") {
       const jobId = String(body.jobId || "");
       if (!UUID.test(jobId) || !await validLease(token, jobId, SERVICE)) throw new Say("Worker pass required", 401);
       const job = must(await admin.from("director_render_jobs").select("id,content_video_id,version_index,status,plan_snapshot").eq("id", jobId).maybeSingle()) as any;
@@ -51,6 +52,19 @@ Deno.serve(async (req: Request) => {
         const table = async (id: string) => { if (!id) return null; const d = (await doc("room_luts", id))?.data; if (typeof d !== "string") throw new Say("A color file is missing", 422); return d; };
         return reply({ ok: true, camera: await table(color?.camera || ""), look: await table(color?.look || ""), log: color?.log === true });
       }
+      if (action === "color-report") {
+        // A cached graded source can inherit only evidence from this same video and identical color choices.
+        if (color?.inspector !== 1) return reply({ ok: true, saved: false });
+        const existing = cleanColorReport(job.plan_snapshot.colorReport, color);
+        if (existing) return reply({ ok: true, saved: true });
+        const submitted = cleanColorReport(body.report, color);
+        if (body.report !== undefined && !submitted) throw new Say("Invalid color evidence", 422);
+        const siblings = submitted ? [] : must(await admin.from("director_render_jobs").select("plan_snapshot").eq("content_video_id", job.content_video_id).limit(3)) as unknown[];
+        const report = submitted || matchingReport(job.plan_snapshot, siblings || []);
+        if (!report) return reply({ ok: true, saved: false });
+        must(await admin.from("director_render_jobs").update({ plan_snapshot: { ...job.plan_snapshot, colorReport: report } }).eq("id", jobId).eq("status", "rendering"));
+        return reply({ ok: true, saved: true });
+      }
       const own = CUTS[Number(job.version_index)] ? Number(job.version_index) : 0;
       if (action === "missed") {
         const keys = (Array.isArray(body.keys) ? body.keys : []).slice(0, 60).map(String);
@@ -58,7 +72,7 @@ Deno.serve(async (req: Request) => {
         return reply({ ok: true });
       }
       // A second try after a failed render uses the cut already paid for.
-      if (job.plan_snapshot.rows?.length) return reply({ ok: true, plan: job.plan_snapshot });
+      if (job.plan_snapshot.rows?.length) { const { colorReport: _report, ...plan } = job.plan_snapshot; return reply({ ok: true, plan }); }
       const video = must(await admin.from("content_videos").select("director_plan").eq("id", job.content_video_id).maybeSingle()) as any, shared = video?.director_plan || {}, way = own, saved = cutOf(shared, way);
       const post = await postOf(String(job.plan_snapshot.room));
       if (!post) throw new Say("That video was deleted", 409);
@@ -84,7 +98,7 @@ Deno.serve(async (req: Request) => {
       // What he asked for since the last cut. Anything else that moved is flagged.
       const last = String(saved.at || ""), fresh = asks.filter((a: { at: string }) => a.at > last);
       const next = { ...plan, room: job.plan_snapshot.room, ...(color ? { clipColor: color } : {}) }, at = new Date().toISOString();
-      must(await admin.from("director_render_jobs").update({ plan_snapshot: next, updated_at: at }).eq("id", jobId).eq("status", "rendering"));
+      must(await admin.from("director_render_jobs").update({ plan_snapshot: { ...next, ...(job.plan_snapshot.colorReport ? { colorReport: job.plan_snapshot.colorReport } : {}) }, updated_at: at }).eq("id", jobId).eq("status", "rendering"));
       const mine = { rows: plan.rows, ...(before.length ? { was: before } : {}), touches: plan.touches, note: plan.note, missing: plan.missing, unseen: unseen((answer as any).clips, plan.rows, w.shots, heard.clips.length), checks: checkCut(plan.rows, heard, mode, w, before, fresh), at };
       await change(admin, job.content_video_id, old => ({ ...old, room: next.room, clips: heard.clips, cuts: { ...old.cuts, [way]: mine } }));
       return reply({ ok: true, plan: next });
@@ -137,6 +151,15 @@ Deno.serve(async (req: Request) => {
       must(await admin.from("director_render_jobs").update({ status: "queued", attempts: 0, error: null, stage: null, stage_at: null, completed_at: null, updated_at: new Date().toISOString(), plan_snapshot: { ...old.plan_snapshot, touches: mark(old.plan_snapshot.touches, off, "off") } }).eq("id", job.id).eq("status", "completed"));
       await change(admin, videoId, now => ({ ...now, cuts: { ...now.cuts, [i]: { ...cutOf(now, i), touches: mark(mark(cutOf(now, i).touches || plan.touches, off, "off"), [], "missed") } } }));
       return reply({ ok: true });
+    }
+    if (action === "inspect-color") {
+      const i = Number(body.cut), job = Number.isInteger(i) && CUTS[i] ? jobOf(i) : null;
+      if (!job || job.status !== "completed") throw new Say("This cut isn't ready yet.", 409);
+      if (String(body.at || "") !== String(job.completed_at || "")) throw new Say("This cut changed. Reopen it to see the latest color.", 409);
+      const rows = must(await admin.from("director_render_jobs").select("id,status,completed_at,plan_snapshot").eq("content_video_id", videoId).limit(3)) as any[];
+      const selected = rows.find(j => j.id === job.id && j.status === "completed" && j.completed_at === job.completed_at);
+      if (!selected) throw new Say("This cut changed. Reopen it to see the latest color.", 409);
+      return reply({ ok: true, report: matchingReport(selected.plan_snapshot, rows) });
     }
     if (action === "status") {
       return reply({ ok: true, cuts: await Promise.all(CUTS.map(async (_, i) => {
