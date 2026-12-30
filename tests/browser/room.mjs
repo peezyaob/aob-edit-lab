@@ -197,12 +197,52 @@ if (part("color")) { // His own color: DJI's file, a LUT he drops in, a mix, a c
   ok("original table stays unchanged and no paid calls were made", of("room_luts").find(x => x.id === original.id).data.data === originalTable && calls.length === callsBefore);
   await p.getByRole("button", { name: "Create a grade", exact: true }).click(); await p.getByRole("button", {name:"Cancel",exact:true}).click(); ok("cancel doesn't save", looks().length === count + 2);
   await p.setInputFiles("label:has-text('Use my own clip') input", "app/dev/clip.webm"); await p.waitForSelector("text=Change picture", { timeout: 30000 }); await p.selectOption("[aria-label='Preview footage profile']", "normal"); ok("manual preview profile can be chosen", await p.inputValue("[aria-label='Preview footage profile']") === "normal"); ok("nothing runs off the side", await wide(p) <= 0); ok("everything is big enough to tap", !(await small(p)).length, await small(p));
-  await p.goto(URL0 + "new/#edit/p1"); await p.click(".steps6 button >> nth=3"); await p.waitForSelector(".r-own"); ok("the Director's color is the pick until he taps his own", await p.getAttribute(".r-own button >> nth=0", "aria-pressed") === "true"); await shot(p, "phone-color-step"); await p.click(".r-own >> text=Red night"); await until("his look is on the video", () => db.get("p1").work.cinematic.lut === looks().find(l => l.name === "Red night").id && db.get("p1").work.cinematic.extra === "kept"); await p.click(".r-own >> text=My custom warm"); await until("custom grade goes into the existing cut selection", () => db.get("p1").work.cinematic.lut === original.id); await p.click(".r-own >> text=Director's pick"); await until("and off again", () => !db.get("p1").work.cinematic.lut);
+  await p.goto(URL0 + "new/#edit/p1"); await p.click(".steps6 button >> nth=3");
+  await p.waitForSelector(".grade-choices .pair"); ok("the Director's color is the pick until he taps his own", await p.getAttribute(".grade-choices button >> nth=0", "aria-pressed") === "true");
+  await p.waitForSelector(".r-grade-advice li button", {timeout:30000}); const suggested = p.locator(".r-grade-advice li button");
+  ok("at most three actual saved LUTs, never D-Log only", await suggested.count() <= 3 && !(await suggested.allTextContents()).some(x => x.includes("Cool DLog") || x.includes("My mix one")));
+  ok("recommendations didn't change the selected LUT", !db.get("p1").work.cinematic.lut);
+  await shot(p, "phone-color-step");
+  const rec = await suggested.first().getAttribute("aria-label"), recName = rec.slice(4);
+  await suggested.first().click(); await until("a recommended LUT goes into the same cut field", () => db.get("p1").work.cinematic.lut === looks().find(l => l.name === recName).id && db.get("p1").work.cinematic.extra === "kept");
+  await p.locator(".r-grade-all summary").click();
+  await p.getByRole("button", {name:"Choose Red night", exact:true}).click(); await until("manual look selection still works", () => db.get("p1").work.cinematic.lut === looks().find(l => l.name === "Red night").id);
+  await p.getByRole("button", {name:"Choose My custom warm", exact:true}).click(); await until("custom grade goes into the existing cut selection", () => db.get("p1").work.cinematic.lut === original.id);
+  await p.getByRole("button", {name:"Director's pick", exact:true}).click(); await until("and off again", () => !db.get("p1").work.cinematic.lut);
   ok("only its own records are saved", [...state.wrote].every(x => ["room_posts", "room_brain", "room_looks", "room_luts"].includes(x)), [...state.wrote]); await c.close();
   for (const width of [320, 1440]) {
     const { p: q, c: ctx } = await room(width, 900, { docs: FULL(), hash: "#brain/color" });
     await q.getByRole("button", { name: "Create a grade", exact: true }).click(); await q.waitForSelector("text=Create your grade");
     ok(`${width}: grade controls fit`, await wide(q) <= 0); await shot(q, `color-create-${width}`); await ctx.close();
+  }
+  // Three distinct compatible looks, plus duplicates and a log-only look; the selected
+  // script look already exists, so this proves the grade advisor makes no AI calls.
+  const packed = f => {
+    const n = 33, bytes = Buffer.alloc(n ** 3 * 6); let i = 0;
+    for (let b = 0; b < n; b++) for (let g = 0; g < n; g++) for (let r = 0; r < n; r++) {
+      for (const v of f(r / 32, g / 32, b / 32)) { bytes.writeUInt16LE(Math.round(Math.min(1, Math.max(0, v)) * 65535), i); i += 2; }
+    }
+    return bytes.toString("base64");
+  };
+  const library = [["room_looks","camera",{profile:"normal",lut:""}]], grade = (id,name,fn,log=false) => {
+    library.push(["room_looks",id,{name,from:"manual",log,createdAt:id.startsWith("dupe")?"2026-01-01":"2026-12-01"}],["room_luts",id,{data:packed(fn)}]);
+  };
+  grade("warm","Actual warm",(r,g,b)=>[r+.05,g,b-.05]);
+  grade("neutral","Neutral",(r,g,b)=>[r,g,b]);
+  grade("cool","Actual cool",(r,g,b)=>[r-.05,g,b+.05]);
+  grade("log","Excluded log",(r,g,b)=>[r,g,b],true);
+  for (let i=0;i<11;i++) grade("dupe"+i,"Neutral copy "+i,(r,g,b)=>[r,g,b]);
+  for (const width of [320,390,1440]) {
+    const docs = FULL(), w = docs[0][1].work.cinematic;
+    w.at = "look"; w.made.look = [{name:"Warm",note:"Warm natural color",colors:[]}]; w.picks={look:0};
+    const { p:q,c:ctx,db:mock,calls:used } = await room(width,900,{docs,more:library,hash:"#edit/p1"});
+    await q.waitForSelector(".r-grade-advice li button", {timeout:30000});
+    ok(`${width}: actual warm LUT is the best match`, await q.locator(".r-grade-advice li button").count() === 3 && (await q.locator(".r-grade-advice li button").first().textContent()).includes("Actual warm"));
+    ok("recommendation step is read only and free", !mock.get("p1").work.cinematic.lut && !used.length);
+    await q.getByRole("button",{name:"Review more saved LUTs"}).click(); await q.waitForSelector("text=14 of 14 compatible LUTs reviewed.");
+    await q.getByRole("button",{name:"Use Actual warm",exact:true}).click(); await until("recommended grade saves with no model call",()=>mock.get("p1").work.cinematic.lut==="warm"&&!used.length);
+    await q.locator(".r-grade-all summary").click(); await q.getByRole("button",{name:"Choose Excluded log",exact:true}).click(); await until("explicit log selection remains available",()=>mock.get("p1").work.cinematic.lut==="log");
+    ok(`${width}: recommendation controls fit`, await wide(q)<=0); await shot(q,`color-best-three-${width}`); await ctx.close();
   }
 }
 if (part("calendar")) { // The computer calendar, and a second device.
@@ -252,4 +292,5 @@ if (part("after")) { // The carousel, the other openings, the 48-hour numbers, a
 }
 if (part("signin")) { const { p, c } = await room(390, 844, { signedIn: false }); ok("signed out shows only sign in", !!await p.$("input[type=email]") && !await p.$("nav")); await shot(p, "phone-signin"); await c.close(); }
 await b.close(); process.exit(failed() ? 1 : 0);
+
 
