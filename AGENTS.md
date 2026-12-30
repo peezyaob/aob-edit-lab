@@ -397,3 +397,6 @@ Peezy's brief: "AOB Edit Lab, Creator Vault". Where it differs from an older sec
 - Remake, Retest and Retire compare a post with his own usual, same platform and same window, and wait for 5 posts. They delete nothing.
 - The deployed `aob-ai-director` still writes "under Assets, Library" in two messages. Change those words with the function's next deploy.
 - After changing any of it: `sh tests/browser/room.sh`, `tests/browser/shell.mjs` and `a11y.mjs`.
+
+## The Editor's finished video on a project page (2026-12-30)
+- `finishedEdit(v)` in `lib/phases.ts` is the card's `link` when it is a video file. The project page plays it (`FinishedEdit.tsx`) above the AI Director's versions, which stay in `#watch`. A card with one never says "Didn't render" or "Waiting for footage". Reads only: no field or data changes.
