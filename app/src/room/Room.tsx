@@ -5,8 +5,11 @@ import { forget } from "../lib/cache";
 import { SignIn } from "../screens/SignIn";
 import { changePost, loadPosts, putBack, removePost, type Change, type Post } from "./posts";
 import { ymd } from "./dates";
+import { loadBrain, pillarsIn } from "./brain";
+import type { Pillar } from "./pillars";
 import { Home } from "./Home";
 import { Calendar } from "./Calendar";
+import { Film } from "./Film";
 import { Edit } from "./Edit";
 import { Talk } from "./Talk";
 import { Brain } from "./Brain";
@@ -26,6 +29,8 @@ export function Room() {
 
 export type Lab = {
   posts: Post[]; today: string;
+  /** Empty until they load, and when there are none. Nothing waits on them. */
+  pillars: Pillar[]; setPillars: (l: Pillar[]) => void;
   add: (p: Post) => void;
   /** Saves and answers whether it worked. A save that fails says so and changes nothing on screen. */
   change: (id: string, how: (now: Post) => Change, done?: string) => Promise<boolean>;
@@ -36,9 +41,9 @@ const PLACES = [["home", "Home"], ["calendar", "Calendar"], ["edit", "Edit"], ["
 const where = () => { const [place, id = ""] = location.hash.slice(1).split("/"); return { place: PLACES.find(p => p[0] === place)?.[0] || "home", id }; };
 
 function Lab() {
-  const [at, setAt] = useState(where), [posts, setPosts] = useState<Post[] | null>(null), [bad, setBad] = useState(false);
+  const [at, setAt] = useState(where), [posts, setPosts] = useState<Post[] | null>(null), [bad, setBad] = useState(false), [pillars, setPillars] = useState<Pillar[]>([]);
   const [note, setNote] = useState<{ text: string; undo?: () => void } | null>(null), [today, setToday] = useState(() => ymd(new Date()));
-  const load = useCallback(() => { setBad(false); forget(); loadPosts().then(setPosts, () => setBad(true)); }, []);
+  const load = useCallback(() => { setBad(false); forget(); loadPosts().then(setPosts, () => setBad(true)); loadBrain().then(l => setPillars(pillarsIn(l)), () => undefined); }, []);
   useEffect(() => {
     load();
     const back = () => { if (document.visibilityState === "visible") { setToday(ymd(new Date())); load(); } }, moved = () => { setAt(where()); scrollTo(0, 0); };
@@ -50,7 +55,7 @@ function Lab() {
 
   const put = (p: Post) => setPosts(l => l && (l.some(x => x.id === p.id) ? l.map(x => x.id === p.id ? p : x) : [p, ...l]));
   const lab: Lab = {
-    posts: posts || [], today, add: put, tell: (text, undo) => setNote({ text, undo }),
+    posts: posts || [], today, pillars, setPillars, add: put, tell: (text, undo) => setNote({ text, undo }),
     async change(id, how, done) {
       try { put(await changePost(id, how)); if (done) setNote({ text: done }); return true; }
       catch { setNote({ text: "That didn't save. Check your connection and try again." }); return false; }
@@ -67,7 +72,7 @@ function Lab() {
       <nav aria-label="Lab">{PLACES.map(([id, name]) => <a key={id} href={"#" + id} aria-current={at.place === id ? "page" : undefined}><Icon name={id} /><span>{name}</span></a>)}</nav></header>
     <main>{bad && !posts ? <div className="empty" role="alert"><h1>Your videos didn't load</h1><p>Check your connection.</p><button className="gold" onClick={load}>Try again</button></div>
       : !posts ? <p className="empty" role="status">Loading your videos</p>
-      : at.place === "calendar" ? <Calendar lab={lab} /> : at.place === "edit" ? <Edit key={at.id} lab={lab} id={at.id} /> : at.place === "talk" ? <Talk key={at.id} lab={lab} id={at.id} /> : at.place === "brain" ? <Brain lab={lab} id={at.id} /> : <Home lab={lab} />}</main>
+      : at.place === "calendar" ? at.id === "film" ? <Film lab={lab} /> : <Calendar lab={lab} /> : at.place === "edit" ? <Edit key={at.id} lab={lab} id={at.id} /> : at.place === "talk" ? <Talk key={at.id} lab={lab} id={at.id} /> : at.place === "brain" ? <Brain lab={lab} id={at.id} /> : <Home lab={lab} />}</main>
     <div className="toast" role="status">{note ? <p>{note.text}{note.undo ? <button onClick={note.undo}>Undo</button> : null}</p> : null}</div>
   </div>;
 }

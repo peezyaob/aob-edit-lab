@@ -9,8 +9,8 @@ const HOME = "room_posts";
 export const STAGES = ["idea", "script", "filmed", "cut", "approved", "posted"] as const;
 export type Stage = typeof STAGES[number];
 export type Ask = { mode: ModeId; part: string; text: string; at: string };
-export type Post = { id: string; title: string; mode: ModeId; stage: Stage; postDate: string; asks: Ask[]; work: Partial<Record<ModeId, unknown>>; createdAt: string; updatedAt: string };
-export type Change = Partial<Pick<Post, "title" | "mode" | "stage" | "postDate" | "asks" | "work">>;
+export type Post = { id: string; title: string; mode: ModeId; stage: Stage; postDate: string; asks: Ask[]; /** The pillar it belongs to: the id of a room_brain record, or "". */ pillar: string; work: Partial<Record<ModeId, unknown>>; createdAt: string; updatedAt: string };
+export type Change = Partial<Pick<Post, "title" | "mode" | "stage" | "postDate" | "asks" | "pillar" | "work">>;
 
 export const STAGE_SAYS: Record<Stage, string> = { idea: "idea", script: "script ready", filmed: "filmed", cut: "cut ready", approved: "approved", posted: "posted" };
 /** What a video is waiting on, in a few words. An approved one is ready only when nothing is left to do. */
@@ -21,7 +21,7 @@ export const reach = (now: Stage, to: Stage): Stage => STAGES.indexOf(to) > STAG
 export function read(d: Doc): Post {
   const s = (x: unknown) => typeof x === "string" ? x : "";
   return { id: d.id, title: s(d.title) || "Untitled", mode: modeOf(d.mode).id, stage: STAGES.includes(d.stage as Stage) ? d.stage as Stage : "idea",
-    postDate: isDay(d.postDate) ? d.postDate : "", createdAt: s(d.createdAt), updatedAt: s(d.updatedAt),
+    postDate: isDay(d.postDate) ? d.postDate : "", pillar: s(d.pillar), createdAt: s(d.createdAt), updatedAt: s(d.updatedAt),
     asks: Array.isArray(d.asks) ? (d.asks as Ask[]).filter(a => a && typeof a.text === "string" && typeof a.part === "string") : [],
     work: d.work && typeof d.work === "object" && !Array.isArray(d.work) ? d.work as Post["work"] : {} };
 }
@@ -30,8 +30,8 @@ export const workOf = (p: Post): Work => cleanWork(p.work[p.mode], modeOf(p.mode
 export const rework = (now: Post, how: (w: Work) => Partial<Work>): Change => { const w = workOf(now); return { work: { ...now.work, [now.mode]: { ...(now.work[now.mode] as object), ...w, ...how(w) } } }; };
 export const loadPosts = async () => (await loadCollection(HOME)).map(read);
 
-export async function addPost(title: string, mode: ModeId, brief = ""): Promise<Post> {
-  const at = new Date().toISOString(), data = { title: title.trim(), mode, stage: "idea", postDate: "", asks: [], ...(brief ? { work: { [mode]: { brief } } } : {}), createdAt: at, updatedAt: at };
+export async function addPost(title: string, mode: ModeId, brief = "", pillar = "", postDate = ""): Promise<Post> {
+  const at = new Date().toISOString(), data = { title: title.trim(), mode, stage: "idea", postDate, asks: [], ...(pillar ? { pillar } : {}), ...(brief ? { work: { [mode]: { brief } } } : {}), createdAt: at, updatedAt: at };
   return read({ ...data, id: await addDoc(HOME, data) });
 }
 /** Changes only the given fields of what is saved right now, so another device's change stays. */

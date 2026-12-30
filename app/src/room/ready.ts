@@ -1,11 +1,11 @@
 import { PROMISE } from "../lib/campaign.ts";
-import { day, monday, plus } from "./dates.ts";
+import { day } from "./dates.ts";
 import type { Kit } from "./modes.ts";
 
 // What still stands between a finished video and posting it. Plain rules, no network.
 export type Tab = "caption" | "cover" | "freebie" | "post";
 export type Need = { tab: Tab; text: string; /** Worth a look, but it can be posted as it is. */ soft?: boolean };
-export const MOST_TEXT = 2200, A_WEEK = 5;
+export const MOST_TEXT = 2200;
 export const fullText = (k: Kit) => [k.caption, k.tags.map(t => "#" + t).join(" ")].filter(Boolean).join("\n\n");
 /** "Your dates" is not an ask: the word counts in capitals, or right after "comment". */
 const says = (text: string, word: string) => new RegExp(`(^|[^A-Za-z0-9])${word}([^A-Za-z0-9]|$)`).test(text) || new RegExp(`\\bcomment\\b[^.!?\\n]{0,20}\\b${word}\\b`, "i").test(text);
@@ -29,11 +29,6 @@ export function needs(k: Kit | undefined, postDate: string): Need[] {
 }
 export const allSet = (k: Kit | undefined, postDate: string) => !needs(k, postDate).some(n => !n.soft);
 
-/** The next free day after today, in a week that doesn't already have five videos. */
-export function openDay(dates: string[], today: string): string {
-  const taken = new Set(dates), week = new Map<string, number>(); for (const d of dates) week.set(monday(d), (week.get(monday(d)) || 0) + 1);
-  for (let d = plus(today, 1); ; d = plus(d, 1)) if (!taken.has(d) && (week.get(monday(d)) || 0) < A_WEEK) return d;
-}
 export const dayName = (d: string) => day(d).toLocaleDateString("en-US", { weekday: "long", month: "short", day: "numeric" });
 
 /** A PDF with one JPEG on each page. Small enough to write by hand, so the Lab loads nothing for it. */

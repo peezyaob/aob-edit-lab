@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { allSet, askLine, fullText, needs, openDay, pdfOf, wordMissing } from "../../app/src/room/ready.ts";
+import { allSet, askLine, fullText, needs, pdfOf, wordMissing } from "../../app/src/room/ready.ts";
 import { cleanKit, cleanWork, kitPrompt, MODES, type Kit } from "../../supabase/functions/_shared/room.ts";
 
 const kit = (x: Partial<Kit> = {}): Kit => ({ caption: "Two dates on your bill matter. Comment DATES and I'll send the list.", tags: ["credittips"], cover: "Two dates", still: 0, keyword: "DATES", freebie: { title: "Two Dates Checklist", intro: "Do this today.", items: ["Open your bill."] }, set: true, ...x });
@@ -15,10 +15,6 @@ test("the caption and the freebie always ask for the same word", () => {
 });
 test("words that read as a promise are pointed out but don't block", () => { const k = kit({ cover: "Guaranteed approval" }); assert.match(said(k), /promise/); assert.ok(allSet(k, "2027-01-05")); });
 test("hashtags go under the caption", () => assert.ok(fullText(kit()).endsWith("\n\n#credittips")));
-test("the next open day skips taken days and full weeks", () => {
-  assert.equal(openDay([], "2027-01-04"), "2027-01-05"); assert.equal(openDay(["2027-01-05"], "2027-01-04"), "2027-01-06");
-  assert.equal(openDay(["2027-01-04", "2027-01-05", "2027-01-06", "2027-01-07", "2027-01-08"], "2027-01-04"), "2027-01-11");
-});
 test("a saved kit is cleaned, and a video without one has none", () => {
   const k = cleanKit({ caption: " Hi ", tags: ["#Credit Tips", "", 4, "credit"], keyword: "my list!", still: 40, freebie: { title: "T", items: [] } })!;
   assert.deepEqual([k.caption, k.tags, k.keyword, k.still, k.freebie, k.set], ["Hi", ["CreditTips", "credit"], "MYLIST", 0, null, false]); assert.ok(!("kit" in cleanWork({}, MODES[0]))); assert.equal(cleanWork({ kit: k }, MODES[0]).kit!.caption, "Hi");

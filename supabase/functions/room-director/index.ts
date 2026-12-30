@@ -43,7 +43,7 @@ Deno.serve(async (req: Request) => {
 
     const body = await req.json(), action = String(body.action || "");
     // His own sign-in reads the records, so row security applies here too.
-    const { data: rows, error: down } = await mine.from("lab_docs").select("data").eq("collection", "room_brain").order("id").limit(400);
+    const { data: rows, error: down } = await mine.from("lab_docs").select("id,data").eq("collection", "room_brain").order("id").limit(400);
     if (down) throw down;
     const known = cleanKnown((rows || []).map((r: any) => r.data));
     let post: any = null;
@@ -53,6 +53,8 @@ Deno.serve(async (req: Request) => {
       if (!data) throw new Say("That video isn't here anymore.", 404);
       post = data.data;
     }
+    // Music videos stand outside the pillars.
+    const pillar = post?.pillar && post.mode !== "music" ? cleanKnown((rows || []).filter((r: any) => r.id === post.pillar && r.data?.kind === "pillar").map((r: any) => r.data))[0]?.title || "" : "";
     const { data: secret } = await createClient(URL, SERVICE, { auth: { persistSession: false, autoRefreshToken: false } }).from("app_secrets").select("value").eq("name", "anthropic").single();
     if (!secret?.value) throw new Say("The Director has no AI key yet.");
     const key = String(secret.value);
@@ -61,7 +63,13 @@ Deno.serve(async (req: Request) => {
       const mode = modeOf(post?.mode), step = mode.steps.find(s => s.id === body.step);
       if (!post || !step?.ask) throw new Say("There is nothing to write for this step.", 400);
       const w = cleanWork(post.work?.[mode.id], mode), swap = Number.isInteger(body.swap) ? body.swap : -1, first = body.first === true && !!step.first;
-      const out = await ask(key, systemFor(known, mode.id), [{ role: "user", content: makePrompt(String(post.title || "").slice(0, 200), mode, w, step, swap, first) }], SCHEMAS.make, first ? "low" : "medium");
+      // Places already planned for his other videos, so a film day needs fewer of them.
+      let places: string[] = [];
+      if (step.kind === "shots") {
+        const { data: others } = await mine.from("lab_docs").select("id,data").eq("collection", "room_posts").order("updated_at", { ascending: false }).limit(60);
+        places = [...new Set((others || []).filter((r: any) => r.id !== String(body.postId) && ["idea", "script"].includes(r.data?.stage)).flatMap((r: any) => cleanWork(r.data.work?.[modeOf(r.data.mode).id], modeOf(r.data.mode)).shots.map(s => s.spot)).filter(Boolean))].slice(0, 12);
+      }
+      const out = await ask(key, systemFor(known, mode.id), [{ role: "user", content: makePrompt(String(post.title || "").slice(0, 200), mode, w, step, swap, first, pillar, places) }], SCHEMAS.make, first ? "low" : "medium");
       if (first) { const question = String(out.question || "").trim().slice(0, 300); if (!question) throw new Say("The Director came back empty. Try again."); return reply({ ok: true, question, choices: [], lines: [], shots: [] }); }
       const made = { choices: cleanChoices(out.choices), lines: cleanLines(out.lines, mode), shots: cleanShots(out.shots) };
       const enough = swap >= 0 || step.kind === "shots" ? made.shots.length : step.kind === "script" ? made.lines.length > 1 : made.choices.length > 1;
@@ -71,7 +79,7 @@ Deno.serve(async (req: Request) => {
     if (action === "kit") {
       const mode = modeOf(post?.mode), part = (["caption", "freebie"].includes(body.part) ? body.part : "all") as KitPart;
       if (!post || !["approved", "posted"].includes(post.stage)) throw new Say("Approve the video first.", 400);
-      const kit = cleanKit(await ask(key, systemFor(known, mode.id), [{ role: "user", content: kitPrompt(String(post.title || "").slice(0, 200), mode, cleanWork(post.work?.[mode.id], mode), part) }], SCHEMAS.kit, "medium"));
+      const kit = cleanKit(await ask(key, systemFor(known, mode.id), [{ role: "user", content: kitPrompt(String(post.title || "").slice(0, 200), mode, cleanWork(post.work?.[mode.id], mode), part, pillar) }], SCHEMAS.kit, "medium"));
       if (!kit || (part === "freebie" ? !kit.freebie || !kit.keyword : !kit.caption)) throw new Say("The Director came back empty. Try again.");
       return reply({ ok: true, kit });
     }
@@ -80,7 +88,7 @@ Deno.serve(async (req: Request) => {
       while (said.length && said[0].who !== "you") said.shift();
       if (!said.length || said[said.length - 1].who !== "you") throw new Say("Say something first.", 400);
       const mode = post ? modeOf(post.mode) : null;
-      const system = `${systemFor(known, mode?.id)}\n\n${TALK}${mode ? `\n\nYou are talking about this video:\n<data>\n${postText(String(post.title || "").slice(0, 200), mode, cleanWork(post.work?.[mode.id], mode))}\n</data>` : `\n\nThe modes: ${MODES.map(m => `${m.name}, ${m.note.toLowerCase()}`).join("; ")}.`}`;
+      const system = `${systemFor(known, mode?.id)}\n\n${TALK}${mode ? `\n\nYou are talking about this video:\n<data>\n${postText(String(post.title || "").slice(0, 200), mode, cleanWork(post.work?.[mode.id], mode), pillar)}\n</data>` : `\n\nThe modes: ${MODES.map(m => `${m.name}, ${m.note.toLowerCase()}`).join("; ")}.`}`;
       const out = await ask(key, system, said.map((m: any) => ({ role: m.who === "you" ? "user" as const : "assistant" as const, content: m.text.slice(0, 6000) })), SCHEMAS.talk, "low");
       const s = (x: unknown, n: number) => typeof x === "string" ? x.trim().slice(0, n) : "";
       if (!s(out.reply, 4000)) throw new Say("The Director came back empty. Try again.");

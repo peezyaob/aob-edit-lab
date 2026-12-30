@@ -5,9 +5,10 @@ import type { Cut } from "./clips";
 import { writeKit } from "./director";
 import { drawCover, drawFreebie, fileName, handOver } from "./draw";
 import { cleanTags, cleanWord, type Kit, type KitPart, type Work } from "./modes";
+import { dayFor } from "./pillars";
 import { rework, workOf, type Post } from "./posts";
 import { Stage, Words } from "./parts";
-import { askLine, dayName, fullText, needs, openDay, wordMissing, type Tab } from "./ready";
+import { askLine, dayName, fullText, needs, wordMissing, type Tab } from "./ready";
 import type { Lab } from "./Room";
 
 const TABS: [Tab, string][] = [["caption", "Caption"], ["cover", "Cover"], ["freebie", "Freebie"], ["post", "Post it"]];
@@ -30,7 +31,7 @@ export function Ready({ lab, post, w, cut, fresh, date, posted }: Props) {
   useEffect(() => { if (!kit && !wrong && post.stage === "approved") void write("all"); }, [kit]); // eslint-disable-line react-hooks/exhaustive-deps
   const blank: Kit = { caption: "", tags: [], cover: "", still: 0, keyword: "", freebie: null, set: false };
   const copy = (text: string) => void navigator.clipboard.writeText(text).then(() => lab.tell("Copied."), () => lab.tell("This browser wouldn't copy it. Press and hold the words instead."));
-  const left = needs(kit, post.postDate), free = openDay(lab.posts.flatMap(p => p.id !== post.id && p.postDate ? [p.postDate] : []), lab.today);
+  const left = needs(kit, post.postDate), free = dayFor(lab.posts, lab.pillars, post, lab.today);
   const again = (part: KitPart, label: string) => <button className="text" disabled={!!busy} onClick={() => void write(part)}>{busy === part ? "Writing" : label}</button>;
   return <div className="bench watching ready">
     <Stage className="cut"><video src={cut.url} controls playsInline preload="metadata" /></Stage>
