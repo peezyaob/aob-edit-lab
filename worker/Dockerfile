@@ -15,7 +15,7 @@ COPY worker/ worker/
 COPY scripts/render_director_jobs.py scripts/director_cloud.py scripts/director_scenes.py \
      scripts/director_subject_framing.py scripts/director_transcription.py \
      scripts/director_join.py scripts/director_music.py scripts/director_mv.py scripts/director_recipe.py scripts/director_grade.py \
-     scripts/director_brand.py scripts/director_visuals.py scripts/director_reelfx.py scripts/director_story.py scripts/director_check.py scripts/
+     scripts/director_brand.py scripts/director_visuals.py scripts/director_reelfx.py scripts/director_story.py scripts/director_check.py scripts/director_room.py scripts/
 COPY scripts/fonts/ scripts/fonts/
 RUN sh worker/fetch_models.sh
 # The speech model comes with the image: fetched at run time it took about 480 MB of the machine at every start.

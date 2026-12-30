@@ -3,7 +3,7 @@ import { grabFrames, toDataUrl } from "../lib/upload";
 import type { BrainKind, Choice, Known, Line, ModeId, Shot } from "./modes";
 
 /** The new Lab's own Director. It answers and writes; the page saves what is kept. */
-async function call<T>(fn: string, body: Record<string, unknown>): Promise<T> {
+export async function call<T>(fn: string, body: Record<string, unknown>): Promise<T> {
   const { data, error } = await sb.functions.invoke(fn, { body });
   if (error) {
     const r = (error as { context?: Response }).context, j = await r?.json?.().catch(() => null);

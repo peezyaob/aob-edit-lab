@@ -37,6 +37,8 @@ def _director_ai_url(render_url):
 # Sent straight to aob-ai-director, the job lease was refused by that function's Supabase sign-in
 # check (verify_jwt) every time, so no render ever got its second look.
 AI_DIRECTOR_API = API
+# The new Lab's own cut. It checks the job's pass itself, so the worker calls it directly.
+ROOM_CUT_API = str(API).rstrip("/").rsplit("/", 1)[0] + "/room-cut"
 
 
 def request(payload, token=TOKEN, endpoint=API, timeout=90):
@@ -755,6 +757,10 @@ def render(source, output, job, tempdir):
             vf.append("hue=s=0")
         if "grain" in direction or "analog texture" in direction:
             vf.append("noise=alls=3:allf=t+u")
+    if plan.get("room"):
+        import director_room
+        vf.extend(director_room.move_filters(plan))
+        rec["safe"] = True  # subtitles stay above the app's own buttons
     under = len(vf)  # reel effects change the picture here, below borders, titles, graphics and captions
     vf.extend(director_brand.paint(base, colors))
     if rec and music and rec["captions"] == "word-pop":
@@ -1132,7 +1138,9 @@ def _render_each(jobs, settled, audio_refined, analyses, joined, join_dir):
                     print(f"Cloud additions unavailable: {str(cloud_exc)[:200]}")
                 job["_analysis"] = analysis
                 job["_lyric_cues"] = analyses.get(video_id + ":lyrics")
-                if video_id and video_id not in audio_refined:
+                import director_room
+                room = director_room.is_room(job)
+                if video_id and video_id not in audio_refined and not room:
                     audio_refined.add(video_id)
                     try:
                         from director_transcription import transcribe_audio
@@ -1168,6 +1176,15 @@ def _render_each(jobs, settled, audio_refined, analyses, joined, join_dir):
                     except Exception as audio_exc:
                         print(f"Audio refinement unavailable for {video_id}; continuing with visual plan: {str(audio_exc)[:240]}")
                 render_source, moments = source, None
+                if room:
+                    from director_transcription import transcribe_audio
+                    report_stage(job, "transcribing")
+                    heard = transcribe_audio(source) if _has_audio_stream(source) else {}
+                    report_stage(job, "directing")
+                    director_room.direct(job, source, heard, clips_of(joined.get(video_id)),
+                                         lambda body: request(body, job["workerToken"], endpoint=ROOM_CUT_API, timeout=150))
+                    report_stage(job, "cutting")
+                    render_source = moments = director_room.cut(job, source, td, heard.get("words") or [], analysis)
                 if not _is_music(job) and director_story.placed(job.get("plan_snapshot")):
                     import director_cloud
                     report_stage(job, "cutting")

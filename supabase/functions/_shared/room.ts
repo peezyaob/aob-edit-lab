@@ -55,7 +55,9 @@ export type Choice = { name: string; note: string; colors: string[] };
 export type Line = { part: string; text: string; point: string; added?: string[] };
 export type Shot = { text: string; line: string; on: "camera" | "broll"; how: string; screen: string; spot: string; done?: boolean };
 /** Everything chosen for one video in one mode. Saved on the post under `work[mode]`. */
-export type Work = { at: string; brief: string; question: string; said: string; lyrics: boolean; form: "script" | "points"; made: Record<string, Choice[]>; picks: Record<string, number>; lines: Line[]; shots: Shot[] };
+export type Work = { at: string; brief: string; question: string; said: string; lyrics: boolean; form: "script" | "points"; made: Record<string, Choice[]>; picks: Record<string, number>; lines: Line[]; shots: Shot[]; clips?: Clips };
+/** The raw clips sent for the cut: the upload's id and how many. */
+export type Clips = { id: string; n: number };
 /** One thing the Lab knows: a story, a trait of his voice, or an editing rule of one mode. */
 export type BrainKind = "story" | "voice" | "rule";
 export type Use = "yes" | "ask" | "no";
@@ -74,7 +76,7 @@ export const cleanKnown = (x: unknown): Known[] => list(x).map(k => ({ kind: ["s
 export function cleanWork(x: unknown, mode: Mode): Work {
   const w = (x && typeof x === "object" ? x : {}) as Record<string, any>, made: Work["made"] = {}, picks: Work["picks"] = {};
   for (const s of mode.steps) { const c = cleanChoices(w.made?.[s.id]); if (c.length) { made[s.id] = c; const n = Number(w.picks?.[s.id]); picks[s.id] = Number.isInteger(n) && n >= 0 && n < c.length ? n : 0; } }
-  return { at: mode.steps.some(s => s.id === w.at) ? w.at : mode.steps[0].id, brief: str(w.brief, 6000), question: str(w.question, 300), said: str(w.said, 6000), lyrics: w.lyrics === true, form: w.form === "points" ? "points" : "script", made, picks, lines: cleanLines(w.lines, mode), shots: cleanShots(w.shots) };
+  return { at: mode.steps.some(s => s.id === w.at) ? w.at : mode.steps[0].id, brief: str(w.brief, 6000), question: str(w.question, 300), said: str(w.said, 6000), lyrics: w.lyrics === true, form: w.form === "points" ? "points" : "script", made, picks, lines: cleanLines(w.lines, mode), shots: cleanShots(w.shots), ...(typeof w.clips?.id === "string" && w.clips.id ? { clips: { id: w.clips.id.slice(0, 60), n: Number(w.clips.n) || 1 } } : {}) };
 }
 
 const RULES = `You are the Director in this creator's private edit lab. You think like a filmmaker and a producer: strong pictures, easy to shoot, ready to post. He makes short vertical videos about credit, money and his own life, plus music videos.
@@ -86,6 +88,7 @@ How you work:
 - Every video needs one clear point, a reason to stay until the last line, something to look at, and a feeling. Open a question early and pay it off late. Cut any line that doesn't earn the next one.
 - Write lines to be spoken: short, natural, easy to say in one breath. It should sound like him talking, not reading.
 - Sounding like AI is the worst thing you can do. No tidy lists of three, no "it's not X, it's Y", no rhetorical question answered in the next breath, no slogans, no moral at the end, no word he wouldn't say to a friend. Rough, specific and true beats polished.
+- Never plan, show or keep anyone naked.
 - If he pastes a script that is already written, keep his words. Only tighten what drags and split it into the parts.
 - The mode's part order is locked. How the story is told is yours to choose: pick the format with the best chance to spread for this idea.
 - Most scripts talk to the viewer as "you", with some of his own story mixed in when it makes the script stronger.
