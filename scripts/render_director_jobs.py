@@ -1042,18 +1042,34 @@ def get_source(job, source, joined, join_dir):
             if not isinstance(snap.get("profiles"), list) or len(snap["profiles"]) != count:
                 raise ValueError("The clip color profiles do not match the uploaded parts.")
         if joined.get(video_id + ":color") != key:  # another color: nothing made with the old one is used again
-            for kept in ("", ":light", ":saved"):
+            for kept in ("", ":light", ":saved", ":report"):
                 joined.pop(video_id + kept, None)
             joined[video_id + ":color"] = key
         # `graded`: the clips already carry it. A join without a grade is the untouched original, so it never gets color.
         if not (info.get("graded") and not join) and not (join and not join.get("grade")):
             color = director_color.fetch(job, lambda body: request(body, job["workerToken"], endpoint=ROOM_CUT_API), join_dir)
     elif joined.pop(video_id + ":color", None):
-        for kept in ("", ":light", ":saved"):
+        for kept in ("", ":light", ":saved", ":report"):
             joined.pop(video_id + kept, None)
+    def record_color():
+        snap = (job.get("plan_snapshot") or {}).get("clipColor") or {}
+        if snap.get("inspector") != 1:
+            return
+        try:
+            fresh = color.report() if color else None
+            if fresh:
+                joined[video_id + ":report"] = fresh
+            report = joined.get(video_id + ":report")
+            request({"action": "color-report", "jobId": job["id"], **({"report": report} if report else {})},
+                    job["workerToken"], endpoint=ROOM_CUT_API, timeout=30)
+        except Exception:
+            # Inspection is optional; never prevent a finished video because its evidence could not be stored.
+            print("Color Inspector report unavailable; render continues.", flush=True)
+
     if not join:
         if joined.get(video_id + ":light"):
             _same_file(joined[video_id + ":light"], source)
+            record_color()
             return
         download(info["url"], source)
         if color and hasattr(color, "prepare"):
@@ -1064,6 +1080,7 @@ def get_source(job, source, joined, join_dir):
             joined[video_id + ":light"] = light
             os.remove(source)
             _same_file(light, source)
+        record_color()
         return
     if video_id not in joined:
         work = tempfile.mkdtemp(prefix="video-", dir=join_dir)
@@ -1096,6 +1113,7 @@ def get_source(job, source, joined, join_dir):
             path = join_from_urls(list(join["parts"]), work, download, join.get("grade"), color)
             print(f"Joined {len(join['parts'])} clips into one source for {video_id}.")
         joined[video_id] = path  # kept even if saving it fails, so the next version doesn't build it again
+    record_color()
     if not joined.get(video_id + ":saved"):
         upload(join["uploadUrl"], joined[video_id])
         joined[video_id + ":saved"] = True
