@@ -128,7 +128,11 @@ if (part("cut")) { // Cinematic: raw clips in, the finished cut out, then a chan
   await p.locator(".r-clip-profiles summary").click();
   await p.getByRole("button",{name:"All D-Log M",exact:true}).click(); await until("bulk profile saves without paying",()=>w().clips.sources.every(s=>s.profile==="dlogm")&&cuts("start")===0);
   await p.getByLabel("Clip 2 color profile",{exact:true}).selectOption("rec709"); await until("mixed source profiles stay separate",()=>w().clips.sources.map(s=>s.profile).join(",")==="dlogm,rec709");
+  await p.getByLabel("Clip 2 auto balance",{exact:true}).uncheck(); await until("only selected clip bypasses balance without paying",()=>w().clips.sources[1].balance===false&&w().clips.sources[0].balance!==false&&cuts("start")===0);
   await p.reload(); await p.click(".steps6 button >> nth=5"); await p.waitForSelector(".r-clip-profiles select"); ok("profile choices survive reload",await p.getByLabel("Clip 1 color profile",{exact:true}).inputValue()==="dlogm"&&await p.getByLabel("Clip 2 color profile",{exact:true}).inputValue()==="rec709");
+  ok("balance opt-out survives reload",!await p.getByLabel("Clip 2 auto balance",{exact:true}).isChecked());
+  await p.getByRole("button",{name:"Keep all original balance",exact:true}).click(); await until("bulk balance bypass",()=>w().clips.sources.every(s=>s.balance===false));
+  await p.getByRole("button",{name:"Balance all",exact:true}).click(); await until("bulk enable without starting render",()=>w().clips.sources.every(s=>s.balance!==false)&&cuts("start")===0);
   await p.getByRole("button",{name:"Reset to auto",exact:true}).click(); await until("reset does not start a render",()=>w().clips.sources.every(s=>s.profile==="auto")&&cuts("start")===0);
   await shot(p,"phone-clip-profiles");
    await p.click(".steps6 button >> nth=4"); await p.click(".bt-tick >> nth=0"); await until("a shot ticks", () => w().shots[0].done === true); await p.click(".bt-open >> nth=0"); ok("a shot says how to film it and why", (await p.locator(".bt-edit textarea").evaluateAll(l => l.map(x => x.value).join(" "))).includes("window light") && (await p.textContent(".bt-edit .r-why")).includes("opening line")); await shot(p, "phone-shot-more");
