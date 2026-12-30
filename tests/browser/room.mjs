@@ -76,6 +76,21 @@ for (const [size, w, h] of [["phone", 390, 844], ["small-phone", 320, 640], ["ta
     if (size !== "small-phone" && size !== "tablet") await shot(p, `${size}-${name}${kind}`); await c.close();
   }
 }
+if (part("phone")) { // Creator Vault Home uses the existing project data and actions.
+  const { p, c, calls, touched } = await room(390, 844, { docs: FULL(), hash: "#home" });
+  ok("Home prioritizes the cut", await p.locator(".cv-priority .gold").getAttribute("href") === "#edit/p1");
+  const before = await p.locator(".cv-film-active").getAttribute("href");
+  await p.getByRole("button", { name: "Next video" }).click();
+  ok("film shelf moves to the next project", before === "#edit/p1" && await p.locator(".cv-film-active").getAttribute("href") === "#edit/p2");
+  await p.getByRole("button", { name: "Previous video" }).click();
+  ok("film shelf moves back", await p.locator(".cv-film-active").getAttribute("href") === "#edit/p1");
+  ok("Home does not call the Director", !calls.length);
+  ok("Home reads only its own records", [...touched].every(x => ["room_posts", "room_brain"].includes(x)));
+  await p.locator(".cv-film-active").click();
+  await p.waitForSelector(".desk");
+  ok("film card opens the existing editor", await p.evaluate(() => location.hash === "#edit/p1"));
+  await c.close();
+}
 if (part("yap")) { // A yap from an idea to posted, tapping Next.
   const { p, c, db, touched, state, calls } = await room(390, 844), next = () => p.click(".row.end .gold"), head = t => p.waitForFunction(x => document.querySelector(".step h2")?.textContent === x, t);
   await p.click("text=Yap"); await p.fill("#new-idea", "Why your limit matters"); state.fail = true; await p.click("text=Start >> nth=-1");
