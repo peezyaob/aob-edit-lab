@@ -40,9 +40,12 @@ export function Beats({ lab, post, w, busy, set, swap }: Props) {
 
 function Beat({ lab, post, s, i, last, busy, clips, change, speak, swap, drop, move }: { lab: Lab; post: Post; s: Shot; i: number; last: number; busy: boolean; clips: Clip[]; change: (how: (s: Shot) => Shot, done?: string) => Promise<boolean>; speak: (line: string) => Promise<boolean>; swap: () => void; drop: () => void; move: (by: -1 | 1) => void }) {
   const [no, setNo] = useState<string[]>([]), id = `${post.id}.beat.${i}`, fit = s.on === "broll" && !s.clip ? matches(s, clips).filter(m => !no.includes(m.clip.id)) : [];
+  // Only what the plan has filled in shows. Decided once, so a box never jumps while he types in it.
+  const [shown] = useState(() => MARKS.map(m => m[0]).filter(k => k === "text" || !!s[k]));
+  const field = ([key, name, hint]: typeof MARKS[number]) => <div key={key} className={"bt-f is-" + key}><b>{name}</b><Words id={`${id}.${key}`} saved={s[key] || ""} name={name} hint={hint} rows={1} save={t => key === "text" && !t ? Promise.resolve(false) : change(x => ({ ...x, [key]: t }))} lab={lab} mic={false} /></div>;
   return <div className="bt-edit">{s.locked ? <p>Locked. A new list leaves it alone.</p> : <>
       {post.mode === "music" ? null : <div className="bt-f is-say"><b>You say</b><Words id={id + ".line"} saved={s.line} name="You say" hint="Nothing, only a picture" rows={2} save={speak} lab={lab} mic={false} /></div>}
-      {MARKS.map(([key, name, hint]) => <div key={key} className={"bt-f is-" + key}><b>{name}</b><Words id={`${id}.${key}`} saved={s[key] || ""} name={name} hint={hint} rows={1} save={t => key === "text" && !t ? Promise.resolve(false) : change(x => ({ ...x, [key]: t }))} lab={lab} mic={false} /></div>)}
+      {MARKS.filter(m => shown.includes(m[0])).map(field)}{MARKS.length > shown.length ? <details><summary>Add more</summary>{MARKS.filter(m => !shown.includes(m[0])).map(field)}</details> : null}
       <div className="pair" role="group" aria-label="Who is on screen">{(["camera", "broll"] as const).map(on => <button key={on} aria-pressed={s.on === on} onClick={() => void change(x => ({ ...x, on }))}>{on === "camera" ? "You talking" : "B-roll"}</button>)}</div></>}
     {s.why ? <p className="r-why"><b>Why:</b> {s.why}</p> : null}
     {s.clip ? <p className="bt-clip"><span><b>From your library:</b> {s.clip.name}. Send it with your clips.</span><button className="r-text" onClick={() => void change(({ clip: _, ...x }) => x)}>Remove</button></p>

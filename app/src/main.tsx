@@ -8,6 +8,7 @@ import "./access.css";
 import "./motion.css";
 import "./desktop.css";
 import "./vault/vault.css";
+import "./vault/make.css";
 import { swipeSheets } from "./lib/swipe";
 
 swipeSheets();
