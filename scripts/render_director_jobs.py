@@ -1056,6 +1056,8 @@ def get_source(job, source, joined, join_dir):
             _same_file(joined[video_id + ":light"], source)
             return
         download(info["url"], source)
+        if color and hasattr(color, "prepare"):
+            color.prepare([source])
         filters = color(source) if color else ""
         light = director_color.colored(source, join_dir, filters) if filters else lighter_copy(source, join_dir) if video_id else None
         if light:
