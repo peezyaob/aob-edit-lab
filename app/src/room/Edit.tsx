@@ -1,3 +1,4 @@
+import { ColorInspector } from "./ColorInspector";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { isDay, near } from "./dates";
 import { costOf, cutStatus, MOST, redoCut, sendClips, startCut, useSending, type Check, type Cut, type Placed } from "./clips";
@@ -190,6 +191,7 @@ function Screening({ lab, post, mode, w, add, profileSaving, setProfileSaving }:
       {begun ? <div className="cuts3" role="radiogroup" aria-label="Your three cuts">{cuts!.map((c, n) => <button key={n} role="radio" aria-checked={n === i} data-state={c.state} onClick={() => setAt(n)}><b>{c.name}</b>{n === 0 ? <em>Recommended</em> : null}<small>{c.about}</small><span className="is">{SAYS[c.state]}</span></button>)}</div> : null}
       {cut?.state === "working" ? <p className="r-wait" role="status">{cut.says}</p> : null}{working ? <p>You can close the Lab. It keeps going.</p> : null}
       {done && cut.note ? <p>{cut.note}</p> : null}{done && cut.missing ? <p className="miss"><b>Would make it better:</b> {cut.missing}</p> : null}
+      {done ? <ColorInspector key={cut.index+cut.at} postId={post.id} videoId={id} cut={cut.index} at={cut.at} /> : null}
       {done ? <Found cut={cut} asks={news} add={post.stage === "posted" ? undefined : add1} /> : null}
       {!begun && id && left.length ? <div className="left"><p>{left.length === 1 ? "One shot isn't ticked. The cuts work without it." : `${left.length} shots aren't ticked. The cuts work without them.`}</p><ul>{left.map((s, i) => <li key={i}>{s.text}</li>)}</ul></div> : null}
       {cut?.state === "failed" ? <p role="alert">That cut didn't finish. Your clips are safe.{cut.says ? " " + cut.says : ""}</p> : null}
