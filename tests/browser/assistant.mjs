@@ -1,6 +1,6 @@
 // The Lab search and ask box, on the pretend Lab in lab.mjs. Needs `npx vite --port 5199` (or LAB_PORT).
 // Usage: node tests/browser/assistant.mjs [screenshot folder]
-import { ago, b, DOCS, failed, ok, open, out, plan } from "./lab.mjs";
+import { ago, b, DOCS, failed, ok, open, out, plan, tab } from "./lab.mjs";
 const start = async (w = 390, h = 844, o = {}) => { const x = await open(w, h, o); await x.p.getByRole("button", { name: "Search your Lab" }).click(); await x.p.waitForSelector(".ask-tries"); return x; };
 const ask = async (p, q) => { await p.locator("#lab-q").fill(q); await p.waitForTimeout(80); return p.locator("#lab-found [role=option]").allInnerTexts(); };
 const shot = (p, n) => out ? p.screenshot({ path: `${out}/ask-${n}.png` }) : null;
@@ -19,7 +19,7 @@ const shot = (p, n) => out ? p.screenshot({ path: `${out}/ask-${n}.png` }) : nul
   const making = await ask(p, "what's rendering"); ok("what's rendering names the video being rendered", making.length === 1 && making[0].includes("Your credit is your street rep") && making[0].includes("Signature"), making); await shot(p, "making");
   ok("an unknown word says so", (await ask(p, "zebra")).length === 0 && /No clips, scripts, or notes match/.test(await p.locator(".ask-lab [role=status]").innerText()));
   await ask(p, "open the calendar"); await p.keyboard.press("Enter"); await p.waitForTimeout(300);
-  ok("Enter opens the calendar", await p.getByRole("button", { name: "Calendar" }).getAttribute("aria-current") === "page" && !await p.locator(".ask-lab").count());
+  ok("Enter opens the calendar", await tab(p, "Calendar").getAttribute("aria-current") === "page" && !await p.locator(".ask-lab").count());
   ok("none of this wrote to the Lab", !writes.length, writes); await p.context().close();
 }
 { // keyboard

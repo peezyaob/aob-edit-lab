@@ -60,7 +60,7 @@ test("long drafts remain selective, with at least two seconds between suggested 
 
 test("compatible alternatives preserve moment, duration, strength and enabled state; unrelated effects are rejected", () => {
   const d = draft(), ideas = suggestReel(d), alternatives = ideas.flatMap(i => reelAlternatives(i));
-  assert.equal(new Set(alternatives.map(a => a.id)).size, 11);
+  assert.equal(new Set(alternatives.map(a => a.id)).size, 12);
   for (const i of ideas) {
     const options = reelAlternatives(i);
     assert.ok(options.length >= 2);
@@ -76,4 +76,30 @@ test("compatible alternatives preserve moment, duration, strength and enabled st
     }
     assert.equal(chooseReelAlternative(i, "word-slam"), i);
   }
+});
+
+test("the creator's chosen energy changes the automatic plan, while all moments stay on actual footage", () => {
+  const d = draft(), clean = suggestReel(d), cinema = suggestReel(d, {}, "cinematic"), punchy = suggestReel(d, {}, "punchy");
+  assert.deepEqual(clean.map(x => x.layer.effect), ["slow-push", "snap-in", "blur-through", "beat-pulse"]);
+  assert.deepEqual(cinema.map(x => x.layer.effect), ["rise", "side-drift", "paper-rip", "heartbeat"]);
+  assert.deepEqual(punchy.map(x => x.layer.effect), ["snap-in", "crash-zoom", "whip-left", "step-zoom"]);
+  for (const list of [clean, cinema, punchy]) {
+    assert.equal(list[2].start + list[2].len / 2, t(16));
+    assert.equal(list[3].start, t(24));
+    assert.ok(list.every(i => reelAlternatives(i).length === 3 && REEL_FX_IDS.has(i.layer.effect!)));
+    const result = addIdeas(d, list, 1);
+    assert.ok("doc" in result);
+    assert.deepEqual(validate(result.doc), []);
+  }
+});
+
+test("the editor can use existing AI Director motion choices mapped through a trimmed edit, but doesn't invent effects for flash or cut-away cues", () => {
+  const d = draft(), known = { edits: [{ at: 11, until: 12, type: "punch-in", why: "Pace" }, { at: 9, until: 9.5, type: "shake" }, { at: 4, until: 4.2, type: "flash" }] };
+  const list = suggestReel(d, known);
+  const mark = list.find(i => i.why.includes("Director"));
+  assert.ok(mark);
+  assert.equal(mark.start, ticks(9)); // 8 seconds first clip + 1 second inside the second source stretch
+  assert.equal(mark.layer.effect, "snap-in");
+  assert.equal(list.filter(i => i.why.includes("Director")).length, 1);
+  assert.ok(!list.some(i => i.layer.effect === "camera-flash"));
 });

@@ -146,7 +146,7 @@ export function Home({ go, onUpload, onNew, onRoom, onTalk, onGrowth, onMonth, r
         </form></details>
     </div>
     <div className="vh-card vh-week"><h3>Next 7 days</h3><p className="meta">{full === 7 ? "Every day has a video." : `${full} of 7 days have a video.`}{dayN ? ` Day ${dayN} of ${Number(goal!.days)}.` : ""}</p>
-      <ul>{seven.map(x => <li key={x.day}><button className={x.titles.length ? "on" : ""} aria-label={`${long(x.day)}. ${x.titles.join(", ") || "Nothing planned"}`} onClick={onMonth}><span>{x.day === today ? "Today" : sayDay(x.day, { weekday: "short" })}</span><b>{dayObj(x.day).getDate()}</b><i aria-hidden="true" /></button></li>)}</ul>
+      <button className="vh-days" aria-label={"Open the calendar. " + (seven.filter(x => x.titles.length).map(x => `${long(x.day)}, ${x.titles.join(", ")}`).join(". ") || "Nothing planned yet")} onClick={onMonth}><ul aria-hidden="true">{seven.map(x => <li key={x.day} className={x.titles.length ? "on" : ""}><span>{x.day === today ? "Today" : sayDay(x.day, { weekday: "short" })}</span><b>{dayObj(x.day).getDate()}</b><i /></li>)}</ul></button>
       {(() => { const n = line.filter(i => i.date && i.date >= today).sort((a, b) => a.date.localeCompare(b.date))[0]; return n ? <button className="vh-row" onClick={() => open(n)}><span className="x"><b>{n.title}</b><small>Posts {near(n.date, today)}, {n.state.toLowerCase()}</small></span><Icon n="right" size={20} /></button> : null; })()}</div>
     <details className="vh-more vh-wide"><summary>Your numbers, goal and how it works</summary>
       <Numbers videos={vids} scripts={d.scripts} saved={d.nums} onScripts={() => go("scripts")} onVideos={() => go("videos")} onKit={() => go("postkit")} />

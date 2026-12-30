@@ -145,3 +145,6 @@
 }
 @media(max-width:899px),(max-height:500px){.ws-keylist{display:none}}
 @media(hover:hover) and (pointer:fine){.ws :is(button,select):not(:disabled){cursor:pointer}.ws .btn:hover:not(:disabled){filter:brightness(1.18)}.ws .ed-icon:hover:not(:disabled,[aria-pressed=true]),.ws .tool:hover:not(:disabled,.on){background:#ffffff12}}
+
+/* Reel advisor: single-choice previews and compact, touch-friendly filters. */
+.ws .auto-advisor{display:grid;gap:6px}.ws .auto-moment{display:flex;gap:8px;align-items:center;justify-content:space-between}.ws .auto-moment b{font-size:.86rem}.ws .auto-advisor-select{min-width:0;min-height:44px;font-size:.86rem}.auto.auto-best li{grid-template-columns:minmax(0,1fr)}.auto-best .auto-words{display:block;margin-top:3px}

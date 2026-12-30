@@ -1,7 +1,7 @@
 // The computer layout: side menu, width, the project page, drag and drop, and the editor's keyboard. Pretend Lab from lab.mjs.
 // Usage: node tests/browser/desktop.mjs   (needs `npx vite --port 5199`, or LAB_PORT)
-import { b, DOCS, failed, ok, open, URL0 } from "./lab.mjs";
-const dock = (p, n) => p.locator(".dockbar").getByRole("button", { name: n }).click(), part = (p, n) => p.locator(".parts").getByRole("button", { name: n }).click();
+import { b, DOCS, dock, failed, make, ok, open, part, toUpload, URL0 } from "./lab.mjs";
+
 const box = l => l.boundingBox(), over = (a, c) => a.x < c.x + c.width - 1 && c.x < a.x + a.width - 1 && a.y < c.y + c.height - 1 && c.y < a.y + a.height - 1;
 const project = async p => { await dock(p, "Projects"); await part(p, "Videos"); await p.locator(".poster").first().waitFor(); await p.locator(".poster").first().click(); await p.locator(".stage-player video").waitFor(); await p.waitForTimeout(200); };
 
@@ -12,7 +12,7 @@ async function layout(w, h) {
     const m = await box(p.locator(".dockbar")), x = await box(p.locator(".screen")), sw = await p.evaluate(() => document.documentElement.scrollWidth);
     ok(`${at} ${s || d}: the menu covers nothing and nothing runs off the side`, !over(m, x) && sw <= w && x.x + x.width <= w, { m, x, sw });
   }
-  const first = await p.locator(".dockbar button").first().getAttribute("aria-label"); ok(`${at} Create comes first in the menu`, first === "Create", first);
+  const names = await p.locator(".dockbar .tab").allTextContents(); ok(`${at} the menu names the five places`, names.join() === "Home,Create,Calendar,Library,Brain", names);
   await dock(p, "Projects"); await part(p, "Videos"); await p.getByRole("button", { name: "Pipeline" }).click(); const cols = await p.locator(".board-col").evaluateAll(l => l.map(e => e.getBoundingClientRect().right));
   if (w >= 1440) ok(`${at} all ${cols.length} pipeline columns fit`, cols.length === 6 && Math.max(...cols) <= w - 20, cols); await p.getByRole("button", { name: "Gallery" }).click();
   await project(p); const v = await box(p.locator(".stage-player")), head = await box(p.locator(".review-head"));
@@ -25,16 +25,16 @@ async function layout(w, h) {
   ok(`${at} full screen fills the window`, f && f.x === 0 && f.width >= w - 1 && f.height >= h - 1 && seen, { f, seen }); await p.keyboard.press("Escape"); await p.waitForTimeout(100);
   ok(`${at} and Escape leaves it`, await p.locator(".review-head").isVisible());
   await dock(p, "Assets"); await p.locator(".parts").waitFor(); ok(`${at} the menu works from an open project`, !await p.locator(".review").count());
-  await project(p); await p.locator(".dockbar .make").click(); await p.locator(".make-sheet").getByRole("button", { name: /^Script/ }).click(); await p.locator(".create").first().waitFor({ timeout: 3000 }).catch(() => 0);
+  await project(p); await make(p); await p.locator(".make-sheet").getByRole("button", { name: /^Script/ }).click(); await p.locator(".create").first().waitFor({ timeout: 3000 }).catch(() => 0);
   ok(`${at} Create, Script leaves the project`, !await p.locator(".review").count() && await p.locator(".create").count() > 0);
   await c.close();
 }
 async function search() {
-  const { p, c } = await open(1440, 900); await p.locator(".today").waitFor(); await p.keyboard.press("/"); await p.locator("#lab-q").waitFor({ timeout: 2000 }).catch(() => 0);
+  const { p, c } = await open(1440, 900); await p.locator(".vh-today").waitFor(); await p.keyboard.press("/"); await p.locator("#lab-q").waitFor({ timeout: 2000 }).catch(() => 0);
   ok("/ opens the search", await p.locator("#lab-q").count() === 1); await p.locator("#lab-q").fill("a/b"); ok("and / can still be typed", await p.locator("#lab-q").inputValue() === "a/b"); await c.close();
 }
 async function dropping() {
-  const { p, c, writes, calls } = await open(1440, 900); await p.locator(".quick").getByRole("button", { name: "Upload" }).click(); await p.locator(".upload").waitFor();
+  const { p, c, writes, calls } = await open(1440, 900); await toUpload(p);
   const throwIn = (names, type) => p.evaluate(([l, t]) => { const d = new DataTransfer(); l.forEach((n, i) => d.items.add(new File(["x"], n, { type: t, lastModified: 1000 + i }))); const e = k => new DragEvent(k, { dataTransfer: d, bubbles: true, cancelable: true }); document.body.dispatchEvent(e("dragover")); const hint = document.querySelector(".upload").classList.contains("over"), x = e("drop"); document.body.dispatchEvent(x); return { hint, stopped: x.defaultPrevented }; }, [names, type]);
   const r = await throwIn(["one.mp4"], "video/mp4"); await p.locator(".clipQueue").waitFor({ timeout: 2000 }).catch(() => 0);
   ok("a clip dropped on the page is added", r.stopped && await p.locator(".clipQueue").getByText("one.mp4").count() === 1, r);
@@ -73,16 +73,16 @@ async function held() {
 async function inside() {
   const docs = JSON.parse(JSON.stringify(DOCS)), { p, c } = await open(1440, 900, { docs }); await project(p); await p.getByRole("button", { name: "Edit timeline" }).first().click(); await p.waitForSelector(".ws"); await p.waitForTimeout(500);
   let hit = 0; for (let i = 0; i < 40; i++) { await p.keyboard.press("Tab"); hit += await p.evaluate(() => +!!document.activeElement.closest(".dockbar")); } ok("Tab never lands on the menu behind the editor", !hit, hit); await p.getByRole("button", { name: "Back", exact: true }).click(); await p.locator(".review").waitFor();
-  await p.locator(".dockbar .make").click(); await p.locator(".make-sheet").getByRole("button", { name: /^Start a project/ }).click(); await p.locator(".sp").getByRole("button", { name: /^Reference/ }).click(); await p.getByLabel("Link").fill("https://example.test/ref"); await p.getByLabel("What you like about it").fill("ZEBRA NOTE"); await p.waitForTimeout(300); await p.getByLabel(/^Script, if/).selectOption("script-0");
+  await make(p); await p.locator(".make-sheet").getByRole("button", { name: /^Start a project/ }).click(); await p.locator(".sp").getByRole("button", { name: /^Reference/ }).click(); await p.getByLabel("Link").fill("https://example.test/ref"); await p.getByLabel("What you like about it").fill("ZEBRA NOTE"); await p.waitForTimeout(300); await p.getByLabel(/^Script, if/).selectOption("script-0");
   docs.find(x => x.id === "video-aaaa").data.references = [{ url: "https://example.test/ref", link: "https://example.test/ref", note: "ZEBRA NOTE", at: new Date().toISOString() }]; await p.locator(".sp-form button.btn").click(); await p.waitForTimeout(1200);
   if (!await p.locator("#plan").evaluate(e => e.open)) await p.locator("#plan > summary").click(); await p.waitForTimeout(200);
   ok("something added to the open project shows at once", (await p.locator(".review").textContent()).includes("ZEBRA")); await c.close();
-  const y = await open(1440, 900); await y.p.locator(".dockbar .make").click(); const [pick] = await Promise.all([y.p.waitForEvent("filechooser"), y.p.getByRole("button", { name: /^Edit it myself/ }).click()]); await pick.setFiles("app/dev/clip.webm"); await y.p.waitForSelector(".tl-clip"); await y.p.waitForTimeout(400); await y.p.keyboard.press("/"); await y.p.waitForTimeout(150);
+  const y = await open(1440, 900); await make(y.p); const [pick] = await Promise.all([y.p.waitForEvent("filechooser"), y.p.getByRole("button", { name: /^Edit it myself/ }).click()]); await pick.setFiles("app/dev/clip.webm"); await y.p.waitForSelector(".tl-clip"); await y.p.waitForTimeout(400); await y.p.keyboard.press("/"); await y.p.waitForTimeout(150);
   await y.p.getByRole("button", { name: "Back", exact: true }).click(); await y.p.waitForSelector(".dockbar"); await y.p.waitForTimeout(250); ok("/ in the editor doesn't open the search behind it", !await y.p.locator("#lab-q").count()); await y.c.close();
 }
 async function phone() {
   const { p, c } = await open(390, 844); const d = await box(p.locator(".dockbar")); ok("the phone keeps its menu at the bottom", d.y > 700 && d.width < 390, d);
-  ok("Create stays in the middle", await p.locator(".dockbar button").nth(2).getAttribute("aria-label") === "Create"); await project(p);
+  ok("with the five places on it", (await p.locator(".dockbar button").allTextContents()).join() === "Home,Create,Calendar,Library,Brain"); ok("and Create has one New button", await dock(p, "Create").then(() => p.locator(".page-top .make").waitFor()).then(() => p.locator(".make").count()) === 1); await project(p);
   ok("and an open project has no menu over it", !await p.locator(".dockbar").count()); const v = await box(p.locator(".stage-player")), h = await box(p.locator(".review-head")); ok("the video stays under the title", v.y > h.y, { v, h }); await c.close();
 }
 const jobs = [() => layout(1440, 900), () => layout(1920, 1080), () => layout(1024, 768), search, dropping, keys, held, inside, phone];

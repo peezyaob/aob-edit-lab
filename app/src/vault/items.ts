@@ -27,8 +27,10 @@ export function postItem(p: Post, today: string, now = Date.now()): Item | null 
 }
 const PHASE: Record<string, number> = { plan: 1, capture: 2, create: 3, review: 3, publish: 4, grow: 5 };
 export function videoItem(v: Video, s: Status, now = Date.now()): Item | null {
-  if (v.stage === "posted" || v.stage === "dropped" || (v as { archivedAt?: string }).archivedAt || (s.group === "done" && v.source === "personal")) return null;
-  const review = s.label === "Review the cuts" || (v.turn === "you" && (v.stage === "review" || v.stage === "cut")), pick = s.label === "Ready to post", stuck = s.label === "Needs attention";
+  const review = s.label === "Review the cuts" || (v.turn === "you" && (v.stage === "review" || v.stage === "cut")), away = !!(v as { archivedAt?: string }).archivedAt;
+  // An archived one stays out of the way, unless it still waits for him.
+  if (v.stage === "posted" || v.stage === "dropped" || (away && !review && s.group !== "needs") || (s.group === "done" && v.source === "personal")) return null;
+  const pick = s.label === "Ready to post", stuck = s.label === "Needs attention";
   const rank = s.group === "done" ? 6 : review ? 0 : stuck ? 1 : s.group === "needs" ? 1 : s.group === "footage" ? 4 : 5;
   return { key: "v" + v.id, title: v.title || "Untitled video", state: review ? "Review edit" : s.label, go: review ? "Review cut" : pick ? "Pick one" : stuck ? "Try again" : s.group === "footage" ? "Add the clips" : "Open it", step: PHASE[phaseOf(v)],
     rank: rank + old(String(v.updatedAt || v.createdAt || ""), now), preview: review || pick || s.label.startsWith("Version chosen") || s.label.startsWith("Picked"), date: "", at: String(v.updatedAt || v.createdAt || ""), video: v };

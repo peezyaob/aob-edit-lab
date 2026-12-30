@@ -2,7 +2,7 @@
 // before, a document that didn't load is never written over, and words that aren't sent yet are kept. In the real app with the
 // pretend Lab from lab.mjs, which here keeps what is saved: nothing live is read or changed.
 // Run: LAB_PORT=5199 node tests/browser/data.mjs
-import { ago, b, DOCS, failed, LINK, ok, open, plan } from "./lab.mjs";
+import { ago, b, DOCS, failed, LINK, ok, open, plan, dock, make, openTodos, part } from "./lab.mjs";
 const base = () => structuredClone([...DOCS,
   { collection: "profile", id: "todos", data: { list: [{ text: "Call Stan", p: 1, done: false, at: ago(9) }] } },
   { collection: "profile", id: "voice", data: { level: "strong", spots: "desk", samples: "", uses: "listen", never: "unlock" } },
@@ -17,11 +17,11 @@ async function lab(o = {}) {
   });
   return { ...x, docs, net, doc: id => docs.find(d => d.id === id)?.data, saves: () => x.writes.filter(Boolean).map(t => JSON.parse(t)) };
 }
-const dock = (p, n) => p.locator(".dockbar").getByRole("button", { name: n }).click(), part = (p, n) => p.locator(".parts").getByRole("button", { name: n, exact: true }).click(), go = async (p, d, n) => { await dock(p, d); await part(p, n); };
+const go = async (p, d, n) => { await dock(p, d); await part(p, n); };
 const wait = (l, o) => l.waitFor(o).then(() => true, () => false), box = (p, t) => p.locator("details", { has: p.locator("summary", { hasText: t }) }).last();
 
 async function lists() {
-  const x = await lab(), { p } = x; await p.getByText("Call Stan").waitFor();
+  const x = await lab(), { p } = x; await p.getByText("Call Stan").first().waitFor(); await openTodos(p);
   x.doc("todos").list.push({ text: "From the other phone", p: 2, done: false, at: ago(0) });
   await p.locator("#td-in").fill("Film two"); await p.locator("#td-in").press("Enter"); await p.getByText("From the other phone").waitFor(); ok("a new to-do keeps the one another phone added", x.doc("todos").list.map(t => t.text).join() === "Call Stan,From the other phone,Film two", x.doc("todos").list);
   await p.getByRole("button", { name: "Mark done" }).evaluateAll(l => l.slice(0, 2).forEach(e => e.click())); await p.waitForTimeout(500); ok("two quick ticks both stick", x.doc("todos").list.filter(t => t.done).length === 2, x.doc("todos").list);
@@ -51,7 +51,7 @@ async function words() {
   await (await ask()).fill("Use the second take"); await p.getByRole("button", { name: /All videos/ }).click(); await p.locator(".poster", { hasText: "street rep" }).click(); ok("a change request not sent yet is kept", await (await ask()).inputValue() === "Use the second take");
   await p.getByRole("button", { name: /All videos/ }).click(); await p.locator(".poster", { hasText: "Business credit from zero" }).click(); await p.locator(".ph", { hasText: "Capture" }).click(); await p.getByRole("button", { name: "Upload footage" }).first().click(); ok("Upload footage goes to that project", await wait(p.getByText("This footage goes to Business credit from zero.")) && !await p.getByPlaceholder("Your credit is your street rep").count());
   await p.getByRole("button", { name: /Back|Close|videos/ }).first().click(); ok("and Back returns to it", await wait(p.locator(".review").getByText("Business credit from zero").first())); ok("nothing was sent", !x.saves().length, x.saves());
-  await p.getByRole("button", { name: /All videos/ }).click(); await p.getByRole("button", { name: "Create", exact: true }).click(); await p.locator(".make-sheet").getByRole("button", { name: /^Start a project/ }).click(); await p.locator(".sp").getByRole("button", { name: /^Commercial/ }).click(); await p.getByLabel("Video title").fill("Long title"); await p.mouse.click(195, 4); await p.locator("dialog.sp").evaluate(e => e.click()); await p.waitForTimeout(300); ok("a tap beside a form with words in it doesn't close it", await p.getByLabel("Video title").inputValue() === "Long title"); await x.c.close();
+  await p.getByRole("button", { name: /All videos/ }).click(); await make(p); await p.locator(".make-sheet").getByRole("button", { name: /^Start a project/ }).click(); await p.locator(".sp").getByRole("button", { name: /^Commercial/ }).click(); await p.getByLabel("Video title").fill("Long title"); await p.mouse.click(195, 4); await p.locator("dialog.sp").evaluate(e => e.click()); await p.waitForTimeout(300); ok("a tap beside a form with words in it doesn't close it", await p.getByLabel("Video title").inputValue() === "Long title"); await x.c.close();
 }
 async function pick() {
   const answer = a => a.action === "saved-plan" ? { ok: true, directorPlan: { ...plan, recommended: 1, chosenAt: ago(1) } } : a.action === "render-status" ? { ok: true, renders: plan.versions.map((v, i) => ({ id: "job-" + i, version_index: i, version_name: v.name, status: i === 2 ? "failed" : "completed", error: i === 2 ? "Out of memory" : undefined, output_url: i === 2 ? null : LINK + "a.mp4" })) } : undefined;

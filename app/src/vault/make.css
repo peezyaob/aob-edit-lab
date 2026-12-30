@@ -81,7 +81,7 @@
 /* brand deals */
 .dl ul{margin:8px 0}.dl li{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:2px 12px;padding:8px 0}.dl li :is(b,small){display:block}.dl li b{overflow-wrap:anywhere}.dl li small,.dl-sum{color:var(--silver)}.dl-sum b{color:var(--ivory)}
 .dl select{width:auto;min-height:44px;margin:0}.dl details{grid-column:1/-1}.dl summary{display:flex;align-items:center;min-height:44px;color:var(--silver);cursor:pointer}.dl textarea{width:100%;margin-bottom:8px}
-.dl form{display:flex;flex-wrap:wrap;align-items:end;gap:8px}.dl form>input{flex:1 1 150px;width:auto;margin:0}.dl form>label{display:grid;gap:2px;margin:0;color:var(--silver);font-size:.88rem}.dl form .btn{width:auto;margin:0}.dl form p{flex-basis:100%;margin:0}
+.dl form{display:flex;flex-wrap:wrap;align-items:end;gap:8px}.dl form>input{flex:1 1 150px;width:auto;min-width:0;margin:0}.dl form>label{display:grid;gap:2px;margin:0;color:var(--silver);font-size:.88rem}.dl form .btn{width:auto;margin:0}.dl form p{flex-basis:100%;margin:0}
 
 /* the Brain map: a computer has room for it, a phone keeps the tabs */
 .mind{display:none}
