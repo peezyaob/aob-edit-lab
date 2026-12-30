@@ -4,7 +4,7 @@
 // It reads room_posts, room_brain, room_looks and room_luts and never writes them. JWT checks are off at the gateway because the worker has no sign-in.
 import Anthropic from "npm:@anthropic-ai/sdk@1.25.0";
 import { createClient } from "jsr:@supabase/supabase-js@2";
-import { cleanHeard, colorOf, CUT_SCHEMA, cutPrompt, planOf, STAGE_TEXT } from "../_shared/cut.ts";
+import { checkCut, cleanHeard, colorOf, CUT_SCHEMA, cutPrompt, planOf, STAGE_TEXT, unseen } from "../_shared/cut.ts";
 import { validLease } from "../_shared/lease.ts";
 import { cleanKnown, cleanWork, modeOf, systemFor } from "../_shared/room.ts";
 
@@ -46,11 +46,12 @@ Deno.serve(async (req: Request) => {
       const levels = (Array.isArray(body.loudness?.levels) ? body.loudness.levels : []).slice(0, 130).map((x: unknown) => Math.round(Number(x)) || 0);
       const pictures = (Array.isArray(body.stills) ? body.stills : []).slice(0, 60).filter((s: any) => /^[A-Za-z0-9+/=]+$/.test(String(s?.image || "")));
       if (!pictures.length) throw new Say("The clips could not be seen", 422);
-      const asks = (Array.isArray(post.asks) ? post.asks : []).filter((a: any) => a?.mode === mode.id && typeof a.text === "string").slice(-20).map((a: any) => ({ part: String(a.part), text: a.text.slice(0, 400) }));
+      const asks = (Array.isArray(post.asks) ? post.asks : []).filter((a: any) => a?.mode === mode.id && typeof a.text === "string").slice(-20).map((a: any) => ({ part: String(a.part), text: a.text.slice(0, 400), at: String(a.at || "") }));
       const known = cleanKnown((must(await admin.from("lab_docs").select("data").eq("collection", "room_brain").order("id").limit(400)) as any[]).map(r => r.data));
       const secret = must(await admin.from("app_secrets").select("value").eq("name", "anthropic").single()) as any;
       const client = new Anthropic({ apiKey: String(secret.value), timeout: 135_000, maxRetries: 0 });
-      const prompt = cutPrompt(String(post.title || "").slice(0, 200), mode, w, asks, heard, levels.length > 1 ? { every: Number(body.loudness.every) || 1, levels } : null, pictures.length, Array.isArray(saved.rows) ? saved.rows : [], !!color?.look);
+      const before = Array.isArray(saved.rows) ? saved.rows : [];
+      const prompt = cutPrompt(String(post.title || "").slice(0, 200), mode, w, asks, heard, levels.length > 1 ? { every: Number(body.loudness.every) || 1, levels } : null, pictures.length, before, !!color?.look, Array.isArray(saved.was) ? saved.was : []);
       const r = await client.beta.messages.create({ model: "claude-opus-5-6", max_tokens: 20000, betas: ["server-side-fallback-2026-07-01"], fallbacks: "default",
         system: [{ type: "text", text: systemFor(known, mode.id), cache_control: { type: "ephemeral" } }], output_config: { effort: "medium", format: { type: "json_schema", schema: CUT_SCHEMA } },
         messages: [{ role: "user", content: [{ type: "text", text: prompt }, ...pictures.flatMap((s: any) => [{ type: "text" as const, text: `${Number(s.at).toFixed(1)}s` }, { type: "image" as const, source: { type: "base64" as const, media_type: "image/jpeg" as const, data: String(s.image) } }])] }] });
@@ -59,9 +60,11 @@ Deno.serve(async (req: Request) => {
       let answer: unknown; try { answer = JSON.parse(r.content.flatMap(b => b.type === "text" ? [b.text] : []).join("")); } catch { throw new Say("The Director's cut could not be read"); }
       const plan = planOf(answer, heard, mode, w, w.made.look?.[w.picks.look ?? 0]?.colors || [], !!color?.look);
       if (!plan) throw new Say("The Director found nothing to cut");
+      // What he asked for since the last cut. Anything else that moved is flagged.
+      const last = String(saved.at || ""), fresh = asks.filter((a: { at: string }) => a.at > last);
       const next = { ...plan, room: job.plan_snapshot.room, ...(color ? { clipColor: color } : {}) }, at = new Date().toISOString();
       must(await admin.from("director_render_jobs").update({ plan_snapshot: next, updated_at: at }).eq("id", jobId).eq("status", "rendering"));
-      must(await admin.from("content_videos").update({ director_plan: { room: next.room, clips: heard.clips, rows: plan.rows, note: plan.note, missing: plan.missing, ...(saved.grade ? { grade: saved.grade } : {}) }, director_updated_at: at }).eq("id", job.content_video_id));
+      must(await admin.from("content_videos").update({ director_plan: { room: next.room, clips: heard.clips, rows: plan.rows, ...(before.length ? { was: before } : {}), note: plan.note, missing: plan.missing, unseen: unseen((answer as any).clips, plan.rows, w.shots, heard.clips.length), checks: checkCut(plan.rows, heard, mode, w, before, fresh), at, ...(saved.grade ? { grade: saved.grade } : {}) }, director_updated_at: at }).eq("id", job.content_video_id));
       return reply({ ok: true, plan: next });
     }
 
@@ -94,7 +97,9 @@ Deno.serve(async (req: Request) => {
       let url = "";
       if (job?.output_path) { const { data } = await admin.storage.from("director-renders").createSignedUrl(job.output_path, 3600); url = data?.signedUrl || ""; }
       const state = !job ? "none" : job.status === "completed" ? "done" : job.status === "failed" ? "failed" : "working", plan = video.director_plan || {};
-      return reply({ ok: true, state, says: state !== "working" ? "" : job.status === "queued" ? "In line" : STAGE_TEXT[job.stage] || "Working on it", url, at: job?.completed_at || "", note: state === "done" ? String(plan.note || "") : "", missing: state === "done" ? String(plan.missing || "") : "" });
+      return reply({ ok: true, state, says: state !== "working" ? "" : job.status === "queued" ? "In line" : STAGE_TEXT[job.stage] || "Working on it", url, at: job?.completed_at || "", note: state === "done" ? String(plan.note || "") : "", missing: state === "done" ? String(plan.missing || "") : "",
+        checks: state === "done" && Array.isArray(plan.checks) ? plan.checks : [], unseen: state === "done" && Array.isArray(plan.unseen) ? plan.unseen : [],
+        rows: state === "done" && Array.isArray(plan.rows) ? plan.rows.map((r: any) => ({ part: r.part, seconds: r.end - r.start, why: r.why || "" })) : [] });
     }
     throw new Say("The Director doesn't know that one.", 400);
   } catch (e) {

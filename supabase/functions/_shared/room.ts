@@ -23,8 +23,8 @@ export const MODES: Mode[] = [
       first: "Ask him one question as `question`, under 20 words, the way a friend would ask it. It should make him tell it as a scene that happened: where he was, what was said, what he felt or saw. Ask about the one thing this video is missing. Never a yes or no question. Leave every list empty.",
       ask: "Build the script from WHAT HE SAID OUT LOUD: cut and reorder his own sentences and keep his words, even rough ones. Write a new sentence only where the story breaks without it, and copy every new sentence word for word into `added` of its line. If he said nothing out loud, use his typed words the same way. Write 3 different openings as `choices` (`name` is the exact spoken line, `note` stays empty) and the rest of the script as `lines`. The first part, object, is the opening: give it the text of your best opening, and put that opening first in `choices`. Take the openings from the strongest thing he said. Every opening must lead into the same next line." },
     { id: "mood", name: "Mood", kind: "choice", title: "Pick the mood", ask: "Give 3 mood boards as `choices`: `name` is 1 to 3 words, `note` is one short sentence on the feeling, the light and the speed, `colors` are 4 hex colors that show it. Best first." },
-    { id: "shots", name: "Shots", kind: "shots", title: "Film these", ask: "Read the script one thought at a time and plan what to film as `shots`, in script order, at least one for every line. Decide where he is on camera and where b-roll takes over. `text` is what to film in under 12 plain words, with the angle or distance. Never two similar sizes in a row." + PLAN },
-    { id: "look", name: "Look", kind: "choice", title: "Pick the look", ask: "Give 3 color and text looks as `choices`: `name` is 1 to 3 words, `note` is one short sentence on the grade and the on-screen text, `colors` are 4 hex colors: shadows, midtone, skin or light, text accent. Best first." }, WATCH] },
+    { id: "look", name: "Look", kind: "choice", title: "Pick the look", ask: "Give 3 color and text looks as `choices`: `name` is 1 to 3 words, `note` is one short sentence on the grade and the on-screen text, `colors` are 4 hex colors: shadows, midtone, skin or light, text accent. Best first." },
+    { id: "shots", name: "Shots", kind: "shots", title: "Film these", ask: "Read the script one thought at a time and plan what to film as `shots`, in script order, at least one for every line. Decide where he is on camera and where b-roll takes over. `text` is what to film in under 12 plain words, with the angle or distance. Never two similar sizes in a row. The mood and look are already chosen: every shot has to fit them, in place, time of day, light and movement. `shoot` is how to get it on a phone, under 14 words: the angle, where the light comes from, and whether the phone moves." + PLAN }, WATCH] },
   { id: "yap", name: "Yap", note: "You talking to the camera", parts: [
     { id: "hook", name: "Hook", when: "your opening line", what: "Talk straight away, big title" },
     { id: "point", name: "Point", when: "the main idea", what: "One idea, short label" },
@@ -50,10 +50,11 @@ export const MODES: Mode[] = [
 ];
 export const modeOf = (id: unknown): Mode => MODES.find(m => m.id === id) || MODES[0];
 
-export type Choice = { name: string; note: string; colors: string[] };
+/** `why`: the Director's one sentence on why this fits this video. Missing on his own picks and older ones. */
+export type Choice = { name: string; note: string; colors: string[]; why?: string };
 /** `added`: sentences in `text` the Director wrote itself, not his own words. */
 export type Line = { part: string; text: string; point: string; added?: string[] };
-export type Shot = { text: string; line: string; on: "camera" | "broll"; how: string; screen: string; spot: string; done?: boolean };
+export type Shot = { text: string; line: string; on: "camera" | "broll"; how: string; screen: string; spot: string; /** Angle, light and movement. */ shoot?: string; why?: string; done?: boolean };
 /** Everything chosen for one video in one mode. Saved on the post under `work[mode]`. */
 export type Work = { at: string; brief: string; question: string; said: string; lyrics: boolean; form: "script" | "points"; made: Record<string, Choice[]>; picks: Record<string, number>; lines: Line[]; shots: Shot[]; clips?: Clips; kit?: Kit; /** One of his own looks (a room_looks id). Missing: the Director picks the color. */ lut?: string };
 /** The raw clips sent for the cut: the upload's id and how many. */
@@ -69,8 +70,9 @@ export type Known = { kind: BrainKind; mode: ModeId | ""; title: string; text: s
 
 const str = (x: unknown, n: number) => typeof x === "string" ? x.trim().slice(0, n) : "";
 const list = (x: unknown): any[] => Array.isArray(x) ? x.filter(v => v && typeof v === "object") : [];
-export const cleanChoices = (x: unknown): Choice[] => list(x).map(c => ({ name: str(c.name, 300), note: str(c.note, 400), colors: (Array.isArray(c.colors) ? c.colors : []).filter((h: unknown) => typeof h === "string" && /^#[0-9a-f]{6}$/i.test(h)).slice(0, 4) })).filter(c => c.name).slice(0, 3);
-export const cleanShots = (x: unknown): Shot[] => list(x).map(s => ({ text: str(s.text, 200), line: str(s.line, 200), on: s.on === "camera" ? "camera" as const : "broll" as const, how: str(s.how, 120), screen: str(s.screen, 120), spot: str(s.spot, 60), ...(s.done === true ? { done: true } : {}) })).filter(s => s.text).slice(0, 40);
+const extra = (key: "why" | "shoot", v: unknown, n: number) => { const t = str(v, n); return t ? { [key]: t } : {}; };
+export const cleanChoices = (x: unknown): Choice[] => list(x).map(c => ({ name: str(c.name, 300), note: str(c.note, 400), colors: (Array.isArray(c.colors) ? c.colors : []).filter((h: unknown) => typeof h === "string" && /^#[0-9a-f]{6}$/i.test(h)).slice(0, 4), ...extra("why", c.why, 240) })).filter(c => c.name).slice(0, 3);
+export const cleanShots = (x: unknown): Shot[] => list(x).map(s => ({ text: str(s.text, 200), line: str(s.line, 200), on: s.on === "camera" ? "camera" as const : "broll" as const, how: str(s.how, 120), screen: str(s.screen, 120), spot: str(s.spot, 60), ...extra("shoot", s.shoot, 160), ...extra("why", s.why, 240), ...(s.done === true ? { done: true } : {}) })).filter(s => s.text).slice(0, 40);
 /** Only sentences that are still there word for word: one he rewrote is his own. */
 const addedTo = (text: string, raw: unknown[]) => { const added = [...new Set(raw.map(a => str(a, 600)).filter(a => a && text.includes(a)))]; return added.length ? { added } : {}; };
 /** Lines in the mode's own order, whatever order they came in. */
@@ -125,7 +127,7 @@ const partsText = (m: Mode) => m.parts.map(p => `- ${p.id}: ${p.name}, ${p.when}
 export function makePrompt(title: string, mode: Mode, w: Work, step: Step, swap = -1, first = false, pillar = "", places: string[] = []): string {
   const ask = first && step.first ? step.first : swap >= 0 && w.shots[swap] ? `He can't film shot ${swap + 1}, "${w.shots[swap].text}". Give exactly one easier shot in \`shots\` that covers the same words and isn't on the list already.`
     : (step.ask || "") + (step.kind === "shots" && places.length ? ` He films several videos in one go, so use the same places when they fit, written exactly like this: ${places.join(" / ")}.` : "") + (w.made[step.id]?.length ? ` He wasn't sold on these, so make new ones: ${w.made[step.id].map(c => c.name).join(" / ")}` : "");
-  return `<data>\n${postText(title, mode, w, pillar)}\n</data>\n\nThe parts of this mode, in locked order:\n${partsText(mode)}\n\nThis step is ${step.name}. ${ask}\nEach item of \`lines\` has \`part\` (one of the ids above, each used once, in order), \`text\` (the exact words he says, or for music what happens) \`point\` (the same part as a talking point under 10 words) and \`added\` (the sentences in \`text\` you wrote yourself, copied exactly, or an empty list).\nLeave \`question\` empty unless this step asks for one.\nLeave every list this step doesn't ask for empty.`;
+  return `<data>\n${postText(title, mode, w, pillar)}\n</data>\n\nThe parts of this mode, in locked order:\n${partsText(mode)}\n\nThis step is ${step.name}. ${ask}\nEach item of \`lines\` has \`part\` (one of the ids above, each used once, in order), \`text\` (the exact words he says, or for music what happens) \`point\` (the same part as a talking point under 10 words) and \`added\` (the sentences in \`text\` you wrote yourself, copied exactly, or an empty list).\n\`why\` on each item of \`choices\` and \`shots\` is one plain sentence, under 18 words, on why it fits this video, naming the line, mood or look it comes from. Leave it empty for spoken lines. \`shoot\` stays empty unless this step asks for it.\nLeave \`question\` empty unless this step asks for one.\nLeave every list this step doesn't ask for empty.`;
 }
 /** What to write once he approves the finished video. */
 export type KitPart = "all" | "caption" | "freebie";
@@ -152,7 +154,7 @@ Each item has a \`title\` of 2 to 5 words and a \`text\` of one or two plain sen
 const S = { type: "string" }, obj = (properties: Record<string, unknown>) => ({ type: "object", properties, required: Object.keys(properties), additionalProperties: false }), arr = (items: unknown) => ({ type: "array", items });
 const KNOWN = arr(obj({ kind: { type: "string", enum: ["story", "voice", "rule"] }, mode: { type: "string", enum: ["cinematic", "yap", "music", ""] }, title: S, text: S }));
 export const SCHEMAS = {
-  make: obj({ question: S, choices: arr(obj({ name: S, note: S, colors: arr(S) })), lines: arr(obj({ part: S, text: S, point: S, added: arr(S) })), shots: arr(obj({ text: S, line: S, on: { type: "string", enum: ["camera", "broll"] }, how: S, screen: S, spot: S })) }),
+  make: obj({ question: S, choices: arr(obj({ name: S, note: S, colors: arr(S), why: S })), lines: arr(obj({ part: S, text: S, point: S, added: arr(S) })), shots: arr(obj({ text: S, line: S, on: { type: "string", enum: ["camera", "broll"] }, how: S, screen: S, spot: S, shoot: S, why: S })) }),
   talk: obj({ reply: S, learned: KNOWN, script: S, title: S }),
   learn: obj({ learned: KNOWN }),
   kit: obj({ caption: S, tags: arr(S), cover: S, keyword: S, freebie: obj({ title: S, intro: S, items: arr(S) }) }),

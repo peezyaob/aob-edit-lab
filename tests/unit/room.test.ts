@@ -21,7 +21,7 @@ test("days read the way people say them", () => {
 });
 test("part and step ids saved on videos never change", () => {
   assert.deepEqual(MODES.map(m => [m.id, m.parts.map(p => p.id).join(), m.steps.map(s => s.id).join()]), [
-    ["cinematic", "object,problem,turn,camera,ask", "story,script,mood,shots,look,watch"], ["yap", "hook,point,proof,payoff,ask", "topic,hook,script,film,look,watch"], ["music", "title,verse1,hook,verse2,outro", "song,concept,clips,look,effects,watch"]]);
+    ["cinematic", "object,problem,turn,camera,ask", "story,script,mood,look,shots,watch"], ["yap", "hook,point,proof,payoff,ask", "topic,hook,script,film,look,watch"], ["music", "title,verse1,hook,verse2,outro", "song,concept,clips,look,effects,watch"]]);
 });
 test("no mode sets a length: the script does", () => { assert.ok(!/\d+ ?(s|sec|seconds|minutes)\b/i.test(JSON.stringify(MODES))); });
 test("a script always comes out in the mode's own order", () => {
@@ -45,9 +45,15 @@ test("what he rules out never reaches the Director, and ask-first is marked", ()
   assert.ok(!t.includes("secret") && t.includes("Careful (ASK FIRST)") && t.includes("Yap rule") && !t.includes("Song rule") && !t.includes("No mode"));
 });
 test("a step's prompt carries the idea, and a swap asks for one shot", () => {
-  const w = cleanWork({ brief: "The idea", shots: [{ text: "Drone over the city" }] }, MODES[0]), shots = MODES[0].steps[3];
+  const w = cleanWork({ brief: "The idea", shots: [{ text: "Drone over the city" }] }, MODES[0]), shots = MODES[0].steps[4];
   assert.ok(makePrompt("T", MODES[0], w, shots).includes("The idea")); assert.ok(makePrompt("T", MODES[0], w, shots, 0).includes("exactly one easier shot"));
 });
 test("answer shapes are strict all the way down", () => {
   const walk = (s: any) => { if (s.type === "object") { assert.equal(s.additionalProperties, false); assert.deepEqual(s.required, Object.keys(s.properties)); Object.values(s.properties).forEach(walk); } if (s.items) walk(s.items); }; Object.values(SCHEMAS).forEach(walk);
+});
+
+test("look comes before shots, and why and how to shoot are kept", () => {
+  assert.deepEqual(MODES[0].steps.map(s => s.id), ["story", "script", "mood", "look", "shots", "watch"]);
+  const w = cleanWork({ made: { mood: [{ name: "Night", why: "The script starts with doubt." }, { name: "Day" }] }, shots: [{ text: "Hands", shoot: "Low, window light", why: "It opens the story." }, { text: "Door" }] }, MODES[0]);
+  assert.equal(w.made.mood[0].why, "The script starts with doubt."); assert.ok(!("why" in w.made.mood[1])); assert.equal(w.shots[0].shoot, "Low, window light"); assert.ok(!("shoot" in w.shots[1]));
 });

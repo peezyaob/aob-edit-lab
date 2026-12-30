@@ -145,3 +145,6 @@ textarea::placeholder{color:#b9a79d;opacity:1}
   .choose>h1{font-size:50px}
   .grade{grid-template-columns:minmax(0,1fr);gap:18px}.grade .view{position:static}.grade canvas{max-height:300px}
 }
+.why{color:var(--soft)}.why b{color:var(--gold);font-weight:600}.shot-more{display:flex;flex-direction:column;align-items:flex-start;gap:4px;padding:10px 0 6px 38px;border-bottom:1px solid var(--thin)}.shot-more .text{padding:0}
+.found h3{color:var(--gold);font-size:17px;font-weight:600}.found li{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:52px;padding:6px 0;border-bottom:1px solid var(--thin);overflow-wrap:anywhere}.found li span{min-width:0}.found .text{flex:none}.found small{color:var(--gold)}.left ul{margin-top:6px;color:var(--soft)}.left li{padding:3px 0}
+.reasons summary{display:flex;align-items:center;min-height:48px;color:var(--gold);text-decoration:underline;text-underline-offset:4px;cursor:pointer}.reasons button{display:flex;gap:14px;width:100%;min-height:52px;padding:8px 0;border:0;border-bottom:1px solid var(--thin);background:none;color:inherit;text-align:left}.reasons b{flex:0 0 42px;color:var(--gold);font-weight:600}.reasons small{display:block;color:var(--soft)}
