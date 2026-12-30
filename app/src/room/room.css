@@ -150,3 +150,21 @@
 .room .profile-shot{display:grid;gap:6px;padding-bottom:8px;border-bottom:1px solid var(--line2)}
 .room .profile-list .profile-balance{display:flex;min-height:44px;align-items:center;gap:10px;cursor:pointer}
 .room .profile-balance input{width:20px;height:20px;accent-color:var(--gold);flex:none}
+
+.room .r-color-inspector{padding:12px;border:1px solid var(--line2);border-radius:14px;background:var(--card);min-width:0}
+.room .r-color-inspector summary{min-height:44px;display:flex;align-items:center;justify-content:space-between;gap:8px;font-weight:700;cursor:pointer}
+.room .r-color-inspector summary small{font-weight:400;text-align:right}
+.room .ci-select{display:grid;gap:6px;margin:8px 0}.room .ci-select select{min-height:44px;width:100%}
+.room .ci-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:12px 0}
+.room .ci-pair figure{margin:0;min-width:0}.room .ci-pair figcaption{font-size:12px;font-weight:600;margin-bottom:4px}
+.room .ci-pair img,.room .ci-no-frame{width:100%;height:150px;object-fit:contain;background:#111418;border-radius:9px}
+.room .ci-no-frame{display:grid;place-items:center;color:#D0D4D9;font-size:12px;text-align:center}
+.room .ci-data{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:12px 0}
+.room .ci-data>div{border:1px solid var(--line2);padding:9px;border-radius:10px;overflow-wrap:anywhere}
+.room .ci-data dt{font-size:12px}.room .ci-data dd{font-weight:700;margin:4px 0}.room .ci-data small{font-size:11px}
+.room .ci-correction{display:grid;gap:6px;padding:9px;border-radius:9px;background:var(--paper);font-variant-numeric:tabular-nums}
+.room .ci-rgb{display:inline-block;margin:0 4px 0 0;font-weight:600}
+.room .ci-scope{display:grid;gap:8px;margin-top:12px;min-width:0}.room .ci-scope canvas{display:block;width:100%;height:auto;border-radius:8px;background:#111418}
+.room .ci-scope canvas[hidden]{display:none}.room .ci-tabs{flex-wrap:wrap;gap:6px}
+.room .ci-tabs button[aria-pressed=true]{border-color:var(--gold);font-weight:700}
+@media(max-width:360px){.room .ci-data{grid-template-columns:1fr}.room .ci-pair img,.room .ci-no-frame{height:126px}}
