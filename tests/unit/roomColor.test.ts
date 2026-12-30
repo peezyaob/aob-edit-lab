@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { build, cubeText, design, looksLog, madeForLog, measure, mix, pack, paint, readCube, sample, SIZE, unpack } from "../../app/src/room/color.ts";
+import { blankGrade, manualGrade, GRADE_CONTROLS, build, cubeText, design, looksLog, madeForLog, measure, mix, pack, paint, readCube, sample, SIZE, unpack } from "../../app/src/room/color.ts";
 
 const same = build((r, g, b) => [r, g, b]), warm = build((r, g, b) => [r * 1.08 + 0.01, g, b * 0.85]), unlog = build((r, g, b) => [r, g, b].map(v => (v - 0.1) * 1.7));
 const near = (a: ArrayLike<number>, b: ArrayLike<number>, by: number) => { for (let i = 0; i < b.length; i++) if (!(Math.abs(a[i] - b[i]) <= by)) assert.fail(`at ${i}: ${a[i]} is not ${b[i]}`); };
@@ -33,3 +33,36 @@ test("copying a look brings its tint and contrast over, and leaves skin and whit
   let last = -1; for (let i = 0; i <= 40; i++) { const v = sample(t, i / 40, i / 40, i / 40)[1]; assert.ok(v >= last - 1e-3, "brighter stays brighter"); last = v; }
 });
 test("a black and white reference gives black and white", () => { const [r, g, b] = sample(design(measure([picture(i => { const v = (i % 100) / 100; return [v, v, v]; })])), 0.8, 0.3, 0.2); assert.ok(Math.max(r, g, b) - Math.min(r, g, b) < 0.03, `${r} ${g} ${b}`); });
+
+
+test("a blank manual grade is neutral and never claims it converts log", () => {
+  const grade = manualGrade(blankGrade()); assert.equal(grade.log, false); near(grade.table, same, 1e-6);
+});
+test("manual controls change the expected colors and preserve neutral black and white when untouched", () => {
+  const warmGrade = manualGrade({ ...blankGrade(), warmth: 0.75 });
+  const warmPixel = sample(warmGrade.table, 0.5, 0.5, 0.5); assert.ok(warmPixel[0] > 0.5 && warmPixel[2] < 0.5);
+  const bright = manualGrade({ ...blankGrade(), exposure: 0.5 }); assert.ok(sample(bright.table, 0.3, 0.3, 0.3)[0] > 0.3);
+  const mono = sample(manualGrade({ ...blankGrade(), saturation: -1 }).table, 0.7, 0.3, 0.2); near(mono, [mono[0], mono[0], mono[0]], 1e-5);
+  const flat = sample(manualGrade({ ...blankGrade(), fade: 1 }).table, 0, 0, 0); near(flat, [0.12, 0.12, 0.12], 1e-5);
+});
+test("each control and the strength are bounded and finite", () => {
+  for (const { key } of GRADE_CONTROLS) {
+    const limit = manualGrade({ ...blankGrade(), [key]: 100 });
+    const invalid = manualGrade({ ...blankGrade(), [key]: NaN });
+    assert.ok(limit.table.every(v => Number.isFinite(v) && v >= 0 && v <= 1));
+    near(invalid.table, same, 1e-6); assert.ok(limit.table.some((v, i) => Math.abs(v - same[i]) > 0.001));
+  }
+  near(manualGrade({ ...blankGrade(), warmth: 1 }, 0).table, same, 1e-6);
+});
+test("a variation keeps an existing log transform at full strength even at zero creative grade", () => {
+  const base = { table: unlog, log: true }, settings = { ...blankGrade(), warmth: 1 };
+  const zero = manualGrade(settings, 0, base); assert.equal(zero.log, true); near(zero.table, unlog, 1e-6);
+  const full = manualGrade(settings, 1, base);
+  const px = sample(full.table, 0.4, 0.4, 0.4); assert.ok(px[0] > px[2]); assert.equal(full.log, true);
+  assert.equal(manualGrade(settings, 1, { table: warm, log: false }).log, false);
+});
+test("custom grade survives the same worker storage and cube export", () => {
+  const grade = manualGrade({ ...blankGrade(), shadows: -0.3, contrast: 0.4, warmth: 0.35 });
+  const packed = unpack(pack(grade.table)); assert.ok(packed); near(packed, grade.table, 1e-5);
+  const file = readCube(cubeText(packed, "My grade")); assert.ok(!("error" in file)); near(file.table, packed, 2e-6);
+});
