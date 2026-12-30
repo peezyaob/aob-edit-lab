@@ -1,6 +1,7 @@
 // Compare reusable LUTs on a fixed set of colors, not on a person's footage.
 // No inference about the camera profile or actual skin tones is made here.
 import { sample, SIZE, type Table } from "./color.ts";
+import type { FootageFit } from "./footageAdvisor.ts";
 
 export type Style = "natural" | "warm" | "warm-dark" | "cool" | "moody" | "vivid" | "mono";
 type StyleTarget = { contrast: number; warmth: number; saturation: number; mid: number; label: string };
@@ -56,7 +57,7 @@ export function measureGrade(table: Table): Traits | null {
     signature: all.flat(),
   };
 }
-export type Candidate = { id: string; name: string; log: boolean; traits: Traits | null };
+export type Candidate = { id: string; name: string; log: boolean; traits: Traits | null; footage?: FootageFit | null };
 export type Ranked = { id: string; name: string; reason: string; swatches: string[]; close: boolean };
 /** Creative LUTs are only recommended when a conversion is configured for the stated camera
  * profile. Log LUTs remain manual only because mixed clips can't be confirmed at this stage. */
@@ -67,15 +68,15 @@ export function recommendGrades(candidates: Candidate[], style: Style): Ranked[]
   const scored = candidates.flatMap(c => {
     const t = c.traits;
     if (!isAutoCandidate(c) || !t || used.has(c.id) || t.reversed || t.clipping >= 0.34 || t.cast > 0.16 ||
-      t.contrast < 0.32 || (style !== "mono" && t.saturation < 0.16) || (style === "mono" && t.saturation > 0.23)) return [];
+      c.footage?.unsafe || t.contrast < 0.32 || (style !== "mono" && t.saturation < 0.16) || (style === "mono" && t.saturation > 0.23)) return [];
     used.add(c.id);
     const distance = Math.abs(t.contrast - target.contrast) * 1.8 + Math.abs(t.warmth - target.warmth) * 4.5
       + Math.abs(t.saturation - target.saturation) * 0.9 + Math.abs(t.mid - target.mid) * 2.8;
-    const score = distance + t.clipping * 2 + t.cast * 1.8;
+    const score = distance + t.clipping * 2 + t.cast * 1.8 + (c.footage?.penalty || 0);
     const tone = t.saturation < 0.23 ? "Black and white" : t.warmth > 0.045 ? "Warm balance" : t.warmth < -0.045 ? "Cool balance" : "Neutral balance";
     const contrast = t.contrast > 1.08 ? "stronger contrast" : t.contrast < 0.90 ? "softer contrast" : "moderate contrast";
     const close = score <= 0.75;
-    return [{ c, t, score, row: { id: c.id, name: c.name, reason: tone + ", " + contrast + (close ? "." : " — alternative."), swatches: t.swatches, close } }];
+    return [{ c, t, score, row: { id: c.id, name: c.name, reason: tone + ", " + contrast + (c.footage ? ` · ${Math.round(c.footage.clipping*100)}% newly clipped pixels on worst of ${c.footage.tested} scored clips.` : close ? "." : " — alternative."), swatches: t.swatches, close } }];
   }).sort((a, b) => a.score - b.score || a.c.name.localeCompare(b.c.name) || a.c.id.localeCompare(b.c.id));
   const chosen: typeof scored = [];
   for (const option of scored) {
