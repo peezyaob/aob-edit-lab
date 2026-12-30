@@ -19,11 +19,11 @@ export function uploadedSources(names: string[], prior?: { id: string; n: number
   const old = prior?.id === id && prior.n === next.length ? clipSources(prior.n, prior.sources) : [];
   return next.map((s, i) => old[i]?.name === s.name ? { ...s, profile: old[i].profile, ...(old[i].balance === false ? { balance: false } : {}) } : s);
 }
-export type SourceColor = { camera: string; look: string; log: boolean; version: 2; cameraProfile: "dlogm" | "normal"; profiles: SourceProfile[]; balance?: boolean[] };
+export type SourceColor = { camera: string; look: string; log: boolean; version: 2; cameraProfile: "dlogm" | "normal"; profiles: SourceProfile[]; balance?: boolean[]; inspector?: 1 };
 export function jobColor(camera: unknown, look: unknown, lut: string, profiles: SourceProfile[], balance?: boolean[]): SourceColor {
   const cam = camera as { profile?: string; lut?: string } | null, chosen = look as { log?: boolean } | null;
   return { camera: typeof cam?.lut === "string" ? cam.lut : "", look: chosen && lut ? lut : "", log: !!chosen && !!lut && chosen.log === true,
-    version: 2, cameraProfile: cam?.profile === "normal" ? "normal" : "dlogm", profiles: profiles.map(sourceProfile), ...(balance && balance.length === profiles.length ? { balance: balance.map(v => v !== false) } : {}) };
+    version: 2, cameraProfile: cam?.profile === "normal" ? "normal" : "dlogm", profiles: profiles.map(sourceProfile), ...(balance && balance.length === profiles.length ? { balance: balance.map(v => v !== false), inspector: 1 as const } : {}) };
 }
 export const needsConversion = (c: SourceColor) => c.profiles.includes("dlogm") && !c.camera && !(c.log && c.look);
 /** Each room job owns its immutable grade, not the video's latest selection. Old non-room jobs keep their existing grade. */
