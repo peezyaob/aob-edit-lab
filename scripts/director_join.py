@@ -134,6 +134,8 @@ def join_clips(parts: list[str], out: str, workdir: str, luts: list[str | None] 
     width, height = display_size(parts[0])
     total = sum(seconds_of(part) for part in parts)
     ready = []
+    if color and hasattr(color, "prepare"):
+        color.prepare(parts)
     for index, part in enumerate(parts, start=1):
         fixed = os.path.join(workdir, f"joined-part-{index:02d}.mp4")
         normalize(part, fixed, width, height, luts[index - 1] if luts and index - 1 < len(luts) else None, total,
