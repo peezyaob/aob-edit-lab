@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { sec, ticks, type EditDoc, type Ticks } from "../lib/editModel";
 import { MOST, addIdeas, retime, stamp, suggest, type Idea, type Known } from "../lib/autoPlace";
-import { suggestReel } from "../lib/suggestReel";
+import { chooseReelAlternative, reelAlternatives, suggestReel } from "../lib/suggestReel";
 import { Sheet } from "./LayerSheets";
 import { Icon } from "./icons";
 
@@ -25,7 +25,7 @@ export function AutoSheet({ doc, known, head, onTrial, onAccept, onSeek, onClose
       <ul className="auto">{list.map(i => <li key={i.id} data-off={!i.on || undefined}>
         <label><input type="checkbox" checked={i.on} onChange={e => change(i.id, x => ({ ...x, on: e.target.checked }))} /><span><b>{stamp(i.start)} {i.what}</b><small>{i.why}</small></span></label>
         <button className="ed-icon" aria-label={`Change ${i.what} at ${stamp(i.start)}`} aria-expanded={open === i.id} onClick={() => { const n = open === i.id ? "" : i.id; setOpen(n); if (n) onSeek(i.start + Math.min(Math.round(i.len / 2), ticks(0.4))); }}><Icon n="edit" size={18} /></button>
-        {open === i.id ? <div className="auto-more"><button className="chip" aria-label="0.1 seconds earlier" onClick={() => move(i, i.start - ticks(0.1))}>−0.1 s</button><button className="chip" aria-label="0.1 seconds later" onClick={() => move(i, i.start + ticks(0.1))}>+0.1 s</button>
+        {open === i.id ? <div className="auto-more">{isReel && reelAlternatives(i).length > 1 ? <label className="auto-style"><span>Effect style</span><select aria-label={`Effect style at ${stamp(i.start)}`} value={i.layer.effect} onChange={e => { const id = e.target.value; change(i.id, x => chooseReelAlternative(x, id)); onSeek(i.start + Math.min(Math.round(i.len / 2), ticks(0.4))); }}>{reelAlternatives(i).map(f => <option key={f.id} value={f.id}>{f.name}</option>)}</select></label> : null}<button className="chip" aria-label="0.1 seconds earlier" onClick={() => move(i, i.start - ticks(0.1))}>−0.1 s</button><button className="chip" aria-label="0.1 seconds later" onClick={() => move(i, i.start + ticks(0.1))}>+0.1 s</button>
           <button className="chip" onClick={() => move(i, head())}>To the playhead</button><button className="chip" onClick={() => setList(l => l.filter(x => x.id !== i.id))}>Remove</button><small>Lasts {sec(i.len).toFixed(1)} s</small></div> : null}
       </li>)}</ul>
       <button className="btn wide" disabled={!on || "error" in out} onClick={() => { if ("doc" in out) onAccept(out.doc, on); }}>Add {on}</button>

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { ticks, validate, totalLen, type EditDoc } from "../../app/src/lib/editModel.ts";
 import { addIdeas, layerFor } from "../../app/src/lib/autoPlace.ts";
 import { REEL_FX_IDS } from "../../app/src/lib/reelfxIds.ts";
-import { suggestReel, REEL_MOST } from "../../app/src/lib/suggestReel.ts";
+import { chooseReelAlternative, reelAlternatives, suggestReel, REEL_MOST } from "../../app/src/lib/suggestReel.ts";
 
 const t = ticks;
 function draft(): EditDoc {
@@ -56,4 +56,24 @@ test("long drafts remain selective, with at least two seconds between suggested 
   const ideas = suggestReel(d);
   assert.equal(ideas.length, REEL_MOST);
   assert.ok(ideas.every((i, n) => !n || i.start >= ideas[n - 1].start + ideas[n - 1].len + t(2)));
+});
+
+test("compatible alternatives preserve moment, duration, strength and enabled state; unrelated effects are rejected", () => {
+  const d = draft(), ideas = suggestReel(d), alternatives = ideas.flatMap(i => reelAlternatives(i));
+  assert.equal(new Set(alternatives.map(a => a.id)).size, 11);
+  for (const i of ideas) {
+    const options = reelAlternatives(i);
+    assert.ok(options.length >= 2);
+    assert.ok(options.every(a => REEL_FX_IDS.has(a.id)));
+    for (const a of options) {
+      const off = { ...i, on: false }, j = chooseReelAlternative(off, a.id);
+      assert.deepEqual([j.id, j.start, j.len, j.layer.amount, j.on, j.why], [off.id, off.start, off.len, off.layer.amount, false, off.why]);
+      assert.equal(j.layer.effect, a.id);
+      assert.equal(j.what, a.name);
+      const result = addIdeas(d, [{ ...j, on: true }], 1);
+      assert.ok("doc" in result);
+      assert.deepEqual(validate(result.doc), []);
+    }
+    assert.equal(chooseReelAlternative(i, "word-slam"), i);
+  }
 });
