@@ -13,9 +13,11 @@ async function call<T>(fn: string, body: Record<string, unknown>): Promise<T> {
   return data as T;
 }
 export type Said = { who: "you" | "lab"; text: string; at: string };
-export type Made = { choices: Choice[]; lines: Line[]; shots: Shot[] };
+export type Made = { question?: string; choices: Choice[]; lines: Line[]; shots: Shot[] };
 export type Answer = { reply: string; learned: Known[]; script: string; title: string };
 export const make = (postId: string, step: string, swap?: number) => call<Made>("room-director", { action: "make", postId, step, swap });
+/** The one question he answers out loud before a script is written. */
+export const question = (postId: string, step: string) => call<Made>("room-director", { action: "make", postId, step, first: true });
 export const talk = (messages: Said[], postId: string) => call<Answer>("room-director", { action: "talk", messages: messages.slice(-20), postId });
 
 const LINK = /https?:\/\/[^\s<>"]+/i, REEL = /^https?:\/\/(?:[\w-]+\.)*(instagram|tiktok)\.com\//i;

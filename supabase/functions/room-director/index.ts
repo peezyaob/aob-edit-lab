@@ -60,8 +60,9 @@ Deno.serve(async (req: Request) => {
     if (action === "make") {
       const mode = modeOf(post?.mode), step = mode.steps.find(s => s.id === body.step);
       if (!post || !step?.ask) throw new Say("There is nothing to write for this step.", 400);
-      const w = cleanWork(post.work?.[mode.id], mode), swap = Number.isInteger(body.swap) ? body.swap : -1;
-      const out = await ask(key, systemFor(known, mode.id), [{ role: "user", content: makePrompt(String(post.title || "").slice(0, 200), mode, w, step, swap) }], SCHEMAS.make, "medium");
+      const w = cleanWork(post.work?.[mode.id], mode), swap = Number.isInteger(body.swap) ? body.swap : -1, first = body.first === true && !!step.first;
+      const out = await ask(key, systemFor(known, mode.id), [{ role: "user", content: makePrompt(String(post.title || "").slice(0, 200), mode, w, step, swap, first) }], SCHEMAS.make, first ? "low" : "medium");
+      if (first) { const question = String(out.question || "").trim().slice(0, 300); if (!question) throw new Say("The Director came back empty. Try again."); return reply({ ok: true, question, choices: [], lines: [], shots: [] }); }
       const made = { choices: cleanChoices(out.choices), lines: cleanLines(out.lines, mode), shots: cleanShots(out.shots) };
       const enough = swap >= 0 || step.kind === "shots" ? made.shots.length : step.kind === "script" ? made.lines.length > 1 : made.choices.length > 1;
       if (!enough) throw new Say("The Director came back empty. Try again.");

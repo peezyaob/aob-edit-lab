@@ -28,6 +28,14 @@ test("a script always comes out in the mode's own order", () => {
   const l = cleanLines([{ part: "ask", text: "Last" }, { part: "nope", text: "x" }, { part: "hook", text: "First" }, { part: "hook", text: "still first" }], MODES[1]);
   assert.deepEqual(l.map(x => [x.part, x.text]), [["hook", "First still first"], ["ask", "Last"]]);
 });
+test("a new sentence is marked until he rewrites it", () => {
+  const l = (text: string) => cleanLines([{ part: "turn", text, added: ["Then it hit me.", "Not here."] }], MODES[0])[0].added;
+  assert.deepEqual(l("I sat down. Then it hit me."), ["Then it hit me."]); assert.equal(l("I sat down. It hit me."), undefined);
+});
+test("the Director asks first, then writes from the answer", () => {
+  const w = cleanWork({ question: "Where were you?", said: "In my car" }, MODES[0]), step = MODES[0].steps[1];
+  assert.ok(makePrompt("T", MODES[0], w, step, -1, true).includes("one question")); assert.ok(makePrompt("T", MODES[0], w, step).includes('asked "Where were you?": In my car')); assert.ok(!MODES[2].steps.some(s => s.first));
+});
 test("broken saved work opens as a fresh start", () => {
   for (const x of [undefined, null, 4, "x", { at: "gone", made: { look: "x" }, picks: { look: 9 }, lines: {}, shots: [null, {}] }]) { const w = cleanWork(x, MODES[0]); assert.equal(w.at, "story"); assert.deepEqual([w.made, w.lines, w.shots], [{}, [], []]); }
   assert.equal(cleanWork({ made: { look: [{ name: "A" }] }, picks: { look: 7 } }, MODES[0]).picks.look, 0);

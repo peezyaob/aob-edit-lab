@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { isDay, near } from "./dates";
-import { make } from "./director";
+import { make, question } from "./director";
 import { modeOf, type Choice, type Mode, type ModeId, type Step, type Work } from "./modes";
 import { comingUp, reach, rework, STAGE_SAYS, STAGES, waiting, workOf, type Ask, type Post } from "./posts";
 import { Icon, ModeKeys, NAMELESS, NewIdea, Stage, Still, useKept } from "./parts";
@@ -22,24 +22,28 @@ function Pick({ lab, missing }: { lab: Lab; missing: boolean }) {
 /** A step whose first pick is also the first line he says. */
 const opens = (mode: Mode, step: Step) => mode.id !== "music" && (step.id === "hook" || step.kind === "script");
 const opening = (mode: Mode, w: Work, text: string) => w.lines.map(l => l.part === mode.parts[0].id ? { ...l, text } : l);
+/** The Director's one question comes before the script, until he answers or skips it. */
+const asking = (step: Step, w: Work, skipped: boolean) => !!step.first && !w.lines.length && !skipped;
 const empty = (step: Step, w: Work) => step.kind === "choice" ? !w.made[step.id] : step.kind === "script" ? !w.lines.length : step.kind === "shots" ? !w.shots.length : false;
 
 /** One step at a time. The Lab's pick is already chosen, so Next goes all the way through. */
 function Desk({ lab, post }: { lab: Lab; post: Post }) {
   const mode = modeOf(post.mode), w = workOf(post), [at, setAt] = useState(w.at), n = Math.max(0, mode.steps.findIndex(s => s.id === at)), step = mode.steps[n];
-  const [busy, setBusy] = useState(""), [wrong, setWrong] = useState<Record<string, string>>({}), working = useRef(false), top = useRef<HTMLHeadingElement>(null);
-  const key = mode.id + "/" + step.id, set = (how: (w: Work) => Partial<Work>, done?: string) => lab.change(post.id, now => rework(now, how), done);
-  async function write(swap?: number) {
+  const [busy, setBusy] = useState(""), [wrong, setWrong] = useState<Record<string, string>>({}), working = useRef(false), top = useRef<HTMLHeadingElement>(null), [skipped, setSkipped] = useState(false);
+  const key = mode.id + "/" + step.id, ask = asking(step, w, skipped), set = (how: (w: Work) => Partial<Work>, done?: string) => lab.change(post.id, now => rework(now, how), done);
+  async function write(swap?: number, first = ask && !w.question) {
     if (working.current) return; working.current = true; setBusy(key); setWrong(x => ({ ...x, [key]: "" }));
     try {
-      const m = await make(post.id, step.id, swap);
+      const m = await (first ? question(post.id, step.id) : make(post.id, step.id, swap));
+      if (first) await lab.change(post.id, now => now.mode !== mode.id ? {} : rework(now, () => ({ question: m.question || "" })));
+      else
       await lab.change(post.id, now => now.mode !== mode.id ? {} : rework(now, w => swap !== undefined ? { shots: w.shots.map((s, i) => i === swap ? m.shots[0] : s) }
         : { ...(m.choices.length && step.kind !== "shots" ? { made: { ...w.made, [step.id]: m.choices }, picks: { ...w.picks, [step.id]: 0 } } : {}), ...(step.kind === "script" ? { lines: m.lines } : {}), ...(step.kind === "shots" ? { shots: m.shots } : {}),
           ...(step.id === "hook" && m.choices.length ? { lines: opening(mode, w, m.choices[0].name) } : {}) }));
     } catch (e) { const says = e instanceof Error ? e.message : "That didn't work. Try again."; setWrong(x => ({ ...x, [key]: says })); if (swap !== undefined) lab.tell(says); }
     working.current = false; setBusy("");
   }
-  useEffect(() => { if (empty(step, w) && !wrong[key] && !busy) void write(); }, [key, busy]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (empty(step, w) && !(ask && w.question) && !wrong[key] && !busy) void write(); }, [key, busy, skipped]); // eslint-disable-line react-hooks/exhaustive-deps
   function go(i: number) { setAt(mode.steps[i].id); requestAnimationFrame(() => { scrollTo(0, 0); top.current?.focus({ preventScroll: true }); }); }
   /** Saves where he is, and moves the video's stage along when a step finishes it. */
   async function next() {
@@ -58,13 +62,14 @@ function Desk({ lab, post }: { lab: Lab; post: Post }) {
     {step.kind === "watch" ? <Watch lab={lab} post={post} mode={mode} /> : <div className="bench">
       <Stage className="side"><Still mode={mode.id} /></Stage>
       <section className="step" aria-busy={busy === key}>
-        <h2 ref={top} tabIndex={-1}>{step.title}</h2>
+        <h2 ref={top} tabIndex={-1}>{ask ? "Answer out loud" : step.title}</h2>
         {n === 0 ? <ModeKeys value={post.mode} pick={m => { if (m !== post.mode) void lab.change(post.id, () => ({ mode: m })).then(ok => { if (ok) setAt(modeOf(m).steps[0].id); }); }} /> : null}
         {step.kind === "idea" || step.kind === "song" ? <Words key={key} id={post.id + "." + key} saved={w.brief} name="Tell it more" hint={step.kind === "song" ? "What the song is about, or the lyrics" : "Say it, or paste a script you have"} rows={5} save={brief => set(() => ({ brief }))} lab={lab} /> : null}
         {step.kind === "song" ? <label className="tick"><input type="checkbox" checked={w.lyrics} onChange={e => { const lyrics = e.target.checked; void set(() => ({ lyrics })); }} />Lyrics on screen</label> : null}
         {step.kind === "idea" && step.ask ? <div className="ideas3">{choices.map((c, i) => <button key={i} onClick={() => void useIdea(c)}><b>{c.name}</b><small>{c.note}</small></button>)}
           <button className="line-btn" disabled={!!busy} onClick={() => void write()}>{busy === key ? "Thinking" : choices.length ? "Three more" : "Give me ideas"}</button></div> : null}
-        {loading ? <p className="wait" role="status">Writing it</p> : null}
+        {ask && w.question ? <div className="asked"><p>{w.question}</p><Words key={key + "said"} id={post.id + "." + key + ".said"} saved={w.said} name="Your answer" hint="Tap the mic and just talk" rows={6} save={said => set(() => ({ said }))} lab={lab} /></div> : null}
+        {loading && !(ask && w.question) ? <p className="wait" role="status">{ask ? "Thinking of a question" : "Writing it"}</p> : null}
         {wrong[key] ? <div className="paper" role="alert"><p>{wrong[key]}</p><button className="line-btn" onClick={() => void write()}>Try again</button></div> : null}
         {choices.length && step.kind !== "idea" ? <div className="three" role="radiogroup" aria-label={step.title}>{choices.map((c, i) => <button key={i} role="radio" aria-checked={i === w.picks[step.id]} onClick={() => choose(i)}>
           {c.colors.length ? <span className="swatch" aria-hidden="true">{c.colors.map((h, j) => <i key={j} style={{ background: h }} />)}</span> : null}<b className={opens(mode, step) ? "spoken" : ""}>{c.name}</b>{c.note ? <small>{c.note}</small> : null}</button>)}</div> : null}
@@ -73,7 +78,7 @@ function Desk({ lab, post }: { lab: Lab; post: Post }) {
         {step.kind === "shots" && w.shots.length ? <Plan w={w} music={mode.id === "music"} busy={!!busy} swap={i => void write(i)} tick={(i, done) => void set(w => ({ shots: w.shots.map((x, j) => { if (j !== i) return x; const { done: _, ...rest } = x; return done ? { ...rest, done } : rest; }) }))} /> : null}
         {!loading && (step.kind === "choice" || step.kind === "shots") ? <Own key={key + "own"} id={post.id + "." + key} hint={step.kind === "shots" ? "Add a shot" : "Or say your own"} add={own} lab={lab} /> : null}
         <div className="row end">{n ? <button className="text" onClick={() => go(n - 1)}>Back</button> : null}{!empty(step, w) && step.ask && step.kind !== "idea" ? <button className="text" disabled={!!busy} onClick={() => void write()}>{busy === key ? "Writing" : step.kind === "script" ? "Write it again" : step.kind === "shots" ? "New list" : "Three more"}</button> : null}
-          <button className="gold" disabled={busy === key} onClick={() => void next()}>{step.kind === "shots" ? "I filmed it" : "Next"}</button></div>
+          {ask && w.question ? <><button className="text" disabled={!!busy} onClick={() => setSkipped(true)}>Skip</button><button className="gold" disabled={!!busy || !w.said} onClick={() => void lab.change(post.id, () => ({})).then(ok => { if (ok) void write(undefined, false); })}>{busy === key ? "Writing it" : "Write my script"}</button></> : <button className="gold" disabled={busy === key} onClick={() => void next()}>{step.kind === "shots" ? "I filmed it" : "Next"}</button>}</div>
         {n === 0 ? <More lab={lab} post={post} /> : null}
       </section></div>}
   </div>;
@@ -115,7 +120,7 @@ function Script({ lab, post, mode, w, set, skip }: { lab: Lab; post: Post; mode:
   const field = w.form === "points" ? "point" as const : "text" as const;
   return <>{mode.id === "yap" ? <div className="pair" role="group" aria-label="How to read it">{(["script", "points"] as const).map(f => <button key={f} aria-pressed={w.form === f} onClick={() => void set(() => ({ form: f }))}>{f === "script" ? "Full script" : "Talking points"}</button>)}</div> : null}
     <div className="lines">{w.lines.filter(l => !(skip && l.part === mode.parts[0].id)).map(l => <div key={l.part + field}><Words id={`${post.id}.${mode.id}.${l.part}.${field}`} saved={l[field]} name={mode.parts.find(p => p.id === l.part)!.name} rows={Math.min(9, Math.ceil(l[field].length / 42) || 1)} lab={lab} mic={false}
-      save={s => set(w => ({ lines: w.lines.map(x => x.part === l.part ? { ...x, [field]: s || x[field] } : x) }))} /></div>)}</div></>;
+      save={s => set(w => ({ lines: w.lines.map(x => x.part === l.part ? { ...x, [field]: s || x[field] } : x) }))} />{field === "text" && l.added?.length ? <small className="new"><b>New, not your words:</b> {l.added.join(" ")}</small> : null}</div>)}</div></>;
 }
 
 /** The last step. The Director can't cut in here yet, so a finished cut is opened from the device. */

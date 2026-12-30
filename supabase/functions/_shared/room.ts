@@ -3,12 +3,13 @@
 // Part ids and step ids are saved on posts: never rename one.
 export type ModeId = "cinematic" | "yap" | "music";
 export type Part = { id: string; name: string; when: string; what: string };
+/** `first`: before this step writes, the Director asks one question and he answers out loud. */
 /** What a step shows: an idea box, a song, one choice of three, the script, a filming plan, or the finished cut. */
 export type Kind = "idea" | "song" | "choice" | "script" | "shots" | "watch";
-export type Step = { id: string; name: string; kind: Kind; title: string; ask?: string };
+export type Step = { id: string; name: string; kind: Kind; title: string; ask?: string; first?: string };
 export type Mode = { id: ModeId; name: string; note: string; parts: Part[]; steps: Step[] };
 
-const PLAN = " `line` is the few words of the script it covers. `on` is camera when he is on screen talking and broll when a picture covers his voice. `how` is how to say or do it, under 8 words, or empty. `screen` is text or a graphic to show, under 6 words, or empty. `spot` is where to stand or film, 1 to 4 words: reuse the same few spots and keep shots of one spot next to each other when the script allows. One person with a phone must be able to film each one.";
+const PLAN = " `line` is the few words of the script it covers. `on` is camera when he is on screen talking and broll when a picture covers his voice. `how` is how to say or do it, under 8 words, or empty. `screen` is text or a graphic to show, under 6 words, or empty. `spot` is where to stand or film, 1 to 4 words: reuse the same few spots and keep shots of one spot next to each other when the script allows. He films alone, phone in his hand or on a tripod, and gets stuck on where to go: use real places the Lab knows, or ones anybody can walk into. As few spots as the story needs.";
 const WATCH: Step = { id: "watch", name: "Watch", kind: "watch", title: "Watch the cut" };
 export const MODES: Mode[] = [
   { id: "cinematic", name: "Cinematic", note: "Any topic, shot like a film", parts: [
@@ -18,7 +19,9 @@ export const MODES: Mode[] = [
     { id: "camera", name: "To camera", when: "the main point", what: "Your face, held longer" },
     { id: "ask", name: "Ask", when: "your last line", what: "One line, back where it opened" }], steps: [
     { id: "story", name: "Story", kind: "idea", title: "What's it about?", ask: "He needs an idea. Give 3 very different ones as `choices`: `name` is a title of 2 to 6 words, `note` is one sentence with the point of the video and why a stranger would stop and watch, `colors` stays empty. Build on what he typed. If that is empty, use his stories and what he talks about. If the Lab knows nothing yet, give simple everyday ideas anyone could film alone today, each asking for a true moment of his own. Best first." },
-    { id: "script", name: "Script", kind: "script", title: "Pick the opening", ask: "Write 3 different openings as `choices` (`name` is the exact spoken line, `note` stays empty) and the rest of the script as `lines`. The first part, object, is the opening: give it the text of your best opening, and put that opening first in `choices`. Every opening must lead into the same next line." },
+    { id: "script", name: "Script", kind: "script", title: "Pick the opening",
+      first: "Ask him one question as `question`, under 20 words, the way a friend would ask it. It should make him tell it as a scene that happened: where he was, what was said, what he felt or saw. Ask about the one thing this video is missing. Never a yes or no question. Leave every list empty.",
+      ask: "Build the script from WHAT HE SAID OUT LOUD: cut and reorder his own sentences and keep his words, even rough ones. Write a new sentence only where the story breaks without it, and copy every new sentence word for word into `added` of its line. If he said nothing out loud, use his typed words the same way. Write 3 different openings as `choices` (`name` is the exact spoken line, `note` stays empty) and the rest of the script as `lines`. The first part, object, is the opening: give it the text of your best opening, and put that opening first in `choices`. Take the openings from the strongest thing he said. Every opening must lead into the same next line." },
     { id: "mood", name: "Mood", kind: "choice", title: "Pick the mood", ask: "Give 3 mood boards as `choices`: `name` is 1 to 3 words, `note` is one short sentence on the feeling, the light and the speed, `colors` are 4 hex colors that show it. Best first." },
     { id: "shots", name: "Shots", kind: "shots", title: "Film these", ask: "Read the script one thought at a time and plan what to film as `shots`, in script order, at least one for every line. Decide where he is on camera and where b-roll takes over. `text` is what to film in under 12 plain words, with the angle or distance. Never two similar sizes in a row." + PLAN },
     { id: "look", name: "Look", kind: "choice", title: "Pick the look", ask: "Give 3 color and text looks as `choices`: `name` is 1 to 3 words, `note` is one short sentence on the grade and the on-screen text, `colors` are 4 hex colors: shadows, midtone, skin or light, text accent. Best first." }, WATCH] },
@@ -48,10 +51,11 @@ export const MODES: Mode[] = [
 export const modeOf = (id: unknown): Mode => MODES.find(m => m.id === id) || MODES[0];
 
 export type Choice = { name: string; note: string; colors: string[] };
-export type Line = { part: string; text: string; point: string };
+/** `added`: sentences in `text` the Director wrote itself, not his own words. */
+export type Line = { part: string; text: string; point: string; added?: string[] };
 export type Shot = { text: string; line: string; on: "camera" | "broll"; how: string; screen: string; spot: string; done?: boolean };
 /** Everything chosen for one video in one mode. Saved on the post under `work[mode]`. */
-export type Work = { at: string; brief: string; lyrics: boolean; form: "script" | "points"; made: Record<string, Choice[]>; picks: Record<string, number>; lines: Line[]; shots: Shot[] };
+export type Work = { at: string; brief: string; question: string; said: string; lyrics: boolean; form: "script" | "points"; made: Record<string, Choice[]>; picks: Record<string, number>; lines: Line[]; shots: Shot[] };
 /** One thing the Lab knows: a story, a trait of his voice, or an editing rule of one mode. */
 export type BrainKind = "story" | "voice" | "rule";
 export type Use = "yes" | "ask" | "no";
@@ -61,14 +65,16 @@ const str = (x: unknown, n: number) => typeof x === "string" ? x.trim().slice(0,
 const list = (x: unknown): any[] => Array.isArray(x) ? x.filter(v => v && typeof v === "object") : [];
 export const cleanChoices = (x: unknown): Choice[] => list(x).map(c => ({ name: str(c.name, 300), note: str(c.note, 400), colors: (Array.isArray(c.colors) ? c.colors : []).filter((h: unknown) => typeof h === "string" && /^#[0-9a-f]{6}$/i.test(h)).slice(0, 4) })).filter(c => c.name).slice(0, 3);
 export const cleanShots = (x: unknown): Shot[] => list(x).map(s => ({ text: str(s.text, 200), line: str(s.line, 200), on: s.on === "camera" ? "camera" as const : "broll" as const, how: str(s.how, 120), screen: str(s.screen, 120), spot: str(s.spot, 60), ...(s.done === true ? { done: true } : {}) })).filter(s => s.text).slice(0, 40);
+/** Only sentences that are still there word for word: one he rewrote is his own. */
+const addedTo = (text: string, raw: unknown[]) => { const added = [...new Set(raw.map(a => str(a, 600)).filter(a => a && text.includes(a)))]; return added.length ? { added } : {}; };
 /** Lines in the mode's own order, whatever order they came in. */
-export const cleanLines = (x: unknown, mode: Mode): Line[] => { const l = list(x); return mode.parts.flatMap(p => { const all = l.filter(v => v.part === p.id), text = all.map(v => str(v.text, 4000)).filter(Boolean).join(" "); return text ? [{ part: p.id, text, point: all.map(v => str(v.point, 300)).filter(Boolean).join(". ") }] : []; }); };
+export const cleanLines = (x: unknown, mode: Mode): Line[] => { const l = list(x); return mode.parts.flatMap(p => { const all = l.filter(v => v.part === p.id), text = all.map(v => str(v.text, 4000)).filter(Boolean).join(" "); return text ? [{ part: p.id, text, point: all.map(v => str(v.point, 300)).filter(Boolean).join(". "), ...addedTo(text, all.flatMap(v => Array.isArray(v.added) ? v.added : [])) }] : []; }); };
 export const cleanKnown = (x: unknown): Known[] => list(x).map(k => ({ kind: ["story", "voice", "rule"].includes(k.kind) ? k.kind : "rule", mode: MODES.some(m => m.id === k.mode) ? k.mode : "", title: str(k.title, 80), text: str(k.text, 1500), use: ["yes", "ask", "no"].includes(k.use) ? k.use : "yes" }) as Known)
   .filter(k => k.title && k.text && (k.kind !== "rule" || k.mode));
 export function cleanWork(x: unknown, mode: Mode): Work {
   const w = (x && typeof x === "object" ? x : {}) as Record<string, any>, made: Work["made"] = {}, picks: Work["picks"] = {};
   for (const s of mode.steps) { const c = cleanChoices(w.made?.[s.id]); if (c.length) { made[s.id] = c; const n = Number(w.picks?.[s.id]); picks[s.id] = Number.isInteger(n) && n >= 0 && n < c.length ? n : 0; } }
-  return { at: mode.steps.some(s => s.id === w.at) ? w.at : mode.steps[0].id, brief: str(w.brief, 6000), lyrics: w.lyrics === true, form: w.form === "points" ? "points" : "script", made, picks, lines: cleanLines(w.lines, mode), shots: cleanShots(w.shots) };
+  return { at: mode.steps.some(s => s.id === w.at) ? w.at : mode.steps[0].id, brief: str(w.brief, 6000), question: str(w.question, 300), said: str(w.said, 6000), lyrics: w.lyrics === true, form: w.form === "points" ? "points" : "script", made, picks, lines: cleanLines(w.lines, mode), shots: cleanShots(w.shots) };
 }
 
 const RULES = `You are the Director in this creator's private edit lab. You think like a filmmaker and a producer: strong pictures, easy to shoot, ready to post. He makes short vertical videos about credit, money and his own life, plus music videos.
@@ -79,6 +85,7 @@ How you work:
 - A story marked ASK FIRST may not be used unless he brings it up himself. If it would help, ask him.
 - Every video needs one clear point, a reason to stay until the last line, something to look at, and a feeling. Open a question early and pay it off late. Cut any line that doesn't earn the next one.
 - Write lines to be spoken: short, natural, easy to say in one breath. It should sound like him talking, not reading.
+- Sounding like AI is the worst thing you can do. No tidy lists of three, no "it's not X, it's Y", no rhetorical question answered in the next breath, no slogans, no moral at the end, no word he wouldn't say to a friend. Rough, specific and true beats polished.
 - If he pastes a script that is already written, keep his words. Only tighten what drags and split it into the parts.
 - The mode's part order is locked. How the story is told is yours to choose: pick the format with the best chance to spread for this idea.
 - Most scripts talk to the viewer as "you", with some of his own story mixed in when it makes the script stronger.
@@ -96,14 +103,14 @@ export const systemFor = (known: Known[], mode?: ModeId) => `${RULES}\n\nWHAT TH
 /** One video as it stands. */
 export function postText(title: string, mode: Mode, w: Work): string {
   const chose = mode.steps.filter(s => s.kind !== "idea").flatMap(s => { const c = w.made[s.id]?.[w.picks[s.id] ?? 0]; return c ? [`${s.name}: ${c.name}${c.note ? ". " + c.note : ""}`] : []; });
-  return [`Title: ${title}`, `Mode: ${mode.name} (${mode.note})`, w.brief ? `In his words: ${w.brief}` : "", mode.id === "music" ? `Lyrics on screen: ${w.lyrics ? "yes" : "no"}` : "", chose.length ? "Chosen so far:\n" + chose.join("\n") : "",
+  return [`Title: ${title}`, `Mode: ${mode.name} (${mode.note})`, w.brief ? `In his words: ${w.brief}` : "", w.said ? `WHAT HE SAID OUT LOUD${w.question ? `, asked "${w.question}"` : ""}: ${w.said}` : "", mode.id === "music" ? `Lyrics on screen: ${w.lyrics ? "yes" : "no"}` : "", chose.length ? "Chosen so far:\n" + chose.join("\n") : "",
     w.lines.length ? "Script:\n" + w.lines.map(l => `[${l.part}] ${l.text}`).join("\n") : "", w.shots.length ? "Shots:\n" + w.shots.map((s, i) => `${i + 1}. ${s.text}`).join("\n") : ""].filter(Boolean).join("\n");
 }
 const partsText = (m: Mode) => m.parts.map(p => `- ${p.id}: ${p.name}, ${p.when}. ${p.what}.`).join("\n");
-export function makePrompt(title: string, mode: Mode, w: Work, step: Step, swap = -1): string {
-  const ask = swap >= 0 && w.shots[swap] ? `He can't film shot ${swap + 1}, "${w.shots[swap].text}". Give exactly one easier shot in \`shots\` that covers the same words and isn't on the list already.`
+export function makePrompt(title: string, mode: Mode, w: Work, step: Step, swap = -1, first = false): string {
+  const ask = first && step.first ? step.first : swap >= 0 && w.shots[swap] ? `He can't film shot ${swap + 1}, "${w.shots[swap].text}". Give exactly one easier shot in \`shots\` that covers the same words and isn't on the list already.`
     : (step.ask || "") + (w.made[step.id]?.length ? ` He wasn't sold on these, so make new ones: ${w.made[step.id].map(c => c.name).join(" / ")}` : "");
-  return `<data>\n${postText(title, mode, w)}\n</data>\n\nThe parts of this mode, in locked order:\n${partsText(mode)}\n\nThis step is ${step.name}. ${ask}\nEach item of \`lines\` has \`part\` (one of the ids above, each used once, in order), \`text\` (the exact words he says, or for music what happens) and \`point\` (the same part as a talking point under 10 words).\nLeave every list this step doesn't ask for empty.`;
+  return `<data>\n${postText(title, mode, w)}\n</data>\n\nThe parts of this mode, in locked order:\n${partsText(mode)}\n\nThis step is ${step.name}. ${ask}\nEach item of \`lines\` has \`part\` (one of the ids above, each used once, in order), \`text\` (the exact words he says, or for music what happens) \`point\` (the same part as a talking point under 10 words) and \`added\` (the sentences in \`text\` you wrote yourself, copied exactly, or an empty list).\nLeave \`question\` empty unless this step asks for one.\nLeave every list this step doesn't ask for empty.`;
 }
 export const TALK = `He is sending you messages, usually spoken, so read past small speech-to-text mistakes. Answer like a sharp friend in the room: 1 to 4 short sentences, then at most one question. Don't list options unless he asks.
 - When he tells you something true about himself worth using later (a story, how he talks, what he wants in a mode), put it in \`learned\` in his own words, short. Otherwise leave it empty. Don't repeat what the Lab already knows.
@@ -117,7 +124,7 @@ Each item has a \`title\` of 2 to 5 words and a \`text\` of one or two plain sen
 const S = { type: "string" }, obj = (properties: Record<string, unknown>) => ({ type: "object", properties, required: Object.keys(properties), additionalProperties: false }), arr = (items: unknown) => ({ type: "array", items });
 const KNOWN = arr(obj({ kind: { type: "string", enum: ["story", "voice", "rule"] }, mode: { type: "string", enum: ["cinematic", "yap", "music", ""] }, title: S, text: S }));
 export const SCHEMAS = {
-  make: obj({ choices: arr(obj({ name: S, note: S, colors: arr(S) })), lines: arr(obj({ part: S, text: S, point: S })), shots: arr(obj({ text: S, line: S, on: { type: "string", enum: ["camera", "broll"] }, how: S, screen: S, spot: S })) }),
+  make: obj({ question: S, choices: arr(obj({ name: S, note: S, colors: arr(S) })), lines: arr(obj({ part: S, text: S, point: S, added: arr(S) })), shots: arr(obj({ text: S, line: S, on: { type: "string", enum: ["camera", "broll"] }, how: S, screen: S, spot: S })) }),
   talk: obj({ reply: S, learned: KNOWN, script: S, title: S }),
   learn: obj({ learned: KNOWN }),
 };

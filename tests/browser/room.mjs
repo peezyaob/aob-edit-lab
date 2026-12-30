@@ -8,7 +8,7 @@ const curl = u => { try { return execFileSync("curl", ["-sfm", "8", "-A", "Mozil
 const pad = n => String(n).padStart(2, "0"), ymd = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
 const post = (id, title, mode, stage, postDate, h, x = {}) => [id, { title, mode, stage, postDate, asks: [], createdAt: new Date(Date.now() - h * 36e5).toISOString(), updatedAt: "", ...x }];
 // Made-up answers in the shape the Director's function sends. Never put his real stories here: this repo is public.
-const three = (...l) => l.map(([name, note = "", colors = []]) => ({ name, note, colors })), LINES = ids => ids.map((part, i) => ({ part, text: `Line ${i + 1} of a made-up script, long enough to wrap on a phone.`, point: `Point ${i + 1}` }));
+const three = (...l) => l.map(([name, note = "", colors = []]) => ({ name, note, colors })), LINES = ids => ids.map((part, i) => ({ part, text: `Line ${i + 1} of a made-up script, long enough to wrap on a phone.`, ...(i === 1 ? { added: ["Line 2 of a made-up script, long enough to wrap on a phone."] } : {}), point: `Point ${i + 1}` }));
 const shot1 = (text, line, on, spot, x = {}) => ({ text, line, on, how: "", screen: "", spot, ...x });
 const ANSWER = {
   story: { choices: three(["The first card", "A true moment."], ["The empty tank", "A true moment."], ["One small habit", "A true moment."]), lines: [], shots: [] },
@@ -34,6 +34,7 @@ async function room(w, h, { docs = [], brain = [], hash = "", signedIn = true, d
       const a = { fn: u.pathname.split("/").pop(), ...JSON.parse(q.postData() || "{}") }; calls.push(a);
       if (state.off) return r.fulfill({ status: 404, headers, json: { message: "none" } });
       const own = state.answer?.(a); if (own) return r.fulfill({ status: own.error ? 502 : 200, headers, json: own });
+      if (a.first) return r.fulfill({ status: 200, headers, json: { ok: true, question: "Where were you when it got declined?", choices: [], lines: [], shots: [] } });
       if (a.action === "make") { const m = ANSWER[a.step] || (["film", "clips"].includes(a.step) ? ANSWER.shots : a.step === "script" ? ANSWER.script : ANSWER.look), yap = db.get(a.postId).mode === "yap" && a.step === "script"; return r.fulfill({ status: 200, headers, json: { ok: true, ...m, ...(yap ? { choices: [], lines: LINES(["hook", "point", "proof", "payoff", "ask"]) } : {}), ...(a.swap !== undefined ? { shots: [shot1("An easier shot", "", "broll", "Desk")] } : {}) } }); }
       return r.fulfill({ status: 200, headers, json: { ok: true, learned: [] } });
     }
@@ -93,9 +94,10 @@ if (part("yap")) { // A yap from an idea to posted, tapping Next.
   ok("only its own records are read or saved", [...touched].every(x => ["room_posts", "room_brain", "room_talk"].includes(x)), [...touched]); await c.close();
 }
 if (part("steps")) { // Cinematic: the opening he picks becomes the first line. The song. And no Director at all.
-  const { p, c, db, state } = await room(390, 844, { docs: FULL(), hash: "#edit/p5" }), w = () => db.get("p5").work?.cinematic;
+  const { p, c, db, state, calls } = await room(390, 844, { docs: FULL(), hash: "#edit/p5" }), w = () => db.get("p5").work?.cinematic;
   await p.click("text=Give me ideas"); await p.click(".ideas3 b >> nth=1"); await until("an idea he taps is what it's about, and the title he gave stays", () => w()?.brief === "The empty tank. A true moment." && db.get("p5").title.startsWith("What my first")); await until("and shows in the box", async () => (await p.inputValue(".say textarea")).startsWith("The empty tank")); await shot(p, "phone-step-ideas");
-  await p.click(".steps6 button >> nth=1"); await p.waitForSelector(".lines"); await p.click(".three button >> nth=2"); await until("the opening is the first line", () => w().lines[0].text === "You paid it and your score still dropped.");
+  await p.click(".steps6 button >> nth=1"); await p.waitForSelector(".asked textarea"); ok("the Director asks before it writes", !w().lines?.length && calls.at(-1).first === true); await p.click(".asked .mic"); await p.evaluate(() => hear("I was at the store with my cart full")); await until("his spoken answer saves", () => w().said === "I was at the store with my cart full"); await shot(p, "phone-step-question");
+  await p.click("text=Write my script"); await p.waitForSelector(".lines"); ok("a line the Director added is marked", (await p.textContent(".lines .new")).includes("made-up")); await shot(p, "phone-step-own-words"); await p.click(".three button >> nth=2"); await until("the opening is the first line", () => w().lines[0].text === "You paid it and your score still dropped.");
   await p.goto(URL0 + "new/#edit/p3"); await p.waitForSelector(".tick"); await p.click(".tick"); await until("lyrics on screen saves", () => db.get("p3").work?.music?.lyrics === true);
   state.off = true; await p.goto(URL0 + "new/#edit/p2"); await p.click(".steps6 button >> nth=2"); await p.waitForSelector("text=isn't turned on yet"); await p.click("text=Write it myself"); await until("he can write it himself", () => db.get("p2").work?.yap?.lines.length === 5); await c.close();
   { const { p, c, db } = await room(390, 844); await p.click("text=Cinematic"); await p.click(".idea .gold"); await p.click("text=Give me ideas"); await p.click(".ideas3 b >> nth=0"); await until("with no idea at all, one he taps names the video", () => [...db.values()][0]?.title === "The first card"); await c.close(); }
