@@ -62,10 +62,10 @@ export type Clips = { id: string; n: number };
 export type Freebie = { title: string; intro: string; items: string[] };
 /** What goes out with a finished video. `cover` is the cover's title and `still` which picture it sits on. `set`: he says the keyword sends the freebie. */
 export type Kit = { caption: string; tags: string[]; cover: string; still: number; keyword: string; freebie: Freebie | null; set: boolean };
-/** One thing the Lab knows: a story, a trait of his voice, or an editing rule of one mode. */
-export type BrainKind = "story" | "voice" | "rule";
+/** One thing the Lab knows: a story, a trait of his voice, an editing rule of one mode, or a content pillar and the weekdays it posts on (0 is Monday). */
+export type BrainKind = "story" | "voice" | "rule" | "pillar";
 export type Use = "yes" | "ask" | "no";
-export type Known = { kind: BrainKind; mode: ModeId | ""; title: string; text: string; use: Use };
+export type Known = { kind: BrainKind; mode: ModeId | ""; title: string; text: string; use: Use; days?: number[] };
 
 const str = (x: unknown, n: number) => typeof x === "string" ? x.trim().slice(0, n) : "";
 const list = (x: unknown): any[] => Array.isArray(x) ? x.filter(v => v && typeof v === "object") : [];
@@ -83,7 +83,7 @@ export function cleanKit(x: any): Kit | null {
   const n = Number(x.still);
   return { caption: str(x.caption, 2000), tags: cleanTags(x.tags), cover: str(x.cover, 60), still: Number.isInteger(n) && n >= 0 && n < 8 ? n : 0, keyword: cleanWord(x.keyword), freebie: cleanFreebie(x.freebie), set: x.set === true };
 }
-export const cleanKnown = (x: unknown): Known[] => list(x).map(k => ({ kind: ["story", "voice", "rule"].includes(k.kind) ? k.kind : "rule", mode: MODES.some(m => m.id === k.mode) ? k.mode : "", title: str(k.title, 80), text: str(k.text, 1500), use: ["yes", "ask", "no"].includes(k.use) ? k.use : "yes" }) as Known)
+export const cleanKnown = (x: unknown): Known[] => list(x).map(k => ({ kind: ["story", "voice", "rule", "pillar"].includes(k.kind) ? k.kind : "rule", mode: MODES.some(m => m.id === k.mode) ? k.mode : "", title: str(k.title, 80), text: str(k.text, 1500), use: ["yes", "ask", "no"].includes(k.use) ? k.use : "yes", ...(k.kind === "pillar" ? { days: [0, 1, 2, 3, 4, 5, 6].filter(d => Array.isArray(k.days) && k.days.includes(d)) } : {}) }) as Known)
   .filter(k => k.title && k.text && (k.kind !== "rule" || k.mode));
 export function cleanWork(x: unknown, mode: Mode): Work {
   const w = (x && typeof x === "object" ? x : {}) as Record<string, any>, made: Work["made"] = {}, picks: Work["picks"] = {};
@@ -110,28 +110,28 @@ const MARK = (k: Known) => k.use === "ask" ? " (ASK FIRST)" : "";
 /** What the Lab knows, for one mode. Things marked "not me" never leave the page's records. */
 export function brainText(known: Known[], mode?: ModeId): string {
   const on = known.filter(k => k.use !== "no"), part = (name: string, l: Known[]) => l.length ? `${name}\n${l.map(k => `- ${k.title}${MARK(k)}: ${k.text}`).join("\n")}` : "";
-  return [part("HIS VOICE", on.filter(k => k.kind === "voice")), part("HIS STORIES", on.filter(k => k.kind === "story")),
+  return [part("HIS CONTENT PILLARS, the few things he wants to be known for", on.filter(k => k.kind === "pillar")), part("HIS VOICE", on.filter(k => k.kind === "voice")), part("HIS STORIES", on.filter(k => k.kind === "story")),
     ...MODES.filter(m => !mode || m.id === mode).map(m => part(`EDITING RULES, ${m.name.toUpperCase()}`, on.filter(k => k.kind === "rule" && k.mode === m.id)))].filter(Boolean).join("\n\n");
 }
 /** The part of the prompt that rarely changes, so it can be cached. */
 export const systemFor = (known: Known[], mode?: ModeId) => `${RULES}\n\nWHAT THE LAB KNOWS\n<data>\n${brainText(known, mode) || "Nothing yet."}\n</data>`;
 /** One video as it stands. */
-export function postText(title: string, mode: Mode, w: Work): string {
+export function postText(title: string, mode: Mode, w: Work, pillar = ""): string {
   const chose = mode.steps.filter(s => s.kind !== "idea").flatMap(s => { const c = w.made[s.id]?.[w.picks[s.id] ?? 0]; return c ? [`${s.name}: ${c.name}${c.note ? ". " + c.note : ""}`] : []; });
-  return [`Title: ${title}`, `Mode: ${mode.name} (${mode.note})`, w.brief ? `In his words: ${w.brief}` : "", w.said ? `WHAT HE SAID OUT LOUD${w.question ? `, asked "${w.question}"` : ""}: ${w.said}` : "", mode.id === "music" ? `Lyrics on screen: ${w.lyrics ? "yes" : "no"}` : "", chose.length ? "Chosen so far:\n" + chose.join("\n") : "",
+  return [`Title: ${title}`, `Mode: ${mode.name} (${mode.note})`, pillar ? `Content pillar: ${pillar}. Stay inside it, and end the way it ends.` : "", w.brief ? `In his words: ${w.brief}` : "", w.said ? `WHAT HE SAID OUT LOUD${w.question ? `, asked "${w.question}"` : ""}: ${w.said}` : "", mode.id === "music" ? `Lyrics on screen: ${w.lyrics ? "yes" : "no"}` : "", chose.length ? "Chosen so far:\n" + chose.join("\n") : "",
     w.lines.length ? "Script:\n" + w.lines.map(l => `[${l.part}] ${l.text}`).join("\n") : "", w.shots.length ? "Shots:\n" + w.shots.map((s, i) => `${i + 1}. ${s.text}`).join("\n") : ""].filter(Boolean).join("\n");
 }
 const partsText = (m: Mode) => m.parts.map(p => `- ${p.id}: ${p.name}, ${p.when}. ${p.what}.`).join("\n");
-export function makePrompt(title: string, mode: Mode, w: Work, step: Step, swap = -1, first = false): string {
+export function makePrompt(title: string, mode: Mode, w: Work, step: Step, swap = -1, first = false, pillar = "", places: string[] = []): string {
   const ask = first && step.first ? step.first : swap >= 0 && w.shots[swap] ? `He can't film shot ${swap + 1}, "${w.shots[swap].text}". Give exactly one easier shot in \`shots\` that covers the same words and isn't on the list already.`
-    : (step.ask || "") + (w.made[step.id]?.length ? ` He wasn't sold on these, so make new ones: ${w.made[step.id].map(c => c.name).join(" / ")}` : "");
-  return `<data>\n${postText(title, mode, w)}\n</data>\n\nThe parts of this mode, in locked order:\n${partsText(mode)}\n\nThis step is ${step.name}. ${ask}\nEach item of \`lines\` has \`part\` (one of the ids above, each used once, in order), \`text\` (the exact words he says, or for music what happens) \`point\` (the same part as a talking point under 10 words) and \`added\` (the sentences in \`text\` you wrote yourself, copied exactly, or an empty list).\nLeave \`question\` empty unless this step asks for one.\nLeave every list this step doesn't ask for empty.`;
+    : (step.ask || "") + (step.kind === "shots" && places.length ? ` He films several videos in one go, so use the same places when they fit, written exactly like this: ${places.join(" / ")}.` : "") + (w.made[step.id]?.length ? ` He wasn't sold on these, so make new ones: ${w.made[step.id].map(c => c.name).join(" / ")}` : "");
+  return `<data>\n${postText(title, mode, w, pillar)}\n</data>\n\nThe parts of this mode, in locked order:\n${partsText(mode)}\n\nThis step is ${step.name}. ${ask}\nEach item of \`lines\` has \`part\` (one of the ids above, each used once, in order), \`text\` (the exact words he says, or for music what happens) \`point\` (the same part as a talking point under 10 words) and \`added\` (the sentences in \`text\` you wrote yourself, copied exactly, or an empty list).\nLeave \`question\` empty unless this step asks for one.\nLeave every list this step doesn't ask for empty.`;
 }
 /** What to write once he approves the finished video. */
 export type KitPart = "all" | "caption" | "freebie";
-export function kitPrompt(title: string, mode: Mode, w: Work, part: KitPart): string {
+export function kitPrompt(title: string, mode: Mode, w: Work, part: KitPart, pillar = ""): string {
   const k = w.kit, last = w.lines[w.lines.length - 1]?.text || "";
-  return `<data>\n${postText(title, mode, w)}${k ? `\nCaption now: ${k.caption}\nComment keyword now: ${k.keyword || "none"}${k.freebie ? `\nFreebie now: ${k.freebie.title}. ${k.freebie.items.join(" / ")}` : ""}` : ""}\n</data>
+  return `<data>\n${postText(title, mode, w, pillar)}${k ? `\nCaption now: ${k.caption}\nComment keyword now: ${k.keyword || "none"}${k.freebie ? `\nFreebie now: ${k.freebie.title}. ${k.freebie.items.join(" / ")}` : ""}` : ""}\n</data>
 
 The video is filmed, cut and approved. Its last spoken line is: "${last}". Write what goes out with it on Instagram.
 - \`caption\`: the first line is what somebody with this problem would type into search, said the way he talks. Then the one useful thing from the video in short lines. Under 100 words, no hashtags in it. It ends with exactly one next step, the same one the last spoken line asks for.

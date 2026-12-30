@@ -5,7 +5,9 @@ import { make, question } from "./director";
 import { SaveVideo } from "../screens/SaveVideo";
 import { modeOf, type Choice, type Mode, type ModeId, type Step, type Work } from "./modes";
 import { comingUp, reach, rework, STAGE_SAYS, stageSays, STAGES, waiting, workOf, type Ask, type Post } from "./posts";
-import { Icon, ModeKeys, NAMELESS, NewIdea, Stage, Still, useKept, Words } from "./parts";
+import { dayName } from "./ready";
+import { dayFor, pillarOf, wants } from "./pillars";
+import { Icon, ModeKeys, NAMELESS, NewIdea, PillarKeys, Stage, Still, useKept, Words } from "./parts";
 import { Ready } from "./Ready";
 import { Mic } from "./speech";
 import type { Lab } from "./Room";
@@ -75,6 +77,7 @@ function Desk({ lab, post }: { lab: Lab; post: Post }) {
         <h2 ref={top} tabIndex={-1}>{ask ? "Answer out loud" : step.title}</h2>
         {cuts && (step.kind === "shots" || step.id === "look") ? <Clips id={post.id} n={w.clips?.n} add={film} /> : null}
         {n === 0 ? <ModeKeys value={post.mode} pick={m => { if (m !== post.mode) void lab.change(post.id, () => ({ mode: m })).then(ok => { if (ok) setAt(modeOf(m).steps[0].id); }); }} /> : null}
+        {n === 0 && wants(post.mode) ? <PillarKeys lab={lab} value={post.pillar} pick={pillar => { if (pillar !== post.pillar) void lab.change(post.id, () => ({ pillar })); }} /> : null}
         {step.kind === "idea" || step.kind === "song" ? <Words key={key} id={post.id + "." + key} saved={w.brief} name="Tell it more" hint={step.kind === "song" ? "What the song is about, or the lyrics" : "Say it, or paste a script you have"} rows={5} save={brief => set(() => ({ brief }))} lab={lab} /> : null}
         {step.kind === "song" ? <label className="tick"><input type="checkbox" checked={w.lyrics} onChange={e => { const lyrics = e.target.checked; void set(() => ({ lyrics })); }} />Lyrics on screen</label> : null}
         {step.kind === "idea" && step.ask ? <div className="ideas3">{choices.map((c, i) => <button key={i} onClick={() => void useIdea(c)}><b>{c.name}</b><small>{c.note}</small></button>)}
@@ -132,9 +135,12 @@ function Changes({ lab, post, mode }: { lab: Lab; post: Post; mode: Mode }) {
     <form className="line" onSubmit={note}><input id="note" aria-label={`Change ${part.name}`} value={say} maxLength={400} placeholder={`Change the ${part.name.toLowerCase()}`} onChange={e => setSay(e.target.value)} /><Mic value={say} set={s => setSay(s.slice(0, 400))} tell={lab.tell} /><button className="line-btn">Add</button></form>
     {mine.length ? <ul className="asks">{mode.parts.flatMap(p => mine.filter(a => a.part === p.id).map(a => <li key={p.id + a.text}><span><b>{p.name}</b> {a.text}</span><button className="text" aria-label={`Remove: ${p.name}, ${a.text}`} onClick={() => void drop(a)}>Remove</button></li>))}</ul> : null}</>;
 }
+/** Approving also gives it the next open day of its pillar, so finished videos line up one a day by themselves. */
 function Approve({ lab, post, quiet }: { lab: Lab; post: Post; quiet?: boolean }) {
   const at = STAGES.indexOf(post.stage), back = at >= STAGES.indexOf("approved") ? STAGES[at - 1] : null;
-  return <>{post.stage === "posted" ? <p className="now">Posted.</p> : quiet ? null : <button className="gold big" onClick={() => { const to = post.stage === "approved" ? "posted" as const : "approved" as const; void lab.change(post.id, now => ({ stage: reach(now.stage, to) }), to === "posted" ? "Posted." : "Approved."); }}>{post.stage === "approved" ? "I posted it" : "Approve it"}</button>}
+  return <>{post.stage === "posted" ? <p className="now">Posted.</p> : quiet ? null : <button className="gold big" onClick={() => {
+    const to = post.stage === "approved" ? "posted" as const : "approved" as const, day = to === "approved" && !post.postDate && pillarOf(lab.pillars, post) ? dayFor(lab.posts, lab.pillars, post, lab.today) : "";
+    void lab.change(post.id, now => ({ stage: reach(now.stage, to), ...(day && !now.postDate ? { postDate: day } : {}) }), to === "posted" ? "Posted." : day ? `Approved. It posts ${dayName(day)}.` : "Approved."); }}>{post.stage === "approved" ? "I posted it" : "Approve it"}</button>}
     {back ? <button className="text" onClick={() => void lab.change(post.id, () => ({ stage: back }), `Back to ${STAGE_SAYS[back]}.`)}>Undo {STAGE_SAYS[post.stage]}</button> : null}</>;
 }
 const AddClips = ({ label, className, add }: { label: string; className: string; add: (f: File[]) => void }) => <label className={className}>{label}<input type="file" accept="video/*" multiple onChange={e => { const l = [...e.target.files || []]; e.target.value = ""; add(l); }} /></label>;

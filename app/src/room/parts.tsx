@@ -5,6 +5,7 @@ import music from "./art/music.svg";
 import curtain from "./art/curtain.svg";
 import { MODES, type ModeId } from "./modes";
 import { addPost, type Post } from "./posts";
+import { short, wants } from "./pillars";
 import { Mic } from "./speech";
 import type { Lab } from "./Room";
 
@@ -21,6 +22,10 @@ export function ModeKeys({ value, pick, notes = false }: { value: ModeId | ""; p
   return <div className="modes" role="group" aria-label="Mode">{MODES.map(m =>
     <button key={m.id} type="button" aria-pressed={value === m.id} onClick={() => pick(m.id)}><b>{m.name}</b>{notes ? <span>{m.note}</span> : null}</button>)}</div>;
 }
+
+/** What the video is about. Nothing shows until he has pillars. */
+export const PillarKeys = ({ lab, value, pick }: { lab: Lab; value: string; pick: (id: string) => void }) => lab.pillars.length
+  ? <div className="pair pillars" role="group" aria-label="What it's about">{lab.pillars.map(p => <button key={p.id} type="button" aria-pressed={value === p.id} onClick={() => pick(p.id)}>{p.title}</button>)}</div> : null;
 
 /** Words not saved yet stay on this device until they are. */
 export function useKept(key: string) {
@@ -45,15 +50,18 @@ export function Words({ id, saved, name, hint, rows, save, lab, mic = true }: { 
 /** A new idea: one line and a mode. */
 export const NAMELESS = "New video";
 export function NewIdea({ lab, mode, setMode, button = "Save idea", done }: { lab: Lab; mode: ModeId; setMode?: (m: ModeId) => void; button?: string; done?: (p: Post) => void }) {
-  const [text, setText] = useKept("room.idea"), [busy, setBusy] = useState(false);
+  const [text, setText] = useKept("room.idea"), [busy, setBusy] = useState(false), [pillar, setPillar] = useState("");
   async function save(e: FormEvent) {
     e.preventDefault();
     if (busy) return;
     // With no idea yet, a Cinematic opens on its first step, where the Director offers some.
     const idea = text.trim() || (done && mode === "cinematic" ? NAMELESS : "");
     if (!idea) return lab.tell("Type the idea first.");
+    // An idea in his own words needs one tap to say what it's about. With none, it is what the week is short on.
+    const about = !wants(mode) ? "" : pillar || (text.trim() ? "" : short(lab.posts, lab.pillars, lab.today));
+    if (wants(mode) && lab.pillars.length && !about) return lab.tell("Tap what it's about first.");
     setBusy(true);
-    try { const p = await addPost(idea, mode); setText(""); lab.add(p); if (done) done(p); else lab.tell(`Saved ${p.title}.`); }
+    try { const p = await addPost(idea, mode, "", about); setText(""); setPillar(""); lab.add(p); if (done) done(p); else lab.tell(`Saved ${p.title}.`); }
     catch { lab.tell("That didn't save. Your words are still here, so try again."); }
     setBusy(false);
   }
@@ -61,5 +69,6 @@ export function NewIdea({ lab, mode, setMode, button = "Save idea", done }: { la
     <label htmlFor="new-idea">New idea</label>
     <div className="line"><input id="new-idea" value={text} maxLength={200} placeholder="Your idea" onChange={e => setText(e.target.value)} /><Mic value={text} set={s => setText(s.slice(0, 200))} tell={lab.tell} name="Say the idea" /><button className="gold" disabled={busy}>{button}</button></div>
     {setMode ? <ModeKeys value={mode} pick={setMode} /> : null}
+    {wants(mode) ? <PillarKeys lab={lab} value={pillar} pick={id => setPillar(id === pillar ? "" : id)} /> : null}
   </form>;
 }
