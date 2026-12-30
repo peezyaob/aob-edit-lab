@@ -4,6 +4,7 @@ import { clipOrder, isClip, sendRoomClips } from "../lib/upload";
 import { CUT_CENTS, CUTS } from "../../../supabase/functions/_shared/cut";
 import type { Placed } from "../../../supabase/functions/_shared/touches";
 import { call } from "./director";
+import { rememberFootage } from "./footageSamples";
 
 /** Raw clips on their way to the Director. An upload carries on while he moves to the next step or another video. */
 export type Sending = { text: string; part: number; wrong: string };
@@ -27,6 +28,7 @@ export async function sendClips(postId: string, title: string, picked: File[], d
     const id = await sendRoomClips(files, title, "LAB room " + postId, (sent, total, i, n) => { part = sent / Math.max(1, total); put(postId, { text: n > 1 ? `Clip ${i} of ${n}` : "Uploading", part, wrong: "" }); },
       () => put(postId, { text: "Connection lost. It carries on by itself", part, wrong: "" }));
     if (!await done(id, files.map(f => f.name))) return fail("Your clips are up, but this didn't save. Pick them again.");
+    rememberFootage(id, files);
     put(postId, null);
   } catch (e) { fail(/^Sign in/.test((e as Error)?.message) ? "Sign in again, then pick the same clips. It carries on." : "The upload stopped. Pick the same clips again and it carries on."); }
 }
@@ -37,6 +39,7 @@ export type Cut = { index: number; name: string; about: string; state: "none" | 
 export type Check = { says: string; part: string; ask: string };
 /** Every cut of a video, always three. */
 export const cutStatus = (postId: string, videoId: string) => call<{ cuts: Cut[] }>("room-cut", { action: "status", postId, videoId }).then(r => CUTS.map((c, i): Cut => r.cuts?.[i] ? { ...r.cuts[i], index: i, name: c.name, about: c.about } : { index: i, name: c.name, about: c.about, state: "none", says: "", url: "", at: "", note: "", missing: "" }));
+export const footageLinks = (postId: string, videoId: string, indices: number[]) => call<{ sources: { index: number; url: string }[] }>("room-cut", { action: "grade-sources", postId, videoId, indices });
 export const inspectColor = (postId: string, videoId: string, cut: number, at: string) => call<{ report: ColorReport | null }>("room-cut", { action: "inspect-color", postId, videoId, cut, at });
 /** Paid, about `CUT_CENTS` each. Only ever from a tap, with the price beside it. No `cut`: every one that isn't made yet. */
 export const startCut = (postId: string, videoId: string, cut?: number) => call<{ ok: true }>("room-cut", { action: "start", postId, videoId, ...(cut === undefined ? {} : { cut }) });
