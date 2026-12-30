@@ -43,7 +43,7 @@ async function run(){
  const rows=visualRows([{start:0,end:2,picture:0},{start:2,end:7,picture:2,shot:1},{start:7,end:8,picture:7}],current);
  const rv=reviewable(doc,'sample-post','sample-upload')!;
  assert(!!rv&&recommendPlacements([rv],rows,current).length===0,'No automatic placement before visual review');
- doc={...doc,visualReview:{token:rv.token,at:stamp()}};
+ doc={...doc,visualReview:{token:rv.token,quality:rv.quality,at:stamp()}};
  const p=recommendPlacements([reviewable(doc,'sample-post','sample-upload')!],rows,current)[0];
  assert(p.at===2&&p.seconds===5,'Exact source-clock placement at 2–7 seconds');
  const a=await keepFile(new File([alternate],'synthetic-alt.webm',{type:'video/webm'}),'picture');

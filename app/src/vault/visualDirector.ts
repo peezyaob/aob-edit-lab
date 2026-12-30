@@ -29,7 +29,7 @@ export function visualChoices(beat: VisualBeat, clips: Clip[], hasSource: boolea
 export function visualDirection(kind: VisualEdit, angle = "") {
   return kind === "cleanup"
     ? "Tidily clean the real room in the supplied footage: remove visible everyday clutter, clean and refresh existing couch upholstery, floors, counters and kitchen cabinets. Keep the same architecture, furniture, room layout, proportions and lighting. Keep the same camera and performer. Photorealistic surfaces, no luxury replacements or fabricated proof. This is a cosmetic visualization."
-    : ("Create a realistic alternate camera view of this exact recorded moment. " + (angle || "Use a natural 45-degree side view and physically plausible perspective.") + ". Keep the original location, objects, proportions and light. No invented scene, claims, documents, or added person. Use as a cutaway only after comparison to the source.").slice(0, 600);
+    : ("Create a physically plausible alternate viewpoint of this exact recorded moment by moving the camera horizontally around the subject. Keep vertical lines upright and the horizon level; show real changes in perspective and occlusion. Never simply rotate, roll, tilt, crop, zoom or mirror the source frame. Preserve the original location, objects, proportions, light and performer. No invented claims, documents, or people. " + (angle || "Use a natural 30–45 degree side view at eye level.") + ". Use only after source comparison.").slice(0, 600);
 }
 
 export function validRange(start: number, duration: number, total: number) {
@@ -50,3 +50,4 @@ export function chooseVisual(shot: Shot, choice: VisualChoice): Shot {
   if (choice.kind === "library" && choice.clip) return { ...shot, clip: { id: choice.clip.id, name: choice.clip.name } };
   return { ...shot, shoot: choice.angle };
 }
+

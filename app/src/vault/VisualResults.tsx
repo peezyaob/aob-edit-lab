@@ -23,7 +23,7 @@ function ReviewCard({r, result, refresh}: { r:Doc;result:ReviewableVisual;refres
       const current=read({...post,id:String(r.roomPostId)}), w=workOf(current), shot=w.shots[result.beatIndex];
       const now=reviewable({...fresh,id:r.id},current.id,w.clips?.id||"");
       if(current.mode!=="cinematic" || !shot || shot.locked || beatKey(shot)!==result.beatKey || now?.token!==result.token) throw new Error("This source, beat, or result changed. Refresh and review again.");
-      if(!await saveClipSnapshot({...fresh,id:r.id},{visualReview:{token:result.token,at:new Date().toISOString()}})) throw new Error("The result changed. Refresh and review again.");
+      if(!await saveClipSnapshot({...fresh,id:r.id},{visualReview:{token:result.token,quality:result.quality,at:new Date().toISOString()}})) throw new Error("The result changed. Refresh and review again.");
       refresh();
     } catch(e) {setBad(e instanceof Error?e.message:"Review could not be saved.");}
     finally{active.current=false;setBusy(false);}
@@ -42,8 +42,8 @@ function ReviewCard({r, result, refresh}: { r:Doc;result:ReviewableVisual;refres
     {result.reviewed ? <><WatchLink className="r-text" url={result.url}>Open reviewed clip</WatchLink><button type="button" className="r-text" disabled={busy} onClick={()=>void revoke()}>Remove visual approval</button></> : <>
       <SourceCheck id={String(r.uploadId)} start={result.start} seconds={result.duration} checked={sourceOk} confirm={setSourceOk}/>
       <label>Generated view</label><video src={result.url} controls playsInline muted preload="none" onEnded={()=>setPlayed(true)} onError={()=>{setPlayed(false);setConfirmed(false);setBad("This result could not play. Refresh or ask for a new clip.");}}/>
-      <small>Check your face, movements, room, and timing. An AI view is not a second recorded camera.</small>
-      <label className="visual-check"><input type="checkbox" disabled={!played || !sourceOk} checked={confirmed} onChange={e=>setConfirmed(e.target.checked)}/>I checked both videos and approve this visual for the editor.</label>
+      <small>{result.quality==="real-viewpoint"?"A real alternate view changes perspective with upright walls and a level horizon. A simple roll, tilt, zoom or crop is not a second angle.":"Only the cleanliness and appearance of the existing room should change. No replacement furniture, altered layout or fabricated details."} Check your face, movement and timing against the source. Leave a poor result unapproved.</small>
+      <label className="visual-check"><input type="checkbox" disabled={!played || !sourceOk} checked={confirmed} onChange={e=>setConfirmed(e.target.checked)}/>{result.quality==="real-viewpoint"?"I confirmed a genuinely different viewpoint, not a rotated or cropped frame. The person and location still match.":"I confirmed the same room and person, with only cosmetic cleanup. The layout, furniture and timing still match."}</label>
       <button type="button" className="line-btn" disabled={busy || !played || !sourceOk || !confirmed} onClick={()=>void save()}>{busy?"Saving…":"Approve visual"}</button>
     </>}
     {bad?<small role="alert">{bad}</small>:null}
@@ -90,3 +90,4 @@ export function VisualResults({lab,post,cut}: {lab:Lab;post:Post;cut?:Cut}) {
     {bad?<p role="alert">{bad}</p>:null}
   </details>;
 }
+

@@ -15,12 +15,14 @@ const approved={...quoted,...visualApprovalPatch(quoted,verifiedVisualQuote(quot
 const claimed={...approved,...visualClaimPatch(approved,price,"claim","2026-12-30T00:01:01Z")};
 const submitted={...claimed,visualSubmission:{claimToken:visualClaimToken(claimed),jobId:"job"}};
 const quote={...submitted,...visualResultPatch(submitted,{claimToken:visualClaimToken(submitted),jobId:"job",url:"https://example.test/result.mp4",sha256:"b".repeat(64),chargedCredits:5,seconds:5,width:720,height:1280})};
-const review=(d:Record<string,unknown>)=>{const v=reviewable(d,"sample-post","sample-upload");assert.ok(v);return {...d,visualReview:{token:v.token,at:"2026-12-30T00:02:00Z"}};};
+const review=(d:Record<string,unknown>)=>{const v=reviewable(d,"sample-post","sample-upload");assert.ok(v);return {...d,visualReview:{token:v.token,quality:v.quality,at:"2026-12-30T00:02:00Z"}};};
 const reviewed=review(quote), rows=visualRows([{start:0,end:2,picture:-1},{start:10,end:15,picture:6,shot:1}],[shot]);
 test("completed quote is not itself a visual approval",()=>{
  const v=reviewable(quote,"sample-post","sample-upload");assert.ok(v);assert.equal(v.reviewed,false);
  assert.deepEqual(recommendPlacements([v],rows,[shot]),[]);
  assert.equal(reviewable(reviewed,"sample-post","sample-upload")?.reviewed,true);
+ assert.equal(reviewable({...reviewed,visualReview:{...reviewed.visualReview,quality:"real-viewpoint"}},"sample-post","sample-upload")?.reviewed,false);
+ assert.equal(reviewable({...reviewed,visualReview:{token:v.token,at:"2026-12-30T00:02:00Z"}},"sample-post","sample-upload")?.reviewed,false);
 });
 test("stale or foreign jobs and invalid ranges fail closed",()=>{
  for(const patch of [{status:"making"},{uploadId:"new"},{roomPostId:"other"},{beatKey:""},{startSeconds:-1},{duration:Infinity},{approvedCredits:4},{model:""},{result:{jobId:"job",url:"http://example.test/x"}}])assert.equal(reviewable({...reviewed,...patch},"sample-post","sample-upload"),null);

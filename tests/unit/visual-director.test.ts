@@ -30,6 +30,9 @@ test("source-based edits create only a quote, never credits or fake video card",
     assert.match(req.ask,/original performer/);
   }
   assert.match(visualDirection("cleanup"),/same architecture/);
+ assert.match(visualDirection("angle"),/moving the camera horizontally/);
+ assert.match(visualDirection("angle"),/horizon level/);
+ assert.match(visualDirection("angle","Use a wide corner shot"),/Never simply rotate, roll, tilt, crop, zoom or mirror/);
 });
 test("no source, invalid interval or prompt cannot queue",()=>{
   for(const patch of [{uploadId:""},{postId:""},{start:-1},{start:6},{start:NaN},{total:Infinity},{duration:3},{beat:-1},{prompt:""}]) assert.equal(visualRequest({...source,...patch}),null);

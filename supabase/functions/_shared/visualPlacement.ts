@@ -1,12 +1,14 @@
 import { verifiedVisualResult } from "./visualRunner.ts";
 // Only exact, reviewed source-based results are eligible. Pure, no requests or credit spending.
 export type VisualRow = { beatIndex: number; beatKey: string; at: number; sourceStart: number; seconds: number };
-export type ReviewableVisual = { id: string; postId: string; uploadId: string; jobId: string; url: string; title: string; beatIndex: number; beatKey: string; start: number; duration: number; reviewed: boolean; token: string; approvedAt: string };
+export type VisualQuality = "real-viewpoint" | "same-room-cleanup";
+export type ReviewableVisual = { quality: VisualQuality; id: string; postId: string; uploadId: string; jobId: string; url: string; title: string; beatIndex: number; beatKey: string; start: number; duration: number; reviewed: boolean; token: string; approvedAt: string };
 export type VisualPlacement = { id: string; requestId: string; postId: string; uploadId: string; cutIndex?: number; cutAt?: string; jobId: string; name: string; url: string; at: number; offset: number; seconds: number; beatIndex: number; token: string };
 export const beatKey = (s: { text: string; line: string; spot: string; on: string }) => JSON.stringify([s.text,s.line,s.spot,s.on]);
 const finite = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
 const obj = (v: unknown): Record<string, unknown> => v && typeof v === "object" && !Array.isArray(v) ? v as Record<string, unknown> : {};
 const str = (v: unknown) => typeof v === "string" ? v : "";
+export const visualQuality = (kind: unknown): VisualQuality | null => kind === "angle" ? "real-viewpoint" : kind === "cleanup" ? "same-room-cleanup" : null;
 const secureUrl = (v: unknown) => { try { const u = new URL(str(v)); return u.protocol === "https:" && !u.username && !u.password ? u.href : ""; } catch { return ""; } };
 /** The cut's own frozen picture map, never inferred from script word count. */
 export function visualRows(rows: { start: number; end: number; picture: number; shot?: number }[], shots: {text:string; line:string; spot:string; on:string}[]): VisualRow[] {
@@ -24,12 +26,12 @@ export function visualRows(rows: { start: number; end: number; picture: number; 
 export function reviewable(r: Record<string, unknown>, postId: string, uploadId: string): ReviewableVisual | null {
   const receipt=verifiedVisualResult(r);if(!receipt)return null;
   const result = obj(r.result), checked = obj(r.visualReview), url = secureUrl(result.url), jobId = str(result.jobId);
-  const start = r.startSeconds, duration = r.duration, index = r.beatIndex, key = str(r.beatKey), approvedAt = str(r.approvedAt);
-  if (r.roomPostId !== postId || r.uploadId !== uploadId || !uploadId || r.kind !== "restyle" || !["angle","cleanup"].includes(str(r.visualKind)) || r.status !== "done" || !str(r.id) || !jobId || !url || !key || !finite(index) || index<0 || !Number.isInteger(index) || !finite(start) || start<0 || !finite(duration) || ![5,8,10].includes(duration) || !str(r.ask) || !str(r.model) || !str(r.quoteAt) || !approvedAt || !finite(r.approvedCredits) || r.approvedCredits<0 || !finite(r.credits) || r.credits<0 || r.credits>r.approvedCredits) return null;
+  const start = r.startSeconds, duration = r.duration, index = r.beatIndex, key = str(r.beatKey), approvedAt = str(r.approvedAt), quality = visualQuality(r.visualKind);
+  if (r.roomPostId !== postId || r.uploadId !== uploadId || !uploadId || r.kind !== "restyle" || !quality || r.status !== "done" || !str(r.id) || !jobId || !url || !key || !finite(index) || index<0 || !Number.isInteger(index) || !finite(start) || start<0 || !finite(duration) || ![5,8,10].includes(duration) || !str(r.ask) || !str(r.model) || !str(r.quoteAt) || !approvedAt || !finite(r.approvedCredits) || r.approvedCredits<0 || !finite(r.credits) || r.credits<0 || r.credits>r.approvedCredits) return null;
   const quoted = Date.parse(str(r.quoteAt)), approved = Date.parse(approvedAt);
   if (!Number.isFinite(quoted) || !Number.isFinite(approved) || approved < quoted) return null;
   const token = JSON.stringify([r.id,postId,uploadId,index,key,r.visualKind,start,duration,r.ask,r.model,r.quoteAt,approvedAt,r.approvedCredits,r.credits,jobId,url,receipt]);
-  return {id:str(r.id),postId,uploadId,jobId,url,title:str(r.title)||"AI visual",beatIndex:index,beatKey:key,start,duration,approvedAt,token,reviewed:checked.token===token && !!str(checked.at)};
+  return {quality,id:str(r.id),postId,uploadId,jobId,url,title:str(r.title)||"AI visual",beatIndex:index,beatKey:key,start,duration,approvedAt,token,reviewed:checked.token===token && checked.quality===quality && !!str(checked.at)};
 }
 /** Match exactly to the recorded picture time, choose the strongest overlap, use at most one result per beat.
  * No matching source range? Leave it out. Up to three insertions at a time to keep mobile memory bounded. */
@@ -52,3 +54,4 @@ export function recommendPlacements(requests: ReviewableVisual[], rows: VisualRo
   }
   return chosen.sort((a,b)=>a.at-b.at);
 }
+
