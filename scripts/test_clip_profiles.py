@@ -54,11 +54,17 @@ with tempfile.TemporaryDirectory() as folder:
     hlg=clip(p("hlg.mp4"),False,hdr="arib-std-b67")
     pq=clip(p("pq.mp4"),False,hdr="smpte2084")
     tables={}
-    rj.request=lambda *_a,**_k:{"ok":True,**tables}
+    reports=[]
+    def request(body,*_a,**_k):
+        if body.get("action")=="color-report":
+            reports.append(body.get("report"))
+            return {"ok":True}
+        return {"ok":True,**tables}
+    rj.request=request
     rj.download=lambda a,b,*_:shutil.copy(a,b)
     rj.upload=lambda a,b,*_:shutil.copy(b,a)
     n=0
-    def run(files,profiles,camera_table=camera,custom=None,log=False,cache=None,configured="dlogm",graded=False,balance=None):
+    def run(files,profiles,camera_table=camera,custom=None,log=False,cache=None,configured="dlogm",graded=False,balance=None,inspector=False):
         global n
         n+=1
         tables.update(camera=camera_table,look=custom,log=log)
@@ -66,6 +72,7 @@ with tempfile.TemporaryDirectory() as folder:
         source={"url":files[0],**({"graded":True} if graded else {})} if len(files)==1 else {"join":{"parts":files,"uploadUrl":p(f"joined{n}.mp4"),"grade":{"by":"room-color","parts":[{}]}}}
         snap={"camera":"cam" if camera_table else "","look":"creative" if custom else "","log":log,"version":2,"cameraProfile":configured,"profiles":profiles}
         if balance is not None: snap["balance"]=balance
+        if inspector: snap["inspector"]=1
         rj.get_source({"id":"j1","content_video_id":"v1","workerToken":"t","source":source,"plan_snapshot":{"room":"p1","clipColor":snap}},out,{} if cache is None else cache,folder)
         return out
     normal=pixels(plain)
@@ -123,6 +130,32 @@ with tempfile.TemporaryDirectory() as folder:
     close(pixels(flipped,.4),pixels(matched,.4)[:,::-1],by=15)
     close(pixels(run([warm],["rec709"],balance=[False])),pixels(warm))
     close(pixels(run([warm_log],["dlogm"],custom=camera,log=True,balance=[True])),pixels(warm),by=12)
+    # Inspector captures the exact filter chain before edits, in original part order.
+    inspector_cache={}
+    inspected=run([warm_log,bright],["dlogm","rec709"],custom=look,balance=[True,False],inspector=True,cache=inspector_cache)
+    evidence=reports[-1]
+    assert evidence["version"]==1
+    a,b=evidence["clips"]
+    assert a["profile"]=="dlogm" and a["conversion"]=="camera" and a["look"]=="creative"
+    assert a["balance"]=="applied" and b["balance"]=="off"
+    assert a["before"]!=a["after"] and a["at"]==.5
+    for entry in (a,b):
+        for kind in ("before","after"):
+            jpeg=base64.b64decode(entry[kind])
+            assert jpeg.startswith(b"\xff\xd8\xff") and len(entry[kind])<=24000
+    def jpgpixels(data):
+        raw=subprocess.check_output(["ffmpeg","-v","error","-f","image2pipe","-i","-","-frames:v","1",
+            "-vf","scale=160:128,format=rgb24","-f","rawvideo","-"],input=base64.b64decode(data))
+        frame=np.frombuffer(raw,np.uint8).reshape(128,160,3)
+        return np.array([frame[35:90,x*40+8:x*40+32].mean((0,1)) for x in range(4)])
+    close(jpgpixels(a["before"]),pixels(warm_log),by=14)
+    close(jpgpixels(a["after"]),pixels(inspected),by=14)
+    run([warm_log,bright],["dlogm","rec709"],custom=look,balance=[True,False],inspector=True,cache=inspector_cache)
+    assert reports[-1]==evidence  # cached siblings keep evidence without new sampling
+    run([warm_log,bright],["dlogm","rec709"],custom=look,balance=[False,True],inspector=True,cache=inspector_cache)
+    assert reports[-1]["clips"][0]["balance"]=="off" and reports[-1]!=evidence
+    run([inspected],["dlogm","rec709"],graded=True,inspector=True,balance=[True,False])
+    assert reports[-1] is None  # server may reuse sibling; no fabricated source evidence
     try: run([warm],["rec709"],balance=[True,False])
     except ValueError as exc: assert "shot balance choices" in str(exc)
     else: raise AssertionError("wrong balance count accepted")
