@@ -1035,7 +1035,12 @@ def get_source(job, source, joined, join_dir):
     color = None
     if (job.get("plan_snapshot") or {}).get("clipColor"):
         import director_color
-        key = json.dumps(job["plan_snapshot"]["clipColor"], sort_keys=True)
+        snap = job["plan_snapshot"]["clipColor"]
+        key = json.dumps(snap, sort_keys=True)
+        if snap.get("version") == 2 and not (info.get("graded") and not join):
+            count = len(join["parts"]) if join else 1
+            if not isinstance(snap.get("profiles"), list) or len(snap["profiles"]) != count:
+                raise ValueError("The clip color profiles do not match the uploaded parts.")
         if joined.get(video_id + ":color") != key:  # another color: nothing made with the old one is used again
             for kept in ("", ":light", ":saved"):
                 joined.pop(video_id + kept, None)
@@ -1162,9 +1167,13 @@ def _render_each(jobs, settled, audio_refined, analyses, joined, join_dir):
                 analysis, footage = None, None
                 try:
                     import director_cloud
-                    if video_id not in analyses:
-                        analyses[video_id] = director_cloud.footage_analysis(source)
-                    analysis, footage = analyses[video_id]
+                    analysis_key = video_id
+                    snap = job.get("plan_snapshot") or {}
+                    if snap.get("room"):
+                        analysis_key += ":room:" + json.dumps(snap.get("clipColor"), sort_keys=True)
+                    if analysis_key not in analyses:
+                        analyses[analysis_key] = director_cloud.footage_analysis(source)
+                    analysis, footage = analyses[analysis_key]
                 except Exception as cloud_exc:
                     print(f"Cloud additions unavailable: {str(cloud_exc)[:200]}")
                 job["_analysis"] = analysis
@@ -1269,3 +1278,4 @@ if __name__ == "__main__":
         director_cloud.loop(lambda: main(_CARRY), request, upload)
     else:
         main()
+
