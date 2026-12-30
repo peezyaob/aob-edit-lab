@@ -3,7 +3,8 @@ import { sec, ticks, type EditDoc, type Ticks } from "../lib/editModel";
 import { MOST, addIdeas, retime, stamp, suggest, type Idea, type Known } from "../lib/autoPlace";
 import { chooseReelAlternative, reelAlternatives, suggestReel } from "../lib/suggestReel";
 import { ADVISOR_CATALOG, bestReelAt, REEL_FOCUS, REEL_MOODS, type ReelFocus, type ReelMood } from "../lib/reelAdvisor";
-import { bestFinishAt, chooseFinishAlternative, isFinishCopy, suggestFinish } from "../lib/finishAdvisor";
+import { bestFinishAt, chooseFinishAlternative, isFinishCopy, suggestFinish, visibleFinishCount } from "../lib/finishAdvisor";
+import { effectBudget } from "../lib/reelSpeech";
 import { Sheet } from "./LayerSheets";
 import { Icon } from "./icons";
 
@@ -13,10 +14,11 @@ export function AutoSheet({ doc, known, head, onTrial, onAccept, onSeek, onClose
   const plan = (mood: ReelMood = "clean") => finished ? suggestFinish(doc, known, mood) : suggestReel(doc, known, mood);
   const [standard] = useState(() => suggest(doc, { ...known, burned: finished }, Infinity)), [reel, setReel] = useState(() => plan());
   const [standardList, setStandardList] = useState<Idea[]>(() => standard.slice(0, MOST)), [reelList, setReelList] = useState<Idea[]>(() => reel);
-  const [mode, setMode] = useState<"standard" | "reel" | "best">(finished ? "reel" : "standard"), [strength, setStrength] = useState(1), [open, setOpen] = useState("");
+  const [mode, setMode] = useState<"standard" | "reel" | "best">("reel"), [strength, setStrength] = useState(1), [open, setOpen] = useState("");
   const [planMood, setPlanMood] = useState<ReelMood>("clean"), [bestMood, setBestMood] = useState<ReelMood>("clean");
   const [focus, setFocus] = useState<ReelFocus>("auto"), [bestAt, setBestAt] = useState<Ticks>(0), [bestList, setBestList] = useState<Idea[]>([]);
   const isReel = mode === "reel", isBest = mode === "best";
+  const budget = useMemo(() => finished ? { limit: 0, existing: 0, remaining: 0, pace: "unknown" as const } : effectBudget(doc, planMood), [doc, finished, planMood]), finishCount = visibleFinishCount(doc);
   const all = isBest ? bestList : isReel ? reel : standard, list = isBest ? bestList : isReel ? reelList : standardList;
   const setList = isBest ? setBestList : isReel ? setReelList : setStandardList, found = all.length;
   const showBest = (at: Ticks, f: ReelFocus, mood: ReelMood) => {
@@ -34,15 +36,18 @@ export function AutoSheet({ doc, known, head, onTrial, onAccept, onSeek, onClose
   const move = (i: Idea, t: Ticks) => { const n = retime(doc, i, t); change(i.id, () => n); onSeek(n.start + Math.min(Math.round(n.len / 2), ticks(0.4))); };
   return <Sheet title="Suggested effects" onClose={onClose}>
     <div className="lib-tabs" role="group" aria-label="Suggestion style"><button aria-pressed={!isReel && !isBest} onClick={() => { setMode("standard"); setOpen(""); }}>Standard</button><button aria-pressed={isReel} onClick={() => { setMode("reel"); setOpen(""); }}>{finished ? "Finish polish" : "Reel effects"}</button><button aria-pressed={isBest} onClick={() => { setMode("best"); showBest(head(), focus, bestMood); }}>Best 3</button></div>
-    <p className="meta">{finished && (isReel || isBest) ? "Gentle color only. Framing stays the same; check caption contrast before adding to this copy." : isBest ? "Local recommendations from the full effect catalog. Pick one to preview; check that it fits the picture." : isReel ? "Suggested from your opening line, cuts and marked beats. Preview before adding." : "This can't see the picture, so check that nothing covers a face."}</p>
+    <p className="meta">{finished && (isReel || isBest) ? "Gentle color only. Framing stays the same; check caption contrast before adding to this copy." : isBest ? "Ranked using the timeline and timed words. Pick one to preview; check the picture." : isReel ? "Based on the timed words, cuts, marked beats and Director notes. Preview before adding." : "This can't see the picture, so check that nothing covers a face."}</p>
     {isReel ? <label className="ctl-row"><span>Plan style</span><select className="auto-advisor-select" aria-label="Plan style" value={planMood} onChange={e => changePlan(e.target.value as ReelMood)}>{REEL_MOODS.map(([id, name]) => <option value={id} key={id}>{name}</option>)}</select></label> : null}
+    {isReel ? <p className="meta auto-budget" role="status" aria-label="Effect plan count">{finished
+      ? <><b>{on} selected</b> · {finishCount} color treatments on this copy. At most one is suggested automatically.</>
+      : <><b>{on} selected</b> · {budget.existing} on timeline · up to {budget.limit} total.{budget.pace === "quick" ? " Quick caption pace." : budget.pace === "measured" ? " Measured caption pace." : ""}</>}</p> : null}
     {isBest ? <div className="auto-advisor">
       <div className="auto-moment"><b>At {stamp(bestAt)}</b><button className="chip" onClick={() => showBest(head(), focus, bestMood)}>Use playhead</button></div>
       {!finished ? <label className="ctl-row"><span>Effect type</span><select className="auto-advisor-select" aria-label="Effect type" value={focus} onChange={e => { const f = e.target.value as ReelFocus; setFocus(f); showBest(bestAt, f, bestMood); }}>{REEL_FOCUS.map(([id, name]) => <option value={id} key={id}>{name}</option>)}</select></label> : null}
       <label className="ctl-row"><span>Style</span><select className="auto-advisor-select" aria-label="Recommendation style" value={bestMood} onChange={e => { const m = e.target.value as ReelMood; setBestMood(m); showBest(bestAt, focus, m); }}>{REEL_MOODS.map(([id, name]) => <option value={id} key={id}>{name}</option>)}</select></label>
     </div> : null}
     {all.length > MOST ? <p className="meta">First {MOST} of {all.length}. Add them, then open this again for the rest.</p> : null}
-    {!found ? <p className="meta">{finished && isBest ? "No clear stretch here. Move the playhead to try again." : finished && isReel ? "No clear stretch for finish polish. Try Best 3 at another moment or browse effects." : isBest ? "No suitable effect at this moment. Try a different time or effect type." : isReel ? "No clear moments for Reel effects. You can still add any effect from the editor." : "Nothing to suggest here."}</p> : !list.length ? <p className="meta">You removed every suggestion.</p> : <>
+    {!found ? <p className="meta">{finished && isBest ? "No clear stretch here. Move the playhead to try again." : finished && isReel ? finishCount ? "This copy already has a color treatment. No more are needed automatically." : "No clear stretch for finish polish. Try Best 3 at another moment or browse effects." : isBest ? "No suitable effect at this moment. Try a different time or effect type." : isReel ? budget.remaining === 0 ? "The automatic effect budget is already used. You can still choose Best 3 or browse effects." : "No clear moments for Reel effects. You can still add any effect from the editor." : "Nothing to suggest here."}</p> : !list.length ? <p className="meta">You removed every suggestion.</p> : <>
       <label className="ctl-row" htmlFor="auto-strength"><span>Strength</span><input id="auto-strength" type="range" min={0.4} max={1.6} step={0.1} value={strength} onChange={e => setStrength(Number(e.target.value))} /><output>{Math.round(strength * 100)}%</output></label>
       {isBest ? <ul className="auto auto-best" role="radiogroup" aria-label="Best effect recommendations">{list.map((i, index) => <li key={i.id}><label><input type="radio" name="best-reel" checked={i.on} onChange={() => { setBestList(l => l.map(x => ({ ...x, on: x.id === i.id }))); onSeek(i.start + Math.round(i.len / 2)); }} /><span><b>{i.what}{index === 0 ? " · Recommended" : ""}</b><small>{i.why}</small>{i.layer.text ? <small className="auto-words">“{i.layer.text}”</small> : null}</span></label></li>)}</ul> : <ul className="auto">{list.map(i => <li key={i.id} data-off={!i.on || undefined}>
         <label><input type="checkbox" checked={i.on} onChange={e => change(i.id, x => ({ ...x, on: e.target.checked }))} /><span><b>{stamp(i.start)} {i.what}</b><small>{i.why}</small></span></label>

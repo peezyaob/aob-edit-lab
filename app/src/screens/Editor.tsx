@@ -12,10 +12,12 @@ import { accepts, findAgain } from "../lib/media";
 import type { Box } from "../lib/compose";
 import { loadRenderReview, loadSourceUrl } from "../lib/labDocs";
 import { DirectorRail } from "./DirectorRail";
+import { EditorSide, useWide } from "./EditorSide";
 import { ControlSheet, RevisionPanel, type Tab } from "./Controls";
 import { AudioSheet, CanvasSheet, CueSheet, EffectSheet, GraphicSheet, LayerSheet, Sheet, TextSheet } from "./LayerSheets";
 import { MusicSheet, useAddClips } from "./MusicSheet";
 import { AutoSheet } from "./AutoSheet";
+import { visibleEffectCount } from "../lib/reelSpeech";
 import { ClipSheet, givenClip } from "./ClipSheet";
 import { songGap } from "../lib/song";
 import type { Eye } from "./ColorLab";
@@ -90,7 +92,7 @@ function Workspace(p: Space) {
   const setPanel = (n: Panel) => { if (n && !panel) opener.current = document.activeElement as HTMLElement | null; setPanelRaw(n); if (!n) requestAnimationFrame(() => opener.current?.focus()); };
   const real = h?.present, doc = trial ?? real, playing = state !== "paused", burned = p.kind === "render";
   const total = doc ? totalLen(doc) : 0, gap = real ? songGap(real) : 0;
-  const film = useFilm(link, length);
+  const film = useFilm(link, length), wide = useWide();
 
   // The page behind doesn't scroll while the workspace is open.
   useEffect(() => { const b = document.body.style, was = b.overflow; b.overflow = "hidden"; return () => { b.overflow = was; }; }, []);
@@ -354,7 +356,19 @@ function Workspace(p: Space) {
   const T = ({ icon, label, on, act, off }: { icon: string; label: string; on?: boolean; act: () => void; off?: boolean }) =>
     <button className={"tool" + (on ? " on" : "")} aria-pressed={on} disabled={off} onClick={act}><Icon n={icon} /><span>{label}</span></button>;
 
-  return <section className="ws" aria-label="Editing workspace" data-full={full || undefined} data-panel={panel || undefined}>
+  const director = (real: EditDoc) => <>
+        <div className="rows">
+          <button className="rowbtn" onClick={() => { setTrial(null); setPanel("rev"); }}><Icon n="ai" /><span><b>One-tap changes</b><small>More energy, stronger hook, cut dead space</small></span></button>
+          <button className="rowbtn" onClick={() => { player.current?.pause(); setTrial(null); setPanel("auto"); }}><Icon n="effects" /><span><b>Suggest effects</b><small>{burned ? `${visibleEffectCount(real)} added layers · finish polish or best 3` : `${visibleEffectCount(real)} effect layers · smart plan or best 3`} </small></span></button>
+          {!burned && (p.edits?.length || p.animations?.length) ? <button className="rowbtn" onClick={usePlan}><Icon n="effects" /><span><b>Add the Director's effects</b><small>Added as layers you can change</small></span></button> : null}
+          <button className="rowbtn" onClick={findBeats}><Icon n="music" /><span><b>Find the beats</b><small>Edits snap to them</small></span></button>
+          {p.toSource ? <button className="rowbtn" disabled={opening} onClick={() => leave(() => void openSource())}><Icon n="video" /><span><b>{opening ? "Opening the original…" : "Edit the original footage"}</b><small>A separate draft with no captions or effects</small></span></button> : null}
+        </div>
+        <DirectorRail marks={burned ? marks : EMPTY} cues={cues} head={head} jump={t => { const l = locate(real, t); if (l) setSel(l.clip.id); scrub(t); }} />
+        {peaks?.why ? <p className="meta">{peaks.why}</p> : null}
+      </>;
+
+  return <section className="ws" aria-label="Editing workspace" data-full={full || undefined} data-panel={panel || undefined} data-wide={wide || undefined}>
     <header className="ws-bar">
       <button className="ed-icon" aria-label="Back" onClick={() => leave(p.kind === "source" && p.toRender ? p.toRender : p.onBack)}><Icon n="back" /></button>
       <div className="ws-title"><strong>{p.versionName}</strong><small>{p.local ? "From this device" : p.kind === "source" ? "Original footage" : "Finished version"} · {unsaved ? "not saved" : "draft on this device"}</small></div>
@@ -369,6 +383,8 @@ function Workspace(p: Space) {
       {missing.length ? <><p className="warn" role="alert">Missing from this device: {missing.map(l => l.name).join(", ")}. Find the file again, or remove it from the edit, before you export.</p>
         <div className="mv-row">{missing.map(l => <label key={l.id} className="chip find">{finding === l.id ? "Checking…" : `Find ${l.name}`}<input type="file" disabled={!!finding} accept={l.kind === "lut" ? ".cube" : accepts(l.kind)} onChange={e => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void find(l, f); }} /></label>)}</div></> : null}
     </div> : null}
+
+    {wide && real && !full ? <EditorSide doc={real} cues={cues} head={head} sel={sel} film={film} locked={!!trial} onCue={(id, t) => { scrub(t); onCue(id); }} onClip={(id, t) => { scrub(t); onSel(id); }} onAdd={() => clips.pick()} /> : null}
 
     <div className="ws-stage">
       <div className="ws-frame" ref={frame} style={{ aspectRatio: String(ratio), ["--r" as string]: ratio }} onPointerDown={down} onPointerMove={pull} onPointerUp={up} onPointerCancel={up}>
@@ -462,17 +478,8 @@ function Workspace(p: Space) {
       {panel === "canvas" ? <CanvasSheet doc={real} e={edit} onFrame={() => pickClip("Frame")} guides={guides} setGuides={setGuides} quality={quality} setQuality={setQuality} onClose={() => setPanel("")} /> : null}
       {panel === "auto" ? <AutoSheet doc={real} known={{ edits: p.edits, animations: p.animations, burned, ratio }} head={() => player.current?.t || 0} onTrial={setTrial} onSeek={seek} onClose={() => setPanel("")} onBrowse={() => { setTrial(null); setPanel("effects"); }} onAccept={(d, n) => { setTrial(null); apply({ doc: d }, `${n} effect${n === 1 ? "" : "s"} added as layers. Undo takes ${n === 1 ? "it" : "them all"} back.`); setPanel(""); }} /> : null}
       {panel === "clip" && given ? <ClipSheet clip={given} stretch={span} add={(...a) => { if (add(...a) !== false) drop(); }} onClose={() => setPanel("")} /> : null}
-      {panel === "ai" ? <Sheet title="AI Tools" onClose={() => setPanel("")}>
-        <div className="rows">
-          <button className="rowbtn" onClick={() => { setTrial(null); setPanel("rev"); }}><Icon n="ai" /><span><b>One-tap changes</b><small>More energy, stronger hook, cut dead space</small></span></button>
-          <button className="rowbtn" onClick={() => { player.current?.pause(); setTrial(null); setPanel("auto"); }}><Icon n="effects" /><span><b>Suggest effects</b><small>{burned ? "Finish polish or best 3" : "Auto plan or best 3 Reel effects"} </small></span></button>
-          {!burned && (p.edits?.length || p.animations?.length) ? <button className="rowbtn" onClick={usePlan}><Icon n="effects" /><span><b>Add the Director's effects</b><small>Added as layers you can change</small></span></button> : null}
-          <button className="rowbtn" onClick={findBeats}><Icon n="music" /><span><b>Find the beats</b><small>Edits snap to them</small></span></button>
-          {p.toSource ? <button className="rowbtn" disabled={opening} onClick={() => leave(() => void openSource())}><Icon n="video" /><span><b>{opening ? "Opening the original…" : "Edit the original footage"}</b><small>A separate draft with no captions or effects</small></span></button> : null}
-        </div>
-        <DirectorRail marks={burned ? marks : EMPTY} cues={cues} head={head} jump={t => { const l = locate(real, t); if (l) setSel(l.clip.id); scrub(t); }} />
-        {peaks?.why ? <p className="meta">{peaks.why}</p> : null}
-      </Sheet> : null}
+      {panel === "ai" ? <Sheet title="AI Tools" onClose={() => setPanel("")}>{director(real)}</Sheet> : null}
+      {!panel && wide && !full ? <aside className="ws-dir" aria-label="Director"><h2>Director</h2>{director(real)}</aside> : null}
     </div> : null}
     {keysOpen ? <aside className="ws-keylist" aria-label="Keyboard shortcuts"><header><h2>Keyboard shortcuts</h2><button className="ed-icon" aria-label="Close shortcuts" onClick={() => setKeysOpen(false)}><Icon n="close" size={18} /></button></header>
       <dl>{KEYS.map(([k, what]) => <div key={k}><dt>{k}</dt><dd>{what}</dd></div>)}</dl></aside> : null}
@@ -494,4 +501,3 @@ function download(name: string, text: string | Blob, type: string) {
   a.href = URL.createObjectURL(typeof text === "string" ? new Blob([text], { type }) : text); a.download = name; a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 60000);
 }
-

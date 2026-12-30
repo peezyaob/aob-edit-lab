@@ -76,3 +76,13 @@ test("finish plan is one treatment with valid alternatives and skips an occupied
   d.layers[0].end = t(16);
   assert.deepEqual(suggestFinish(d, {}), []);
 });
+
+test("a finished copy with a color treatment gets no additional automatic polish", () => {
+  const d = sample(), list = suggestFinish(d, {});
+  assert.equal(list.length, 1);
+  const r = addIdeas(d, list, 1, true);
+  assert.ok("doc" in r);
+  assert.deepEqual(suggestFinish(r.doc, {}), []);
+  // A deliberate playhead request is still permitted elsewhere.
+  assert.equal(bestFinishAt(r.doc, {}, t(5)).length, 3);
+});

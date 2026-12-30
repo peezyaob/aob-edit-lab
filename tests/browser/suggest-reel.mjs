@@ -43,7 +43,8 @@ try {
   for (const [w, h] of [[320, 640], [390, 844], [1440, 900]]) {
     const { p, c, errors, external } = await open(w, h);
     const d = await suggestions(p);
-    assert.equal(await d.getByRole("button", { name: "Standard" }).getAttribute("aria-pressed"), "true");
+    assert.equal(await d.getByRole("button", { name: "Reel effects", exact: true }).getAttribute("aria-pressed"), "true");
+    assert.match(await d.getByRole("status", { name: "Effect plan count" }).innerText(), /3 selected.*0 on timeline.*up to 3 total/);
     await d.getByRole("button", { name: "Reel effects", exact: true }).click();
     const openRows = d.locator(".auto li");
     assert.equal(await openRows.count(), 3, "opening, cut and beat are suggested");
@@ -59,6 +60,7 @@ try {
     assert.ok(await openRows.filter({ hasText: "Slow pull out" }).count(), "the choice survives switching tabs");
     const beat = openRows.filter({ hasText: "Beat pulse" });
     await beat.getByRole("checkbox").uncheck();
+    assert.match(await d.getByRole("status", { name: "Effect plan count" }).innerText(), /2 selected/);
     await p.waitForFunction(() => !!document.querySelector(".ed-badge") && document.querySelector(".ed-badge").textContent === "Preview");
     assert.equal((await saved(p)).layers.length, 0, "preview does not save layers");
     await d.getByRole("button", { name: "Close Suggested effects" }).click();
@@ -102,6 +104,7 @@ try {
   const { p, c, errors } = await open(390, 844, false), d = await suggestions(p);
   assert.equal(await d.getByRole("button", { name: "Reel effects", exact: true }).count(), 0, "source effects remain restricted");
   assert.equal(await d.getByRole("button", { name: "Finish polish" }).getAttribute("aria-pressed"), "true");
+  assert.match(await d.getByRole("status", { name: "Effect plan count" }).innerText(), /1 selected.*0 color treatments/);
   const original = await saved(p);
   await d.getByRole("button", { name: /^Change Golden hour/ }).click();
   await d.getByRole("combobox", { name: /^Effect style at/ }).selectOption("burgundy-tint");

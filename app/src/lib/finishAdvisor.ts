@@ -23,6 +23,7 @@ const MIN = ticks(1), MAX = ticks(4);
 // 0.10 × the existing strength slider's maximum 1.6 = 0.16.
 const AMOUNT = .10;
 type FinishIdea = Idea & { choices?: string[] };
+export const visibleFinishCount = (d: EditDoc) => (d.layers || []).filter(l => !l.hidden && l.kind === "effect" && FINISH_FX.some(id => id === l.effect)).length;
 export const isFinishCopy = (d: EditDoc, known: Known) => !!known.burned || d.base.kind === "render";
 
 /** Start at the chosen moment, stopping at the next clip or occupied visual layer. */
@@ -52,7 +53,7 @@ export function bestFinishAt(d: EditDoc, known: Known, at: Ticks, mood: ReelMood
 
 /** One understated finishing accent, not a patchwork of different color grades. */
 export function suggestFinish(d: EditDoc, known: Known, mood: ReelMood = "clean"): Idea[] {
-  if (!isFinishCopy(d, known)) return [];
+  if (!isFinishCopy(d, known) || visibleFinishCount(d)) return [];
   const starts = [...new Set([...clipSpans(d).map(c => c.start),
     ...(d.layers || []).filter(l => !l.hidden && !isAudio(l)).map(l => l.end)])].sort((a, b) => a - b);
   for (const start of starts) {

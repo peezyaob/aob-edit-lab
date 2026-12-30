@@ -4,6 +4,7 @@ import { clipLen, joined, phrases, ticks, totalLen, type EditDoc, type Ticks } f
 import { isAudio, MIN_LAYER, planLayers } from "./layers.ts";
 import { REEL_FX, newFx, reelFx, type FxGroup, type ReelFx } from "./reelfx.ts";
 import { captionBand, type Idea, type Known } from "./autoPlace.ts";
+import { speechSignal, type SpeechKind } from "./reelSpeech.ts";
 
 export const REEL_MOODS = [["clean", "Clean"], ["cinematic", "Cinematic"], ["punchy", "High energy"]] as const;
 export type ReelMood = typeof REEL_MOODS[number][0];
@@ -43,6 +44,22 @@ export function rankReel(moment: Moment, mood: ReelMood = "clean"): ReelFx[] {
   return REEL_FX.filter(f => f.group === GROUP[moment] && !MANUAL.has(f.id) && (moment !== "graphic" || !!f.text))
     .sort((a, b) => (priority.includes(a.id) ? priority.indexOf(a.id) : 100) - (priority.includes(b.id) ? priority.indexOf(b.id) : 100));
 }
+// A caption signal only reorders actual camera effects; it never implies
+// that a face, expression, word-level timestamp or sound was recognized.
+const SPEECH_RANK: Record<SpeechKind, Record<ReelMood, string[]>> = {
+  question: { clean: ["slow-push", "breathe", "slow-pull"], cinematic: ["breathe", "slow-push", "side-drift"], punchy: ["slow-push", "snap-in", "breathe"] },
+  contrast: { clean: ["snap-in", "slow-push", "slow-pull"], cinematic: ["slow-push", "side-drift", "snap-in"], punchy: ["snap-in", "step-zoom", "slow-push"] },
+  emphasis: { clean: ["snap-in", "slow-push", "breathe"], cinematic: ["slow-push", "snap-in", "side-drift"], punchy: ["snap-in", "double-punch", "step-zoom"] },
+  call: { clean: ["slow-push", "breathe", "slow-pull"], cinematic: ["slow-push", "breathe", "side-drift"], punchy: ["slow-push", "snap-in", "breathe"] },
+  quick: { clean: ["snap-in", "slow-push", "breathe"], cinematic: ["slow-push", "side-drift", "snap-in"], punchy: ["snap-in", "step-zoom", "double-punch"] },
+  measured: { clean: ["breathe", "slow-push", "slow-pull"], cinematic: ["breathe", "side-drift", "slow-push"], punchy: ["slow-push", "breathe", "slow-pull"] },
+};
+export function rankSpeech(kind: SpeechKind, mood: ReelMood): ReelFx[] {
+  return SPEECH_RANK[kind][mood].flatMap(id => {
+    const f = reelFx(id);
+    return f?.group === "camera" && !MANUAL.has(id) ? [f] : [];
+  });
+}
 export function clipSpans(d: EditDoc) {
   let t = 0;
   return d.clips.map(c => { const start = t; t += clipLen(c); return { c, start, end: t }; });
@@ -73,29 +90,31 @@ export function bestReelAt(d: EditDoc, known: Known, at: Ticks, focus: ReelFocus
   if (moment === "cut" && !atCut) return [];
   if ((moment === "words" || moment === "graphic") && !spoken) return [];
   if (clip.c.fx?.keys?.length && GROUP[moment] === "camera") return [];
-  const reason = moment === "cut" ? "A real cut is here." : moment === "jump" ? atCut ? "Two pieces of the same take meet here." : "The Director marked this stretch for movement." :
+  const speech = focus === "auto" && (moment === "opening" || moment === "camera") ? speechSignal(cue) : undefined;
+  const reason = speech?.why || (moment === "cut" ? "A real cut is here." : moment === "jump" ? atCut ? "Two pieces of the same take meet here." : "The Director marked this stretch for movement." :
     moment === "beat" ? "A marked beat is here." : moment === "opening" ? "Your opening line is here." :
     moment === "words" || moment === "graphic" ? "Uses words from the timed caption here." :
-    moment === "light" || moment === "frame" ? "Matches the selected look; check the picture." : "Fits the selected camera style at this moment.";
+    moment === "light" || moment === "frame" ? "Matches the selected look; check the picture." : "Fits the selected camera style at this moment.");
   const ratio = known.ratio && known.ratio > 0 ? known.ratio : 9 / 16;
   const [capTop, capBottom] = captionBand(d, ratio), half = Math.max(.16, Math.min(.35, .34 * ratio));
   const textY = [.25, .75, .5].find(y => y - half >= .05 && y + half <= .95 && (y + half < capTop - .01 || y - half > capBottom + .01));
   const result: Idea[] = [];
-  for (const f of rankReel(moment, mood)) {
+  for (const f of speech ? rankSpeech(speech.kind, mood) : rankReel(moment, mood)) {
     const isCut = f.group === "cut", cutAt = isCut ? atCut!.next.start : undefined;
     const startAt = moment === "jump" && atCut ? atCut.next.start : moment === "beat" && beat ? beat.t : t;
     const shot = spans.find(s => s.start <= startAt && startAt < s.end);
     if (!isCut && (!shot || (f.group === "camera" && shot.c.fx?.keys?.length))) continue;
     const n = newFx(f, cutAt === undefined ? [] : [cutAt], cutAt ?? startAt, total);
-    const start = n.at, end = isCut ? start + ticks(f.secs) : Math.min(start + ticks(f.secs), shot!.end, total, (f.group === "words" || f.group === "graphic") && cue ? cue.end : total);
+    const start = n.at, end = isCut ? start + ticks(f.secs) : Math.min(start + ticks(f.secs), shot!.end, total, speech && cue ? cue.end : total, (f.group === "words" || f.group === "graphic") && cue ? cue.end : total);
     if (isCut && (!n.onCut || start + Math.round(ticks(f.secs) / 2) !== cutAt || start < atCut!.prev.start || end > atCut!.next.end)) continue;
     if (end > total || end - start < MIN_LAYER || !clearVisuals(d, start, end)) continue;
     if ((f.group === "words" || f.group === "graphic") && (end - start < ticks(0.35) || (f.id !== "chapter-card" && textY === undefined))) continue;
     // Explicit text requests still need the creator to check position. Never use
     // stock text; don't add a privacy mask or suggest a fake identity.
-    const layer = { ...n.layer, name: "Suggested", amount: Math.min(f.amount, isCut ? 0.35 : 0.3), ...(f.text ? { text: spoken, x: .5, y: textY ?? .5 } : {}) };
+    const layer = { ...n.layer, name: "Suggested", amount: Math.min(f.amount, speech ? 0.22 : isCut ? 0.35 : 0.3), ...(f.text ? { text: spoken, x: .5, y: textY ?? .5 } : {}) };
     result.push({ id: "best-" + f.id, start, len: end - start, what: f.name, why: reason + " " + f.what, layer, on: result.length === 0 });
     if (result.length === 3) break;
   }
   return result;
 }
+
