@@ -67,8 +67,8 @@ function Lab() {
       } catch { setNote({ text: "That didn't delete. Try again." }); }
     },
   };
-  return <div className="room">
-    <header className="top"><a className="name" href="#home">Edit Lab</a>
+  return <div className={"room" + (at.place === "home" ? " cv-home" : "")}>
+    <header className="top"><a className="name" href="#home">{at.place === "home" ? <><span className="cv-monogram" aria-hidden="true">AOB</span><span className="cv-brand">Creator Vault<small>Edit Lab</small></span></> : "Edit Lab"}</a>
       <nav aria-label="Lab">{PLACES.map(([id, name]) => <a key={id} href={"#" + id} aria-current={at.place === id ? "page" : undefined}><Icon name={id} /><span>{name}</span></a>)}</nav></header>
     <main>{bad && !posts ? <div className="empty" role="alert"><h1>Your videos didn't load</h1><p>Check your connection.</p><button className="gold" onClick={load}>Try again</button></div>
       : !posts ? <p className="empty" role="status">Loading your videos</p>
