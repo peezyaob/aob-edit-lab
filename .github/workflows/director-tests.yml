@@ -42,6 +42,7 @@ jobs:
           /tmp/aob-director-speech-test/bin/pip install --disable-pip-version-check faster-whisper==1.2.1 av==18.1.1
           DIRECTOR_WHISPER_MODEL=tiny /tmp/aob-director-speech-test/bin/python scripts/test_director_transcription_model.py
           python3 scripts/test_director_scenes.py
+          python3 scripts/test_director_caption_map.py
           python3 scripts/test_director_subject_framing.py
           python3 scripts/test_director_cloud.py
           python3 scripts/test_director_renderer.py

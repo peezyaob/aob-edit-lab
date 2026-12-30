@@ -1,3 +1,4 @@
+import type { RoomCaptionMap } from "../../../supabase/functions/_shared/roomCaptions";
 import { useSyncExternalStore } from "react";
 import { clipOrder, isClip, sendRoomClips } from "../lib/upload";
 import { CUT_CENTS, CUTS } from "../../../supabase/functions/_shared/cut";
@@ -33,7 +34,7 @@ export async function sendClips(postId: string, title: string, picked: File[], d
 
 export type Cut = { index: number; name: string; about: string; state: "none" | "working" | "done" | "failed"; says: string; url: string; at: string; note: string; missing: string;
   /** Missing until the newer room-cut is deployed. */ checks?: Check[]; unseen?: string[]; rows?: { part: string; seconds: number; why: string }[];
-  /** When the Director decided this cut. `at` is when its video was made, which is later again after he takes an effect off. */ asked?: string; touches?: Placed[]; visualRows?: VisualRow[] };
+  /** When the Director decided this cut. `at` is when its video was made, which is later again after he takes an effect off. */ asked?: string; touches?: Placed[]; visualRows?: VisualRow[]; captionMap?: RoomCaptionMap | null };
 export type Check = { says: string; part: string; ask: string };
 /** Every cut of a video, always three. */
 export const cutStatus = (postId: string, videoId: string) => call<{ cuts: Cut[] }>("room-cut", { action: "status", postId, videoId }).then(r => CUTS.map((c, i): Cut => r.cuts?.[i] ? { ...r.cuts[i], index: i, name: c.name, about: c.about } : { index: i, name: c.name, about: c.about, state: "none", says: "", url: "", at: "", note: "", missing: "" }));

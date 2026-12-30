@@ -1,3 +1,4 @@
+import { roomCaptionMap } from "../../../supabase/functions/_shared/roomCaptions";
 import { useEffect, useRef, useState } from "react";
 import { forget } from "../lib/cache";
 import { loadCollection, loadDoc, saveClipSnapshot, type Doc } from "../lib/studioDocs";
@@ -70,6 +71,7 @@ export function VisualResults({lab,post,cut}: {lab:Lab;post:Post;cut?:Cut}) {
       if(fresh.mode!=="cinematic" || work.clips?.id!==uploadId)throw new Error("The original upload changed. Reopen the project.");
       const latest=(await cutStatus(post.id,uploadId))[cut.index];
       if(!latest || latest.state!=="done" || latest.at!==cut.at || !latest.url)throw new Error("The cut changed. Refresh the project first.");
+      if(!roomCaptionMap(latest.captionMap))throw new Error("This cut needs a verified timing and caption map. Add the reviewed clip manually.");
       const checked=await Promise.all(results.filter(x=>x.v.reviewed).map(async x=>{const d=await loadDoc("higgsfield",x.r.id);return d?reviewable({...d,id:x.r.id},post.id,uploadId):null;}));
       const picked=recommendPlacements(checked.filter((x):x is ReviewableVisual=>!!x),latest.visualRows||[],work.shots);
       if(!picked.length)throw new Error("No reviewed clip has a matching filmed moment in this cut.");
@@ -84,7 +86,7 @@ export function VisualResults({lab,post,cut}: {lab:Lab;post:Post;cut?:Cut}) {
     {pendingCount?<p className="meta">{pendingCount} waiting for price, approval or generation.</p>:null}
     {!loading&&!results.length?<p className="meta">No completed source-matched visuals to review yet.</p>:null}
     {results.length?<ul className="visual-options">{results.map(({r,v})=><ReviewCard key={v.token} r={r} result={v} refresh={()=>void reload()}/>)}</ul>:null}
-    {placements.length && cut?.state==="done" && lab.edit ? <><p className="meta">Director matched {placements.length} reviewed {placements.length===1?"clip":"clips"} to the actual picture timing. Original audio stays; review any baked-in captions before exporting.</p><button type="button" className="gold" disabled={opening||loading} onClick={()=>void openEditor()}>{opening?"Opening…":"Edit with reviewed B-roll"}</button></>:results.some(x=>x.v.reviewed)?<p className="meta">No matched moment in this cut yet. Open the reviewed clip to save it and add it manually; the Director won't guess a location.</p>:null}
+    {placements.length && cut?.state==="done" && lab.edit && roomCaptionMap(cut.captionMap) ? <><p className="meta">Director matched {placements.length} reviewed {placements.length===1?"clip":"clips"} to the actual picture timing. Original audio stays, and captions are restored over full-frame B-roll. Review graphics before exporting.</p><button type="button" className="gold" disabled={opening||loading} onClick={()=>void openEditor()}>{opening?"Opening…":"Edit with reviewed B-roll"}</button></>:results.some(x=>x.v.reviewed)?<p className="meta">{placements.length && !roomCaptionMap(cut?.captionMap) ? "This cut has no verified timing and caption map. Open the reviewed clip to save and add manually." : "No matched moment in this cut yet. Open the reviewed clip to save it and add it manually; the Director won't guess a location."}</p>:null}
     {bad?<p role="alert">{bad}</p>:null}
   </details>;
 }

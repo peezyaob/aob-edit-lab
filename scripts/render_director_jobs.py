@@ -930,6 +930,18 @@ def render(source, output, job, tempdir):
     if not os.path.exists(output) or os.path.getsize(output) < 10_000:
         raise RuntimeError("FFmpeg returned without a valid rendered video")
     job["_missed"] = placed["missed"]
+    if plan.get("room") and job.get("_keep"):
+        from director_caption_map import final_map
+        # The overlay must use the exact rendered clock, not a script estimate. A scene
+        # transition or changed speed needs an explicit remap before it can be used.
+        job["_room_caption_map"] = None
+        try:
+            job["_room_caption_map"] = final_map(
+                os.path.join(tempdir, "captions.ass") if captions else None,
+                _video_seconds(output), sum(b - a for a, b in job["_keep"]), speed, bool(scene_graph))
+        except Exception as exc:
+            # A missing optional report must not discard a successfully rendered video.
+            print(f"Caption map unavailable: {str(exc)[:120]}")
 
 
 def _final_sound(source, sound_args, tempdir):
@@ -1247,7 +1259,8 @@ def _render_each(jobs, settled, audio_refined, analyses, joined, join_dir):
                 upload(job["output"]["uploadUrl"], output)
                 if analysis:
                     director_cloud.upload_resolve(job, analysis, source, upload)
-                report_result({"action": "complete", "jobId": jid, "outputPath": job["output"]["path"]}, job["workerToken"])
+                report_result({"action": "complete", "jobId": jid, "outputPath": job["output"]["path"],
+                               **({"captionMap": job.get("_room_caption_map")} if room else {})}, job["workerToken"])
                 print(f"Completed treatment {job.get('version_index')} for job {jid}")
         except Exception as exc:
             message = failure_reason(exc)

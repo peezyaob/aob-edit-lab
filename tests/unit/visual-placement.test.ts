@@ -1,3 +1,5 @@
+import {captionAt} from "../../app/src/lib/captionProtection.ts";
+import {roomCaptionMap} from "../../supabase/functions/_shared/roomCaptions.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {beatKey, visualRows, reviewable,recommendPlacements,type VisualPlacement} from "../../supabase/functions/_shared/visualPlacement.ts";
@@ -29,19 +31,39 @@ test("one strongest nonoverlapping shot per beat",()=>{
  assert.equal(p.length,1);assert.equal(p[0].seconds,4);
 });
 const draft=()=>createDoc({videoId:"sample",versionIndex:0,renderId:"cut",base:{kind:"source",url:"https://example.test/cut.mp4",duration:ticks(10),fps:30,label:"sample"}});
+const map={version:1,duration:10,cues:[{start:2,end:4,text:"Real words"},{start:5,end:6,text:"Next words"}]};
 const asset=():LocalVisual=>({...recommendPlacements([reviewable(reviewed,"sample-post","sample-upload")!],rows,[shot])[0],media:"sample-local",mediaSeconds:5});
 test("B-roll insertion retains original audio, clock, and supports undo",()=>{
- const d=draft(),v=asset(),r=insertVisuals(d,[v]);assert.ok("doc" in r.result);
+ const d=draft(),v=asset(),r=insertVisuals(d,[v],map);assert.ok("doc" in r.result);
  const next=r.result.doc;assert.equal(next.clips,d.clips);assert.equal(next.base,d.base);assert.equal(totalLen(next),totalLen(d));assert.deepEqual(validate(next),[]);
  const l=next.layers?.[0];assert.equal(l?.kind,"broll");assert.equal(l?.start,ticks(2));assert.equal(l?.end,ticks(6));assert.equal(l?.mediaIn,ticks(1));assert.equal(l?.gain,undefined);
  assert.deepEqual(undo(commit(history(d),r.result).h).present,d);
- assert.ok("error" in insertVisuals(next,[v]).result);
+ assert.ok("error" in insertVisuals(next,[v],map).result);
 });
 test("no placement on shortened, locked, overlapping or too-short media",()=>{
  const d=draft(), v=asset(), splitResult=split(d,ticks(4));assert.ok("doc" in splitResult);
- assert.ok("error" in insertVisuals(splitResult.doc,[v]).result);
- assert.ok("error" in insertVisuals({...d,clips:[{...d.clips[0],locked:true}]},[v]).result);
- assert.ok("error" in insertVisuals(d,[{...v,mediaSeconds:3}]).result);
- const first=insertVisuals(d,[v]);assert.ok("doc" in first.result);
- assert.ok("error" in insertVisuals(first.result.doc,[{...v,id:"other"}]).result);
+ assert.ok("error" in insertVisuals(splitResult.doc,[v],map).result);
+ assert.ok("error" in insertVisuals({...d,clips:[{...d.clips[0],locked:true}]},[v],map).result);
+ assert.ok("error" in insertVisuals(d,[{...v,mediaSeconds:3}],map).result);
+ const first=insertVisuals(d,[v],map);assert.ok("doc" in first.result);
+ assert.ok("error" in insertVisuals(first.result.doc,[{...v,id:"other"}],map).result);
+});
+
+
+test("restores captions only where actual B-roll covers the base",()=>{
+ const r=insertVisuals(draft(),[asset()],map);assert.ok("doc" in r.result);
+ const d=r.result.doc;assert.equal(captionAt(d,ticks(3),false),null);
+ assert.equal(captionAt(d,ticks(3),true)?.text,"Real words");
+ assert.equal(captionAt(d,ticks(4.5),true),null);
+ assert.equal(captionAt(d,ticks(5.5),true)?.text,"Next words");
+ const authored={...d,capStyle:{size:1,anchor:.72,bg:true,emphasis:"#fff",lines:2 as const},captions:[{id:"manual",start:ticks(2),end:ticks(4),text:"My wording"}]};
+ assert.equal(captionAt(authored,ticks(3),true)?.text,"My wording");
+ assert.equal(captionAt(authored,ticks(3),false)?.text,"My wording");
+ assert.equal(captionAt({...d,extra:{}},ticks(3),true),null);
+});
+test("missing, mismatched, overlapping and stale caption reports fail closed",()=>{
+ for(const report of [undefined,null,{...map,duration:7},{...map,cues:[...map.cues,{start:5,end:7,text:"overlap"}]},{...map,version:2}])assert.ok("error" in insertVisuals(draft(),[asset()],report).result);
+ assert.ok(roomCaptionMap({...map,cues:[]}));
+ assert.equal(roomCaptionMap({...map,cues:[{start:1,end:11,text:"Outside"}]}),null);
+ assert.ok("doc" in insertVisuals(draft(),[asset()],{...map,cues:[]}).result);
 });

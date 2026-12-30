@@ -1,3 +1,4 @@
+import { roomCaptionMap } from "../_shared/roomCaptions.ts";
 import { visualRows } from "../_shared/visualPlacement.ts";
 // The new Lab's cuts (Peezy, 2026-12-30): raw clips in, three finished Cinematics out, each its own job and its own answer.
 // start / status: the signed-in owner, for clips the new Lab uploaded. cut: the render worker, with the pass for its one job.
@@ -83,9 +84,10 @@ Deno.serve(async (req: Request) => {
       if (!plan) throw new Say("The Director found nothing to cut");
       // What he asked for since the last cut. Anything else that moved is flagged.
       const last = String(saved.at || ""), fresh = asks.filter((a: { at: string }) => a.at > last);
-      const next = { ...plan, room: job.plan_snapshot.room, ...(color ? { clipColor: color } : {}) }, at = new Date().toISOString();
+      const pictureRows = visualRows(plan.rows,w.shots);
+      const next = { ...plan, visualRows: pictureRows, room: job.plan_snapshot.room, ...(color ? { clipColor: color } : {}) }, at = new Date().toISOString();
       must(await admin.from("director_render_jobs").update({ plan_snapshot: next, updated_at: at }).eq("id", jobId).eq("status", "rendering"));
-      const mine = { rows: plan.rows, visualRows: visualRows(plan.rows,w.shots), ...(before.length ? { was: before } : {}), touches: plan.touches, note: plan.note, missing: plan.missing, unseen: unseen((answer as any).clips, plan.rows, w.shots, heard.clips.length), checks: checkCut(plan.rows, heard, mode, w, before, fresh), at };
+      const mine = { rows: plan.rows, visualRows: pictureRows, ...(before.length ? { was: before } : {}), touches: plan.touches, note: plan.note, missing: plan.missing, unseen: unseen((answer as any).clips, plan.rows, w.shots, heard.clips.length), checks: checkCut(plan.rows, heard, mode, w, before, fresh), at };
       await change(admin, job.content_video_id, old => ({ ...old, room: next.room, clips: heard.clips, cuts: { ...old.cuts, [way]: mine } }));
       return reply({ ok: true, plan: next });
     }
@@ -100,7 +102,7 @@ Deno.serve(async (req: Request) => {
     if (!UUID.test(videoId) || !postId) throw new Say("Add your clips first.", 400);
     const video = must(await admin.from("content_videos").select("id,note,status,director_plan").eq("id", videoId).maybeSingle()) as any;
     if (!video || video.note !== `LAB room ${postId}`) throw new Say("Those clips aren't here anymore. Add them again.", 404); // never a video from the current Lab
-    const jobs = must(await admin.from("director_render_jobs").select("id,version_index,status,stage,output_path,completed_at").eq("content_video_id", videoId).order("version_index")) as any[], jobOf = (i: number) => jobs.find(j => Number(j.version_index) === i);
+    const jobs = must(await admin.from("director_render_jobs").select("id,version_index,status,stage,output_path,completed_at,plan_snapshot").eq("content_video_id", videoId).order("version_index")) as any[], jobOf = (i: number) => jobs.find(j => Number(j.version_index) === i);
 
     if (action === "start") {
       if (video.status === "uploading") throw new Say("Your clips are still uploading.", 409);
@@ -137,7 +139,8 @@ Deno.serve(async (req: Request) => {
         let url = "";
         if (job?.output_path) { const { data } = await admin.storage.from("director-renders").createSignedUrl(job.output_path, 3600); url = data?.signedUrl || ""; }
         return { state, says: state !== "working" ? "" : job.status === "queued" ? "In line" : STAGE_TEXT[job.stage] || "Working on it", url, at: job?.completed_at || "", asked: done ? String(plan.at || "") : "", touches: done ? placedOf(plan.touches) : [], note: done ? String(plan.note || "") : "", missing: done ? String(plan.missing || "") : "",
-          visualRows: done && Array.isArray(plan.visualRows) ? plan.visualRows : [], checks: done && Array.isArray(plan.checks) ? plan.checks : [], unseen: done && Array.isArray(plan.unseen) ? plan.unseen : [],
+          captionMap: done && Array.isArray(job?.plan_snapshot?.visualRows) && Date.parse(job?.plan_snapshot?.roomCaptionMap?.at || "") === Date.parse(job?.completed_at || "") ? roomCaptionMap(job.plan_snapshot.roomCaptionMap.map) : null,
+          visualRows: done && Array.isArray(job?.plan_snapshot?.visualRows) ? job.plan_snapshot.visualRows : done && Array.isArray(plan.visualRows) ? plan.visualRows : [], checks: done && Array.isArray(plan.checks) ? plan.checks : [], unseen: done && Array.isArray(plan.unseen) ? plan.unseen : [],
           rows: done && Array.isArray(plan.rows) ? plan.rows.map((r: any) => ({ part: r.part, seconds: r.end - r.start, why: r.why || "" })) : [] };
       })) });
     }

@@ -1,3 +1,4 @@
+import { roomCaptionMap } from "../../../supabase/functions/_shared/roomCaptions";
 import {useEffect,useRef,useState} from "react";
 import type {EditDoc} from "../lib/editModel";
 import type {Result} from "../lib/layers";
@@ -24,6 +25,7 @@ export function VisualInsert({visuals,latest,apply}: {visuals:VisualPlacement[];
       if(post.mode!=="cinematic" || work.clips?.id!==anchor.uploadId){setStatus("The project upload has changed.");return;}
       const latestCut=(await cutStatus(anchor.postId,anchor.uploadId))[anchor.cutIndex];
       if(!latestCut || latestCut.state!=="done" || latestCut.at!==anchor.cutAt){setStatus("The cut changed. Reopen the latest cut.");return;}
+      if(!roomCaptionMap(latestCut.captionMap)){setStatus("This cut does not have a verified caption and timing map. Add the reviewed clip manually.");return;}
       for(const v of visuals){
         if(c.signal.aborted)break;
         try{
@@ -40,10 +42,10 @@ export function VisualInsert({visuals,latest,apply}: {visuals:VisualPlacement[];
       }
       if(c.signal.aborted)return;
       const current=latest();if(!current||current!==first){setStatus("Your draft changed while loading. Nothing was placed. Try again.");return;}
-      const result=insertVisuals(current,local);
+      const result=insertVisuals(current,local,latestCut.captionMap);
       if("error" in result.result){setStatus(result.result.error+(failures?" Some clips could not be loaded.":""));return;}
       used=result.used;apply(result.result,used.length+" reviewed B-roll "+(used.length===1?"shot":"shots")+" placed. Original audio kept.");
-      setDone(true);setStatus(used.length+" placed"+(visuals.length-used.length?", "+(visuals.length-used.length)+" skipped":"")+". Review the timeline and captions before export.");
+      setDone(true);setStatus(used.length+" placed"+(visuals.length-used.length?", "+(visuals.length-used.length)+" skipped":"")+". Captions protected over full-frame B-roll. Review before export.");
     }catch(e){if(!c.signal.aborted)setStatus(e instanceof Error?e.message:"Could not confirm the approved footage.");}
     finally{
       await Promise.all(local.filter(x=>!used.includes(x.media)).map(x=>dropAsset(x.media).catch(()=>undefined)));
