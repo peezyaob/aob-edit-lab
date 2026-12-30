@@ -118,7 +118,7 @@ def fetch(job, ask, folder):
     if balance is not None and (not isinstance(balance, list) or len(balance) != len(profiles)
                                 or any(type(x) is not bool for x in balance)):
         raise ValueError("The shot balance choices do not match the uploaded parts.")
-    specs, corrections = {}, {}
+    specs, corrections, decisions, evidence = {}, {}, {}, {}
 
     def spec(path, index):
         from director_join import seconds_of
@@ -162,10 +162,12 @@ def fetch(job, ask, folder):
         shots = []
         for index, path in enumerate(paths):
             if not balance[index]:
+                decisions[index] = ("off", 0., [1., 1., 1.])
                 shots.append(None)
                 continue
             _, _, prefix, matrix, technical, _, combined = spec(path, index)
             if combined:
+                decisions[index] = ("combined", 0., [1., 1., 1.])
                 shots.append(None)
                 continue
             chain = rgb_filters(prefix, matrix) + lut_filter(technical) + "scale=160:90,format=rgb24"
@@ -184,6 +186,8 @@ def fetch(job, ask, folder):
                 print(f"Auto balance clip {index+1}: sampling unavailable; original balance kept.", flush=True)
                 shots.append(None)
         for index, (stops, gains) in enumerate(estimate(shots)):
+            if index not in decisions:
+                decisions[index] = ("uncertain" if shots[index] is None else "unchanged", 0., [1., 1., 1.])
             if abs(stops) < .025 and np.max(np.abs(gains-1)) < .012:
                 continue
             target = os.path.join(work, f"balance-{index}.cube")
@@ -191,20 +195,48 @@ def fetch(job, ask, folder):
                 handle.write(f"LUT_3D_SIZE {SIZE}\n")
                 np.savetxt(handle, table(SIZE, stops, gains), fmt="%.6f")
             corrections[index] = target
+            decisions[index] = ("applied", round(stops, 4), gains.round(4).tolist())
             print(f"Auto balance clip {index+1}: {stops:+.2f} EV, WB gains {gains.round(3)}.", flush=True)
 
+    def still(path, at, chain):
+        # Same source timestamp for both previews; no padding, captions or effects.
+        try:
+            raw = subprocess.check_output(["ffmpeg", "-v", "error", "-filter_threads", "1",
+                "-threads", "2", "-ss", f"{at:.3f}", "-i", path, "-map", "0:v:0", "-frames:v", "1",
+                "-vf", chain + "scale=256:144:force_original_aspect_ratio=decrease:force_divisible_by=2,format=yuvj420p",
+                "-c:v", "mjpeg", "-threads", "1", "-q:v", "5", "-f", "image2pipe", "-"], timeout=25)
+            data = base64.b64encode(raw).decode()
+            return data if raw.startswith(b"\xff\xd8\xff") and len(data) <= 24000 else ""
+        except (subprocess.SubprocessError, OSError, ValueError):
+            return ""
+
     def filters(path, index=0):
-        profile, reason, prefix, matrix, technical, creative, _ = spec(path, index)
+        profile, reason, prefix, matrix, technical, creative, combined = spec(path, index)
         luts = [x for x in (technical, corrections.get(index), creative) if x]
         print(f"Color clip {index + 1}: {profile} ({reason}), {len(luts)} LUT(s).", flush=True)
         if not luts:
-            if version == 2 and not prefix:
-                known = "in_color_matrix=bt709:" if matrix in ("", "unknown", "unspecified") else ""
-                return f"scale={known}out_color_matrix=bt709:out_range=tv:flags=accurate_rnd+full_chroma_int,format=yuv420p,"
-            return prefix
-        return (rgb_filters(prefix, matrix) + "".join(lut_filter(x) for x in luts)
-                + "scale=out_color_matrix=bt709:out_range=tv:flags=accurate_rnd+full_chroma_int,format=yuv420p,")
+            known = "in_color_matrix=bt709:" if matrix in ("", "unknown", "unspecified") else ""
+            chain = f"scale={known}out_color_matrix=bt709:out_range=tv:flags=accurate_rnd+full_chroma_int,format=yuv420p," if version == 2 and not prefix else prefix
+        else:
+            chain = (rgb_filters(prefix, matrix) + "".join(lut_filter(x) for x in luts)
+                     + "scale=out_color_matrix=bt709:out_range=tv:flags=accurate_rnd+full_chroma_int,format=yuv420p,")
+        if version == 2 and snapshot.get("inspector") == 1 and index not in evidence:
+            from director_join import seconds_of
+            at = round(seconds_of(path) * .5, 3)
+            state, ev, gains = decisions.get(index, ("combined" if combined else "off", 0., [1., 1., 1.]))
+            evidence[index] = {"index": index, "profile": profile, "reason": reason,
+                "conversion": "combined" if combined else "camera" if technical else "hdr" if prefix else "none",
+                "look": "combined" if combined else "creative" if creative else "none",
+                "balance": state, "ev": ev, "gains": gains, "at": at,
+                "before": still(path, at, ""), "after": still(path, at, chain)}
+        return chain
 
+    def report():
+        if snapshot.get("inspector") == 1 and len(evidence) == len(profiles or []):
+            return {"version": 1, "clips": [evidence[i] for i in range(len(profiles))]}
+        return None
+
+    filters.report = report
     filters.prepare = prepare
     return filters
 
