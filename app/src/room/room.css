@@ -39,7 +39,7 @@
 .room .ideas [aria-pressed=true]{background:var(--ruby);color:var(--go-ink)}.room .ideas [aria-pressed=true] small{color:inherit}
 .room .ideas a{display:grid;place-items:center;padding:0 14px;color:var(--ruby)}
 .room .desk{display:flex;flex-direction:column;gap:18px;max-width:1180px;margin:0 auto;padding:0 0 24px}
-.room .titles{display:flex;align-items:center;gap:14px}.room .titles h1{flex:1;min-width:0;display:grid;font-size:34px;line-height:1;color:var(--ink)}.room .titles .line-btn{gap:8px;white-space:nowrap}
+.room .titles{display:flex;align-items:center;gap:14px}.room .titles h1{flex:1;min-width:0;margin-left:-7px;display:grid;font-size:34px;line-height:1;color:var(--ink)}.room .titles .line-btn{gap:8px;white-space:nowrap}
 .room .titles h1::after,.room .titles h1 textarea{grid-area:1/1;min-width:0;padding:6px;border:1px solid transparent;border-radius:14px;font:inherit;letter-spacing:inherit;overflow-wrap:anywhere;white-space:pre-wrap}
 .room .titles h1::after{content:attr(data-title) " ";visibility:hidden}.room .titles h1 textarea{width:100%;margin:0;background:none;color:inherit;resize:none;overflow:hidden}.room .titles h1 textarea:hover,.room .titles h1 textarea:focus{border-color:var(--line2)}
 .room .steps6{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px}
