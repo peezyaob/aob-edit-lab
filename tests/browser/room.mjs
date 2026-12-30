@@ -38,6 +38,7 @@ async function room(w, h, { docs = [], brain = [], hash = "", signedIn = true, m
     if (u.pathname.includes("/functions/")) {
       const a = { fn: u.pathname.split("/").pop(), ...JSON.parse(q.postData() || "{}") }; calls.push(a);
       if (a.fn === "room-cut" && !state.off) { const none = { state: "none", says: "", url: "", at: "", note: "", missing: "" }, busy = c => ({ ...none, state: "working", says: "Watching your clips", ...(c?.url ? { url: c.url } : {}), ...(c?.touches ? { touches: c.touches, asked: c.asked } : {}) }); // state.cut is the first cut, state.others the second and third
+        if (a.action === "grade-sources") return r.fulfill({status:200,headers,json:{ok:true,sources:(a.indices||[]).map(index=>({index,url:"https://media.test/clip.webm"}))}});
         if (a.action === "inspect-color") return r.fulfill({ status: 200, headers, json: { ok: true, report: state.colorReport || null } });
         if (a.action === "touches") { state.cut = busy(state.cut); return r.fulfill({ status: 200, headers, json: { ok: true } }); }
         if (a.action === "start") { if (a.cut === undefined) { state.cut = busy(state.cut); state.others = [busy(), { ...busy(), says: "In line" }]; } else if (a.cut === 0) state.cut = busy(state.cut); else state.others[a.cut - 1] = busy(state.others[a.cut - 1]); return r.fulfill({ status: 200, headers, json: { ok: true } }); }
@@ -273,6 +274,25 @@ if (part("color")) { // His own color: DJI's file, a LUT he drops in, a mix, a c
     await q.getByRole("button",{name:"Use Actual warm",exact:true}).click(); await until("recommended grade saves with no model call",()=>mock.get("p1").work.cinematic.lut==="warm"&&!used.length);
     await q.locator(".r-grade-all summary").click(); await q.getByRole("button",{name:"Choose Excluded log",exact:true}).click(); await until("explicit log selection remains available",()=>mock.get("p1").work.cinematic.lut==="log");
     ok(`${width}: recommendation controls fit`, await wide(q)<=0); await shot(q,`color-best-three-${width}`); await ctx.close();
+  }
+  { // Re-open an uploaded video: no download before an explicit preview read.
+    const docs=FULL(), w=docs[0][1].work.cinematic;
+    docs[0][1].stage="filmed"; w.at="watch"; w.clips={id:"vid1",n:2,sources:[{name:"normal.webm",profile:"rec709"},{name:"unknown.webm",profile:"auto"}]};
+    w.made.look=[{name:"Natural",note:"",colors:[]}];w.picks={look:0};
+    const {p:q,c:ctx,db:mock,calls:used}=await room(390,900,{docs,more:library,hash:"#edit/p1"});
+    await q.waitForSelector(".r-footage-grades");await q.getByRole("button",{name:"Read uploaded clips",exact:true}).waitFor();
+    ok("no remote preview before tap",!used.some(a=>a.action==="grade-sources"));
+    ok("unconfirmed source is not silently scored",(await q.textContent(".r-footage-grades")).includes("Auto clip(s)"));
+    await q.getByRole("button",{name:"Read uploaded clips",exact:true}).click();
+    await q.waitForSelector(".r-footage-grades li button",{timeout:60000});
+    ok("only confirmed source requested",used.find(a=>a.action==="grade-sources").indices.join(",")==="0");
+    ok("no AI call or render to recommend",used.every(a=>a.action==="status"||a.action==="grade-sources"));
+    ok("real sample coverage displayed",(await q.textContent(".r-footage-grades")).includes("1 of 2 clips sampled"));
+    ok("phone preview fits",await wide(q)<=0);await shot(q,"color-footage-phone");
+    const candidate=q.locator(".r-footage-grades li button").first();
+    await candidate.click();await until("recommendation saved only after tap",()=>!!mock.get("p1").work.cinematic.lut);
+    ok("selecting a grade starts no render",!used.some(a=>a.action==="start"));
+    await ctx.close();
   }
 }
 if (part("calendar")) { // The computer calendar, and a second device.
