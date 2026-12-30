@@ -1,12 +1,14 @@
 // The new Lab's cuts (Peezy, 2026-12-30): raw clips in, three finished Cinematics out, each its own job and its own answer.
 // start / status: the signed-in owner, for clips the new Lab uploaded. cut: the render worker, with the pass for its one job.
-// color: the worker again, for the color tables of its job.
+// color: the worker again, for the color tables of its job. missed: the worker says which sounds or effects it couldn't make.
+// touches: the owner takes the Director's sounds and effects off, or puts them back. The same cut is made again, with no new answer, so it's free.
 // It reads room_posts, room_brain, room_looks and room_luts and never writes them. JWT checks are off at the gateway because the worker has no sign-in.
 import Anthropic from "npm:@anthropic-ai/sdk@1.25.0";
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import { checkCut, cleanHeard, colorOf, CUTS, CUT_SCHEMA, cutPrompt, planOf, STAGE_TEXT, unseen } from "../_shared/cut.ts";
 import { validLease } from "../_shared/lease.ts";
 import { cleanKnown, cleanWork, modeOf, systemFor } from "../_shared/room.ts";
+import { mark, placedOf } from "../_shared/touches.ts";
 
 const URL = Deno.env.get("SUPABASE_URL")!, ANON = Deno.env.get("SUPABASE_ANON_KEY")!, SERVICE = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -38,7 +40,7 @@ Deno.serve(async (req: Request) => {
     const doc = async (collection: string, id: string) => (must(await admin.from("lab_docs").select("data").eq("collection", collection).eq("id", id).maybeSingle()) as any)?.data;
     const postOf = (id: string) => doc("room_posts", id);
 
-    if (action === "cut" || action === "color") {
+    if (action === "cut" || action === "color" || action === "missed") {
       const jobId = String(body.jobId || "");
       if (!UUID.test(jobId) || !await validLease(token, jobId, SERVICE)) throw new Say("Worker pass required", 401);
       const job = must(await admin.from("director_render_jobs").select("id,content_video_id,version_index,status,plan_snapshot").eq("id", jobId).maybeSingle()) as any;
@@ -48,9 +50,15 @@ Deno.serve(async (req: Request) => {
         const table = async (id: string) => { if (!id) return null; const d = (await doc("room_luts", id))?.data; if (typeof d !== "string") throw new Say("A color file is missing", 422); return d; };
         return reply({ ok: true, camera: await table(color?.camera || ""), look: await table(color?.look || ""), log: color?.log === true });
       }
+      const own = CUTS[Number(job.version_index)] ? Number(job.version_index) : 0;
+      if (action === "missed") {
+        const keys = (Array.isArray(body.keys) ? body.keys : []).slice(0, 60).map(String);
+        await change(admin, job.content_video_id, old => { const c = cutOf(old, own); return c.touches ? { ...old, cuts: { ...old.cuts, [own]: { ...c, touches: mark(c.touches, keys, "missed") } } } : old; });
+        return reply({ ok: true });
+      }
       // A second try after a failed render uses the cut already paid for.
       if (job.plan_snapshot.rows?.length) return reply({ ok: true, plan: job.plan_snapshot });
-      const video = must(await admin.from("content_videos").select("director_plan").eq("id", job.content_video_id).maybeSingle()) as any, shared = video?.director_plan || {}, way = CUTS[Number(job.version_index)] ? Number(job.version_index) : 0, saved = cutOf(shared, way);
+      const video = must(await admin.from("content_videos").select("director_plan").eq("id", job.content_video_id).maybeSingle()) as any, shared = video?.director_plan || {}, way = own, saved = cutOf(shared, way);
       const post = await postOf(String(job.plan_snapshot.room));
       if (!post) throw new Say("That video was deleted", 409);
       const mode = modeOf(post.mode), w = cleanWork(post.work?.[mode.id], mode), heard = cleanHeard({ ...body, clips: body.clips?.length ? body.clips : shared.clips });
@@ -63,20 +71,20 @@ Deno.serve(async (req: Request) => {
       const secret = must(await admin.from("app_secrets").select("value").eq("name", "anthropic").single()) as any;
       const client = new Anthropic({ apiKey: String(secret.value), timeout: 135_000, maxRetries: 0 });
       const before = Array.isArray(saved.rows) ? saved.rows : [];
-      const prompt = cutPrompt(String(post.title || "").slice(0, 200), mode, w, asks, heard, levels.length > 1 ? { every: Number(body.loudness.every) || 1, levels } : null, pictures.length, before, !!color?.look, Array.isArray(saved.was) ? saved.was : [], way);
+      const prompt = cutPrompt(String(post.title || "").slice(0, 200), mode, w, asks, heard, levels.length > 1 ? { every: Number(body.loudness.every) || 1, levels } : null, pictures.length, before, !!color?.look, Array.isArray(saved.was) ? saved.was : [], way, saved.touches);
       const r = await client.beta.messages.create({ model: "claude-opus-5-6", max_tokens: 20000, betas: ["server-side-fallback-2026-07-01"], fallbacks: "default",
         system: [{ type: "text", text: systemFor(known, mode.id), cache_control: { type: "ephemeral" } }], output_config: { effort: "medium", format: { type: "json_schema", schema: CUT_SCHEMA } },
         messages: [{ role: "user", content: [{ type: "text", text: prompt }, ...pictures.flatMap((s: any) => [{ type: "text" as const, text: `${Number(s.at).toFixed(1)}s` }, { type: "image" as const, source: { type: "base64" as const, media_type: "image/jpeg" as const, data: String(s.image) } }])] }] });
       console.log("[room-cut]", JSON.stringify({ in: r.usage.input_tokens, cached: r.usage.cache_read_input_tokens, out: r.usage.output_tokens, stop: r.stop_reason }));
       if (r.stop_reason !== "end_turn") throw new Say("The Director could not finish the cut");
       let answer: unknown; try { answer = JSON.parse(r.content.flatMap(b => b.type === "text" ? [b.text] : []).join("")); } catch { throw new Say("The Director's cut could not be read"); }
-      const plan = planOf(answer, heard, mode, w, w.made.look?.[w.picks.look ?? 0]?.colors || [], !!color?.look);
+      const plan = planOf(answer, heard, mode, w, w.made.look?.[w.picks.look ?? 0]?.colors || [], !!color?.look, way);
       if (!plan) throw new Say("The Director found nothing to cut");
       // What he asked for since the last cut. Anything else that moved is flagged.
       const last = String(saved.at || ""), fresh = asks.filter((a: { at: string }) => a.at > last);
       const next = { ...plan, room: job.plan_snapshot.room, ...(color ? { clipColor: color } : {}) }, at = new Date().toISOString();
       must(await admin.from("director_render_jobs").update({ plan_snapshot: next, updated_at: at }).eq("id", jobId).eq("status", "rendering"));
-      const mine = { rows: plan.rows, ...(before.length ? { was: before } : {}), note: plan.note, missing: plan.missing, unseen: unseen((answer as any).clips, plan.rows, w.shots, heard.clips.length), checks: checkCut(plan.rows, heard, mode, w, before, fresh), at };
+      const mine = { rows: plan.rows, ...(before.length ? { was: before } : {}), touches: plan.touches, note: plan.note, missing: plan.missing, unseen: unseen((answer as any).clips, plan.rows, w.shots, heard.clips.length), checks: checkCut(plan.rows, heard, mode, w, before, fresh), at };
       await change(admin, job.content_video_id, old => ({ ...old, room: next.room, clips: heard.clips, cuts: { ...old.cuts, [way]: mine } }));
       return reply({ ok: true, plan: next });
     }
@@ -112,12 +120,22 @@ Deno.serve(async (req: Request) => {
       }
       return reply({ ok: true });
     }
+    if (action === "touches") {
+      const i = Number(body.cut), job = CUTS[i] && jobOf(i), plan = cutOf(video.director_plan || {}, i), off = (Array.isArray(body.off) ? body.off : []).slice(0, 60).map(String);
+      if (job?.status !== "completed" || !plan.touches) throw new Say("That cut isn't ready yet.", 409);
+      const old = must(await admin.from("director_render_jobs").select("plan_snapshot").eq("id", job.id).maybeSingle()) as any;
+      if (!old?.plan_snapshot?.rows?.length || !old.plan_snapshot.touches) throw new Say("That cut can't be changed this way. Ask for a change instead.", 409);
+      // The saved cut goes back in line with its rows in it, so the worker is handed the same cut and nothing is asked or paid again.
+      must(await admin.from("director_render_jobs").update({ status: "queued", attempts: 0, error: null, stage: null, stage_at: null, completed_at: null, updated_at: new Date().toISOString(), plan_snapshot: { ...old.plan_snapshot, touches: mark(old.plan_snapshot.touches, off, "off") } }).eq("id", job.id).eq("status", "completed"));
+      await change(admin, videoId, now => ({ ...now, cuts: { ...now.cuts, [i]: { ...cutOf(now, i), touches: mark(mark(cutOf(now, i).touches || plan.touches, off, "off"), [], "missed") } } }));
+      return reply({ ok: true });
+    }
     if (action === "status") {
       return reply({ ok: true, cuts: await Promise.all(CUTS.map(async (_, i) => {
         const job = jobOf(i), plan = cutOf(video.director_plan || {}, i), state = !job ? "none" : job.status === "completed" ? "done" : job.status === "failed" ? "failed" : "working", done = state === "done";
         let url = "";
         if (job?.output_path) { const { data } = await admin.storage.from("director-renders").createSignedUrl(job.output_path, 3600); url = data?.signedUrl || ""; }
-        return { state, says: state !== "working" ? "" : job.status === "queued" ? "In line" : STAGE_TEXT[job.stage] || "Working on it", url, at: job?.completed_at || "", note: done ? String(plan.note || "") : "", missing: done ? String(plan.missing || "") : "",
+        return { state, says: state !== "working" ? "" : job.status === "queued" ? "In line" : STAGE_TEXT[job.stage] || "Working on it", url, at: job?.completed_at || "", asked: done ? String(plan.at || "") : "", touches: done ? placedOf(plan.touches) : [], note: done ? String(plan.note || "") : "", missing: done ? String(plan.missing || "") : "",
           checks: done && Array.isArray(plan.checks) ? plan.checks : [], unseen: done && Array.isArray(plan.unseen) ? plan.unseen : [],
           rows: done && Array.isArray(plan.rows) ? plan.rows.map((r: any) => ({ part: r.part, seconds: r.end - r.start, why: r.why || "" })) : [] };
       })) });

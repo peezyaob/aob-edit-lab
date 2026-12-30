@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { isDay, near } from "./dates";
-import { costOf, cutStatus, MOST, sendClips, startCut, useSending, type Check, type Cut } from "./clips";
+import { costOf, cutStatus, MOST, redoCut, sendClips, startCut, useSending, type Check, type Cut, type Placed } from "./clips";
 import { make, question } from "./director";
 import { loadLooks } from "./looks";
 import { SaveVideo } from "../screens/SaveVideo";
@@ -177,15 +177,16 @@ function Screening({ lab, post, mode, w, add }: { lab: Lab; post: Post; mode: Mo
   useEffect(() => { if (id) void look(); }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
   // Looking costs nothing. Only while the page is on screen.
   useEffect(() => { if (!working) return; const t = setInterval(() => { if (document.visibilityState === "visible") void look(); }, 8000); return () => clearInterval(t); }, [working, id]); // eslint-disable-line react-hooks/exhaustive-deps
-  async function start(one?: number) {
+  async function start(one?: number, off?: string[]) {
     if (busy) return; setBusy(true); setWrong("");
-    try { if (await lab.change(post.id, () => ({}))) { await startCut(post.id, id, one); await look(); } } catch (e) { setWrong(e instanceof Error ? e.message : "That didn't work. Try again."); }
+    try { if (await lab.change(post.id, () => ({}))) { await (off && one !== undefined ? redoCut(post.id, id, one, off) : startCut(post.id, id, one)); await look(); } } catch (e) { setWrong(e instanceof Error ? e.message : "That didn't work. Try again."); }
     setBusy(false);
   }
   /** One tap turns something found in the cut into a change. It still waits for his own tap to cut again. */
   const add1 = (c: Check) => lab.change(post.id, now => now.asks.some(a => a.mode === mode.id && a.part === c.part && a.text === c.ask && forCut(a, i)) ? {} : { asks: [...now.asks, { mode: mode.id, part: c.part, text: c.ask, at: new Date().toISOString(), cut: i }] }, "Added to your changes.");
+  const play = (t: number) => { const v = film.current; if (v) { v.currentTime = t; v.scrollIntoView({ block: "nearest" }); } };
   const left = w.shots.some(s => s.done || s.state) ? notFilmed(w.shots) : [], fresh = async () => (await cutStatus(post.id, id))[i].url;
-  const done = cut?.state === "done", news = done ? post.asks.filter(a => a.mode === mode.id && a.at > cut.at && forCut(a, i)) : [], wants = news.length > 0;
+  const done = cut?.state === "done", news = done ? post.asks.filter(a => a.mode === mode.id && a.at > (cut.asked || cut.at) && forCut(a, i)) : [], wants = news.length > 0;
   if (done && cut.url && STAGES.indexOf(post.stage) >= STAGES.indexOf("approved")) return <Ready lab={lab} post={post} w={w} cut={cut} fresh={fresh} date={<PostDate lab={lab} post={post} />} posted={<Approve lab={lab} post={post} />} />;
   return <div className="bench watching">
     <Stage className="r-cut">{cut?.url ? <video key={i} ref={film} src={cut.url} controls playsInline preload="metadata" aria-label={cut.name} /> : <div className="r-poster"><Still mode={mode.id} /></div>}</Stage>
@@ -205,7 +206,8 @@ function Screening({ lab, post, mode, w, add }: { lab: Lab; post: Post; mode: Mo
         <SaveVideo key={i} url={cut.url} title={post.title} version={cut.name} className="line-btn save" label="Save the video" fresh={fresh} />
         {lab.edit && cut.url ? <button className="line-btn" onClick={() => lab.edit!({ id: `cut-${post.id}-${i}-${cut.at.replace(/\W/g, "")}`, name: post.title, url: cut.url })}>Add effects</button> : null}</> : null}
       {done ? <Approve lab={lab} post={post} quiet={wants} cut={i} /> : null}
-      {done && cut.rows?.some(r => r.why) ? <Reasons rows={cut.rows} mode={mode} play={t => { const v = film.current; if (v) { v.currentTime = t; v.scrollIntoView({ block: "nearest" }); } }} /> : null}
+      {done && cut.touches?.length ? <Added key={i + cut.at} list={cut.touches} play={play} busy={busy} redo={post.stage === "posted" ? undefined : off => void start(i, off)} /> : null}
+      {done && cut.rows?.some(r => r.why) ? <Reasons rows={cut.rows} mode={mode} play={play} /> : null}
       <More lab={lab} post={post} /></section></div>;
 }
 const Cost = ({ n }: { n: number }) => <small className="cost">{costOf(n)} for {n === 1 ? "this one cut" : "all three"}. It's an estimate: longer footage costs more.</small>;
@@ -216,10 +218,19 @@ function Found({ cut, asks, add }: { cut: Cut; asks: Ask[]; add?: (c: Check) => 
   return <div className="found"><h3>Worth a look</h3><ul>{checks.map((c, i) => <li key={i}><span>{c.says}</span>{c.ask && add ? asks.some(a => a.part === c.part && a.text === c.ask) ? <small>Added</small> : <button className="r-text" aria-label={"Fix it: " + c.says} onClick={() => void add(c)}>Fix it</button> : null}</li>)}
     {unseen.map((s, i) => <li key={"u" + i}><span>Not in your clips: {s}</span></li>)}</ul></div>;
 }
+const clock = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
+/** The sounds and effects the Director placed by itself. Closed until he wants it. He takes off what he doesn't like and the same cut is made again, free. */
+function Added({ list, play, busy, redo }: { list: Placed[]; play: (t: number) => void; busy: boolean; redo?: (off: string[]) => void }) {
+  const [off, setOff] = useState(() => list.filter(x => x.off).map(x => x.key)), was = list.filter(x => x.off).length, changed = off.length !== was || list.some(x => x.off !== off.includes(x.key));
+  const n = (k: Placed["kind"]) => { const c = list.filter(x => x.kind === k && !x.off).length; return c ? `${c} ${k}${c > 1 ? "s" : ""}` : ""; };
+  return <details className="reasons added"><summary>{was < list.length ? `${[n("effect"), n("sound")].filter(Boolean).join(" and ")} the Director added` : "The Director's effects and sounds are off"}</summary><ol>{list.map(x => <li key={x.key} data-off={off.includes(x.key) || undefined}><button onClick={() => play(x.at)}><b>{clock(x.at)}</b><span><small>{x.kind === "sound" ? "Sound" : "Effect"}</small>{x.name}{x.why ? <em>{x.why}</em> : null}</span></button>
+    {redo ? <button className="r-text" aria-label={`${off.includes(x.key) ? "Put back" : "Take off"}: ${x.name} at ${clock(x.at)}`} onClick={() => setOff(l => l.includes(x.key) ? l.filter(k => k !== x.key) : [...l, x.key])}>{off.includes(x.key) ? "Put back" : "Take off"}</button> : null}</li>)}</ol>
+    {redo && changed ? <div className="pay"><button className="gold big" disabled={busy} onClick={() => redo(off)}>{busy ? "Starting" : "Make it again"}</button><small className="cost">Free. Same cut, and nothing else changes.</small></div> : null}</details>;
+}
 /** Why each piece is there. Closed until he wants it; a tap jumps the video to that moment. */
 function Reasons({ rows, mode, play }: { rows: NonNullable<Cut["rows"]>; mode: Mode; play: (t: number) => void }) {
   let t = 0; const at = rows.map(r => { const s = t; t += r.seconds; return s; });
-  return <details className="reasons"><summary>Why it's cut this way</summary><ol>{rows.map((r, i) => r.why ? <li key={i}><button onClick={() => play(at[i])}><b>{Math.floor(at[i] / 60)}:{String(Math.floor(at[i] % 60)).padStart(2, "0")}</b><span>{mode.parts.find(p => p.id === r.part)?.name ? <small>{mode.parts.find(p => p.id === r.part)!.name}</small> : null}{r.why}</span></button></li> : null)}</ol></details>;
+  return <details className="reasons"><summary>Why it's cut this way</summary><ol>{rows.map((r, i) => r.why ? <li key={i}><button onClick={() => play(at[i])}><b>{clock(at[i])}</b><span>{mode.parts.find(p => p.id === r.part)?.name ? <small>{mode.parts.find(p => p.id === r.part)!.name}</small> : null}{r.why}</span></button></li> : null)}</ol></details>;
 }
 
 /** The last step for the modes the Director can't cut yet: a finished cut is opened from the device. */

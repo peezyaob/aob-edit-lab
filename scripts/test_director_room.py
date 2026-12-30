@@ -45,7 +45,9 @@ with tempfile.TemporaryDirectory() as td:
     asked, told = [], []
     plan = {"room": "p1", "archetype": "cinematic", "renderFamily": "cinematic", "color": "original", "sound": "voice clarity", "palette": {"main": "#191919", "text": "#FFFFFF", "accent": "#E3C37E"},
             "recipe": {"look": "night", "frame": "full", "captions": "lower-clean", "captionSize": "medium", "captionColor": "white", "pace": "calm", "camera": "drift", "transition": "cut"},
-            "hookWord": "", "hookFx": "", "rows": rows, "edits": [], "animations": [], "visuals": [], "moments": [], "fixes": [{"heard": "Lea", "right": "Leigh"}]}
+            "hookWord": "", "hookFx": "", "rows": rows, "edits": [], "animations": [], "visuals": [], "moments": [], "fixes": [{"heard": "Lea", "right": "Leigh"}],
+            # What the Director placed by itself, already on the finished video's clock. One doesn't exist: it is left out and reported.
+            "touches": {"effects": [{"key": "e0", "id": "shutter", "start": 1.3, "end": 1.9, "why": ""}, {"key": "e1", "id": "gone", "start": 2.2, "end": 2.6, "why": ""}], "sounds": [{"key": "s0", "id": "whip-pan", "start": 1.4, "end": 1.78, "gain": 0.7, "why": ""}]}}
 
     def request(body, token=None, endpoint=None, timeout=90):
         if body["action"] == "cut":
@@ -53,8 +55,12 @@ with tempfile.TemporaryDirectory() as td:
             if fail:
                 raise RuntimeError("The Director could not finish the cut")
             return {"ok": True, "plan": plan}
+        if body["action"] == "missed":
+            assert endpoint == rj.ROOM_CUT_API and token == "t"
+            missed.append(body["keys"])
         told.append(body)
         return {"ok": True}
+    missed = []
     rj.request = request
     rj.report_result = lambda body, token: told.append(body)
     rj.get_source = lambda job, source, joined, join_dir: shutil.copy(raw, source)
@@ -70,6 +76,7 @@ with tempfile.TemporaryDirectory() as td:
     assert abs(rj.probe_duration(done) - 3.0) < 0.12, rj.probe_duration(done)
     r, _, b = pixel(done, 0.8)
     assert b > r + 30, ("the picture covers the voice", r, b)
+    assert max(pixel(done, 1.6)) < 40 and missed == [["e1"]], ("the Director's shutter is shut on the cut", pixel(done, 1.6), missed)
     r, _, b = pixel(done, 2.4)
     assert r > b + 30, ("then the row's own picture", r, b)
     assert [c["text"] for c in one["plan_snapshot"]["captionCues"]][-1].endswith("Leigh.")

@@ -105,3 +105,11 @@ def cut(job, source, tempdir, words, analysis):
     job["plan_snapshot"], job["_analysis"], job["_keep"] = moved, director_story.cut_analysis(analysis, keep), keep
     print(f"Room cut: {sum(b - a for a, b in keep):.1f}s in {len(keep)} pieces, {len(show)} pictures over the voice.")
     return out
+
+
+def tell_missed(job, ask):
+    """Names the sounds and effects that couldn't be made, so the Lab never lists one that isn't in the video."""
+    try:
+        ask({"action": "missed", "jobId": job["id"], "keys": job["_missed"]})
+    except Exception as exc:
+        print(f"Could not report what was left out: {str(exc)[:200]}")
