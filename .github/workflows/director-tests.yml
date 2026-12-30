@@ -7,6 +7,8 @@ on:
     paths:
       - "supabase/functions/aob-ai-director/**"
       - "supabase/functions/aob-director-render/**"
+      - "supabase/functions/room-cut/**"
+      - "supabase/functions/_shared/clipProfiles.ts"
       - "scripts/*director*.py"
       - "scripts/fonts/**"
       - "worker/**"
@@ -30,7 +32,7 @@ jobs:
           deno-version: v2.x
       - name: Type check the Director functions
         run: |
-          deno check --node-modules-dir=auto supabase/functions/aob-ai-director/index.ts supabase/functions/aob-director-render/index.ts
+          deno check --node-modules-dir=auto supabase/functions/aob-ai-director/index.ts supabase/functions/aob-director-render/index.ts supabase/functions/room-cut/index.ts
           deno test --node-modules-dir=auto supabase/functions/aob-ai-director/revise_test.ts
       - name: Synthetic AI Director render regression
         run: |
@@ -49,6 +51,8 @@ jobs:
           python3 scripts/test_render_output_qc.py
           python3 scripts/test_director_brand.py
           python3 scripts/test_director_join.py
+          python3 scripts/test_director_color.py
+          python3 scripts/test_clip_profiles.py
           python3 scripts/test_director_story.py
           /tmp/aob-director-speech-test/bin/pip install --disable-pip-version-check numpy
           /tmp/aob-director-speech-test/bin/python scripts/test_director_music.py
