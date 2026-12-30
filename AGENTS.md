@@ -401,3 +401,6 @@ Peezy's brief: "AOB Edit Lab, Creator Vault". Where it differs from an older sec
 
 ## Approved: create reusable custom grades (2026-12-30)
 Peezy asked to add and create custom grades and LUTs. Brain, Color now adds eight manual creative controls and strength, reset, name, and a new variation over a saved look. It saves a new 33³ table via the existing `keepLook` path; a variation keeps the existing input profile and strength only controls the new grade. No original table is overwritten, no additional AI call, schema change or worker dependency. The preview footage profile is a local override, not an edit to render metadata. Run the room color unit and browser tests.
+
+
+- 2026-12-30: Cinematic Look has free local recommendations for the best three compatible saved looks (`GradeChoices.tsx`, `gradeAdvisor.ts`). It measures test colors against the selected look and then mood, not the real video, excludes damaged, extreme and log-only LUTs, and waits for the official conversion file if D-Log M is configured. It reviews 12 at a time and lets him review more. All saved looks remain manually selectable. Opening the recommendations makes no paid call and changes no record; only the tap saves the existing `work.cinematic.lut` field. It is not automatic per-clip profile verification. Run `gradeAdvisor.test.ts` and the room color browser part.
