@@ -3,6 +3,7 @@ import { PromptEditor } from "./PromptEditor";
 import { customPrompt, direction, validPrompt, revision } from "../../../supabase/functions/_shared/performer.ts";
 import { SourceCheck } from "./SourceCheck";
 import { StyleMixer } from "./StyleMixer";
+import { read as readRoomPost, workOf as roomWork } from "../room/posts";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { catalog } from "../lib/catalog";
 import { loadVideos } from "../lib/labDocs";
@@ -234,8 +235,21 @@ function Guides() {
 }
 
 const AI_ST: Record<string, string> = { suggested: "Waiting for a price", quoted: "Needs your OK", approved: "Approved, making next", making: "Making it", done: "Ready", failed: "Didn't work", skipped: "Skipped" };
+// Room footage has a content upload ID but no classic video card. Resolve only the specific project.
+async function roomOriginal(r: Record<string, unknown>) {
+  if (typeof r.roomPostId !== "string" || typeof r.uploadId !== "string") return null;
+  const doc = await loadDoc("room_posts", r.roomPostId);
+  if (!doc) return null;
+  const post = readRoomPost({ ...doc, id: r.roomPostId });
+  return post.mode === "cinematic" && roomWork(post).clips?.id === r.uploadId ? post : null;
+}
 function AiClips({ say }: { say: (m: string) => void }) {
-  const data = useLoad(async () => ({ videos: await loadVideos(), reqs: await loadCollection("higgsfield"), hf: await loadDoc("profile", "higgsfield").catch(() => null) }));
+  const data = useLoad(async () => {
+    const [videos, reqs, hf] = await Promise.all([loadVideos(), loadCollection("higgsfield"), loadDoc("profile", "higgsfield").catch(() => null)]);
+    const recent = reqs.slice().sort((a,b)=>s(b.at).localeCompare(s(a.at))).slice(0,30);
+    const rooms = new Map(await Promise.all(recent.filter(r=>typeof r.roomPostId === "string").map(async r=>[r.id,await roomOriginal(r).catch(()=>null)] as const)));
+    return { videos,reqs,hf,rooms };
+  });
   const [ask, setAsk] = useState(""), [source, setSource] = useState(""), [len, setLen] = useState("5"), [from, setFrom] = useState("0");
   const [busy, setBusy] = useState(false);
   const [edit, setEdit] = useState<{token: string; text: string} | null>(null);
@@ -252,6 +266,7 @@ function AiClips({ say }: { say: (m: string) => void }) {
   async function save(snapshot: Doc, patch: Record<string, unknown>, msg: string) {
     if (busy) return; setBusy(true);
     try {
+      if (patch.status === "approved" && snapshot.roomPostId && !await roomOriginal(snapshot)) { say("The original project upload changed. Request a new quote from the current beat."); setReview(""); data.reload(); setBusy(false); return; }
       const saved = await saveClipSnapshot(snapshot, patch);
       setReview(""); setEdit(null); data.reload();
       say(saved ? msg : "This request changed. Review the latest version and price.");
@@ -302,13 +317,17 @@ function AiClips({ say }: { say: (m: string) => void }) {
     {!list.length ? <p className="meta">No clips asked for yet.</p> : list.slice(0, 30).map(r => {
       const stt = s(r.status || "suggested"), cr = typeof r.credits === "number" ? r.credits : null, short = cr !== null && bal !== null && cr > bal;
       const original = sources.find(v => v.id === r.videoId && v.upload?.id === r.uploadId);
-      const eligible = !!original && validPrompt(r.ask) && r.kind === "restyle";
+      const room = data.v?.rooms.get(r.id);
+      const eligible = (!!original || !!room) && validPrompt(r.ask) && r.kind === "restyle";
       const from = typeof r.startSeconds === "number" ? r.startSeconds : null, range = from !== null && Number(r.duration) > 0 ? { start: from, seconds: Number(r.duration) } : {};
       const token = JSON.stringify([r.id, r.uploadId, r.ask, r.quoteAt, cr, r.model, from]);
       const editing = edit?.token === token;
       const url = (r.result as Record<string, unknown> | undefined)?.url;
       return <div key={r.id} className="ai-req">
         {original && <span className="meta">Original · {original.title || original.upload?.name || original.id}</span>}
+        {room && <span className="meta">Creator Vault · {room.title}{typeof r.beatIndex === "number" ? " · beat " + (r.beatIndex + 1) : ""}</span>}
+        {r.roomPostId && !room ? <p className="meta">Original project upload is unavailable. This request cannot be approved.</p> : null}
+        {room && r.visualKind === "cleanup" && <p className="meta">Cosmetic AI visualization, not documentary evidence. Compare the room and performer with the original.</p>}
         {!editing && eligible && (stt === "quoted" || stt === "done") && <SourceCheck checked={review === token} key={token} id={s(r.uploadId)} {...range} confirm={stt === "quoted" ? ok => setReview(ok ? token : "") : undefined} />}
         {eligible && stt === "quoted" && from === null ? <p className="meta">This request has no start time saved. Ask your team which seconds it covers before you approve.</p> : null}
         {!eligible && ["suggested","quoted"].includes(stt) && <p className="meta">Choose an upload and request a new performer effect above.</p>}
