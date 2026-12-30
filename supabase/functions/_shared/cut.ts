@@ -1,11 +1,11 @@
 // The new Lab's cut (Peezy, 2026-12-30): what the Director is asked once it can see and hear the raw clips, and how its answer
 // becomes a plan the render worker follows. Pure, tested in tests/unit/cut.test.ts. No old styles or lessons are read here.
-import type { Mode, Work } from "./room.ts";
+import type { Mode, Shot, Work } from "./room.ts";
 
 export type Span = { start: number; end: number };
 export type Word = Span & { text: string };
 /** One piece of the finished video, in playing order. `picture`: second of the footage whose picture covers this sound, or -1. */
-export type Row = Span & { picture: number; part: string; move: "cut" | "blur" };
+export type Row = Span & { picture: number; part: string; move: "cut" | "blur"; /** Number of the planned shot on screen, from 1. */ shot?: number; why?: string };
 export type Heard = { words: Word[]; clips: Span[]; seconds: number };
 export type Ask = { part: string; text: string };
 
@@ -14,7 +14,7 @@ const TITLES = ["behind", "card", "slam", "none"], GRAPHICS = ["wordbehind", "sc
 const S = { type: "string" }, N = { type: "number" }, one = (l: string[]) => ({ type: "string", enum: l }), arr = (items: unknown) => ({ type: "array", items });
 const obj = (properties: Record<string, unknown>) => ({ type: "object", properties, required: Object.keys(properties), additionalProperties: false });
 export const CUT_SCHEMA = obj({
-  rows: arr(obj({ start: N, end: N, picture: N, part: S, move: one(["cut", "blur"]) })), title: S, titleStyle: one(TITLES),
+  rows: arr(obj({ start: N, end: N, picture: N, part: S, move: one(["cut", "blur"]), shot: N, why: S })), clips: arr(obj({ clip: N, shots: arr(N) })), title: S, titleStyle: one(TITLES),
   look: one(LOOKS), frame: one(FRAMES), captions: one(CAPTIONS), captionSize: one(SIZES),
   zooms: arr(obj({ at: N, until: N })), graphics: arr(obj({ at: N, until: N, kind: one(GRAPHICS), text: S })), fixes: arr(obj({ heard: S, right: S })), note: S, missing: S,
 });
@@ -27,14 +27,33 @@ export function cleanHeard(b: any): Heard {
   const seconds = Math.min(3600, Math.max(0, num(b?.duration) || 0)), spans = (x: unknown, most: number) => (Array.isArray(x) ? x : []).slice(0, most).filter((s: any) => num(s?.start) >= 0 && num(s?.end) > num(s?.start));
   return { seconds, clips: spans(b?.clips, 40).map((c: any) => ({ start: c.start, end: c.end })), words: spans(b?.words, 4000).map((w: any) => ({ start: w.start, end: w.end, text: flat(w.text, 60) })).filter(w => w.text).sort((a, z) => a.start - z.start) };
 }
-/** Words as lines with their seconds. A new line at a pause, a sentence end or a new clip. */
-export function linesOf({ words, clips }: Heard): string {
+/** Words as lines. A new line at a pause, a sentence end or a new clip. */
+function saidLines({ words, clips }: Heard): Word[] {
   const out: Word[] = [], clip = (t: number) => clips.findIndex(c => t >= c.start && t < c.end);
   for (const w of words) { const l = out[out.length - 1]; if (l && w.start - l.end < 0.5 && !/[.!?]$/.test(l.text) && l.text.length < 90 && clip(l.start) === clip(w.start)) { l.text += " " + w.text; l.end = w.end; } else out.push({ ...w }); }
-  return out.map(l => `[${l.start.toFixed(2)}-${l.end.toFixed(2)}] ${l.text}`).join("\n");
+  return out;
 }
+const stamp = (l: Word) => `[${l.start.toFixed(2)}-${l.end.toFixed(2)}] ${l.text}`;
+export const linesOf = (h: Heard): string => saidLines(h).map(stamp).join("\n");
+const tokens = (t: string) => plain(t).split(" ").filter(Boolean);
+/** How much of `want` is in `from`, counting each word once. */
+function share(want: string[], from: string[]): number { const left = new Map<string, number>(); for (const t of from) left.set(t, (left.get(t) || 0) + 1); let n = 0; for (const t of want) if (left.get(t)) { left.set(t, left.get(t)! - 1); n++; } return want.length ? n / want.length : 0; }
+/** Lines he said more than once, every try together, false starts too. Found by their words, so the Director doesn't have to spot them alone. */
+export function takesOf(h: Heard): Word[][] {
+  const groups: { words: string[]; takes: Word[] }[] = [];
+  for (const l of saidLines(h)) {
+    const w = tokens(l.text); if (w.length < 3) continue;
+    // The same line again, or the start of it: a false start has only the first words.
+    const g = groups.find(g => { const [a, b] = w.length < g.words.length ? [w, g.words] : [g.words, w]; return share(a, b.slice(0, a.length + 2)) >= 0.75; });
+    if (!g) groups.push({ words: w, takes: [l] }); else { g.takes.push(l); if (w.length > g.words.length) g.words = w; }
+  }
+  return groups.filter(g => g.takes.length > 1).map(g => g.takes);
+}
+type Loud = { every: number; levels: number[] } | null;
+const level = (l: Span, loud: Loud) => { const x = loud ? loud.levels.slice(Math.floor(l.start / loud.every), Math.ceil(l.end / loud.every)) : []; return x.length ? `, ${Math.round(x.reduce((a, b) => a + b, 0) / x.length)} dB` : ""; };
 
-export function cutPrompt(title: string, mode: Mode, w: Work, asks: Ask[], heard: Heard, loud: { every: number; levels: number[] } | null, pictures: number, before: Row[], ownLook = false): string {
+export function cutPrompt(title: string, mode: Mode, w: Work, asks: Ask[], heard: Heard, loud: Loud, pictures: number, before: Row[], ownLook = false, older: Row[] = []): string {
+  const takes = takesOf(heard), ticks = w.shots.some(s => s.done);
   const pick = (id: string) => { const c = w.made[id]?.[w.picks[id] ?? 0]; return c ? `${c.name}. ${c.note}` : "yours to decide"; };
   return `You are now cutting this video yourself, start to finish. The creator does no editing: what you return is rendered and shown as the finished video.
 
@@ -47,12 +66,15 @@ Look: ${pick("look")}
 THE SCRIPT, in order:
 ${w.lines.map(l => `[${l.part}] ${l.text}`).join("\n") || "None was written. Find the story in what is said."}
 THE SHOT PLAN:
-${w.shots.map((s, i) => `${i + 1}. ${s.text}${s.line ? `. ${s.on === "camera" ? "On camera" : "Picture over"}: "${s.line}"` : ""}${s.screen ? `. Text on screen: "${s.screen}"` : ""}`).join("\n") || "None."}
+${w.shots.map((s, i) => `${i + 1}. ${s.text}${s.line ? `. ${s.on === "camera" ? "On camera" : "Picture over"}: "${s.line}"` : ""}${s.screen ? `. Text on screen: "${s.screen}"` : ""}${ticks ? s.done ? " (he ticked it as filmed)" : " (not ticked, maybe never filmed)" : ""}`).join("\n") || "None."}
 WORDS HEARD, with their seconds:
 ${linesOf(heard) || "Nobody speaks."}
-</data>
+${takes.length ? `LINES THAT LOOK LIKE THE SAME LINE SAID AGAIN, every try with its seconds. Compare them by the words, the loudness and his face:
+${takes.map((g, i) => `${i + 1}) ${g.map(t => stamp(t) + level(t, loud)).join(" | ")}`).join("\n")}
+` : ""}</data>
 ${before.length ? `
-YOUR LAST CUT, the rows in playing order: ${JSON.stringify(before)}
+YOUR LAST CUT, the rows in playing order: ${JSON.stringify(before)}${older.length ? `
+THE CUT BEFORE THAT, for when he wants something back: ${JSON.stringify(older)}` : ""}
 THE CHANGES WANTED. Do every one of them, and leave alone what they don't touch:
 <data>
 ${asks.map(a => `- ${mode.parts.find(p => p.id === a.part)?.name || "Whole video"}: ${a.text}`).join("\n") || "- Cut it again, a different way."}
@@ -61,6 +83,8 @@ ${asks.map(a => `- ${mode.parts.find(p => p.id === a.part)?.name || "Whole video
 HOW TO CUT
 - \`rows\` is the finished video in playing order. \`start\` and \`end\` are the piece of SOUND to use; its own picture plays with it unless \`picture\` is a second to take the picture from instead. \`picture\` is -1 for the row's own picture. \`part\` is one of: ${mode.parts.map(p => p.id).join(", ")}, in that order.
 - Follow the script. People repeat lines while filming: use the best full take of each line once, usually the last clean one, and drop false starts, "let me do that again", talking to someone else, and the reach for the camera at the start and end of a clip. If they said a line differently from the script and it works, keep what they said.
+- First match the clips to the shot plan. `clips` lists every clip by its number with the numbers of the planned shots it holds, or an empty list. A clip can hold several shots, and a shot he didn't film belongs to none: never guess one in. `shot` on each row is the number of the planned shot on screen, or 0. Use a shot over the line it was planned for unless something else clearly works better.
+- `why` on each row: one plain sentence, under 14 words, on why this take or picture is here.
 - Never cut inside a word or join halves of two sentences into something they didn't say. The meaning stays theirs.
 - Cover the voice with pictures. A covering picture comes from a clip without talking, fits the words over it, and needs enough footage after \`picture\` inside the same clip to last the whole row. Split a long spoken line into several rows to change the picture on a new thought. Don't show the same moment twice.
 - To camera at the turn and the main point. Hold those longer.
@@ -85,7 +109,7 @@ function snap(t: number, words: Word[], start: boolean): number {
   return start ? before ? w.start - 0.06 : w.end + 0.02 : before ? w.start - 0.02 : w.end + 0.1;
 }
 /** Rows that can be cut: inside the footage, whole words, no sound twice, no covering picture that runs out of its clip. */
-export function cleanRows(raw: unknown, h: Heard, mode: Mode): Row[] {
+export function cleanRows(raw: unknown, h: Heard, mode: Mode, shots = 0): Row[] {
   const out: Row[] = []; let blurs = 0;
   for (const x of (Array.isArray(raw) ? raw : []).slice(0, 80)) {
     let start = Math.max(0, snap(num(x?.start), h.words, true)), end = Math.min(h.seconds, snap(num(x?.end), h.words, false));
@@ -97,13 +121,41 @@ export function cleanRows(raw: unknown, h: Heard, mode: Mode): Row[] {
     if (clip && picture + end - start > clip.end) picture = clip.end - (end - start);
     if (!clip || picture < clip.start || (picture < end && picture + end - start > start)) picture = -1;
     const move = x?.move === "blur" && out.length && blurs < 3 ? (blurs++, "blur" as const) : "cut" as const;
-    out.push({ start: r2(start), end: r2(end), picture: picture < 0 ? -1 : r2(picture), part: mode.parts.some(p => p.id === x?.part) ? x.part : "", move });
+    out.push({ start: r2(start), end: r2(end), picture: picture < 0 ? -1 : r2(picture), part: mode.parts.some(p => p.id === x?.part) ? x.part : "", move, ...(Number.isInteger(x?.shot) && x.shot >= 1 && x.shot <= shots ? { shot: x.shot } : {}), ...(flat(x?.why, 160) ? { why: flat(x.why, 160) } : {}) });
   }
   return out;
 }
+/** Planned shots that are in none of his clips, by what to film. Empty when the Director matched nothing at all. */
+export function unseen(raw: unknown, rows: Row[], shots: Shot[], clips: number): string[] {
+  const l = (Array.isArray(raw) ? raw : []).filter((c: any) => Number.isInteger(c?.clip) && c.clip >= 1 && c.clip <= Math.max(1, clips));
+  const seen = new Set<number>([...l.flatMap((c: any) => Array.isArray(c.shots) ? c.shots : []), ...rows.flatMap(r => r.shot ? [r.shot] : [])]);
+  return seen.size ? shots.filter((_, i) => !seen.has(i + 1)).map(s => s.text) : [];
+}
+/** Something in a cut worth a look. `ask` is the change one tap asks for, empty when only filming fixes it. */
+export type Check = { says: string; part: string; ask: string };
+/** Compares the cut with the script and the last cut. Free, and it never changes the cut: he decides. */
+export function checkCut(rows: Row[], h: Heard, mode: Mode, w: Work, before: Row[] = [], asks: Ask[] = []): Check[] {
+  const out: Check[] = [], kept = rows.flatMap(r => h.words.filter(x => (x.start + x.end) / 2 >= r.start && (x.start + x.end) / 2 < r.end)).flatMap(x => tokens(x.text)), all = h.words.flatMap(x => tokens(x.text));
+  // He may say it a little differently, so most of the words close together is enough.
+  const found = (want: string[], from: string[]) => { const size = Math.ceil(want.length * 1.4), at: number[] = []; for (let i = 0; i < from.length; i++) if (share(want, from.slice(i, i + size)) >= 0.7) { at.push(i); i += want.length - 1; } return at; };
+  const lines = w.lines.flatMap(l => (l.text.match(/[^.!?]+[.!?]*/g) || []).map(t => ({ part: l.part, text: t.trim(), words: tokens(t) }))).filter(l => l.words.length > 2), short = (t: string) => t.length > 70 ? t.slice(0, 67).trimEnd() + "..." : t;
+  for (const l of lines) {
+    const n = found(l.words, kept).length, heard = found(l.words, all).length;
+    if (!n && heard) out.push({ says: `You said this and it isn't in the cut: "${short(l.text)}"`, part: l.part, ask: `Put this line back in: "${l.text}"`.slice(0, 400) });
+    else if (!n) out.push({ says: `This line wasn't heard in your clips: "${short(l.text)}"`, part: l.part, ask: "" });
+    else if (n > 1 && l.words.length > 3 && n > lines.filter(x => x.words.join(" ") === l.words.join(" ")).length) out.push({ says: `This line plays twice: "${short(l.text)}"`, part: l.part, ask: `Use this line only once: "${l.text}"`.slice(0, 400) });
+  }
+  const last = lines[lines.length - 1];
+  if (last && found(last.words, kept).length && share(last.words, kept.slice(-Math.ceil(last.words.length * 1.4))) < 0.7) out.push({ says: `It doesn't end on your last line: "${short(last.text)}"`, part: last.part, ask: `End on this line: "${last.text}"`.slice(0, 400) });
+  if (before.length && asks.length) for (const p of mode.parts) {
+    const a = before.filter(r => r.part === p.id), b = rows.filter(r => r.part === p.id), close = (x: number, y: number) => Math.abs(x - y) < 0.3;
+    if (a.length && !asks.some(x => x.part === p.id) && (a.length !== b.length || a.some((r, i) => !close(r.start, b[i].start) || !close(r.end, b[i].end) || !close(r.picture, b[i].picture)))) out.push({ says: `${p.name} changed too, and you didn't ask for that.`, part: p.id, ask: "Put this part back exactly how it was in the cut before." });
+  }
+  return out.slice(0, 8);
+}
 /** The plan the worker renders: times stay on the footage's clock, and the worker moves them with the cut. */
 export function planOf(a: any, h: Heard, mode: Mode, w: Work, colors: string[], ownLook = false) {
-  const rows = cleanRows(a?.rows, h, mode); if (!rows.length) return null;
+  const rows = cleanRows(a?.rows, h, mode, w.shots.length); if (!rows.length) return null;
   const oneOf = (v: unknown, l: string[]) => l.includes(String(v)) ? String(v) : l[0], inside = (at: number, until: number) => rows.some(r => at >= r.start - 0.05 && until <= r.end + 0.05);
   const spans = (raw: unknown, long: number, most: number) => { const out: any[] = []; for (const x of Array.isArray(raw) ? raw : []) { const at = num(x?.at), until = Math.min(num(x?.until), at + long); if (out.length < most && until - at >= 1 && inside(at, until) && !out.some(o => at < o.until && until > o.at)) out.push({ ...x, at: r2(at), until: r2(until) }); } return out; };
   const said = plain(h.words.map(x => x.text).join(" ")).split(" "), has = new Set(said), planned = w.shots.map(s => plain(s.screen)).filter(Boolean);
