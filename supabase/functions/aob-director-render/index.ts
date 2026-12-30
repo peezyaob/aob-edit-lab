@@ -1,3 +1,4 @@
+import { gradeForJob } from "../_shared/clipProfiles.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import { createRemoteJWKSet, jwtVerify } from "npm:jose@5.9.6";
 import { retryVerdict, wentQuiet } from "./retry.ts";
@@ -308,8 +309,10 @@ Deno.serve(async (req) => {
         // Match grade (owner, 2026-12-21): a grade learned from Higgsfield-graded stills lives in the
         // plan as `grade`. The worker builds a graded copy beside the original join; source_path and the
         // uploaded clips are never overwritten. A changed grade gets a new copy (the name carries its hash).
-        const grade = matchGrade((video as Record<string, unknown>).director_plan);
-        const readPath = await readPathOf(video.source_path, parts, grade);
+        const grade = gradeForJob(claimed.plan_snapshot, matchGrade((video as Record<string, unknown>).director_plan));
+        const room = !!(claimed.plan_snapshot as Record<string, unknown> | null)?.room;
+        // A single room clip must be read raw; its working color copy is local to the worker.
+        const readPath = room && parts.length <= 1 ? video.source_path : await readPathOf(video.source_path, parts, grade);
         let join: { parts: string[]; uploadUrl: string; song?: string; grade?: unknown } | null = null;
         if ((parts.length > 1 || (songPath && parts.length > 0)) && !(await reelExists(admin, readPath))) {
           const urls: string[] = [];
@@ -359,7 +362,7 @@ Deno.serve(async (req) => {
         jobs.push({
           ...claimed,
           source: { url: source?.signedUrl || null, title: video.title, kind: video.kind, ...(join ? { join } : {}), ...(palette ? { palette } : {}),
-            ...(songPath ? { music: true, ...(lyrics ? { lyrics } : {}) } : {}), ...(grade && parts.length > 0 ? { graded: true } : {}) },
+            ...(songPath ? { music: true, ...(lyrics ? { lyrics } : {}) } : {}), ...(grade && (room ? parts.length > 1 : parts.length > 0) ? { graded: true } : {}) },
           output: { path: outputPath, uploadUrl: upload.signedUrl, resolve },
           workerToken: await issueLease(claimed.id),
         });
@@ -485,3 +488,4 @@ Deno.serve(async (req) => {
     return json({ error: String(error).slice(0, 400) }, 500);
   }
 });
+
