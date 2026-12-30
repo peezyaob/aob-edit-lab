@@ -9,8 +9,8 @@
   --metric:linear-gradient(155deg,#7B2D44,#561A2C);--shade:#4A2C141F;--hair:#5A3C1A26;
   --glass:#FFFBF3DB;--rim:inset 0 0 0 1px #DCC99F99,inset 0 1px #FFFFFF,0 1px 2px #5A3C1A0F,0 10px 26px #5A3C1A12;--ease:cubic-bezier(.2,.85,.25,1)
 }
-/* Rooms that stay dark: anything laid over a picture, the video players, the teleprompter and the editor (which adds its own in editor.css). */
-.ws,.tp,.rt,.film,.lead,.poster,.screening.expanded{
+/* Rooms that stay dark: anything laid over a picture, the video players, the teleprompter and the picture inside the editor (its controls are light). */
+.ws-frame,.tp,.rt,.film,.lead,.poster,.screening.expanded{
   color-scheme:dark;
   --obs:#12100D;--carbon:#1D1814;--graph:#2A231C;--ruby:#7B2D44;--crim:#B89A55;--champ:#EAD9AE;--ivory:#FFF8ED;--silver:#CBBFAE;
   --paper:var(--obs);--card:var(--carbon);--field:#1D1814;--line:#3A3026;--line2:#5B4B3A;--ink:var(--ivory);--muted:var(--silver);
