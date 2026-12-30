@@ -6,6 +6,7 @@
 import Anthropic from "npm:@anthropic-ai/sdk@1.25.0";
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import { checkCut, cleanHeard, CUTS, CUT_SCHEMA, cutPrompt, planOf, STAGE_TEXT, unseen } from "../_shared/cut.ts";
+import { gradeSourcePaths } from "../_shared/gradeSources.ts";
 import { cleanColorReport, matchingReport } from "../_shared/colorReport.ts";
 import { clipSources, jobColor, needsConversion } from "../_shared/clipProfiles.ts";
 import { validLease } from "../_shared/lease.ts";
@@ -112,9 +113,27 @@ Deno.serve(async (req: Request) => {
     if (gate || owner !== true) throw new Say("This account can't use the Lab.", 403);
     const videoId = String(body.videoId || ""), postId = String(body.postId || "");
     if (!UUID.test(videoId) || !postId) throw new Say("Add your clips first.", 400);
-    const video = must(await admin.from("content_videos").select("id,note,status,director_plan,source_parts").eq("id", videoId).maybeSingle()) as any;
+    const video = must(await admin.from("content_videos").select("id,note,status,director_plan,source_parts,source_path").eq("id", videoId).maybeSingle()) as any;
     if (!video || video.note !== `LAB room ${postId}`) throw new Say("Those clips aren't here anymore. Add them again.", 404); // never a video from the current Lab
     const jobs = must(await admin.from("director_render_jobs").select("id,version_index,status,stage,output_path,completed_at,error").eq("content_video_id", videoId).order("version_index")) as any[], jobOf = (i: number) => jobs.find(j => Number(j.version_index) === i);
+
+    if (action === "grade-sources") {
+      // A read-only owner action for an explicit repeat preview after reload. Never sign a
+      // user-supplied path, a graded join, another video's file, or an uploading video.
+      if (video.status === "uploading") throw new Say("Your clips are still uploading.", 409);
+      const post = await postOf(postId), w = cleanWork(post?.work?.cinematic, modeOf("cinematic"));
+      const paths: string[] = Array.isArray(video.source_parts) && video.source_parts.length ? video.source_parts : [video.source_path];
+      if (post?.mode !== "cinematic" || w.clips?.id !== videoId || w.clips?.n !== paths.length || paths.length > 10) throw new Say("Those clips changed.", 409);
+      const selected = gradeSourcePaths(videoId, paths, clipSources(paths.length, w.clips.sources).map(s => s.profile), body.indices);
+      if (!selected) throw new Say("Choose valid confirmed source clips.", 400);
+      const sources = [];
+      for (const { index: i, path } of selected) {
+        const signed = must(await admin.storage.from("reels").createSignedUrl(path, 600));
+        if (!signed?.signedUrl) throw new Say("Could not open your clip.", 404);
+        sources.push({ index: i, url: signed.signedUrl });
+      }
+      return reply({ ok: true, sources });
+    }
 
     if (action === "start") {
       if (video.status === "uploading") throw new Say("Your clips are still uploading.", 409);
