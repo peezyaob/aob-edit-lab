@@ -40,17 +40,17 @@ words = [{"start": i * 2 + .4, "end": i * 2 + .8, "text": text}
          for i, text in enumerate(["First.", "Second.", "Third."])]
 
 
-def fixture(path, index):
+def fixture(path, index, combined=False):
     # Portrait gradients, enough neutral tones for WB/exposure; distinct
     # colors and brightness make reordered clips independently recognizable.
     width, height = 180, 320
     row = np.linspace(.18, .77, width)[:, None] * [1.07, 1., .94] if index == 0 else (
         np.linspace(.21, .81, width)[:, None] * [1., 1., 1.] if index == 1 else
         np.linspace(.25, .72, width)[:, None] * [.85, .95, 1.15])
-    if index == 0:
+    if index == 0 or combined:
         row = row * .62 + .14
     frame = np.repeat(np.clip(row * 255, 0, 255).round().astype(np.uint8)[None], height, 0)
-    hdr = index == 2
+    hdr = index == 2 and not combined
     matrix, gamut, trc = ("bt2020nc", "bt2020", "arib-std-b67") if hdr else ("bt709", "bt709", "bt709")
     subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb24",
         "-s", f"{width}x{height}", "-r", "15", "-i", "-", "-f", "lavfi",
@@ -70,7 +70,11 @@ def samples(path, at):
     return np.array([frame[130:190, x-5:x+5].mean((0, 1)) for x in (45, 90, 135)])
 
 
-def main(folder):
+def main(folder, combined=False):
+    # Separate log-only full export: one combined technical + creative LUT,
+    # no second camera conversion or separate shot balance.
+    plan_color = {**snapshot, **({"log": True, "profiles": ["dlogm"] * 3} if combined else {})}
+    creative = pack(((rgb - .14) / .62)[:, [2, 1, 0]]) if combined else LOOK
     root = Path(folder)
     storage = root / "storage"
     storage.mkdir()
@@ -108,7 +112,7 @@ def main(folder):
             if action == "color":
                 assert self.path.endswith("/room-cut")
                 reply.update(camera=None if jid == "missing" else CAMERA,
-                             look=None if jid == "missing" else LOOK, log=False)
+                             look=None if jid == "missing" else creative, log=combined)
             elif action == "color-report":
                 reports.append(body["report"])
             elif action == "cut":
@@ -116,7 +120,7 @@ def main(folder):
                 assert len(body["stills"]) >= 3 and len(body["clips"]) == 3 and body["words"] == words
                 assert abs(body["duration"] - 6) < .2
                 order = orders[int(jid)]
-                reply["plan"] = {"room": "p1", "clipColor": snapshot, "archetype": "cinematic",
+                reply["plan"] = {"room": "p1", "clipColor": plan_color, "archetype": "cinematic",
                     "renderFamily": "cinematic", "color": "original", "sound": "voice clarity",
                     "recipe": {"look": "natural", "frame": "full", "captions": "lower-clean",
                         "captionSize": "medium", "captionColor": "white", "pace": "calm",
@@ -150,13 +154,13 @@ def main(folder):
         originals = []
         for index in range(3):
             path = root / f"source-{index}.mp4"
-            fixture(path, index)
+            fixture(path, index, combined)
             originals.append(hashlib.sha256(path.read_bytes()).hexdigest())
             rj.upload(base + f"/media/raw-{index}.mp4", path)
 
         def job(jid):
             missing = jid == "missing"
-            snap = {**snapshot, "camera": "", "look": ""} if missing else snapshot
+            snap = {**plan_color, "camera": "", "look": ""} if missing else plan_color
             return {"id": jid, "content_video_id": "missing-video" if missing else "video-1",
                 "version_index": 0 if missing else int(jid), "workerToken": "test",
                 "source": {"title": "Synthetic test", "join": {"parts": [base + f"/media/raw-{i}.mp4" for i in range(3)],
@@ -172,10 +176,10 @@ def main(folder):
         assert uploads.count("graded.mp4") == 1, uploads
         assert len(reports) == 3 and all(report == reports[0] for report in reports)
         clips = reports[0]["clips"]
-        assert [c["profile"] for c in clips] == ["dlogm", "rec709", "hlg"]
-        assert [c["conversion"] for c in clips] == ["camera", "none", "hdr"]
-        assert clips[0]["balance"] == "applied" and clips[2]["balance"] == "off"
-        assert all(c["look"] == "creative" and c["before"] and c["after"] for c in clips)
+        assert [c["profile"] for c in clips] == (["dlogm"] * 3 if combined else ["dlogm", "rec709", "hlg"])
+        assert [c["conversion"] for c in clips] == (["combined"] * 3 if combined else ["camera", "none", "hdr"])
+        assert clips[0]["balance"] == ("combined" if combined else "applied") and clips[2]["balance"] == "off"
+        assert all(c["look"] == ("combined" if combined else "creative") and c["before"] and c["after"] for c in clips)
         for i in range(3):
             output = storage / f"export-{i}.mp4"
             assert rj.verify_render(output, expect_audio=True, expect_sdr=True) >= 45
@@ -206,6 +210,10 @@ def main(folder):
 
 
 if __name__ == "__main__":
+    # A separate process is needed for each fixture because the worker caches its
+    # API endpoint at import time. Keep them selectable for quick local tests.
+    import sys
+    combined = "--combined" in sys.argv
     with tempfile.TemporaryDirectory() as folder:
-        main(folder)
-    print("director_color_e2e: three distinct Rec.709 exports, uploaded sources unchanged, missing LUT rejected")
+        main(folder, combined)
+    print(f"director_color_e2e ({'combined log' if combined else 'mixed profiles'}): three distinct Rec.709 exports, uploaded sources unchanged, missing LUT rejected")
