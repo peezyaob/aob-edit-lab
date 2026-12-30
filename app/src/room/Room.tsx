@@ -8,6 +8,8 @@ import { ymd } from "./dates";
 import { Home } from "./Home";
 import { Calendar } from "./Calendar";
 import { Edit } from "./Edit";
+import { Talk } from "./Talk";
+import { Brain } from "./Brain";
 import { Icon } from "./parts";
 
 export function Room() {
@@ -28,9 +30,9 @@ export type Lab = {
   /** Saves and answers whether it worked. A save that fails says so and changes nothing on screen. */
   change: (id: string, how: (now: Post) => Change, done?: string) => Promise<boolean>;
   remove: (p: Post) => Promise<void>;
-  tell: (text: string) => void;
+  tell: (text: string, undo?: () => void) => void;
 };
-const PLACES = [["home", "Home"], ["calendar", "Calendar"], ["edit", "Edit"]] as const;
+const PLACES = [["home", "Home"], ["calendar", "Calendar"], ["edit", "Edit"], ["talk", "Talk"], ["brain", "Brain"]] as const;
 const where = () => { const [place, id = ""] = location.hash.slice(1).split("/"); return { place: PLACES.find(p => p[0] === place)?.[0] || "home", id }; };
 
 function Lab() {
@@ -48,7 +50,7 @@ function Lab() {
 
   const put = (p: Post) => setPosts(l => l && (l.some(x => x.id === p.id) ? l.map(x => x.id === p.id ? p : x) : [p, ...l]));
   const lab: Lab = {
-    posts: posts || [], today, add: put, tell: text => setNote({ text }),
+    posts: posts || [], today, add: put, tell: (text, undo) => setNote({ text, undo }),
     async change(id, how, done) {
       try { put(await changePost(id, how)); if (done) setNote({ text: done }); return true; }
       catch { setNote({ text: "That didn't save. Check your connection and try again." }); return false; }
@@ -65,7 +67,7 @@ function Lab() {
       <nav aria-label="Lab">{PLACES.map(([id, name]) => <a key={id} href={"#" + id} aria-current={at.place === id ? "page" : undefined}><Icon name={id} /><span>{name}</span></a>)}</nav></header>
     <main>{bad && !posts ? <div className="empty" role="alert"><h1>Your videos didn't load</h1><p>Check your connection.</p><button className="gold" onClick={load}>Try again</button></div>
       : !posts ? <p className="empty" role="status">Loading your videos</p>
-      : at.place === "calendar" ? <Calendar lab={lab} /> : at.place === "edit" ? <Edit key={at.id} lab={lab} id={at.id} /> : <Home lab={lab} />}</main>
+      : at.place === "calendar" ? <Calendar lab={lab} /> : at.place === "edit" ? <Edit key={at.id} lab={lab} id={at.id} /> : at.place === "talk" ? <Talk key={at.id} lab={lab} id={at.id} /> : at.place === "brain" ? <Brain lab={lab} id={at.id} /> : <Home lab={lab} />}</main>
     <div className="toast" role="status">{note ? <p>{note.text}{note.undo ? <button onClick={note.undo}>Undo</button> : null}</p> : null}</div>
   </div>;
 }

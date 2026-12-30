@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { isDay, monday, monthDays, near, plus, ymd } from "../../app/src/room/dates.ts";
-import { clock, MODES, startIn } from "../../app/src/room/modes.ts";
+import { brainText, cleanKnown, cleanLines, cleanWork, makePrompt, MODES, SCHEMAS } from "../../supabase/functions/_shared/room.ts";
 
 test("post dates stay on their own day across months, years and clock changes", () => {
   assert.equal(plus("2026-12-31", 1), "2027-01-01"); assert.equal(plus("2027-03-13", 2), "2027-03-15"); assert.equal(plus("2028-02-28", 1), "2028-02-29");
@@ -19,8 +19,27 @@ test("days read the way people say them", () => {
   assert.equal(near("2027-01-06", "2027-01-06"), "today"); assert.equal(near("2027-01-07", "2027-01-06"), "tomorrow");
   assert.equal(near("2027-01-05", "2027-01-06"), "yesterday"); assert.equal(near("2027-01-09", "2027-01-06"), "Saturday"); assert.equal(near("2027-01-14", "2027-01-06"), "Thu, Jan 14");
 });
-test("every mode has ordered parts with their own ids, inside its length", () => {
-  for (const m of MODES) { assert.equal(m.parts[0].at, 0); assert.equal(new Set(m.parts.map(p => p.id)).size, m.parts.length);
-    m.parts.forEach((p, i) => assert.ok(p.at < (m.parts[i + 1]?.at ?? m.length))); }
-  assert.equal(clock(167), "2:47"); assert.equal(startIn(MODES[0], MODES[0].parts[4], 116), 98);
+test("part and step ids saved on videos never change", () => {
+  assert.deepEqual(MODES.map(m => [m.id, m.parts.map(p => p.id).join(), m.steps.map(s => s.id).join()]), [
+    ["cinematic", "object,problem,turn,camera,ask", "story,script,mood,shots,look,watch"], ["yap", "hook,point,proof,payoff,ask", "topic,hook,script,film,look,watch"], ["music", "title,verse1,hook,verse2,outro", "song,concept,clips,look,effects,watch"]]);
+});
+test("no mode sets a length: the script does", () => { assert.ok(!/\d+ ?(s|sec|seconds|minutes)\b/i.test(JSON.stringify(MODES))); });
+test("a script always comes out in the mode's own order", () => {
+  const l = cleanLines([{ part: "ask", text: "Last" }, { part: "nope", text: "x" }, { part: "hook", text: "First" }, { part: "hook", text: "still first" }], MODES[1]);
+  assert.deepEqual(l.map(x => [x.part, x.text]), [["hook", "First still first"], ["ask", "Last"]]);
+});
+test("broken saved work opens as a fresh start", () => {
+  for (const x of [undefined, null, 4, "x", { at: "gone", made: { look: "x" }, picks: { look: 9 }, lines: {}, shots: [null, {}] }]) { const w = cleanWork(x, MODES[0]); assert.equal(w.at, "story"); assert.deepEqual([w.made, w.lines, w.shots], [{}, [], []]); }
+  assert.equal(cleanWork({ made: { look: [{ name: "A" }] }, picks: { look: 7 } }, MODES[0]).picks.look, 0);
+});
+test("what he rules out never reaches the Director, and ask-first is marked", () => {
+  const t = brainText(cleanKnown([{ kind: "story", title: "Out", text: "secret", use: "no" }, { kind: "story", title: "Careful", text: "maybe", use: "ask" }, { kind: "rule", mode: "yap", title: "Yap rule", text: "y", use: "yes" }, { kind: "rule", mode: "music", title: "Song rule", text: "m", use: "yes" }, { kind: "rule", title: "No mode", text: "z" }]), "yap");
+  assert.ok(!t.includes("secret") && t.includes("Careful (ASK FIRST)") && t.includes("Yap rule") && !t.includes("Song rule") && !t.includes("No mode"));
+});
+test("a step's prompt carries the idea, and a swap asks for one shot", () => {
+  const w = cleanWork({ brief: "The idea", shots: [{ text: "Drone over the city" }] }, MODES[0]), shots = MODES[0].steps[3];
+  assert.ok(makePrompt("T", MODES[0], w, shots).includes("The idea")); assert.ok(makePrompt("T", MODES[0], w, shots, 0).includes("exactly one easier shot"));
+});
+test("answer shapes are strict all the way down", () => {
+  const walk = (s: any) => { if (s.type === "object") { assert.equal(s.additionalProperties, false); assert.deepEqual(s.required, Object.keys(s.properties)); Object.values(s.properties).forEach(walk); } if (s.items) walk(s.items); }; Object.values(SCHEMAS).forEach(walk);
 });
