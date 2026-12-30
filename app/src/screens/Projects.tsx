@@ -7,7 +7,7 @@ import { isArchived, isCompleted, stillOn, typeName, typeOf, TYPES } from "../li
 import { stillOf } from "../lib/stills";
 import { stageOf } from "../lib/stage";
 import { stuckDays } from "../lib/board";
-import { PHASES, pipeline } from "../lib/phases";
+import { PHASES, finishedEdit, pipeline } from "../lib/phases";
 import { loadCollection, loadDoc, type Doc } from "../lib/studioDocs";
 import "./library.css";
 
@@ -22,6 +22,8 @@ export function statusOf(v: Video): { label: string; tone: Tone; group: Group } 
   if (v.directorStatus === "needs_retry") return { label: "Needs attention", tone: "warn", group: "needs" };
   if (!personal && v.stage === "variants") return { label: "Ready to post", tone: "ok", group: "needs" };
   if (v.directorStatus === "analyzing") return { label: "AI Director planning", tone: "busy", group: "working" };
+  // Edited by the Editor from the Drop Box: no upload record and no AI Director, but there is a finished video.
+  if (!v.directorStatus && finishedEdit(v)) return v.turn === "you" ? { label: "Review the edit", tone: "ok", group: "needs" } : { label: "Edit finished", tone: "ok", group: "done" };
   if (!v.upload?.done) return { label: "Waiting for footage", tone: "idle", group: "footage" };
   if (v.directorStatus === "ready" && v.directorPlan?.chosenAt) return personal ? { label: "Version chosen", tone: "ok", group: "done" } : { label: "Version chosen, not posted yet", tone: "ok", group: "needs" };
   if (v.directorStatus === "ready") return { label: "Review the cuts", tone: "ok", group: "needs" };
@@ -32,6 +34,7 @@ export function statusOf(v: Video): { label: string; tone: Tone; group: Group } 
 export function nextOf(v: Video): string {
   const s = statusOf(v);
   if (s.label === "Review the cuts") { const n = v.directorPlan?.versions?.length || 0; return n > 1 ? `Watch the ${n} versions and choose one` : "Watch the version and choose it"; }
+  if (s.label === "Review the edit" || s.label === "Edit finished") return "Watch the finished edit";
   if (s.label === "Ready to post") return "Pick the version to post";
   if (s.label === "Needs attention") return "Try the AI Director again";
   if (s.group === "footage") return "Upload the clips";
