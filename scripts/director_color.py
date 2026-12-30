@@ -32,6 +32,50 @@ def write_table(data, path):
     return path
 
 
+def hdr_table(transfer, path):
+    """HDR (what an iPhone films by default) to normal color, as a table: white and skin stay where they were, and only the brightest light is rolled off."""
+    steps = np.linspace(0, 1, SIZE)
+    b, g, r = np.meshgrid(steps, steps, steps, indexing="ij")  # red fastest, as write_table does
+    seen = np.stack([r, g, b], -1).reshape(-1, 3)
+    if transfer == "smpte2084":
+        root = seen ** (1 / 78.84375)
+        nits = 10000 * (np.maximum(root - 0.8359375, 0) / (18.8515625 - 18.6875 * root)) ** (1 / 0.1593017578125)
+    else:
+        scene = np.where(seen <= 0.5, seen ** 2 / 3, (np.exp((seen - 0.55991073) / 0.17883277) + 0.28466892) / 12)
+        light = scene @ np.array([0.2627, 0.6780, 0.0593])
+        nits = 1000 * scene * np.where(light > 0, light, 1)[:, None] ** 0.2
+    # 203 nits is white in both kinds of HDR (ITU-R BT.2408). Then the wide colors become the usual ones.
+    x = np.maximum(nits / 203 @ np.array([[1.6605, -0.5876, -0.0728], [-0.1246, 1.1329, -0.0083], [-0.0182, -0.1006, 1.1187]]).T, 0)
+    most, knee = np.maximum(x.max(1), 1e-6), 0.6
+    kept = np.where(most <= knee, most, knee + (1 - knee) * (1 - np.exp(-(most - knee) / (1 - knee))))
+    out = np.clip(x * (kept / most)[:, None], 0, 1) ** (1 / 2.4)
+    with open(path, "w", encoding="utf-8") as handle:
+        handle.write(f"LUT_3D_SIZE {SIZE}\n")
+        np.savetxt(handle, out, fmt="%.6f")
+    return path
+
+
+def hdr(path):
+    """Whether a clip is HDR. One that can't be read counts as no."""
+    try:
+        return about(path)[1] in HDR
+    except (subprocess.SubprocessError, OSError, ValueError):
+        return False
+
+
+def normal(path, folder, width, height):
+    """Filters that make an HDR clip normal, at the size it will have. Empty for every other clip."""
+    from director_grade import lut_filter
+    if not hdr(path):
+        return ""
+    transfer = about(path)[1]
+    table = hdr_table(transfer, os.path.join(folder, f"hdr-{transfer}.cube"))
+    print("Color: HDR clip, made normal.", flush=True)
+    return (f"scale={width}:{height}:force_original_aspect_ratio=decrease:in_color_matrix=bt2020:flags=lanczos+accurate_rnd+full_chroma_int,format=gbrp16le,"
+            + lut_filter(table) + "scale=out_color_matrix=bt709:out_range=tv:flags=accurate_rnd+full_chroma_int,format=yuv420p,"
+            + "setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv,")
+
+
 def about(path):
     """(matrix tag, transfer tag, whether a phone filmed it)."""
     raw = json.loads(subprocess.check_output(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",

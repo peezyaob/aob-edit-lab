@@ -1,11 +1,12 @@
 // The new Lab's cuts (Peezy, 2026-12-30): raw clips in, three finished Cinematics out, each its own job and its own answer.
 // start / status: the signed-in owner, for clips the new Lab uploaded. cut: the render worker, with the pass for its one job.
+// clips: the owner again. Raw clips that are already in storage go on their video, or make it. More can be added until the first cut starts.
 // color: the worker again, for the color tables of its job. missed: the worker says which sounds or effects it couldn't make.
 // touches: the owner takes the Director's sounds and effects off, or puts them back. The same cut is made again, with no new answer, so it's free.
 // It reads room_posts, room_brain, room_looks and room_luts and never writes them. JWT checks are off at the gateway because the worker has no sign-in.
 import Anthropic from "npm:@anthropic-ai/sdk@1.25.0";
 import { createClient } from "jsr:@supabase/supabase-js@2";
-import { checkCut, cleanHeard, colorOf, CUTS, CUT_SCHEMA, cutPrompt, planOf, STAGE_TEXT, unseen } from "../_shared/cut.ts";
+import { checkCut, cleanHeard, colorOf, CUTS, CUT_SCHEMA, cutPrompt, MOST_CLIPS, planOf, STAGE_TEXT, unseen } from "../_shared/cut.ts";
 import { validLease } from "../_shared/lease.ts";
 import { cleanKnown, cleanWork, modeOf, systemFor } from "../_shared/room.ts";
 import { mark, placedOf } from "../_shared/touches.ts";
@@ -13,7 +14,7 @@ import { mark, placedOf } from "../_shared/touches.ts";
 const URL = Deno.env.get("SUPABASE_URL")!, ANON = Deno.env.get("SUPABASE_ANON_KEY")!, SERVICE = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const allowed = (o: string) => o === "https://lab.aobcg.com" || o === "https://aob-edit-lab.netlify.app" || /^https:\/\/deploy-preview-\d+--aob-edit-lab\.netlify\.app$/.test(o);
-class Say extends Error { constructor(text: string, readonly status = 502) { super(text); } }
+class Say extends Error { status: number; constructor(text: string, status = 502) { super(text); this.status = status; } }
 const must = <T>({ data, error }: { data: T; error: unknown }): T => { if (error) throw error; return data; };
 /** What is saved about one cut, inside the video's `director_plan.cuts`. */
 const cutOf = (plan: any, i: number) => plan?.cuts?.[i] || {};
@@ -97,6 +98,24 @@ Deno.serve(async (req: Request) => {
     if (gate || owner !== true) throw new Say("This account can't use the Lab.", 403);
     const videoId = String(body.videoId || ""), postId = String(body.postId || "");
     if (!UUID.test(videoId) || !postId) throw new Say("Add your clips first.", 400);
+    if (action === "clips") {
+      const folder = `incoming/${videoId}`, paths = [...new Set((Array.isArray(body.paths) ? body.paths : []).map(String))] as string[], own = new RegExp(`^${folder}/part-[a-z0-9]{16}\\.(mp4|mov|m4v)$`), note = `LAB room ${postId}`;
+      if (!paths.length || !paths.every(p => own.test(p))) throw new Say("Those clips can't be used. Pick them again.", 400);
+      if (!await postOf(postId)) throw new Say("That video was deleted.", 404);
+      const there = must(await admin.storage.from("reels").list(folder, { limit: 200 })) as any[];
+      if (!paths.every(p => there.some(o => `${folder}/${o.name}` === p && Number(o.metadata?.size) > 0))) throw new Say("A clip didn't arrive. Pick the same clips again.", 409);
+      const old = must(await admin.from("content_videos").select("note,status,source_path,source_parts,updated_at").eq("id", videoId).maybeSingle()) as any;
+      if (old && old.note !== note) throw new Say("Those clips aren't here anymore. Add them again.", 404);
+      if (old?.status === "uploading") throw new Say("Your first clips are still uploading.", 409);
+      const all = [...new Set([...(old ? old.source_parts?.length ? old.source_parts : [old.source_path] : []), ...paths])] as string[], now = new Date().toISOString();
+      if (all.length > MOST_CLIPS) throw new Say(`A video can have up to ${MOST_CLIPS} clips.`, 400);
+      if (old && (must(await admin.from("director_render_jobs").select("id").eq("content_video_id", videoId).limit(1)) as any[]).length) throw new Say("These clips are already being cut, so more can't be added.", 409);
+      // One clip is used as it is. More are joined by the worker into a file of their own.
+      const put = { source_path: all.length > 1 ? `${folder}/joined.mp4` : all[0], source_parts: all.length > 1 ? all : null, status: "incoming", updated_at: now };
+      if (!old) must(await admin.from("content_videos").insert({ id: videoId, kind: "reel", origin: "dropbox", source_type: "raw", title: String(body.title || "").slice(0, 200), note, ...put }));
+      else if (!(must(await admin.from("content_videos").update(put).eq("id", videoId).eq("updated_at", old.updated_at).select("id")) as any[]).length) throw new Say("Something else was saving. Try again.", 409);
+      return reply({ ok: true, n: all.length });
+    }
     const video = must(await admin.from("content_videos").select("id,note,status,director_plan").eq("id", videoId).maybeSingle()) as any;
     if (!video || video.note !== `LAB room ${postId}`) throw new Say("Those clips aren't here anymore. Add them again.", 404); // never a video from the current Lab
     const jobs = must(await admin.from("director_render_jobs").select("id,version_index,status,stage,output_path,completed_at").eq("content_video_id", videoId).order("version_index")) as any[], jobOf = (i: number) => jobs.find(j => Number(j.version_index) === i);

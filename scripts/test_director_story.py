@@ -112,6 +112,8 @@ with tempfile.TemporaryDirectory() as td:
     assert dc.arrange_cut({"plan_snapshot": {"cutaways": CUT}}, os.path.join(td, "missing.mp4"), td, None) is None
     seen = ds.whole_video(joined, [{"start": 0, "end": 10}, {"start": 10, "end": 16}])
     assert len(seen["clips"]) == 2 and len(seen["stills"]) == 22 and 13.0 in [x["at"] for x in seen["stills"]]
+    many = ds.stills(joined, 90, clips=[{"start": i / 2, "end": i / 2 + 0.4} for i in range(30)])
+    assert len(many) <= 60 and len([x for x in many if x["at"] <= 15]) >= 30, "thirty clips: every one is seen, and never more than room-cut looks at"
 
     # The Director's own order: the end opens, the beginning closes, the voice moves with its picture. A missing clip stays by its neighbor.
     assert ds.playing_order({"order": [{"start": 0, "end": 9}, {"start": 9, "end": 20}]}, 30) == [] == ds.playing_order({"order": "x"}, 30)
