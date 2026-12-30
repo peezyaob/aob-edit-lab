@@ -58,3 +58,32 @@ test("black and white is only selected automatically for that direction", () => 
   assert.equal(recommendGrades(candidates, "mono").length, 1);
   assert.ok(!recommendGrades(candidates, "natural").some(x => x.id === "mono"));
 });
+
+import { allConfirmedLog, usableCombined, logReference, measureCombinedGrade } from "../../app/src/room/gradeAdvisor.ts";
+test("combined D-Log candidates require full explicit log coverage and a camera reference",()=>{
+  const clips=[{profile:"dlogm"},{profile:"dlogm"}];
+  assert.equal(allConfirmedLog(clips,true),true);
+  assert.equal(allConfirmedLog([{profile:"dlogm"},{profile:"rec709"}],true),false);
+  assert.equal(allConfirmedLog([{profile:"auto"}],true),false);
+  assert.equal(allConfirmedLog(clips,false),false);
+  assert.equal(usableCombined(clips,true,1),false);
+  assert.equal(usableCombined(clips,true,2),true);
+});
+test("combined look traits use camera-matched raw inputs, not display swatches sent through log again",()=>{
+  const logCam=build((r,g,b)=>[r,g,b].map(v=>(v-.14)/.62));
+  const logWarm=manualGrade({...blankGrade(),warmth:.4},1,{log:true,table:logCam}).table;
+  const ref=logReference(logCam)!;
+  assert.ok(ref);
+  const cameraTraits=measureCombinedGrade(logCam,ref)!;
+  assert.ok(Math.abs(cameraTraits.contrast-1)<.000001);
+  assert.ok(Math.abs(cameraTraits.saturation-1)<.000001);
+  assert.ok(measureCombinedGrade(logWarm,ref)!.warmth>0.05);
+  assert.equal(logReference(build(()=>[.4,.4,.4])),null);
+  assert.equal(measureCombinedGrade(logWarm,null),null);
+  const fit={penalty:0,unsafe:false,clipping:0,warmShift:0,tested:2};
+  const combined:Candidate={id:"log",name:"Log",log:true,traits:measureCombinedGrade(logWarm,ref),footage:fit};
+  assert.deepEqual(recommendGrades([combined],"warm"),[]);
+  assert.equal(recommendGrades([combined],"warm",true)[0].log,true);
+  assert.deepEqual(recommendGrades([{...combined,footage:null}],"warm",true),[]);
+  assert.deepEqual(recommendGrades([{...combined,footage:{...fit,unsafe:true}}],"warm",true),[]);
+});

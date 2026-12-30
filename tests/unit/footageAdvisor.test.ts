@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { build, manualGrade, blankGrade } from "../../app/src/room/color.ts";
+import { build, manualGrade, blankGrade, paint } from "../../app/src/room/color.ts";
 import { footageFit,type SampleFrame } from "../../app/src/room/footageAdvisor.ts";
 import { measureGrade,recommendGrades } from "../../app/src/room/gradeAdvisor.ts";
 const identity=build((r,g,b)=>[r,g,b]);
@@ -46,4 +46,19 @@ test("signed source preview selection is ordered and rejects unknown profiles, o
   assert.equal(gradeSourcePaths(v,["incoming/v/graded-xx.mp4"],["rec709"],[0]),null);
   assert.equal(gradeSourcePaths(v,["incoming/v/../other/source.mp4"],["rec709"],[0]),null);
   assert.equal(gradeSourcePaths(v,paths,["rec709","rec709","rec709"],[-1]),null);
+});
+
+test("combined look applies to raw log once, measured against already normalized reference",()=>{
+  const camera=build((r,g,b)=>[r,g,b].map(v=>(v-.14)/.62));
+  const raw=make(0,[[135,101,83],[126,96,72],[113,84,63],[98,98,98]]);
+  const display={...raw,data:new Uint8ClampedArray(raw.data)};
+  paint(display.data,[camera]);
+  const once=footageFit(camera,[display],false,[raw])!;
+  assert.ok(once.penalty<.006);
+  assert.equal(once.unsafe,false);
+  assert.ok(footageFit(camera,[display])!.penalty>once.penalty);
+  assert.equal(footageFit(camera,[display],false,[]),null);
+  assert.equal(footageFit(camera,[display],false,[{...raw,index:1}]),null);
+  const bad=build((r,g,b)=>[1,g,b]);
+  assert.equal(footageFit(bad,[display],false,[raw])!.unsafe,true);
 });

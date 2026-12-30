@@ -294,6 +294,34 @@ if (part("color")) { // His own color: DJI's file, a LUT he drops in, a mix, a c
     ok("selecting a grade starts no render",!used.some(a=>a.action==="start"));
     await ctx.close();
   }
+  { // The owner's saved looks may all be combined log-to-display tables.
+    const docs=FULL(), w=docs[0][1].work.cinematic;
+    docs[0][1].stage="filmed"; w.at="watch";
+    w.clips={id:"vidlog",n:2,sources:[{name:"a.webm",profile:"dlogm"},{name:"b.webm",profile:"dlogm"}]};
+    w.made.look=[{name:"Natural",note:"",colors:[]}];w.picks={look:0};
+    // An identity camera/combined table is only a deterministic fixture, not DJI calibration.
+    const identity=packed((r,g,b)=>[r,g,b]), logLibrary=[
+      ["room_looks","camera",{profile:"dlogm",lut:"camera-test"}],
+      ["room_luts","camera-test",{data:identity}],
+      ["room_looks","combined-test",{name:"Combined test",log:true,from:"file",createdAt:"2026-12-01"}],
+      ["room_luts","combined-test",{data:identity}],
+    ];
+    const {p:q,c:ctx,db:mock,calls:used}=await room(390,900,{docs,more:logLibrary,hash:"#edit/p1"});
+    await q.getByRole("button",{name:"Read uploaded clips",exact:true}).click();
+    const combined=q.getByRole("button",{name:"Use footage grade Combined test",exact:true});
+    await combined.waitFor({timeout:60000});
+    ok("combined look is compared only when all clips are confirmed and sampled",(await q.textContent(".r-footage-grades")).includes("2 of 2 clips sampled")&&(await combined.textContent()).includes("replaces conversion"));
+    await combined.click();
+    await until("combined look saves only on tap",()=>mock.get("p1").work.cinematic.lut==="combined-test");
+    ok("combined look preview uses no paid cut",used.every(a=>a.action==="status"||a.action==="grade-sources"));
+    await q.getByRole("button",{name:"All normal",exact:true}).click();
+    await until("source profile override is saved",()=>mock.get("p1").work.cinematic.clips.sources.every(s=>s.profile==="rec709"));
+    await q.waitForSelector(".r-footage-grades");
+    if(await q.locator(".r-footage-grades").getAttribute("open")===null)await q.locator(".r-footage-grades summary").click();
+    await q.waitForSelector(".r-footage-grades >> text=No compatible saved look", {timeout:30000});
+    ok("combined look no longer recommended to normal clips",!(await combined.count()));
+    await ctx.close();
+  }
 }
 if (part("calendar")) { // The computer calendar, and a second device.
   const { p, c, db } = await room(1440, 900, { docs: FULL(), hash: "#calendar" });

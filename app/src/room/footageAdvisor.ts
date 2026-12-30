@@ -12,10 +12,14 @@ const avg=(a:number[])=>a.length?a.reduce((s,v)=>s+v,0)/a.length:0;
 export const usableFrame=(f:SampleFrame)=>f.width>0&&f.height>0&&f.data.length===f.width*f.height*4&&f.data.length>=16;
 /** Score every sampled clip with equal weight. Penalize damage on the worst shot too.
  * Warm midtones are color regions only; no claim that they are human skin. */
-export function footageFit(table:Table, frames:SampleFrame[], mono=false): FootageFit | null {
+export function footageFit(table:Table, frames:SampleFrame[], mono=false, rawFrames?:SampleFrame[]): FootageFit | null {
   if(table.length!==SIZE**3*3 || !frames.length)return null;
+  // A combined log look maps RAW pixels directly to display. Compare that result
+  // against the official camera-normalized reference, not a second LUT pass.
+  if(rawFrames&&(rawFrames.length!==frames.length||rawFrames.some((r,i)=>!usableFrame(r)||r.index!==frames[i].index||r.width!==frames[i].width||r.height!==frames[i].height)))return null;
   const clips=new Map<number,{clip:number;warm:number;cast:number;luma:number}[]>();
-  for(const f of frames) {
+  for(const [frameIndex,f] of frames.entries()) {
+    const source=rawFrames?.[frameIndex]||f;
     if(!usableFrame(f))continue;
     let count=0, clipped=0,warm=0,warmN=0,cast=0,neutralN=0,luma=0;
     // At most 1024 evenly spaced pixels per frame, bounded on mobile.
@@ -23,7 +27,7 @@ export function footageFit(table:Table, frames:SampleFrame[], mono=false): Foota
     for(let i=0;i<f.data.length;i+=step*4){
       const p=[f.data[i]/255,f.data[i+1]/255,f.data[i+2]/255] as RGB;
       if(y(p)<.025||y(p)>.975)continue; // black bars and existing near-white are not evidence
-      const q=sample(table,...p);
+      const q=sample(table,source.data[i]/255,source.data[i+1]/255,source.data[i+2]/255);
       if(q.some(v=>!Number.isFinite(v)||v<0||v>1))return null;
       count++; if(!hard(p)&&hard(q))clipped++;
       luma+=Math.abs(y(q)-y(p));
