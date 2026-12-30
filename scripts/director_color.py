@@ -114,8 +114,16 @@ def fetch(job, ask, folder):
     if version == 2 and (not isinstance(profiles, list) or not profiles or any(p not in PROFILES for p in profiles)):
         raise ValueError("The clip color profiles are missing or invalid.")
 
-    def filters(path, index=0):
+    balance = snapshot.get("balance") if version == 2 else None
+    if balance is not None and (not isinstance(balance, list) or len(balance) != len(profiles)
+                                or any(type(x) is not bool for x in balance)):
+        raise ValueError("The shot balance choices do not match the uploaded parts.")
+    specs, corrections = {}, {}
+
+    def spec(path, index):
         from director_join import seconds_of
+        if (path, index) in specs:
+            return specs[path, index]
         meta = metadata(path)
         matrix = meta["matrix"]
         if version == 2:
@@ -128,26 +136,76 @@ def fetch(job, ask, folder):
             prefix = hdr_filter(profile, meta) if profile in ("hlg", "pq") else ""
             if prefix:
                 matrix = "bt709"
-            # A manually confirmed normal clip may have stale HDR tags; interpret as display SDR.
             if profiles[index] == "rec709":
                 matrix = ""
         else:
             log = meta["transfer"] not in HDR and not meta["phone"] and flat(path, seconds_of(path))
             profile, reason, prefix = ("dlogm" if log else "rec709"), "legacy snapshot", ""
-        luts = [look] if log and look and for_log else [log and camera, None if for_log else look]
-        luts = [x for x in luts if x]
+        combined = bool(log and look and for_log)
+        technical = camera if log and not combined else None
+        creative = look if combined or not for_log else None
+        result = (profile, reason, prefix, matrix, technical, creative, combined)
+        specs[path, index] = result
+        return result
+
+    def rgb_filters(prefix, matrix):
+        known = "" if matrix not in ("", "unknown", "unspecified") else "in_color_matrix=bt709:"
+        return prefix + f"scale={known}flags=accurate_rnd+full_chroma_int,format=gbrp16le,"
+
+    def prepare(paths):
+        if not balance or not any(balance):
+            return
+        if len(paths) != len(balance):
+            raise ValueError("The shot balance choices do not match the uploaded parts.")
+        from director_join import seconds_of
+        from director_balance import stats, corrections as estimate, table
+        shots = []
+        for index, path in enumerate(paths):
+            if not balance[index]:
+                shots.append(None)
+                continue
+            _, _, prefix, matrix, technical, _, combined = spec(path, index)
+            if combined:
+                shots.append(None)
+                continue
+            chain = rgb_filters(prefix, matrix) + lut_filter(technical) + "scale=160:90,format=rgb24"
+            frames = []
+            try:
+                duration = seconds_of(path)
+                for part in (.2, .5, .8):
+                    raw = subprocess.check_output(["ffmpeg", "-v", "error", "-filter_threads", "1",
+                        "-threads", "2", "-ss", f"{duration*part:.3f}", "-i", path, "-map", "0:v:0", "-frames:v", "1",
+                        "-vf", chain, "-f", "rawvideo", "-"], timeout=30)
+                    if len(raw) == 160*90*3:
+                        frames.append(np.frombuffer(raw, np.uint8).reshape(-1, 3)/255.)
+                shots.append(stats(np.concatenate(frames)) if len(frames) == 3 else None)
+            except (subprocess.SubprocessError, OSError, ValueError):
+                # Optional balance must never ruin otherwise usable footage.
+                print(f"Auto balance clip {index+1}: sampling unavailable; original balance kept.", flush=True)
+                shots.append(None)
+        for index, (stops, gains) in enumerate(estimate(shots)):
+            if abs(stops) < .025 and np.max(np.abs(gains-1)) < .012:
+                continue
+            target = os.path.join(work, f"balance-{index}.cube")
+            with open(target, "w", encoding="utf-8") as handle:
+                handle.write(f"LUT_3D_SIZE {SIZE}\n")
+                np.savetxt(handle, table(SIZE, stops, gains), fmt="%.6f")
+            corrections[index] = target
+            print(f"Auto balance clip {index+1}: {stops:+.2f} EV, WB gains {gains.round(3)}.", flush=True)
+
+    def filters(path, index=0):
+        profile, reason, prefix, matrix, technical, creative, _ = spec(path, index)
+        luts = [x for x in (technical, corrections.get(index), creative) if x]
         print(f"Color clip {index + 1}: {profile} ({reason}), {len(luts)} LUT(s).", flush=True)
         if not luts:
-            # Explicit SDR interpretation and normalization of ungraded slices prevents a mixed
-            # joined copy from carrying the first clip's HDR tags into the finished SDR video.
             if version == 2 and not prefix:
                 known = "in_color_matrix=bt709:" if matrix in ("", "unknown", "unspecified") else ""
                 return f"scale={known}out_color_matrix=bt709:out_range=tv:flags=accurate_rnd+full_chroma_int,format=yuv420p,"
             return prefix
-        known = "" if matrix not in ("", "unknown", "unspecified") else "in_color_matrix=bt709:"
-        return (prefix + f"scale={known}flags=accurate_rnd+full_chroma_int,format=gbrp16le," + "".join(lut_filter(x) for x in luts)
+        return (rgb_filters(prefix, matrix) + "".join(lut_filter(x) for x in luts)
                 + "scale=out_color_matrix=bt709:out_range=tv:flags=accurate_rnd+full_chroma_int,format=yuv420p,")
 
+    filters.prepare = prepare
     return filters
 
 
