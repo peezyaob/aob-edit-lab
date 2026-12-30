@@ -117,7 +117,8 @@ Deno.serve(async (req: Request) => {
       if (count > 10 || w.clips?.id !== videoId || w.clips.n !== count) throw new Say("The uploaded clips changed. Reopen the video or add the clips again.", 409);
       const chosen = lut ? await doc("room_looks", lut) : null;
       if (lut && !chosen) throw new Say("That saved look is missing. Choose another in the Look step.", 422);
-      const color = jobColor(await doc("room_looks", "camera"), chosen, lut, clipSources(count, w.clips.sources).map(s => s.profile));
+      const sources = clipSources(count, w.clips.sources);
+      const color = jobColor(await doc("room_looks", "camera"), chosen, lut, sources.map(s => s.profile), sources.map(s => s.balance !== false));
       if (needsConversion(color)) throw new Say("Add DJI's D-Log M to Rec.709 LUT in Brain → Color before cutting these clips.", 422);
       await change(admin, videoId, ({ grade: _, ...rest }) => ({ ...rest, ...(color ? { grade: { by: "room-color", parts: [color] } } : {}) }));
       const now = new Date().toISOString(), fresh = { status: "queued", attempts: 0, error: null, stage: null, stage_at: null, completed_at: null, updated_at: now, plan_snapshot: { room: postId, ...(color ? { clipColor: color } : {}) } };
