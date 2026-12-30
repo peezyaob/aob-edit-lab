@@ -136,12 +136,12 @@ def output_rate(source, speed, crossfades=False):
     return rate * Fraction(str(speed)).limit_denominator(1000)
 
 
-def verify_render(path, *, expect_audio):
+def verify_render(path, *, expect_audio, expect_sdr=False):
     """Validate the worker's delivery format and decode the finished edit before upload."""
     try:
         metadata = json.loads(subprocess.check_output([
             "ffprobe", "-v", "error", "-show_entries",
-            "stream=codec_type,codec_name,width,height,level,sample_aspect_ratio,duration,nb_frames",
+            "stream=codec_type,codec_name,width,height,level,sample_aspect_ratio,duration,nb_frames,color_space,color_transfer,color_primaries,color_range",
             "-of", "json", path,
         ], text=True, stderr=subprocess.PIPE, timeout=60))
         streams = metadata.get("streams", [])
@@ -149,6 +149,8 @@ def verify_render(path, *, expect_audio):
         audio = next((s for s in streams if s.get("codec_type") == "audio"), {})
         if video.get("codec_name") != "h264" or (video.get("width"), video.get("height")) != (W, H):
             raise ValueError("Expected a vertical 1080 × 1920 H.264 video.")
+        if expect_sdr and tuple(video.get(k) for k in ("color_space", "color_transfer", "color_primaries", "color_range")) != ("bt709", "bt709", "bt709", "tv"):
+            raise ValueError("Expected limited-range Rec.709 color in the color-managed export.")
         if video.get("sample_aspect_ratio", "1:1") not in ("1:1", "0:1", "N/A"):
             raise ValueError("The pixels are not square, so iPhones may refuse the video.")
         if int(video.get("level") or 0) > MAX_LEVEL:
@@ -612,6 +614,10 @@ def render(source, output, job, tempdir):
     colors = director_brand.colors_of(job)  # a client's own colors; None for AOB's videos, which stay as they are
     plan = director_brand.without_aob(dict(job.get("plan_snapshot") or {}), colors)
     analysis = job.get("_analysis")
+    # The source stage already applied the creator's chosen LUT. "natural" in
+    # the room recipe is a placeholder, not permission to grade it again.
+    own_room_look = bool(plan.get("room") and (plan.get("clipColor") or {}).get("look"))
+    room_sdr = bool(plan.get("room") and (plan.get("clipColor") or {}).get("version") == 2)
     cut = None
     if _is_music(job):
         import director_mv
@@ -692,7 +698,7 @@ def render(source, output, job, tempdir):
         zoom = max(dr.ZOOM[rec["camera"]], 1.07 if shake_spans else 1.0)
         speed = dr.speed_of(rec, music, duration)
         base = dr.frame_filters(rec["frame"])
-        look = dr.look_filters(rec["look"], graded=bool(music and (job.get("source") or {}).get("graded")))
+        look = [] if own_room_look else dr.look_filters(rec["look"], graded=bool(music and (job.get("source") or {}).get("graded")))
         if music:
             look = director_mv.look_filters(rec["look"], tempdir)
         move_x, move_y = dr.camera_offsets(rec["camera"], shake_spans)
@@ -751,7 +757,7 @@ def render(source, output, job, tempdir):
         if punch:
             vf.append(punch)
         vf.extend(director_brand.paint(dr.timed_filters(plan, rec, music, analysis, part_flashes if cut else None), colors))
-    else:
+    elif not own_room_look:
         vf.append(f"eq=contrast={contrast}:saturation={saturation}")
         if "monochrome" in direction or "black and white" in direction:
             vf.append("hue=s=0")
@@ -796,7 +802,7 @@ def render(source, output, job, tempdir):
     shown, opener = {"filters": [], "windows": [], "first": None}, None
     try:
         import director_visuals
-        spot.update(duration=duration, placement=placement, rec=rec, idx=idx, grade=look if rec else [f"eq=contrast={contrast}:saturation={saturation}"])
+        spot.update(duration=duration, placement=placement, rec=rec, idx=idx, grade=look if rec else [] if own_room_look else [f"eq=contrast={contrast}:saturation={saturation}"])
         shown = director_visuals.graphics(plan, tempdir, colors=colors, **spot)
         if shown.get("reel"):
             import director_reelfx
@@ -899,7 +905,11 @@ def render(source, output, job, tempdir):
     settings = [
         "-r", str(output_rate(source, speed, crossfades=bool(scene_graph))),
         "-c:v", "libx264", "-threads", "4", "-preset", preset, "-crf", FINAL_CRF, *final_rate(length), "-profile:v", "high",
-        "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k", "-ar", "48000",  # leveling leaves the sound at 192 kHz
+        "-pix_fmt", "yuv420p",
+        # The version-2 source stage has normalized each part to limited-range Rec.709.
+        # Carry that signal's tags through the cut and effect graphs to the saved file.
+        *(["-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv"] if room_sdr else []),
+        "-c:a", "aac", "-b:a", "160k", "-ar", "48000",  # leveling leaves the sound at 192 kHz
         # The length is stated. "-shortest" did this before, by holding up to ten seconds of full-size pictures back
         # while it compared picture and sound: 1.5 GB against 0.5 GB, which stopped the cloud worker (2026-12-25).
         "-movflags", "+faststart", "-t", f"{length:.3f}", output,
@@ -1269,7 +1279,8 @@ def _render_each(jobs, settled, audio_refined, analyses, joined, join_dir):
                 render(render_source, output, job, td)
                 if room and job.get("_missed"):
                     director_room.tell_missed(job, ask)
-                frames = verify_render(output, expect_audio=_has_audio_stream(source))
+                expect_sdr = bool(room and (job["plan_snapshot"].get("clipColor") or {}).get("version") == 2)
+                frames = verify_render(output, expect_audio=_has_audio_stream(source), expect_sdr=expect_sdr)
                 verify_length(render_source, output)
                 print(f"Verified {frames} decoded frames for job {jid}.")
                 report_stage(job, "uploading")

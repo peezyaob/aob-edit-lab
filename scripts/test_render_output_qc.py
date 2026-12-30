@@ -37,6 +37,10 @@ class RenderOutputQC(unittest.TestCase):
     def test_render_with_audio(self):
         self.assertEqual(worker.verify_render(self.valid, expect_audio=True), 5)
 
+    def test_color_managed_deliveries_require_rec709_tags(self):
+        with self.assertRaisesRegex(ValueError, "Expected limited-range Rec.709"):
+            worker.verify_render(self.valid, expect_audio=True, expect_sdr=True)
+
     def test_intentionally_silent(self):
         self.assertEqual(worker.verify_render(self.silent, expect_audio=False), 5)
 
