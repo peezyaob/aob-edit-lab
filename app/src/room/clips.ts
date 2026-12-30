@@ -1,3 +1,4 @@
+import type { ColorReport } from "../../../supabase/functions/_shared/colorReport";
 import { useSyncExternalStore } from "react";
 import { clipOrder, isClip, sendRoomClips } from "../lib/upload";
 import { CUT_CENTS, CUTS } from "../../../supabase/functions/_shared/cut";
@@ -36,6 +37,7 @@ export type Cut = { index: number; name: string; about: string; state: "none" | 
 export type Check = { says: string; part: string; ask: string };
 /** Every cut of a video, always three. */
 export const cutStatus = (postId: string, videoId: string) => call<{ cuts: Cut[] }>("room-cut", { action: "status", postId, videoId }).then(r => CUTS.map((c, i): Cut => r.cuts?.[i] ? { ...r.cuts[i], index: i, name: c.name, about: c.about } : { index: i, name: c.name, about: c.about, state: "none", says: "", url: "", at: "", note: "", missing: "" }));
+export const inspectColor = (postId: string, videoId: string, cut: number, at: string) => call<{ report: ColorReport | null }>("room-cut", { action: "inspect-color", postId, videoId, cut, at });
 /** Paid, about `CUT_CENTS` each. Only ever from a tap, with the price beside it. No `cut`: every one that isn't made yet. */
 export const startCut = (postId: string, videoId: string, cut?: number) => call<{ ok: true }>("room-cut", { action: "start", postId, videoId, ...(cut === undefined ? {} : { cut }) });
 /** Free: the same cut again, without the sounds and effects he took off. `off` is the whole list, so leaving one out puts it back. */
