@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { isDay, near } from "./dates";
 import { costOf, cutStatus, MOST, redoCut, sendClips, startCut, useSending, type Check, type Cut, type Placed } from "./clips";
 import { make, question } from "./director";
-import { loadLooks } from "./looks";
+import { GradeChoices } from "./GradeChoices";
 import { SaveVideo } from "../screens/SaveVideo";
 import { modeOf, type Choice, type Mode, type ModeId, type Shot, type Step, type Work } from "./modes";
 import { comingUp, reach, rework, STAGE_SAYS, stageSays, STAGES, waiting, workOf, type Ask, type Post } from "./posts";
@@ -98,7 +98,7 @@ function Desk({ lab, post }: { lab: Lab; post: Post }) {
         {step.kind === "shots" && w.shots.length ? <Beats lab={lab} post={post} w={w} busy={!!busy} set={set} swap={i => void write(i)} /> : null}
         {!loading && (step.kind === "choice" || step.kind === "shots") ? <Own key={key + "own"} id={post.id + "." + key} hint={step.kind === "shots" ? "Add a shot" : "Or say your own"} add={own} lab={lab} /> : null}
         {step.id === "look" && !loading ? <HouseLooks on={choices[w.picks[step.id] ?? 0]?.name} pick={h => void set(w => ({ made: { ...w.made, look: [{ name: h.name, note: h.note, colors: h.colors }, ...(w.made.look || []).filter(c => c.name !== h.name).slice(0, 2)] }, picks: { ...w.picks, look: 0 } }))} /> : null}
-        {cuts && step.id === "look" && !loading ? <OwnColor lut={w.lut || ""} pick={lut => void set(() => ({ lut: lut || undefined }))} /> : null}
+        {cuts && step.id === "look" && !loading ? <GradeChoices lut={w.lut || ""} look={choices[w.picks.look ?? 0]?.name || ""} mood={w.made.mood?.[w.picks.mood ?? 0]?.name || ""} pick={lut => set(() => ({ lut: lut || undefined }))} /> : null}
         <div className="r-row end">{n ? <button className="r-text" onClick={() => go(n - 1)}>Back</button> : null}{!empty(step, w) && step.ask && step.kind !== "idea" ? <button className="r-text" disabled={!!busy} onClick={() => void write()}>{busy === key ? "Writing" : step.kind === "script" ? "Write it again" : step.kind === "shots" ? "New list" : "Three more"}</button> : null}
           {ask && w.question ? <><button className="r-text" disabled={!!busy} onClick={() => setSkipped(true)}>Skip</button><button className="gold" disabled={!!busy || !w.said} onClick={() => void lab.change(post.id, () => ({})).then(ok => { if (ok) void write(undefined, false); })}>{busy === key ? "Writing it" : "Write my script"}</button></> : cuts && step.kind === "shots" && !w.clips && !(sending && !sending.wrong) ? <><button className="r-text" onClick={() => go(n + 1)}>Later</button><AddClips label="Add my clips" className="gold r-file" add={film} /></>
             : <button className="gold" disabled={busy === key} onClick={() => void next()}>{step.kind === "shots" && !cuts ? "I filmed it" : "Next"}</button>}</div>
@@ -109,14 +109,6 @@ function Desk({ lab, post }: { lab: Lab; post: Post }) {
 
 /** Five looks that are always there. One tap makes it this video's look, and the Director cuts to it. */
 const HouseLooks = ({ on, pick }: { on?: string; pick: (h: typeof HOUSE[number]) => void }) => <details className="hl" open={HOUSE.some(h => h.name === on)}><summary>House looks</summary><ul>{HOUSE.map(h => <li key={h.name}><button aria-pressed={on === h.name} onClick={() => pick(h)}><span className="r-swatch" aria-hidden="true">{h.colors.map(c => <i key={c} style={{ background: c }} />)}</span><b>{h.name}</b><small>{h.for}</small></button></li>)}</ul><a className="r-text r-file" href="#brain/niche">Videos you studied</a></details>;
-
-/** His own looks beside the Director's color. Nothing shows until he has one, and a failed load blocks nothing. */
-function OwnColor({ lut, pick }: { lut: string; pick: (id: string) => void }) {
-  const [all, setAll] = useState<Awaited<ReturnType<typeof loadLooks>> | null>(null); useEffect(() => { loadLooks().then(setAll, () => undefined); }, []);
-  if (!all) return null; const own = all.looks.some(l => l.id === lut);
-  return <>{all.looks.length ? <div className="r-own"><b>Color</b><div className="pair" role="group" aria-label="Color"><button aria-pressed={!own} onClick={() => pick("")}>Director's pick</button>{all.looks.map(l => <button key={l.id} aria-pressed={l.id === lut} onClick={() => pick(l.id)}>{l.name}</button>)}</div></div> : null}
-    {all.camera.profile === "dlogm" && !all.camera.lut ? <p>D-Log M clips will come out flat until DJI's file is in. <a className="r-text r-file" href="#brain/color">Add it</a></p> : null}</>;
-}
 
 function Title({ lab, post }: { lab: Lab; post: Post }) {
   const [title, setTitle] = useState(post.title); useEffect(() => setTitle(post.title), [post.title]);
@@ -263,3 +255,4 @@ function PostDate({ lab, post }: { lab: Lab; post: Post }) {
   }
   return <label className="date">Post date<input type="date" value={date} onChange={e => change(e.target.value)} onBlur={() => { clearTimeout(wait.current); save.current?.(); if (date && !isDay(date)) setDate(post.postDate); }} /></label>;
 }
+
