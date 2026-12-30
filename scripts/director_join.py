@@ -95,7 +95,8 @@ def normalize(path: str, out: str, width: int, height: int, lut: str | None = No
         from director_grade import lut_filter
         grade = lut_filter(lut)
     picture = (f"{color}{grade}scale={width}:{height}:force_original_aspect_ratio=decrease:flags=lanczos,"
-               f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1,fps={fps},format=yuv420p")
+               f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1,fps={fps},format=yuv420p"
+               + (",setparams=range=limited:color_primaries=bt709:color_trc=bt709:colorspace=bt709" if color else ""))
     # Two threads each way: left alone, FFmpeg opens one 4K decoder per core of the shared machine.
     cmd = ["ffmpeg", "-v", "error", "-y", "-threads", "2", "-i", path]
     if has_audio(path):
@@ -127,7 +128,7 @@ def clips_of(joined) -> list[dict]:
 
 def join_clips(parts: list[str], out: str, workdir: str, luts: list[str | None] | None = None,
                drop: bool = False, color=None) -> str:
-    """Join local clip files, in order, into one MP4 at `out`. `color(path)` gives a clip's color filters. `drop` deletes each one once it is converted."""
+    """Join local clip files, in order, into one MP4 at `out`. `color(path, index)` gives a clip's color filters (zero-based original part index). `drop` deletes each one once it is converted."""
     if len(parts) < 2:
         raise ValueError("Joining needs at least two clips.")
     width, height = display_size(parts[0])
@@ -136,7 +137,7 @@ def join_clips(parts: list[str], out: str, workdir: str, luts: list[str | None] 
     for index, part in enumerate(parts, start=1):
         fixed = os.path.join(workdir, f"joined-part-{index:02d}.mp4")
         normalize(part, fixed, width, height, luts[index - 1] if luts and index - 1 < len(luts) else None, total,
-                  **({"color": color(part)} if color else {}))
+                  **({"color": color(part, index - 1)} if color else {}))
         ready.append(fixed)
         if drop:
             os.remove(part)
@@ -173,3 +174,4 @@ def join_from_urls(urls: list[str], workdir: str, download, grade=None, color=No
         from director_grade import part_luts
         luts = part_luts(grade, len(local), workdir)
     return join_clips(local, os.path.join(workdir, "joined-source.mp4"), workdir, luts, drop=True, color=color)
+
