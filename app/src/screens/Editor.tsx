@@ -17,6 +17,7 @@ import { ControlSheet, RevisionPanel, type Tab } from "./Controls";
 import { AudioSheet, CanvasSheet, CueSheet, EffectSheet, GraphicSheet, LayerSheet, Sheet, TextSheet } from "./LayerSheets";
 import { MusicSheet, useAddClips } from "./MusicSheet";
 import { AutoSheet } from "./AutoSheet";
+import { visibleEffectCount } from "../lib/reelSpeech";
 import { ClipSheet, givenClip } from "./ClipSheet";
 import { songGap } from "../lib/song";
 import type { Eye } from "./ColorLab";
@@ -358,7 +359,7 @@ function Workspace(p: Space) {
   const director = (real: EditDoc) => <>
         <div className="rows">
           <button className="rowbtn" onClick={() => { setTrial(null); setPanel("rev"); }}><Icon n="ai" /><span><b>One-tap changes</b><small>More energy, stronger hook, cut dead space</small></span></button>
-          <button className="rowbtn" onClick={() => { player.current?.pause(); setTrial(null); setPanel("auto"); }}><Icon n="effects" /><span><b>Suggest effects</b><small>{burned ? "Small zooms" : "Zooms, big words and flashes"} </small></span></button>
+          <button className="rowbtn" onClick={() => { player.current?.pause(); setTrial(null); setPanel("auto"); }}><Icon n="effects" /><span><b>Suggest effects</b><small>{burned ? `${visibleEffectCount(real)} added layers · finish polish or best 3` : `${visibleEffectCount(real)} effect layers · smart plan or best 3`} </small></span></button>
           {!burned && (p.edits?.length || p.animations?.length) ? <button className="rowbtn" onClick={usePlan}><Icon n="effects" /><span><b>Add the Director's effects</b><small>Added as layers you can change</small></span></button> : null}
           <button className="rowbtn" onClick={findBeats}><Icon n="music" /><span><b>Find the beats</b><small>Edits snap to them</small></span></button>
           {p.toSource ? <button className="rowbtn" disabled={opening} onClick={() => leave(() => void openSource())}><Icon n="video" /><span><b>{opening ? "Opening the original…" : "Edit the original footage"}</b><small>A separate draft with no captions or effects</small></span></button> : null}
@@ -475,7 +476,7 @@ function Workspace(p: Space) {
       {(panel === "layer" || panel === "motion") && layer ? <LayerSheet key={panel + layer.id} start={panel === "motion" ? "motion" : undefined} doc={real} l={layer} head={head} e={edit} onClose={() => setPanel("")} /> : null}
       {panel === "cue" ? <CueSheet doc={real} id={cue} e={edit} burned={burned} onClose={() => setPanel("")} /> : null}
       {panel === "canvas" ? <CanvasSheet doc={real} e={edit} onFrame={() => pickClip("Frame")} guides={guides} setGuides={setGuides} quality={quality} setQuality={setQuality} onClose={() => setPanel("")} /> : null}
-      {panel === "auto" ? <AutoSheet doc={real} known={{ edits: p.edits, animations: p.animations, burned, ratio }} head={() => player.current?.t || 0} onTrial={setTrial} onSeek={seek} onClose={() => setPanel("")} onAccept={(d, n) => { setTrial(null); apply({ doc: d }, `${n} effect${n === 1 ? "" : "s"} added as layers. Undo takes ${n === 1 ? "it" : "them all"} back.`); setPanel(""); }} /> : null}
+      {panel === "auto" ? <AutoSheet doc={real} known={{ edits: p.edits, animations: p.animations, burned, ratio }} head={() => player.current?.t || 0} onTrial={setTrial} onSeek={seek} onClose={() => setPanel("")} onBrowse={() => { setTrial(null); setPanel("effects"); }} onAccept={(d, n) => { setTrial(null); apply({ doc: d }, `${n} effect${n === 1 ? "" : "s"} added as layers. Undo takes ${n === 1 ? "it" : "them all"} back.`); setPanel(""); }} /> : null}
       {panel === "clip" && given ? <ClipSheet clip={given} stretch={span} add={(...a) => { if (add(...a) !== false) drop(); }} onClose={() => setPanel("")} /> : null}
       {panel === "ai" ? <Sheet title="AI Tools" onClose={() => setPanel("")}>{director(real)}</Sheet> : null}
       {!panel && wide && !full ? <aside className="ws-dir" aria-label="Director"><h2>Director</h2>{director(real)}</aside> : null}

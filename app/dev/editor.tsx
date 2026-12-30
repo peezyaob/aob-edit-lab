@@ -16,6 +16,6 @@ const ask = new URLSearchParams(location.search), url = new URL(ask.get("v") || 
 Object.assign(window, { lab: { model, layers, saveVideo, keepFile, keepCube, song, color, auto, url } });
 const root = createRoot(document.getElementById("root")!);
 root.render(<Editor videoId="v1" versionIndex={0} versionName="Signature" renderId="r1" url={url} uploadId={ask.get("up") || undefined}
-  at={ask.has("at") ? Number(ask.get("at")) : undefined} range={ask.has("from") ? { start: Number(ask.get("from")), end: Number(ask.get("to")) } : undefined} clip={ask.has("clip") ? { name: "Skyline", url: ask.get("clip")! } : undefined}
-  edits={[{ at: 2, until: 3, type: "punch-in", why: "Money line" }]} animations={[{ at: 6, until: 6.2, type: "flash" }]}
+  local={ask.has("local")} at={ask.has("at") ? Number(ask.get("at")) : undefined} range={ask.has("from") ? { start: Number(ask.get("from")), end: Number(ask.get("to")) } : undefined} clip={ask.has("clip") ? { name: "Skyline", url: ask.get("clip")! } : undefined}
+  edits={ask.has("local") ? [] : [{ at: 2, until: 3, type: "punch-in", why: "Money line" }]} animations={ask.has("local") ? [] : [{ at: 6, until: 6.2, type: "flash" }]}
   captions={[{ start: 0.5, end: 2.5, text: "Your credit score is not a mystery" }, { start: 3, end: 5.4, text: "Here is what they never told you" }, { start: 6, end: 8, text: "Pay it down before the statement" }]} onBack={() => { document.title = "back"; root.unmount(); }} />);
