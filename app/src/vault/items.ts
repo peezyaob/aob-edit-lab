@@ -39,9 +39,13 @@ export function centered<T>(l: T[]): { list: T[]; mid: number } {
   const list: T[] = []; l.forEach((x, i) => i % 2 ? list.push(x) : list.unshift(x)); return { list, mid: l.length ? list.indexOf(l[0]) : 0 };
 }
 export const when = (i: Item, today: string) => i.date ? `${i.date < today ? "Was due" : "Posts"} ${near(i.date, today)}` : "";
+export type Booked = { day: string; title: string };
+/** What the team already scheduled, by the day it goes out in Los Angeles. Clips that drip out by themselves are left out. */
+export function bookedOn(upcoming: unknown): Booked[] {
+  const dayOf = (at: unknown) => { const d = new Date(String(at)); return isNaN(+d) ? "" : new Intl.DateTimeFormat("en-CA", { timeZone: "America/Los_Angeles" }).format(d); };
+  return ((Array.isArray(upcoming) ? upcoming : []) as { at?: unknown; title?: unknown; role?: unknown }[]).filter(x => x?.role !== "drip").map(x => ({ day: dayOf(x?.at), title: String(x?.title || "A scheduled post") })).filter(x => x.day);
+}
 /** Seven days from today: how many videos go out on each. Posts already scheduled by the team count too. */
 export function week(posts: Post[], upcoming: unknown, days: string[]): { day: string; titles: string[] }[] {
-  const up = (Array.isArray(upcoming) ? upcoming : []) as { at?: unknown; title?: unknown; role?: unknown }[];
-  const dayOf = (at: unknown) => { const d = new Date(String(at)); return isNaN(+d) ? "" : new Intl.DateTimeFormat("en-CA", { timeZone: "America/Los_Angeles" }).format(d); };
-  return days.map(day => ({ day, titles: [...posts.filter(p => p.postDate === day).map(p => p.title), ...up.filter(x => x?.role !== "drip" && dayOf(x?.at) === day).map(x => String(x.title || "A scheduled post"))] }));
+  const up = bookedOn(upcoming); return days.map(day => ({ day, titles: [...posts.filter(p => p.postDate === day).map(p => p.title), ...up.filter(x => x.day === day).map(x => x.title)] }));
 }

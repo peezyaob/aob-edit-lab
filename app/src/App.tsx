@@ -50,7 +50,7 @@ const Brands = lazy(() => import("./screens/Brands").then(m => ({ default: m.Bra
 const StartProject = lazy(() => import("./screens/StartProject").then(m => ({ default: m.StartProject })).catch(() => ({ default: ScreenUnavailable })));
 const Health = lazy(() => import("./screens/Health").then(m => ({ default: m.Health })).catch(() => ({ default: ScreenUnavailable })));
 const lazyOf = <T extends string>(get: () => Promise<Record<T, React.ComponentType<any>>>, name: T) => lazy(() => get().then(m => ({ default: m[name] })).catch(() => ({ default: ScreenUnavailable })));
-const RoomCalendar = lazyOf(() => import("./room/Calendar"), "Calendar"), RoomFilm = lazyOf(() => import("./room/Film"), "Film"), RoomEdit = lazyOf(() => import("./room/Edit"), "Edit"), RoomTalk = lazyOf(() => import("./room/Talk"), "Talk"), RoomBrain = lazyOf(() => import("./room/Brain"), "Brain");
+const Library = lazyOf(() => import("./vault/Library"), "Library"), RoomCalendar = lazyOf(() => import("./vault/Calendar"), "Calendar"), RoomFilm = lazyOf(() => import("./room/Film"), "Film"), RoomEdit = lazyOf(() => import("./room/Edit"), "Edit"), RoomTalk = lazyOf(() => import("./room/Talk"), "Talk"), RoomBrain = lazyOf(() => import("./room/Brain"), "Brain");
 const Works = lazyOf(() => import("./vault/Works"), "Works"), RoomProjects = lazyOf(() => import("./vault/RoomProjects"), "RoomProjects"), Hooks = lazyOf(() => import("./vault/Hooks"), "Hooks"), Niche = lazyOf(() => import("./vault/Niche"), "Niche");
 const TellTeam = lazy(() => import("./screens/TellTeam").then(m => ({ default: m.TellTeam })).catch(() => ({ default: ScreenUnavailable })));
 
@@ -81,7 +81,7 @@ function Offline() {
 }
 
 /** Screens that name themselves, so the shell doesn't name them twice. */
-const OWN_NAME: (Screen | "")[] = ["month"];
+const OWN_NAME: (Screen | "")[] = ["month", "footage"];
 
 function AccountWorkspace() {
   const room = useRoom(), { lab } = room;
@@ -208,7 +208,7 @@ function AccountWorkspace() {
           : part === "postkit" ? <PostKit /> : part === "designs" ? <Designs onDesign={designAt} />
           : part === "templates" ? <Templates onDesign={designAt} onBrand={() => show("prefs")} onVideos={() => show("projects")} />
           : part === "month" ? inRoom(<RoomCalendar lab={lab} />) : part === "film" ? inRoom(<RoomFilm lab={lab} />)
-          : part === "carousels" ? <Plan key="carousels" part="carousels" focus={carFocus} /> : part === "plan" ? <Plan key="calendar" part="calendar" /> : part === "footage" ? <Plan key="library" part="library" />
+          : part === "carousels" ? <Plan key="carousels" part="carousels" focus={carFocus} /> : part === "plan" ? <Plan key="calendar" part="calendar" /> : part === "footage" ? inRoom(<Library lab={lab} onOpen={setOpen} onAdd={() => upload("clip")} />)
           : part === "effects" ? <Effects /> : part === "sounds" ? <Sounds /> : part === "presets" ? <Presets onDesign={designAt} /> : part === "fonts" ? <Fonts /> : part === "phone" ? <PhoneFiles onEdit={setPhone} />
           : part === "favorites" ? <Favorites onDesign={designAt} onPhone={setPhone} onPart={(x: string) => { const to = spotFor(x as Where); if (to) visit(to); }} />
           : part === "mine" ? inRoom(<RoomBrain lab={lab} id={id} />) : part === "color" ? inRoom(<RoomBrain lab={lab} id="color" />)
