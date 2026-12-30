@@ -4,8 +4,9 @@ import { isDay, near } from "./dates";
 import { costOf, cutStatus, MOST, redoCut, sendClips, startCut, useSending, type Check, type Cut, type Placed } from "./clips";
 import { make, question } from "./director";
 import { GradeChoices } from "./GradeChoices";
+import { FootageGrades } from "./FootageGrades";
 import { ClipProfiles } from "./ClipProfiles";
-import { uploadedSources } from "../../../supabase/functions/_shared/clipProfiles";
+import { clipSources, uploadedSources } from "../../../supabase/functions/_shared/clipProfiles";
 import { SaveVideo } from "../screens/SaveVideo";
 import { modeOf, type Choice, type Mode, type ModeId, type Shot, type Step, type Work } from "./modes";
 import { comingUp, reach, rework, STAGE_SAYS, stageSays, STAGES, waiting, workOf, type Ask, type Post } from "./posts";
@@ -197,7 +198,14 @@ function Screening({ lab, post, mode, w, add, profileSaving, setProfileSaving }:
       {cut?.state === "failed" ? <p role="alert">That cut didn't finish. Your clips are safe.{cut.says ? " " + cut.says : ""}</p> : null}
       {wrong ? <div className="paper" role="alert"><p>{wrong}</p><button className="line-btn" onClick={() => void look()}>Try again</button></div> : null}
       {!id && !sending ? <><p>Add the clips you filmed. The Director does the rest.</p><AddClips label="Add my clips" className="gold big r-file" add={add} /></> : null}
-      {w.clips && !sending && !working && post.stage !== "posted" ? <ClipProfiles lab={lab} post={post} clips={w.clips} disabled={busy} onSaving={setProfileSaving} reCut={done && !wants ? () => void start(i) : undefined} /> : null}
+      {w.clips && !sending && !working && post.stage !== "posted" ? <ClipProfiles lab={lab} post={post} clips={w.clips} disabled={busy || profileSaving} onSaving={setProfileSaving} reCut={done && !wants ? () => void start(i) : undefined} /> : null}
+      {w.clips && !sending && !working && post.stage !== "posted" ? <FootageGrades key={id+":"+clipSources(w.clips.n,w.clips.sources).map(s=>s.profile).join(",")} postId={post.id} clips={w.clips} lut={w.lut || ""} look={w.made.look?.[w.picks.look ?? 0]?.name || ""} mood={w.made.mood?.[w.picks.mood ?? 0]?.name || ""} disabled={busy || profileSaving} onSaving={setProfileSaving} pick={lut => lab.change(post.id, now => {
+        if (now.mode !== "cinematic") throw new Error("The video changed.");
+        return rework(now, fresh => {
+          if (!w.clips || !fresh.clips || fresh.clips.id !== id || fresh.clips.n !== w.clips.n || clipSources(fresh.clips.n, fresh.clips.sources).map(s=>s.profile).join(",") !== clipSources(w.clips.n,w.clips.sources).map(s=>s.profile).join(",")) throw new Error("The source profiles changed.");
+          return { lut: lut || undefined };
+        });
+      })} /> : null}
       {!begun && !wrong && (sending || id) ? <div className="pay"><button className="gold big" disabled={busy || profileSaving || !!sending || !cuts} onClick={() => void start()}>{busy ? "Starting" : "Make my three cuts"}</button><Cost n={3} /></div> : null}
       {begun && !wrong && (cut?.state === "failed" || cut?.state === "none") ? <div className="pay"><button className="gold big" disabled={busy || profileSaving} onClick={() => void start(i)}>{busy ? "Starting" : cut.state === "failed" ? "Cut it again" : "Make this cut"}</button><Cost n={1} /></div> : null}
       {!begun ? <Clips id={post.id} n={w.clips?.n} add={add} /> : null}
