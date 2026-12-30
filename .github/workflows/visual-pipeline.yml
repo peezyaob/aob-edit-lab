@@ -1,0 +1,34 @@
+name: Visual editing pipeline
+# Synthetic media only. No provider credentials, paid calls, storage mutations or deployment.
+on:
+  pull_request:
+    paths:
+      - "app/src/lib/**"
+      - "app/src/screens/VisualInsert.tsx"
+      - "app/src/vault/**"
+      - "supabase/functions/_shared/visual*.ts"
+      - "supabase/functions/_shared/roomCaptions.ts"
+      - "tests/browser/visual-pipeline.*"
+      - "tests/unit/**"
+      - ".github/workflows/visual-pipeline.yml"
+permissions:
+  contents: read
+concurrency:
+  group: visual-pipeline-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  visual-editor:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck && npm test
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg fonts-dejavu-core
+      - run: npm install --no-save --package-lock=false playwright@1.51.1
+      - run: npx playwright install --with-deps chromium
+      - run: node tests/browser/visual-pipeline.mjs
