@@ -1,0 +1,34 @@
+import { useSyncExternalStore } from "react";
+import { clipOrder, isClip, sendRoomClips } from "../lib/upload";
+import { call } from "./director";
+
+/** Raw clips on their way to the Director. An upload carries on while he moves to the next step or another video. */
+export type Sending = { text: string; part: number; wrong: string };
+export const MOST = 10;
+const now = new Map<string, Sending>(), heard = new Set<() => void>();
+const put = (id: string, s: Sending | null) => { if (s) now.set(id, s); else now.delete(id); heard.forEach(f => f()); };
+const listen = (f: () => void) => { heard.add(f); return () => { heard.delete(f); }; };
+export const useSending = (id: string): Sending | undefined => useSyncExternalStore(listen, () => now.get(id));
+const busy = () => [...now.values()].some(s => !s.wrong);
+addEventListener("beforeunload", e => { if (busy()) e.preventDefault(); });
+
+/** Uploads the clips in the order they were filmed. Picking the same ones again after a lost connection carries on. */
+export async function sendClips(postId: string, title: string, picked: File[], done: (videoId: string, n: number) => Promise<boolean>) {
+  const last = now.get(postId); if (last && !last.wrong) return;
+  const fail = (wrong: string) => put(postId, { text: "", part: 0, wrong });
+  if (picked.some(f => !isClip(f))) return fail("One of those isn't a video.");
+  if (picked.length > MOST) return fail(`Pick up to ${MOST} clips. You picked ${picked.length}.`);
+  const files = clipOrder(picked); let part = 0;
+  put(postId, { text: "Starting", part, wrong: "" });
+  try {
+    const id = await sendRoomClips(files, title, "LAB room " + postId, (sent, total, i, n) => { part = sent / Math.max(1, total); put(postId, { text: n > 1 ? `Clip ${i} of ${n}` : "Uploading", part, wrong: "" }); },
+      () => put(postId, { text: "Connection lost. It carries on by itself", part, wrong: "" }));
+    if (!await done(id, files.length)) return fail("Your clips are up, but this didn't save. Pick them again.");
+    put(postId, null);
+  } catch (e) { fail(/^Sign in/.test((e as Error)?.message) ? "Sign in again, then pick the same clips. It carries on." : "The upload stopped. Pick the same clips again and it carries on."); }
+}
+
+export type Cut = { state: "none" | "working" | "done" | "failed"; says: string; url: string; at: string; note: string; missing: string };
+export const cutStatus = (postId: string, videoId: string) => call<Cut>("room-cut", { action: "status", postId, videoId });
+/** One paid cut. Only ever from a tap. */
+export const startCut = (postId: string, videoId: string) => call<{ ok: true }>("room-cut", { action: "start", postId, videoId });

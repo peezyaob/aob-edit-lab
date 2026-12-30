@@ -211,6 +211,9 @@ async function sendFiles(files: File[], title: string, note: string, onProg: OnP
   }, finishOf(files, false), onProg, onLost);
 }
 
+/** The new Lab's raw clips (2026-12-30): the same upload, with no card in the current Lab and no old Director. Returns the video's id. */
+export const sendRoomClips = async (files: File[], title: string, note: string, onProg: OnProg, onLost: () => void) => (await sendFiles(files, title, note, onProg, onLost)).id;
+
 // --- Stills for the AI Director: grabFrames / grabClipFrames ---
 export function grabFrames(file: File | string, n: number): Promise<{ frames: Blob[]; len: number }> {
   return new Promise((resolve, reject) => {

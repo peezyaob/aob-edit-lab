@@ -19,7 +19,7 @@ DEFAULTS = {
                   "captionColor": "cream", "pace": "calm", "camera": "handheld", "transition": "black"},
 }
 CHOICES = {
-    "look": ("natural", "warm", "punchy", "cool", "film", "mono"),
+    "look": ("natural", "warm", "punchy", "cool", "film", "mono", "golden", "night"),
     "frame": ("full", "border", "letterbox"),
     "captions": ("lower-clean", "word-pop", "top-box", "film-subtitle", "none"),
     "captionSize": ("small", "medium", "large"),
@@ -80,6 +80,14 @@ def look_filters(look, graded=False):
         # Teal shadows, warm highlights, softer colour, vignette and grain.
         return ["colorbalance=rs=-0.06:bs=0.07:rh=0.08:gh=0.02:bh=-0.06",
                 "eq=contrast=1.10:saturation=0.78:gamma=0.97", "vignette=angle=PI/5", "noise=alls=5:allf=t+u"]
+    if look == "golden":
+        # The new Lab's daytime look: late sun, warm gold, rich skin (2026-12-30).
+        return ["colorbalance=rs=0.03:bs=-0.03:rm=0.06:bm=-0.05:rh=0.07:gh=0.01:bh=-0.06",
+                "eq=contrast=1.07:saturation=1.08:gamma=1.01", "noise=alls=4:allf=t+u"]
+    if look == "night":
+        # Its night look: near black, amber light, cold shadows, rich skin.
+        return ["colorbalance=rs=-0.04:bs=0.06:rm=0.03:bm=-0.02:rh=0.07:gh=0.01:bh=-0.07",
+                "eq=contrast=1.20:brightness=-0.03:saturation=1.04:gamma=0.95", "vignette=angle=PI/5", "noise=alls=6:allf=t+u"]
     if look == "mono":
         return ["hue=s=0", "eq=contrast=1.24:brightness=-0.01", "vignette=angle=PI/4.5", "noise=alls=6:allf=t+u"]
     return [] if graded else ["eq=contrast=1.03:saturation=1.03"]  # natural
@@ -291,7 +299,7 @@ def caption_file(plan, recipe, tempdir, placement=None, colors=None, title_until
         events = [(a, b, "Cap", (low if recipe.get("low") or a < title_until else "") + "{\\fad(120,80)}" + _safe(t)) for a, b, t in cues]
     elif style == "film-subtitle":
         # In the lower letterbox bar, serif italic, like a film's subtitles.
-        bar = LETTERBOX // 2 - size // 2 if recipe["frame"] == "letterbox" else lift
+        bar = LETTERBOX // 2 - size // 2 if recipe["frame"] == "letterbox" and not recipe.get("safe") else lift
         line = f"Style: Cap,DejaVu Serif,{size},{color},&H000000FF,&H00000000,&H00000000,0,-1,1,1,0,2,90,90,{bar},1"
         events = [(a, b, "Cap", "{\\fad(250,200)}" + _safe(t)) for a, b, t in cues]
     else:

@@ -32,12 +32,16 @@ async function room(w, h, { docs = [], brain = [], hash = "", signedIn = true, d
     if (u.host === "media.test") return r.fulfill({ status: 200, headers, contentType: "video/webm", body: readFileSync("app/dev/clip.webm") });
     if (u.pathname.includes("/functions/")) {
       const a = { fn: u.pathname.split("/").pop(), ...JSON.parse(q.postData() || "{}") }; calls.push(a);
+      if (a.fn === "room-cut" && !state.off) { if (a.action === "start") { state.cut = { state: "working", says: "Watching your clips", url: "", at: "", note: "", missing: "", ...(state.cut?.url ? { url: state.cut.url } : {}) }; return r.fulfill({ status: 200, headers, json: { ok: true } }); } return r.fulfill({ status: 200, headers, json: { ok: true, ...(state.cut || { state: "none", says: "", url: "", at: "", note: "", missing: "" }) } }); }
       if (state.off) return r.fulfill({ status: 404, headers, json: { message: "none" } });
       const own = state.answer?.(a); if (own) return r.fulfill({ status: own.error ? 502 : 200, headers, json: own });
       if (a.first) return r.fulfill({ status: 200, headers, json: { ok: true, question: "Where were you when it got declined?", choices: [], lines: [], shots: [] } });
       if (a.action === "make") { const m = ANSWER[a.step] || (["film", "clips"].includes(a.step) ? ANSWER.shots : a.step === "script" ? ANSWER.script : ANSWER.look), yap = db.get(a.postId).mode === "yap" && a.step === "script"; return r.fulfill({ status: 200, headers, json: { ok: true, ...m, ...(yap ? { choices: [], lines: LINES(["hook", "point", "proof", "payoff", "ask"]) } : {}), ...(a.swap !== undefined ? { shots: [shot1("An easier shot", "", "broll", "Desk")] } : {}) } }); }
       return r.fulfill({ status: 200, headers, json: { ok: true, learned: [] } });
     }
+    if (u.pathname.includes("/rpc/lab_new_upload")) { const d = q.postDataJSON(); state.note = d.p_note; const n = (d.p_exts || [1]).length; return r.fulfill({ status: 200, headers, json: [n > 1 ? { id: "vid1", parts: d.p_exts.map((_, i) => "incoming/vid1/" + i) } : { id: "vid1", path: "incoming/vid1/0" }] }); }
+    if (u.pathname.includes("/rpc/lab_finish_upload")) return r.fulfill({ status: 200, headers, json: 100 });
+    if (u.pathname.includes("/upload/resumable")) { if (state.refuse) return r.fulfill({ status: 403, headers, body: "no" }); state.sent = (state.sent || 0) + 1; return r.fulfill({ status: 201, headers: { ...headers, "access-control-expose-headers": "*", "Location": "https://fdcaugbezpkwortcfeph.supabase.co/storage/v1/upload/resumable/x" + state.sent, "Upload-Offset": q.headers()["upload-length"] || "0", "Tus-Resumable": "1.0.0" } }); }
     if (!u.pathname.endsWith("/lab_docs")) return r.fulfill({ status: 200, headers, json: {} });
     if (state.fail) return r.fulfill({ status: 500, headers, json: { message: "down" } });
     const g = k => u.searchParams.get(k)?.replace(/^\w+\./, ""), rows = () => of(g("collection"));
@@ -101,6 +105,20 @@ if (part("steps")) { // Cinematic: the opening he picks becomes the first line. 
   await p.goto(URL0 + "new/#edit/p3"); await p.waitForSelector(".tick"); await p.click(".tick"); await until("lyrics on screen saves", () => db.get("p3").work?.music?.lyrics === true);
   state.off = true; await p.goto(URL0 + "new/#edit/p2"); await p.click(".steps6 button >> nth=2"); await p.waitForSelector("text=isn't turned on yet"); await p.click("text=Write it myself"); await until("he can write it himself", () => db.get("p2").work?.yap?.lines.length === 5); await c.close();
   { const { p, c, db } = await room(390, 844); await p.click("text=Cinematic"); await p.click(".idea .gold"); await p.click("text=Give me ideas"); await p.click(".ideas3 b >> nth=0"); await until("with no idea at all, one he taps names the video", () => [...db.values()][0]?.title === "The first card"); await c.close(); }
+}
+if (part("cut")) { // Cinematic: raw clips in, the finished cut out, then a change.
+  const { p, c, db, state, calls } = await room(390, 844, { docs: FULL().map(([id, d]) => [id, id === "p1" ? { ...d, stage: "script" } : d]), hash: "#edit/p1" }), now = () => db.get("p1"), w = () => now().work.cinematic, clip = "app/dev/clip.webm", cuts = a => calls.filter(x => x.fn === "room-cut" && x.action === a).length, buf = n => ({ name: n, mimeType: "video/mp4", buffer: readFileSync(clip) });
+  await p.waitForSelector(".shots"); await shot(p, "phone-cut-add");
+  await p.setInputFiles(".row.end input[type=file]", Array.from({ length: 11 }, (_, i) => buf(`c${i}.mp4`))); await p.waitForSelector("text=Pick up to 10 clips"); ok("nothing was sent", !state.sent);
+  state.refuse = true; await p.setInputFiles(".paper input[type=file]", [buf("a.mp4"), buf("b.mp4")]); await p.waitForSelector("text=The upload stopped", { timeout: 30000 }); state.refuse = false; await shot(p, "phone-cut-stopped");
+  await p.setInputFiles(".paper input[type=file]", [buf("a.mp4"), buf("b.mp4")]); await until("the clips are on the video", () => w().clips?.id === "vid1" && w().clips.n === 2); ok("the video moves to filmed", now().stage === "filmed"); ok("the upload names its video", state.note === "LAB room p1", state.note); ok("what this page doesn't know stays", w().extra === "kept");
+  await p.click(".steps6 button >> nth=5"); await p.waitForSelector("text=Cut my video"); await shot(p, "phone-cut-ready"); ok("no cut is paid for before he taps", cuts("start") === 0);
+  await p.click("text=Cut my video"); await p.waitForSelector("text=Watching your clips"); ok("one tap, one cut", cuts("start") === 1); await shot(p, "phone-cut-working");
+  await p.reload(); await p.click(".steps6 button >> nth=5"); await p.waitForSelector("text=Watching your clips"); ok("coming back shows it still going, without a second cut", cuts("start") === 1);
+  state.cut = { state: "done", says: "", url: "https://media.test/cut.webm", at: new Date().toISOString(), note: "Opened on the card and held your face on the turn.", missing: "A wide shot of the store." }; await p.waitForSelector("video", { timeout: 15000 }); await until("a finished cut moves it along", () => now().stage === "cut"); await p.waitForFunction(() => document.querySelector("video").readyState > 0); await shot(p, "phone-cut-done"); ok("the finished cut can be saved and approved", !!await p.$("text=Save the video") && !!await p.$("text=Approve it"));
+  await p.click(".parts >> text=Turn"); await p.fill("#note", "Hold it longer"); await p.click(".step form >> text=Add"); await p.waitForSelector("text=Make these changes"); ok("a change waits for its own tap", cuts("start") === 1); await shot(p, "phone-cut-change"); await p.click("text=Make these changes"); await p.waitForSelector("text=Cutting your video"); ok("then it cuts again", cuts("start") === 2 && !!await p.$("video"));
+  state.cut = { ...state.cut, state: "failed", url: "" }; await p.waitForSelector("text=That cut didn't finish", { timeout: 15000 }); ok("a failed cut says so and can be tried again", !!await p.$("text=Cut it again")); ok("nothing runs off the side", await wide(p) <= 0); ok("everything is big enough to tap", !(await small(p)).length, await small(p));
+  state.off = true; await p.click("text=Cut it again"); await p.waitForSelector("text=isn't turned on yet"); await c.close();
 }
 if (part("talk")) { // Talk: say it, get an answer, keep what it learned, make a video from a script.
   const { p, c, db, state, calls, of } = await room(390, 844, { hash: "#talk" }); await p.waitForSelector(".talk form");

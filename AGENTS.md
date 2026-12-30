@@ -342,6 +342,10 @@ Peezy asked for a full redesign and rebuild, section by section. He picked the "
 - Order from Peezy (2026-12-30): Cinematic is finished first, from idea to ready to post, for someone who knows nothing. Yap and Music video wait.
 - He does not want old scripts, styles or lessons carried over: he redoes them first. The new Lab must not read or write any other collection (beyond the ones listed here) until he says so for that one.
 - A mode locks the order of a video. Parts are in `modes.ts`; part ids are saved on posts, so never rename one. Changes asked for in one mode are kept, not shown, in another.
-- Nothing cuts video here yet and the screen says so. Change that line only when the Director really works from `asks`. "Open a video" plays a file from the device and uploads nothing.
+- 2026-12-30: Cinematic is cut by the Director. The raw clips (up to 10) go up with the Lab's own upload steps under the note `LAB room <post id>`, saved on the post as `work.cinematic.clips {id, n}`, and make no card in the current Lab. `room-cut` starts one render job (index 0, `plan_snapshot.room` = the post) and tells how it's going. The worker (`scripts/director_room.py`) sends pictures, words and loudness back to `room-cut`, which asks Opus for the cut once, saves it on the job and in `content_videos.director_plan`, and reads only `room_posts` and `room_brain`. A second try of a failed render uses the cut already paid for.
+- A cut costs money: only a tap on "Cut my video", "Cut it again" or "Make these changes" starts one. Looking at how it's going is free. If the Director returns no cut the job fails: never show his raw clips as a finished video.
+- The looks `golden` and `night` are for the new Lab only. `aob-ai-director` never picks them.
+- Yap and Music video aren't cut here yet and the screen says so. "Open a video" there plays a file from the device and uploads nothing.
+- After changing the cut also run `python3 scripts/test_director_room.py`. Changing the worker needs a manual redeploy.
 - Its look is only in `room.css`, with its own tokens. Don't mix it with `theme.css`.
 - Run `LAB_PORT=5199 sh tests/browser/room.sh` after changing it (all of `room.mjs`, parts side by side).
