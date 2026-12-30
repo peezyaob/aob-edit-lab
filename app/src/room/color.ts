@@ -60,6 +60,48 @@ export function mix(a: Side, b: Side, part: number): Side {
 }
 export const faded = (t: Table, part: number): Table => { const n = SIZE - 1; return build((r, g, b) => { const i = (Math.round(r * n) + Math.round(g * n) * SIZE + Math.round(b * n) * SIZE * SIZE) * 3; return [r, g, b].map((v, c) => v + (t[i + c] - v) * part); }); };
 
+/** Reusable creative adjustment controls. A saved look is a color-only 3D LUT,
+ * not an exposure fix for every scene or a spatial effect. */
+export const GRADE_CONTROLS = [
+  { key: "exposure", label: "Brightness", min: -1, max: 1, step: 0.05 },
+  { key: "contrast", label: "Contrast", min: -1, max: 1, step: 0.05 },
+  { key: "saturation", label: "Saturation", min: -1, max: 1, step: 0.05 },
+  { key: "warmth", label: "Warmth", min: -1, max: 1, step: 0.05 },
+  { key: "tint", label: "Tint", min: -1, max: 1, step: 0.05 },
+  { key: "shadows", label: "Shadows", min: -1, max: 1, step: 0.05 },
+  { key: "highlights", label: "Highlights", min: -1, max: 1, step: 0.05 },
+  { key: "fade", label: "Fade blacks", min: 0, max: 1, step: 0.05 },
+] as const;
+export type GradeSettings = Record<typeof GRADE_CONTROLS[number]["key"], number>;
+export const blankGrade = (): GradeSettings => ({ exposure: 0, contrast: 0, saturation: 0, warmth: 0, tint: 0, shadows: 0, highlights: 0, fade: 0 });
+
+/** Adjust a neutral Rec.709 starting point or put a new creative grade over a saved
+ * look. In the latter case preserve its input profile; strength never weakens an
+ * existing log-to-display transform. The 33³ table is the preview and export. */
+export function manualGrade(settings: GradeSettings, strength = 1, base?: Side): Side {
+  const a = Object.fromEntries(GRADE_CONTROLS.map(({ key, min, max }) => [key,
+    Number.isFinite(settings[key]) ? Math.min(max, Math.max(min, settings[key])) : 0])) as GradeSettings;
+  const amount = Number.isFinite(strength) ? clamp(strength) : 1;
+  const smooth = (v: number) => { const t = clamp(v); return t * t * (3 - 2 * t); };
+  return { log: base?.log === true, table: build((r, g, b) => {
+    const original: RGB = base ? sample(base.table, r, g, b) : [r, g, b];
+    const bright = original.map(v => v * 2 ** a.exposure);
+    const y = luma(bright[0], bright[1], bright[2]), shadow = 1 - smooth(y / 0.6), light = smooth((y - 0.4) / 0.6);
+    const balance = [0.1 * a.warmth + 0.055 * a.tint, -0.07 * a.tint, -0.1 * a.warmth + 0.055 * a.tint];
+    const shifted = bright.map((v, i) => {
+      const tone = 0.28 * (a.shadows * shadow * (a.shadows > 0 ? 1 - clamp(v) : clamp(v))
+        + a.highlights * light * (a.highlights > 0 ? 1 - clamp(v) : clamp(v)));
+      return (v + tone + balance[i] - 0.5) * (1 + 0.65 * a.contrast) + 0.5;
+    });
+    const l = luma(shifted[0], shifted[1], shifted[2]);
+    return shifted.map((v, i) => {
+      const sat = l + (v - l) * (1 + a.saturation);
+      const faded = clamp(sat) * (1 - 0.12 * a.fade) + 0.12 * a.fade;
+      return original[i] + (faded - original[i]) * amount;
+    });
+  }) };
+}
+
 /** Changes a picture's pixels in place, through each table in turn. */
 export function paint(px: Uint8ClampedArray, tables: Table[]) {
   for (let i = 0; i < px.length; i += 4) { let v: RGB = [px[i] / 255, px[i + 1] / 255, px[i + 2] / 255]; for (const t of tables) v = sample(t, ...v); px[i] = v[0] * 255 + 0.5; px[i + 1] = v[1] * 255 + 0.5; px[i + 2] = v[2] * 255 + 0.5; }
@@ -107,3 +149,4 @@ export function design(look: Look): Table {
     return rgb(light(L), a * strong + t(0), c * strong + t(1));
   });
 }
+
