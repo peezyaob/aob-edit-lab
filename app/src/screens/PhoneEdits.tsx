@@ -35,7 +35,7 @@ export function PhoneFiles({ onEdit }: { onEdit: (c: PhoneClip) => void }) {
     if (arm !== a.id) { setArm(a.id); return; }
     setArm(""); await dropAsset(a.id); setSay("Removed from this device. Edits that used it will say it's missing."); void load();
   }
-  return <section className="phone-files"><h2>On this device</h2>
+  return <section className="phone-files">
     <p className="meta">Kept in this browser only and not backed up.</p>
     {clip.input}
     <div className="duo"><button className="btn" disabled={clip.busy} onClick={clip.pick}>{clip.busy ? "Opening…" : "Edit a video"}</button>

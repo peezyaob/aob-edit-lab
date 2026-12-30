@@ -28,7 +28,7 @@ export function YourStudio({ only, title, note }: { only: Tab[]; title: string; 
   const [tab, setTab] = useState<Tab>(only[0]);
   const [say, setSay] = useState("");
   return <section className="your-studio">
-    <h2>{title}</h2>
+    {title ? <h2>{title}</h2> : null}
     {note ? <p className="meta">{note}</p> : null}
     {only.length > 1 ? <div className="st-tabs" role="tablist" aria-label={title}>
       {TABS.filter(t => only.includes(t[0])).map(([id, label]) => <button key={id} role="tab" aria-selected={tab === id} className={tab === id ? "on" : ""} onClick={() => { setTab(id); setSay(""); }}>{label}</button>)}

@@ -20,10 +20,10 @@ export function Sounds() {
     catch { setSay("That did not save. Check your connection and try again."); }
   }
   const flip = (name: string, on: boolean) => void save(p => ({ off: on ? p.off.filter(x => x !== name) : [...p.off.filter(x => x !== name), name] }));
-  if (bad) return <section className="lib kit"><h2>Sounds</h2><p className="warn" role="alert">Your sounds didn't load. Check your connection.</p><button className="btn ghost" onClick={() => setTries(n => n + 1)}>Try again</button></section>;
-  if (!pool) return <section className="lib kit"><h2>Sounds</h2><p className="meta" role="status">Loading…</p></section>;
+  if (bad) return <section className="lib kit"><h2 className="sr-only">Sounds</h2><p className="warn" role="alert">Your sounds didn't load. Check your connection.</p><button className="btn ghost" onClick={() => setTries(n => n + 1)}>Try again</button></section>;
+  if (!pool) return <section className="lib kit"><h2 className="sr-only">Sounds</h2><p className="meta" role="status">Loading…</p></section>;
   const on = soundsOn(pool), last = SOUNDS.find(x => x[0] === pool.last);
-  return <section className="lib kit"><h2>Sounds</h2>
+  return <section className="lib kit"><h2 className="sr-only">Sounds</h2>
     <p>Your sound pool for edits you make yourself or hand to an editor. The AI Director doesn't use this list.</p>
     {say ? <p className="warn" role="alert">{say}</p> : null}
     <div className="box-s"><h3>Next sound</h3>
