@@ -1,0 +1,102 @@
+"""Offline per-clip color profile regression through get_source, with synthetic SDR, flat and HDR media."""
+import base64
+import os
+import pathlib
+import shutil
+import subprocess
+import sys
+import tempfile
+import numpy as np
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+os.environ.setdefault("DIRECTOR_RENDER_URL", "https://example.invalid/functions/v1/aob-director-render")
+os.environ.setdefault("DIRECTOR_RENDER_TOKEN", "test")
+import director_color as dc
+import render_director_jobs as rj
+
+grid = np.linspace(0, 1, dc.SIZE)
+b, g, r = np.meshgrid(grid, grid, grid, indexing="ij")
+rgb = np.stack([r.ravel(), g.ravel(), b.ravel()], 1)
+def pack(table):
+    return base64.b64encode(np.round(np.clip(table,0,1)*65535).astype("<u2").tobytes()).decode()
+camera, look = pack((rgb-0.14)/0.62), pack(rgb[:,[2,1,0]])
+
+def clip(path, flat=False, tags=(), hdr=None):
+    # Tiny bars: near-black, red, blue, midgray; no real footage or external provider.
+    colors=np.array([[0,0,0],[200,40,30],[40,60,190],[128,128,128]],dtype=float)/255
+    if flat: colors=colors*0.62+0.14
+    frame=np.repeat(np.repeat((colors*255).round().astype(np.uint8)[None],128,0),40,1)
+    matrix="bt2020nc" if hdr else "bt709"
+    scale_matrix="bt2020" if hdr else "bt709"
+    trc=hdr or "bt709"
+    subprocess.run(["ffmpeg","-y","-v","error","-f","rawvideo","-pix_fmt","rgb24","-s","160x128","-r","10","-i","-",
+                    "-vf",f"scale=out_color_matrix={scale_matrix}:out_range=tv,format="+("yuv420p10le" if hdr else "yuv420p")+f",setparams=range=limited:color_primaries={'bt2020' if hdr else 'bt709'}:color_trc={trc}:colorspace={matrix}",
+                    "-c:v","libx264","-threads","2","-preset","ultrafast","-crf","8","-colorspace",matrix,
+                    "-color_primaries","bt2020" if hdr else "bt709","-color_trc",trc,"-movflags","use_metadata_tags",*tags,path],
+                   input=frame.tobytes()*10,check=True)
+    return path
+
+def pixels(path,at=.4):
+    raw=subprocess.check_output(["ffmpeg","-v","error","-ss",str(at),"-i",path,"-frames:v","1","-vf","scale=160:128:in_color_matrix=bt709,format=rgb24","-f","rawvideo","-"])
+    frame=np.frombuffer(raw,np.uint8).reshape(128,160,3)
+    return np.array([frame[35:90,x*40+8:x*40+32].mean((0,1)) for x in range(4)])
+def close(a,b,by=10):
+    assert np.abs(a-b).max()<=by,(a,b)
+
+with tempfile.TemporaryDirectory() as folder:
+    p=lambda n: os.path.join(folder,n)
+    plain=clip(p("plain.mp4"))
+    flat=clip(p("flat.mp4"), True)
+    dji=clip(p("dji.mp4"),True,tags=("-metadata","com.apple.quicktime.make=DJI"))
+    explicit=clip(p("explicit.mp4"),True,tags=("-metadata","color_profile=D-Log M"))
+    phone=clip(p("phone.mp4"),True,tags=("-metadata","com.apple.quicktime.make=Apple"))
+    hlg=clip(p("hlg.mp4"),False,hdr="arib-std-b67")
+    pq=clip(p("pq.mp4"),False,hdr="smpte2084")
+    tables={}
+    rj.request=lambda *_a,**_k:{"ok":True,**tables}
+    rj.download=lambda a,b,*_:shutil.copy(a,b)
+    rj.upload=lambda a,b,*_:shutil.copy(b,a)
+    n=0
+    def run(files,profiles,camera_table=camera,custom=None,log=False,cache=None,configured="dlogm",graded=False):
+        global n
+        n+=1
+        tables.update(camera=camera_table,look=custom,log=log)
+        out=p(f"out{n}.mp4")
+        source={"url":files[0],**({"graded":True} if graded else {})} if len(files)==1 else {"join":{"parts":files,"uploadUrl":p(f"joined{n}.mp4"),"grade":{"by":"room-color","parts":[{}]}}}
+        snap={"camera":"cam" if camera_table else "","look":"creative" if custom else "","log":log,"version":2,"cameraProfile":configured,"profiles":profiles}
+        rj.get_source({"id":"j1","content_video_id":"v1","workerToken":"t","source":source,"plan_snapshot":{"room":"p1","clipColor":snap}},out,{} if cache is None else cache,folder)
+        return out
+    normal=pixels(plain)
+    close(pixels(run([flat],["auto"])),pixels(flat))
+    close(pixels(run([dji],["auto"])),normal)
+    close(pixels(run([explicit],["auto"])),normal)
+    close(pixels(run([phone],["auto"])),pixels(phone))
+    close(pixels(run([plain],["rec709"])),normal)
+    close(pixels(run([flat],["dlogm"],configured="normal")),normal)
+    close(pixels(run([flat],["dlogm"],custom=look)),normal[:,::-1])
+    close(pixels(run([flat],["rec709"])),pixels(flat))
+    cache={}
+    mix=run([flat,flat],["dlogm","rec709"],cache=cache)
+    close(pixels(mix,.4),normal);close(pixels(mix,1.4),pixels(flat))
+    changed=run([flat,flat],["rec709","dlogm"],cache=cache)
+    close(pixels(changed,.4),pixels(flat));close(pixels(changed,1.4),normal)
+    close(pixels(run([mix],["dlogm","rec709"],graded=True)),normal)
+    for src,profile in [(hlg,"hlg"),(pq,"pq")]:
+        assert dc.classify(dc.metadata(src),"auto","dlogm",lambda:True)[0]==profile,(profile,dc.metadata(src))
+        auto=run([src],["auto"],camera_table=None)
+        assert dc.metadata(auto)["transfer"]=="bt709",dc.metadata(auto)
+        manual=run([src],[profile],camera_table=None)
+        close(pixels(auto),pixels(manual))
+        assert pixels(auto).max()>0
+        creative=run([src],[profile],camera_table=None,custom=look)
+        close(pixels(creative),pixels(auto)[:,::-1],by=14)
+    mixed_hdr=run([hlg,plain],["auto","rec709"],camera_table=None)
+    assert dc.metadata(mixed_hdr)["transfer"]=="bt709"
+    close(pixels(mixed_hdr,1.4),normal)
+    try: run([flat],["dlogm"],camera_table=None)
+    except ValueError as exc: assert "D-Log M conversion LUT" in str(exc)
+    else: raise AssertionError("missing conversion didn't stop")
+    try: run([flat,plain],["auto"])
+    except ValueError as exc: assert "match the uploaded parts" in str(exc)
+    else: raise AssertionError("mismatched profile count accepted")
+print("clip_profiles: all checks passed")
