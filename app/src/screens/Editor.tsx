@@ -12,6 +12,7 @@ import { accepts, findAgain } from "../lib/media";
 import type { Box } from "../lib/compose";
 import { loadRenderReview, loadSourceUrl } from "../lib/labDocs";
 import { DirectorRail } from "./DirectorRail";
+import { EditorSide, useWide } from "./EditorSide";
 import { ControlSheet, RevisionPanel, type Tab } from "./Controls";
 import { AudioSheet, CanvasSheet, CueSheet, EffectSheet, GraphicSheet, LayerSheet, Sheet, TextSheet } from "./LayerSheets";
 import { MusicSheet, useAddClips } from "./MusicSheet";
@@ -19,6 +20,8 @@ import { AutoSheet } from "./AutoSheet";
 import { ClipSheet, givenClip } from "./ClipSheet";
 import { songGap } from "../lib/song";
 import type { Eye } from "./ColorLab";
+import { newFx, reelFx, type ReelFx } from "../lib/reelfx";
+import { SOUND_ID, soundFx, startGain, type SoundFx } from "../lib/soundfx";
 import { TimelineView, ZOOM, loadPeaks, useFilm } from "./Timeline";
 import { Icon } from "./icons";
 import "./editor.css";
@@ -31,6 +34,8 @@ type Props = {
   videoId: string; versionIndex: number; versionName: string; renderId: string; url: string; uploadId?: string;
   edits?: Timed[]; animations?: Timed[]; captions?: { start: number; end: number; text: string }[];
   onBack: () => void;
+  fx?: { id: string; amount?: number; text?: string; color?: string }; // a Reel effect picked in the Library, added once on opening
+  sound?: string; // one of the 50 sound effects picked in the Library, added once on opening
   local?: boolean; // a file from this device, edited without uploading
   at?: number; // open at this second of the version, before any edits
   range?: { start: number; end: number }; // mark this stretch, in the same seconds
@@ -88,7 +93,7 @@ function Workspace(p: Space) {
   const setPanel = (n: Panel) => { if (n && !panel) opener.current = document.activeElement as HTMLElement | null; setPanelRaw(n); if (!n) requestAnimationFrame(() => opener.current?.focus()); };
   const real = h?.present, doc = trial ?? real, playing = state !== "paused", burned = p.kind === "render";
   const total = doc ? totalLen(doc) : 0, gap = real ? songGap(real) : 0;
-  const film = useFilm(link, length);
+  const film = useFilm(link, length), wide = useWide();
 
   // The page behind doesn't scroll while the workspace is open.
   useEffect(() => { const b = document.body.style, was = b.overflow; b.overflow = "hidden"; return () => { b.overflow = was; }; }, []);
@@ -187,6 +192,15 @@ function Workspace(p: Space) {
     apply(r, done); if ("error" in r) return false; if (r.id) { setSel(r.id); setPanel(l.kind === "text" ? "layer" : ""); if (!isAudio({ kind: l.kind })) scrub(Math.min(Math.round((start + end) / 2), start + ticks(0.4))); }
     return true;
   }
+  /** One of the 100. A transition goes on the nearest cut. Its words can be typed straight away. */
+  function addFx(f: ReelFx, more: Partial<Layer> = {}, from?: Ticks) {
+    const real = now.current?.present; if (!real) return; const at = from ?? player.current?.t ?? 0, n = newFx(f, real.clips.slice(1).map(c => clipStart(real, c.id)!), at, totalLen(real));
+    if (add({ ...n.layer, ...more }, f.secs, n.at, f.group === "cut" ? n.onCut ? `${f.name} is on the cut.` : `${f.name} added here. It looks best over a cut: split the clip or add another.` : `${f.name} added.`) && f.text) setPanel("layer");
+  }
+  /** One of the 50 sound effects, at the playhead. It starts under his voice; the layer's volume changes it. */
+  const addSound = (f: SoundFx, from?: Ticks) => void add({ kind: "sfx", media: SOUND_ID + f.id, name: f.name, mediaLen: ticks(f.secs), gain: startGain(f) }, f.secs, from, `${f.name} added${from === undefined ? "" : " at the start. Drag it where you want it"}.`);
+  const took = useRef(false);
+  useEffect(() => { if (!h || took.current || !(p.fx || p.sound)) return; took.current = true; const s = soundFx(p.sound); if (s) addSound(s, 0); if (!p.fx) return; const f = reelFx(p.fx.id), { id: _, ...set } = p.fx; if (f) addFx(f, set, 0); }, [h]); // eslint-disable-line react-hooks/exhaustive-deps
   const drop = () => { setGiven(null); p.onUsed?.(); };
   const [finding, setFinding] = useState("");
   async function find(l: Lost, f: File) {
@@ -345,7 +359,19 @@ function Workspace(p: Space) {
   const T = ({ icon, label, on, act, off }: { icon: string; label: string; on?: boolean; act: () => void; off?: boolean }) =>
     <button className={"tool" + (on ? " on" : "")} aria-pressed={on} disabled={off} onClick={act}><Icon n={icon} /><span>{label}</span></button>;
 
-  return <section className="ws" aria-label="Editing workspace" data-full={full || undefined} data-panel={panel || undefined}>
+  const director = (real: EditDoc) => <>
+        <div className="rows">
+          <button className="rowbtn" onClick={() => { setTrial(null); setPanel("rev"); }}><Icon n="ai" /><span><b>One-tap changes</b><small>More energy, stronger hook, cut dead space</small></span></button>
+          <button className="rowbtn" onClick={() => { player.current?.pause(); setTrial(null); setPanel("auto"); }}><Icon n="effects" /><span><b>Suggest effects</b><small>{burned ? "Small zooms" : "Zooms, big words and flashes"} </small></span></button>
+          {!burned && (p.edits?.length || p.animations?.length) ? <button className="rowbtn" onClick={usePlan}><Icon n="effects" /><span><b>Add the Director's effects</b><small>Added as layers you can change</small></span></button> : null}
+          <button className="rowbtn" onClick={findBeats}><Icon n="music" /><span><b>Find the beats</b><small>Edits snap to them</small></span></button>
+          {p.toSource ? <button className="rowbtn" disabled={opening} onClick={() => leave(() => void openSource())}><Icon n="video" /><span><b>{opening ? "Opening the original…" : "Edit the original footage"}</b><small>A separate draft with no captions or effects</small></span></button> : null}
+        </div>
+        <DirectorRail marks={burned ? marks : EMPTY} cues={cues} head={head} jump={t => { const l = locate(real, t); if (l) setSel(l.clip.id); scrub(t); }} />
+        {peaks?.why ? <p className="meta">{peaks.why}</p> : null}
+      </>;
+
+  return <section className="ws" aria-label="Editing workspace" data-full={full || undefined} data-panel={panel || undefined} data-wide={wide || undefined}>
     <header className="ws-bar">
       <button className="ed-icon" aria-label="Back" onClick={() => leave(p.kind === "source" && p.toRender ? p.toRender : p.onBack)}><Icon n="back" /></button>
       <div className="ws-title"><strong>{p.versionName}</strong><small>{p.local ? "From this device" : p.kind === "source" ? "Original footage" : "Finished version"} · {unsaved ? "not saved" : "draft on this device"}</small></div>
@@ -360,6 +386,8 @@ function Workspace(p: Space) {
       {missing.length ? <><p className="warn" role="alert">Missing from this device: {missing.map(l => l.name).join(", ")}. Find the file again, or remove it from the edit, before you export.</p>
         <div className="mv-row">{missing.map(l => <label key={l.id} className="chip find">{finding === l.id ? "Checking…" : `Find ${l.name}`}<input type="file" disabled={!!finding} accept={l.kind === "lut" ? ".cube" : accepts(l.kind)} onChange={e => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void find(l, f); }} /></label>)}</div></> : null}
     </div> : null}
+
+    {wide && real && !full ? <EditorSide doc={real} cues={cues} head={head} sel={sel} film={film} locked={!!trial} onCue={(id, t) => { scrub(t); onCue(id); }} onClip={(id, t) => { scrub(t); onSel(id); }} onAdd={() => clips.pick()} /> : null}
 
     <div className="ws-stage">
       <div className="ws-frame" ref={frame} style={{ aspectRatio: String(ratio), ["--r" as string]: ratio }} onPointerDown={down} onPointerMove={pull} onPointerUp={up} onPointerCancel={up}>
@@ -445,25 +473,16 @@ function Workspace(p: Space) {
       {panel === "rev" ? <RevisionPanel doc={real} peaks={peaks?.peaks || null} onTrial={setTrial} onSeek={seek} onClose={() => setPanel("")} onAccept={(d, label) => { setTrial(null); apply({ doc: d }, `${label}: accepted. Undo takes it back.`); }} /> : null}
       {panel === "music" ? <MusicSheet doc={real} e={edit} latest={() => now.current?.present} findBeats={findBeats} sel={sel} fresh={p.fresh} onClose={() => setPanel("")} /> : null}
       {panel === "text" ? <TextSheet add={add} onClose={() => setPanel("")} /> : null}
-      {panel === "effects" ? <EffectSheet add={add} colorOk={colorOk} onClose={() => setPanel("")} /> : null}
+      {panel === "effects" ? <EffectSheet add={add} addFx={addFx} frame={canvas.current} colorOk={colorOk} onClose={() => setPanel("")} /> : null}
       {panel === "graphics" ? <GraphicSheet add={add} onClose={() => setPanel("")} /> : null}
-      {panel === "audio" ? <AudioSheet add={add} now={() => player.current?.t || 0} onMix={() => pickClip("Audio")} mute={on => { if (on) player.current?.pause(); }} onClose={() => setPanel("")} /> : null}
+      {panel === "audio" ? <AudioSheet add={add} addSound={addSound} now={() => player.current?.t || 0} onMix={() => pickClip("Audio")} mute={on => { if (on) player.current?.pause(); }} onClose={() => setPanel("")} /> : null}
       {(panel === "layer" || panel === "motion") && layer ? <LayerSheet key={panel + layer.id} start={panel === "motion" ? "motion" : undefined} doc={real} l={layer} head={head} e={edit} onClose={() => setPanel("")} /> : null}
       {panel === "cue" ? <CueSheet doc={real} id={cue} e={edit} burned={burned} onClose={() => setPanel("")} /> : null}
       {panel === "canvas" ? <CanvasSheet doc={real} e={edit} onFrame={() => pickClip("Frame")} guides={guides} setGuides={setGuides} quality={quality} setQuality={setQuality} onClose={() => setPanel("")} /> : null}
       {panel === "auto" ? <AutoSheet doc={real} known={{ edits: p.edits, animations: p.animations, burned, ratio }} head={() => player.current?.t || 0} onTrial={setTrial} onSeek={seek} onClose={() => setPanel("")} onAccept={(d, n) => { setTrial(null); apply({ doc: d }, `${n} effect${n === 1 ? "" : "s"} added as layers. Undo takes ${n === 1 ? "it" : "them all"} back.`); setPanel(""); }} /> : null}
       {panel === "clip" && given ? <ClipSheet clip={given} stretch={span} add={(...a) => { if (add(...a) !== false) drop(); }} onClose={() => setPanel("")} /> : null}
-      {panel === "ai" ? <Sheet title="AI Tools" onClose={() => setPanel("")}>
-        <div className="rows">
-          <button className="rowbtn" onClick={() => { setTrial(null); setPanel("rev"); }}><Icon n="ai" /><span><b>One-tap changes</b><small>More energy, stronger hook, cut dead space</small></span></button>
-          <button className="rowbtn" onClick={() => { player.current?.pause(); setTrial(null); setPanel("auto"); }}><Icon n="effects" /><span><b>Suggest effects</b><small>{burned ? "Small zooms" : "Zooms, big words and flashes"} </small></span></button>
-          {!burned && (p.edits?.length || p.animations?.length) ? <button className="rowbtn" onClick={usePlan}><Icon n="effects" /><span><b>Add the Director's effects</b><small>Added as layers you can change</small></span></button> : null}
-          <button className="rowbtn" onClick={findBeats}><Icon n="music" /><span><b>Find the beats</b><small>Edits snap to them</small></span></button>
-          {p.toSource ? <button className="rowbtn" disabled={opening} onClick={() => leave(() => void openSource())}><Icon n="video" /><span><b>{opening ? "Opening the original…" : "Edit the original footage"}</b><small>A separate draft with no captions or effects</small></span></button> : null}
-        </div>
-        <DirectorRail marks={burned ? marks : EMPTY} cues={cues} head={head} jump={t => { const l = locate(real, t); if (l) setSel(l.clip.id); scrub(t); }} />
-        {peaks?.why ? <p className="meta">{peaks.why}</p> : null}
-      </Sheet> : null}
+      {panel === "ai" ? <Sheet title="AI Tools" onClose={() => setPanel("")}>{director(real)}</Sheet> : null}
+      {!panel && wide && !full ? <aside className="ws-dir" aria-label="Director"><h2>Director</h2>{director(real)}</aside> : null}
     </div> : null}
     {keysOpen ? <aside className="ws-keylist" aria-label="Keyboard shortcuts"><header><h2>Keyboard shortcuts</h2><button className="ed-icon" aria-label="Close shortcuts" onClick={() => setKeysOpen(false)}><Icon n="close" size={18} /></button></header>
       <dl>{KEYS.map(([k, what]) => <div key={k}><dt>{k}</dt><dd>{what}</dd></div>)}</dl></aside> : null}

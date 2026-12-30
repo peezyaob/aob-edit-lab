@@ -8,7 +8,7 @@ export default defineConfig({
   root: "app",
   base: "/",
   plugins: [react()],
-  // Two pages: the Lab at "/" and the new Lab being built beside it at "/new/" (owner, 2026-12-29).
+  // One app at "/" (owner, 2026-12-30). "/new/" only forwards old links to it.
   // React and the Supabase client change far less often than the app, so they get a file of their own that a phone
   // keeps after a publish instead of downloading it again.
   build: { outDir: "../dist", emptyOutDir: true, rollupOptions: { input: { main: page("./app/index.html"), new: page("./app/new/index.html") }, output: { manualChunks: { vendor: ["react", "react-dom", "@supabase/supabase-js"] } } } },

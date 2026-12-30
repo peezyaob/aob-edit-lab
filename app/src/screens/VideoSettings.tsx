@@ -292,7 +292,7 @@ function Visuals({ v, styles, save, applied, setSay }: { v: Card; styles: Style[
       })}</div>
     </div>)}
     <p className="meta">{info ? info[1] + ": " + info[2] : cur.length ? "The Editor uses them where your words call for them." : "None picked."}</p>
-    <p className="meta">The AI Director uses Comment thread and the Delivered visuals only once a keyword is marked Tested under Assets, Library.</p>
+    <p className="meta">The AI Director uses Comment thread and the Delivered visuals only once a keyword is marked Tested under Library, Footage.</p>
     <SugBox v={v} sec="visuals" styles={styles} save={save} apply={() => {
       const c = cur.slice(); for (const x of (tp?.visuals || [])) if (typeof x === "string" && !c.includes(x)) c.push(x);
       return save({ visuals: c.slice(0, VISUALS_MAX) }, applied);

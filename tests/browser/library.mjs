@@ -1,7 +1,7 @@
 // Designs, project types, archiving, podcast and commercial starts, favorites, templates, looks and fonts, in the real
 // app with the pretend Lab from lab.mjs: nothing live is read or changed.
 // Run: LAB_PORT=5199 node tests/browser/library.mjs [folder for screenshots]
-import { ago, b, DOCS, failed, now, ok, open, out, vid } from "./lab.mjs";
+import { ago, b, DOCS, failed, now, ok, open, out, vid, dock, make as sheet, part } from "./lab.mjs";
 const base = () => structuredClone([...DOCS, vid("video-gggg", "Night Drive", { songTitle: "Night Drive", upload: { done: false }, stage: "dropped" }, 30), vid("video-hhhh", "Picked one", { stage: "variants", pickedVariant: "Viral" }, 40),
   { collection: "styles", id: "style-1", data: { name: "Night market", what: "Neon and quick cuts.", film: ["Stand by a window."], rules: "No split screen." } },
   { collection: "profile", id: "brands", data: { list: [{ id: "aob", cta: "Text PEEZ", disclaimers: "Results vary.\nNot legal advice." }] } }]);
@@ -10,8 +10,8 @@ async function lab(w = 390, h = 844, docs = base()) {
   await x.p.route(u => u.pathname.endsWith("/lab_docs"), async r => { if (r.request().method() !== "POST") { if (net.brands && r.request().url().includes("id=eq.brands")) { if (net.brands < 0) return; await new Promise(z => setTimeout(z, net.brands)); } return r.fallback(); } if (net.down) return r.abort(); const d = r.request().postDataJSON(), old = docs.find(y => y.collection === d.collection && y.id === d.id); if (old) old.data = d.data; else docs.push(d); sort(); return r.fallback(); });
   return { ...x, docs, net, doc: id => docs.find(d => d.id === id)?.data, saves: () => x.writes.map(t => JSON.parse(t)) };
 }
-const dock = (p, n) => p.locator(".dockbar").getByRole("button", { name: n }).click(), part = (p, n) => p.locator(".parts").getByRole("button", { name: n, exact: true }).click();
-const make = async (p, n) => { await p.getByRole("button", { name: "Create", exact: true }).click(); await p.locator(".make-sheet").getByRole("button", { name: n }).click(); };
+
+const make = async (p, n) => { await sheet(p); await p.locator(".make-sheet").getByRole("button", { name: n }).click(); };
 const shot = (p, n) => out ? p.waitForTimeout(400).then(() => p.screenshot({ path: `${out}/lib-${n}.png`, fullPage: true })) : null;
 const wait = (l, o) => l.waitFor(o).then(() => true, () => false);
 
@@ -92,7 +92,7 @@ const look = p => p.evaluate(() => { const d = document.querySelector("dialog[op
 async function fits(w, h) {
   const x = await lab(w, h), { p } = x, wrong = [], see = async n => { await p.waitForTimeout(150); const r = await look(p); if (r.over || r.wide.length || r.cut.length || r.small.length) wrong.push([n, r]); if (w === 320 || w === 1440) await shot(p, `${w}-${n}`); }, close = async () => { await p.keyboard.press("Escape"); await p.locator("dialog[open]").waitFor({ state: "detached" }); };
   await p.evaluate(() => localStorage.setItem("studio.color.looks.v1", JSON.stringify([{ id: "c", name: "Averylongcolorlooknamewithnospaces12345678", fx: { lut: { id: "l", name: "A very long file name for a look.cube" } } }]))); await p.evaluate(() => localStorage.setItem("studio.looks.v1", JSON.stringify([{ id: "a", name: "A long look name that has to wrap somewhere", at: 1, look: { brand: "aob", name: "AOB", handle: "@peezythecredithero", palette: { bg: "#191919", text: "#F3EBDD", main: "#6B2438", accent: "#B89A55" }, title: "display", body: "body" } }])));
-  await p.getByRole("button", { name: "Create", exact: true }).click(); await see("create"); await close();
+  await sheet(p); await see("create"); await close();
   await make(p, /^Start a project/); await p.locator(".sp").waitFor(); await see("start"); await p.locator(".sp").getByRole("button", { name: /^Commercial/ }).click(); await p.getByText("Filled in from").waitFor(); await see("commercial"); await p.locator(".sp").getByRole("button", { name: "Back" }).click(); await p.locator(".sp").getByRole("button", { name: /^Podcast/ }).click(); await see("podcast"); await close();
   await dock(p, "Projects"); await p.locator(".poster").first().waitFor(); await see("videos"); await p.getByRole("button", { name: "Organize" }).click(); await p.getByRole("button", { name: /^Archive What 30%/ }).click(); await p.locator(".org-ask").waitFor(); await see("organize");
   for (const n of ["Templates", "Presets", "Fonts", "Favorites"]) { await dock(p, "Assets"); await part(p, n); await p.locator(".lib").first().waitFor(); await see(n.toLowerCase()); }
@@ -112,7 +112,7 @@ async function colors() { // color looks saved in the editor, next to the design
 }
 async function home() { // Recent on Home and the archive
   const docs = base(), of = id => docs.find(d => d.id === id).data; for (const id of ["video-aaaa", "video-eeee", "video-ffff"]) of(id).archivedAt = ago(1);
-  const x = await lab(390, 844, docs), { p } = x; await p.locator(".lead").waitFor(); await p.waitForTimeout(400); const t = (await p.locator(".lead, .rail").allTextContents()).join(" ");
+  const x = await lab(390, 844, docs), { p } = x; await p.locator(".vh-next").waitFor(); await p.waitForTimeout(400); const t = (await p.locator(".vh-next, .reel3").allTextContents()).join(" ");
   ok("Home leaves archived videos out of Recent", !t.includes("Late payments") && !t.includes("Business credit from zero") && t.includes("Stop paying collections first"), t); ok("one that still waits for Peezy stays", t.includes("Your credit is your street rep"), t); await x.c.close();
 }
 async function back() { // a design goes back to where it was opened
@@ -120,7 +120,7 @@ async function back() { // a design goes back to where it was opened
   await go("Assets", "Templates"); await p.getByRole("button", { name: "Quote post" }).click(); await p.getByRole("button", { name: /Quote on a color/ }).click(); await p.locator(".ds-board").waitFor(); await p.getByRole("button", { name: "Back", exact: true }).first().click(); ok("a design made from Templates goes back to Templates", await wait(p.locator(".parts [aria-current=page]", { hasText: "Templates" })));
   await go("Projects", "Designs"); await p.getByRole("button", { name: "Open Quote post" }).click(); await p.locator(".ds-board").waitFor(); await p.getByRole("button", { name: "Back", exact: true }).first().click(); ok("one opened from Designs goes back to Designs in one tap", await wait(p.locator(".parts [aria-current=page]", { hasText: "Designs" })));
   await p.getByRole("button", { name: "Search your Lab" }).click(); await p.locator("#lab-q").fill("quote post"); const hit = p.locator("#lab-found [role=option]", { hasText: "Design on this device" }); await hit.first().click(); ok("the ask box opens the design it found", await wait(p.locator(".ds-board"))); await p.getByRole("button", { name: "Back", exact: true }).first().click(); await p.locator("#lab-q").waitFor(); ok("and goes back to the search with the words in it", await p.locator("#lab-q").inputValue() === "quote post");
-  await p.evaluate(() => { for (const k of Object.keys(localStorage)) if (k.startsWith("studio.design.v1.")) localStorage.removeItem(k); }); await hit.first().click().catch(() => 0); ok("one deleted meanwhile says so", await wait(p.getByText("That design is no longer in this browser."))); ok("opening designs writes nothing to the Lab", !x.writes.length); await x.c.close();
+  await hit.first().waitFor(); await p.evaluate(() => { for (const k of Object.keys(localStorage)) if (k.startsWith("studio.design.v1.")) localStorage.removeItem(k); }); await hit.first().click().catch(() => 0); ok("one deleted meanwhile says so", await wait(p.getByText("That design is no longer in this browser."))); ok("opening designs writes nothing to the Lab", !x.writes.length); await x.c.close();
 }
 const run = async (n, f) => { try { await f(); } catch (e) { ok(n + " ran to the end", false, e.message.slice(0, 600)); } };
 await Promise.all([run("videos", videos), run("starts", starts), run("assets", assets)]); await run("clients", clients); await run("review", review); await Promise.all([run("colors", colors), run("home", home), run("back", back)]);

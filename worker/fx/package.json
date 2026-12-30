@@ -1,0 +1,7 @@
+{
+  "name": "aob-worker-fx",
+  "private": true,
+  "type": "module",
+  "description": "Draws the editor's own Reel effects and sounds for the render worker (scripts/director_touches.py).",
+  "dependencies": { "@napi-rs/canvas": "1.2.1" }
+}

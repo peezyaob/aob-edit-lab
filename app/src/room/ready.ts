@@ -3,7 +3,7 @@ import { day } from "./dates.ts";
 import type { Kit } from "./modes.ts";
 
 // What still stands between a finished video and posting it. Plain rules, no network.
-export type Tab = "caption" | "cover" | "freebie" | "post";
+export type Tab = "caption" | "cover" | "freebie" | "slides" | "trial" | "post" | "results";
 export type Need = { tab: Tab; text: string; /** Worth a look, but it can be posted as it is. */ soft?: boolean };
 export const MOST_TEXT = 2200;
 export const fullText = (k: Kit) => [k.caption, k.tags.map(t => "#" + t).join(" ")].filter(Boolean).join("\n\n");

@@ -9,13 +9,16 @@ import { loadCollection, type Doc } from "../lib/studioDocs";
 import { useBrands } from "./DesignPreview";
 import { Fav, FavFull, useFavorites } from "./Fav";
 import type { DesignStart } from "./Design";
+import { REEL_FX } from "../lib/reelfx";
+import { FAV_ID } from "./ReelFx";
+import { SOUND_FX, SOUND_ID } from "../lib/soundfx";
 import { openClip, plainName, type PhoneClip } from "./PhoneEdits";
 import { Icon } from "./icons";
 
 type Row = { kind: FavKind; id: string; name: string; note: string; go?: () => void };
 const LABEL: [FavKind, string, string][] = [["broll", "B-roll", "video"], ["effect", "Effects", "effects"], ["brand", "Brands", "color"], ["file", "Phone files", "upload"], ["design", "Designs", "image"]];
 /** Assets, Favorites: one list across everything the Lab has, and the place to add to it. */
-export function Favorites({ onDesign, onPhone, onPart }: { onDesign: (start?: DesignStart) => void; onPhone: (c: PhoneClip) => void; onPart: (part: "brand" | "library" | "effects" | "phone") => void }) {
+export function Favorites({ onDesign, onPhone, onPart }: { onDesign: (start?: DesignStart) => void; onPhone: (c: PhoneClip) => void; onPart: (part: "brand" | "library" | "effects" | "sounds" | "phone") => void }) {
   const favs = useFavorites(), [tab, setTab] = useState<"" | FavKind>(""), [q, setQ] = useState(""), [say, setSay] = useState("");
   const [broll, setBroll] = useState<Doc[] | null>(null), [files, setFiles] = useState<Asset[] | null>(null), [bad, setBad] = useState<FavKind[]>([]), [designs] = useState<Design[]>(() => savedDesigns().list), { brands, state } = useBrands();
   useEffect(() => {
@@ -25,7 +28,7 @@ export function Favorites({ onDesign, onPhone, onPart }: { onDesign: (start?: De
   }, []);
   const all: Record<FavKind, Row[] | null> = {
     broll: broll && broll.map(x => ({ kind: "broll", id: x.id, name: String(x.desc || "Clip"), note: Number(x.lengthSec) > 0 ? `${Math.round(Number(x.lengthSec))} s` : "", go: () => onPart("library") })),
-    effect: tools.filter(t => ["hook-effect", "visual", "render-family", "color", "captions", "audio"].includes(t.category) && isReady(t)).map(t => ({ kind: "effect", id: t.id, name: t.name, note: t.description || "", go: () => onPart("effects") })),
+    effect: tools.filter(t => ["hook-effect", "visual", "render-family", "color", "captions", "audio"].includes(t.category) && isReady(t)).map(t => ({ kind: "effect", id: t.id, name: t.name, note: t.description || "", go: () => onPart("effects") } as Row)).concat(SOUND_FX.map(f => ({ kind: "effect", id: SOUND_ID + f.id, name: f.name, note: `Sound for ${f.use}`, go: () => onPart("sounds") } as Row))).concat(REEL_FX.map(f => ({ kind: "effect", id: FAV_ID(f.id), name: f.name, note: f.what, go: () => onPart("effects") }))),
     brand: state === "loading" ? null : brands.map((b: Brand) => ({ kind: "brand", id: b.id, name: b.name, note: b.handle, go: () => onPart("brand") })),
     file: files && files.map(a => ({ kind: "file", id: a.id, name: plainName(a.name), note: a.type.startsWith("audio/") ? "Sound" : a.type.startsWith("image/") ? "Picture" : "Video",
       go: a.type.startsWith("video/") ? () => void openClip(a.id).then(onPhone, x => setSay(x.message)) : () => onPart("phone") })),
@@ -36,7 +39,7 @@ export function Favorites({ onDesign, onPhone, onPart }: { onDesign: (start?: De
     : <div className="lib-open"><Icon n={icon} size={20} /><span><b>{r.name}</b><small>{r.note}</small></span></div>}<Fav favs={favs} kind={r.kind} id={r.id} name={r.name} /></li>;
   const mine = LABEL.map(([k, label, icon]) => ({ k, label, icon, rows: favs.list.filter(f => f.kind === k).map((f): Row => all[k]?.find(r => r.id === f.id) || { ...f, note: !all[k] && !failed(k) ? "Loading…" : failed(k) ? "Couldn't be checked just now" : "No longer there" }) })).filter(g => g.rows.length);
   const now = LABEL.find(l => l[0] === tab), rows = tab ? all[tab] : null, hits = (rows || []).filter(r => !t || (r.name + " " + r.note).toLowerCase().includes(t));
-  return <section className="lib"><h2>Favorites</h2>
+  return <section className="lib">
     <p className="meta">Kept in this browser only.</p>
     <FavFull favs={favs} />{say ? <p className="warn" role="alert">{say}</p> : null}
     <div className="chips scroll" role="group" aria-label="Show">{[["", "Favorites"] as const, ...LABEL].map(([k, l]) => <button key={k} className={"chip" + (tab === k ? " on" : "")} aria-pressed={tab === k} onClick={() => { setTab(k); setQ(""); }}>{l}</button>)}</div>

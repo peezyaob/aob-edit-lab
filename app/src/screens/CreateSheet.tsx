@@ -5,8 +5,8 @@ import { Icon } from "./icons";
 import { usePickClip, type PhoneClip } from "./PhoneEdits";
 
 // The Create button. Only things that really work are here; what's still missing is listed in docs/studio-3/TRACKER.md.
-export function CreateSheet({ onClose, onUpload, onPhone, onScript, onRead, onClip, onDesign, onThumbnail, onStoryboard, onStart }: {
-  onClose: () => void; onUpload: (k: "clip" | "music") => void; onPhone: (c: PhoneClip) => void; onScript: () => void; onRead: () => void; onClip: () => void; onDesign: () => void; onThumbnail: () => void; onStoryboard: () => void; onStart: () => void;
+export function CreateSheet({ onClose, onUpload, onPhone, onScript, onRead, onClip, onDesign, onThumbnail, onStoryboard, onStart, onNew }: {
+  onClose: () => void; onUpload: (k: "clip" | "music") => void; onPhone: (c: PhoneClip) => void; onScript: () => void; onRead: () => void; onClip: () => void; onDesign: () => void; onThumbnail: () => void; onStoryboard: () => void; onStart: () => void; onNew: () => void;
 }) {
   const box = useRef<HTMLDialogElement>(null), [idea, setIdea] = useState(""), [say, setSay] = useState(""), [busy, setBusy] = useState(false);
   const clip = usePickClip(c => { onClose(); onPhone(c); });
@@ -23,7 +23,8 @@ export function CreateSheet({ onClose, onUpload, onPhone, onScript, onRead, onCl
   return <dialog ref={box} className="make-sheet" aria-labelledby="make-h" onClose={onClose} onClick={e => { if (e.target === box.current && !typed(box.current)) box.current.close(); }}>
     <div className="make-in">
       <header><h2 id="make-h">Create</h2><button className="icon-btn" aria-label="Close" onClick={() => box.current?.close()}><Icon n="close" /></button></header>
-      <button className="make-main" onClick={pick(() => onUpload("clip"))}><Icon n="effects" size={30} /><span><b>Upload and auto edit</b><small>The AI Director cuts three versions</small></span></button>
+      <button className="make-main" onClick={pick(onNew)}><Icon n="spark" size={30} /><span><b>Make a video from an idea</b><small>Cinematic, yap or music video, step by step</small></span></button>
+      <button className="make-main quiet" onClick={pick(() => onUpload("clip"))}><Icon n="effects" size={30} /><span><b>Upload and auto edit</b><small>The AI Director cuts three versions</small></span></button>
       <button className="make-main quiet" onClick={pick(onStart)}><Icon n="plus" size={26} /><span><b>Start a project</b><small>A video, podcast, commercial or song</small></span></button>
       <div className="make-grid">
         <button disabled={clip.busy} onClick={clip.pick}><Icon n="edit" /><b>{clip.busy ? "Opening…" : "Edit it myself"}</b><small>From this device, no upload</small></button>

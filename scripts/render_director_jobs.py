@@ -809,6 +809,16 @@ def render(source, output, job, tempdir):
             opener = director_visuals.hook_opener(effect, plan, tempdir, colors, until=shown["first"], **spot)
     except Exception as exc:
         print(f"Graphics unavailable; rendering without them: {str(exc)[:200]}")
+    # The Director's own effects (director_touches.py): the ones that change the picture go under titles and captions, words and graphics over them.
+    placed = {"under": [], "over": [], "windows": [], "missed": []}
+    if plan.get("touches"):
+        import director_touches
+        import director_visuals
+        placed = director_touches.effects(plan, tempdir, list(vf[:under]), source=source, duration=duration, head=shown.get("head") or director_visuals.face_box(analysis, source, zoom, bool(subject_crop)),
+                                          captions=lambda a, b: director_visuals.caption_band(plan, rec, placement, a, b, idx))
+        vf[under:under] = placed["under"]
+        shown["windows"] = sorted(shown["windows"] + placed["windows"], key=lambda w: w[1])
+        shown.setdefault("head", None)
     if not (effect == "behind" and burned):  # else the word is already behind the head in the source copy
         vf.extend(opener or director_brand.paint(_shorter_hook(_hook_filters(effect, hook_file, idx), shown["first"]), colors))
     vf.extend(shown["filters"])
@@ -821,6 +831,7 @@ def render(source, output, job, tempdir):
             director_visuals.clear_pops(os.path.join(tempdir, "captions.ass"), {"windows": title + shown["windows"], "head": shown.get("head") or opener.head,
                                                                                          "home": (rec or {}).get("popAt"), "top": (rec or {}).get("top")})
         vf.append(captions)
+    vf.extend(placed["over"])
     title_window = list(opener.windows) if opener else []
     director_check.fix_words(tempdir, vf, duration, title_window + shown["windows"])
 
@@ -896,7 +907,11 @@ def render(source, output, job, tempdir):
     def encode(sound_from):
         # The sound is finished first, on its own. Leveling holds back three seconds of it, and in one go FFmpeg
         # kept every full-size picture of that wait in memory: 1.2 GB against 0.9 GB (2026-12-25).
-        sound = ["-i", _final_sound(sound_from, sound_args, tempdir), "-map", "1:a:0"] if sound_args else []
+        track = _final_sound(sound_from, sound_args, tempdir) if sound_args else None
+        if plan.get("touches"):
+            track, silent = director_touches.sounds(plan, tempdir, track, speed, length)
+            placed["missed"] = [k for k in placed["missed"] if not k.startswith("s")] + silent
+        sound = ["-i", track, "-map", "1:a:0"] if track else []
         run_encode(["ffmpeg", "-y", *sources, *sound[:2], *video_args, *sound[2:], *settings], limit, duration / speed)
 
     try:
@@ -914,6 +929,7 @@ def render(source, output, job, tempdir):
         encode(sound)
     if not os.path.exists(output) or os.path.getsize(output) < 10_000:
         raise RuntimeError("FFmpeg returned without a valid rendered video")
+    job["_missed"] = placed["missed"]
 
 
 def _final_sound(source, sound_args, tempdir):
@@ -1196,8 +1212,8 @@ def _render_each(jobs, settled, audio_refined, analyses, joined, join_dir):
                     report_stage(job, "transcribing")
                     heard = transcribe_audio(source) if _has_audio_stream(source) else {}
                     report_stage(job, "directing")
-                    director_room.direct(job, source, heard, clips_of(joined.get(video_id)),
-                                         lambda body: request(body, job["workerToken"], endpoint=ROOM_CUT_API, timeout=150))
+                    ask = lambda body: request(body, job["workerToken"], endpoint=ROOM_CUT_API, timeout=150)
+                    director_room.direct(job, source, heard, clips_of(joined.get(video_id)), ask)
                     report_stage(job, "cutting")
                     render_source = moments = director_room.cut(job, source, td, heard.get("words") or [], analysis)
                 if not _is_music(job) and director_story.placed(job.get("plan_snapshot")):
@@ -1222,6 +1238,8 @@ def _render_each(jobs, settled, audio_refined, analyses, joined, join_dir):
                     render_source = director_cloud.pause_cut(job, render_source, td, analysis)
                 report_stage(job, "rendering")
                 render(render_source, output, job, td)
+                if room and job.get("_missed"):
+                    director_room.tell_missed(job, ask)
                 frames = verify_render(output, expect_audio=_has_audio_stream(source))
                 verify_length(render_source, output)
                 print(f"Verified {frames} decoded frames for job {jid}.")

@@ -4,6 +4,12 @@
 #   DIRECTOR_RENDER_URL=https://fdcaugbezpkwortcfeph.supabase.co/functions/v1/aob-director-render
 #   DIRECTOR_RENDER_TOKEN=<same value as the Supabase secret DIRECTOR_WORKER_KEY>
 #   RUNWAYML_API_SECRET / HF_KEY only if paid effects are on
+# The Director's sounds and effects are the editor's own code, so the worker needs Node to run it (scripts/director_touches.py).
+FROM node:22-slim AS fx
+WORKDIR /fx
+COPY worker/fx/package.json worker/fx/package-lock.json ./
+RUN npm ci --omit=dev
+
 FROM python:3.12-slim
 RUN apt-get update && apt-get install -y --no-install-recommends \
       ffmpeg blender curl fonts-dejavu-core fonts-inter libgl1 libegl1 libglib2.0-0 \
@@ -15,8 +21,14 @@ COPY worker/ worker/
 COPY scripts/render_director_jobs.py scripts/director_cloud.py scripts/director_scenes.py \
      scripts/director_subject_framing.py scripts/director_transcription.py \
      scripts/director_join.py scripts/director_music.py scripts/director_mv.py scripts/director_recipe.py scripts/director_grade.py \
-     scripts/director_brand.py scripts/director_visuals.py scripts/director_reelfx.py scripts/director_story.py scripts/director_check.py scripts/director_room.py scripts/director_color.py scripts/
+     scripts/director_brand.py scripts/director_visuals.py scripts/director_reelfx.py scripts/director_story.py scripts/director_check.py scripts/director_room.py scripts/director_color.py scripts/director_touches.py scripts/
 COPY scripts/fonts/ scripts/fonts/
+COPY --from=fx /usr/local/bin/node /usr/local/bin/node
+COPY --from=fx /fx/node_modules worker/fx/node_modules
+COPY app/src/lib/reelfx.ts app/src/lib/reelfxIds.ts app/src/lib/soundfx.ts app/src/lib/renderDraft.ts app/src/lib/editModel.ts app/src/lib/
+# Stops the build, not a video, if a file, a font or the drawing library is missing.
+RUN node --experimental-strip-types --no-warnings worker/fx/draw.ts sounds /tmp knock \
+    && node --experimental-strip-types --no-warnings worker/fx/draw.ts box '{"effect":"word-slam","W":1080,"H":1920,"fps":30,"n":1,"secs":2,"text":"TEST"}' && rm /tmp/knock.wav
 RUN sh worker/fetch_models.sh
 # The speech model comes with the image: fetched at run time it took about 480 MB of the machine at every start.
 # If this download fails the build goes on, and the worker fetches it on first use as before.

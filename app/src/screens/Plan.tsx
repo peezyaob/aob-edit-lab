@@ -47,7 +47,7 @@ export function Plan({ part, focus }: { part: "carousels" | "calendar" | "librar
     {say ? <p className="say" role="status">{say}</p> : null}
     {part === "carousels" ? <Carousels focus={focus} />
       : part === "calendar" ? <><FilmPlan scripts={d.scripts as Script[]} reload={reload} /><ContentCalendar d={d} say={setSay} reload={reload} /><PostingCalendar cal={d.cal} /><Mix cal={d.cal} mix={d.mix} /></>
-      : part === "library" ? <><Broll broll={d.broll} /><Keywords kws={d.kws} say={setSay} reload={reload} /><Vault vault={d.vault} say={setSay} reload={reload} /></>
+      : part === "library" ? <><Keywords kws={d.kws} say={setSay} reload={reload} /><Vault vault={d.vault} say={setSay} reload={reload} /></>
       : <><CheckIns health={d.health} /><Report reports={d.reports} /><Learn /></>}
   </section>;
 }
@@ -188,17 +188,5 @@ function Vault({ vault, say, reload }: { vault: Doc[]; say: (m: string) => void;
         : <div className="st-row"><button className="btn ghost" onClick={() => void release(x)}>Release this one for three versions</button></div>}
       <div className="st-row"><button className={arm === x.id ? "btn" : "btn ghost"} onClick={() => void del(x)}>{arm === x.id ? "Tap again to delete" : "Delete from the vault"}</button></div>
     </div>)}
-  </div>;
-}
-
-function Broll({ broll }: { broll: Doc[] }) {
-  const [q, setQ] = useState("");
-  const t = q.trim().toLowerCase();
-  const hits = broll.filter(x => !t || (s(x.desc) + " " + (Array.isArray(x.tags) ? x.tags.join(" ") : "")).toLowerCase().includes(t));
-  return <div className="box-s"><h2>B-roll library</h2>
-    <label className="sr-only" htmlFor="broll-q">Search B-roll</label>
-    <input id="broll-q" type="search" value={q} placeholder="Search clips" onChange={e => setQ(e.target.value)} />
-    {!broll.length ? <p className="meta">No clips yet.</p> : !hits.length ? <p className="meta">No clip matches that.</p>
-      : hits.slice(0, 60).map(x => <div key={x.id} className="slot"><span className="x">{s(x.desc) || "Clip"}</span>{x.lengthSec ? <span className="t">{mmss(x.lengthSec)}</span> : null}</div>)}
   </div>;
 }

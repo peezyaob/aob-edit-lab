@@ -19,7 +19,12 @@ async function run<T>(mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBRe
     });
   } finally { db.close(); }
 }
-export const getAsset = (id: string) => run<Asset | undefined>("readonly", s => s.get(id));
+/** A file added on this device, or one of the 50 sound effects ("sfx:<id>"), which are made again each time and so can't go missing. */
+export async function getAsset(id: string): Promise<Asset | undefined> {
+  if (!id.startsWith("sfx:")) return run<Asset | undefined>("readonly", s => s.get(id));
+  const { soundFx, wav } = await import("./soundfx.ts"), f = soundFx(id);
+  return f && { id, name: f.name, type: "audio/wav", blob: wav(f), seconds: f.secs, at: 0 };
+}
 export const listAssets = () => run<Asset[]>("readonly", s => s.getAll()).then(a => a.sort((x, y) => y.at - x.at));
 export const dropAsset = (id: string) => run("readwrite", s => s.delete(id));
 

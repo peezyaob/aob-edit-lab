@@ -5,6 +5,7 @@ import {
 } from "../lib/editModel";
 import { hideKind, packRows, slideLayer, snap, snapPoints, trimLayer, type Result } from "../lib/layers";
 import { getAsset } from "../lib/media";
+import { reelFx } from "../lib/reelfx";
 import { rampGain } from "../lib/renderDraft";
 import type { Mark } from "../lib/directorMarks";
 import { Icon } from "./icons";
@@ -70,7 +71,7 @@ function useShots(clips: Clip[]): Map<string, Shot> {
   useEffect(() => { gone.current = false; return () => { gone.current = true; busy.current?.(); busy.current = null; jobs.current.clear(); }; }, []);
   return shots;
 }
-function tileFor(f: Film, s: number) {
+export function tileFor(f: Film, s: number) {
   const want = Math.max(0, Math.min(f.have.length - 1, Math.floor(s / f.every)));
   for (let d = 0; d < f.have.length; d++) { if (f.have[want - d]) return want - d; if (f.have[want + d]) return want + d; }
   return -1;
@@ -110,7 +111,7 @@ function footage(doc: EditDoc, main: Film | null, shots: Map<string, Shot>, scal
 function bars(c: CanvasRenderingContext2D, x: number, v: number, h: number) { const y = Math.max(1, Math.min(1, v) * (h - 4)); c.fillRect(x, (h - y) / 2, 2, y); }
 function sound(doc: EditDoc, main: number[] | null, shots: Map<string, Shot>, scale: number): Paint {
   return (c, x0, w, h) => {
-    c.fillStyle = "#5FD39A"; let seq = 0;
+    c.fillStyle = "#8E3049"; let seq = 0;
     for (const clip of doc.clips) {
       const a = sec(seq) * scale, b = a + sec(clipLen(clip)) * scale, g = clip.fx?.mute ? 0 : clip.fx?.gain ?? 1, peaks = (clip.media ? shots.get(clip.media)?.peaks : main) || []; seq += clipLen(clip);
       for (let x = Math.max(a, x0); x < Math.min(b, x0 + w); x += 3) bars(c, x - x0, (peaks[Math.floor(sec(srcAt(clip, ticks((x - a) / scale))) * 20)] || 0) * g * rampGain(clip, ticks((x - a) / scale)), h);
@@ -144,7 +145,7 @@ function Poster({ l }: { l: Layer }) {
 }
 
 const clock = (t: Ticks) => { const s = Math.max(0, sec(t)); return `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, "0")}`; };
-export const layerName = (l: Layer) => l.kind === "text" ? l.text || "Text" : l.kind === "effect" ? EFFECT_NAME[l.effect!] : l.name || (l.kind === "graphic" ? SHAPE_NAME[l.shape!] : TRACKS[l.kind].label);
+export const layerName = (l: Layer) => l.kind === "text" ? l.text || "Text" : l.kind === "effect" ? EFFECT_NAME[l.effect!] || reelFx(l.effect)?.name || "Effect" : l.name || (l.kind === "graphic" ? SHAPE_NAME[l.shape!] : TRACKS[l.kind].label);
 export const EFFECT_NAME: Record<string, string> = { zoom: "Zoom punch", shake: "Shake", flash: "Flash", mono: "Black and white", vignette: "Vignette", grain: "Film grain", glitch: "Glitch", leak: "Light leak", bars: "Film bars" };
 export const SHAPE_NAME: Record<string, string> = { image: "Photo or logo", box: "Frame", ring: "Highlight ring", arrow: "Arrow", bar: "Accent line", progress: "Progress bar" };
 

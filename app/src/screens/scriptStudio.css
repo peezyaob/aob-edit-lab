@@ -6,7 +6,7 @@
 .ss-list-h .chip[aria-pressed=true],.ss-asks .chip[aria-pressed=true]{background:var(--cham);color:var(--on)}
 .ss-note{position:sticky;top:8px;z-index:4}.ss-note:empty{display:none}.ss-note .say{margin:0 0 8px;box-shadow:0 8px 24px var(--shade)}
 .scripts.in-studio .script{overflow:visible}
-.scripts.in-studio .script-head>b{font:400 clamp(1.7rem,7.4vw,2.3rem)/1.02 var(--display)}
+.scripts.in-studio .script-head>b{font:800 clamp(1.7rem,7.4vw,2.3rem)/1.02 var(--display)}
 .shell .ss{grid-template-columns:minmax(0,1fr);gap:18px;padding:0 16px 16px}
 .ss-acts{display:flex;flex-wrap:wrap;gap:8px}.ss-acts .btn{padding:0 14px;min-height:46px;font-size:.95rem}
 .ss .btn[aria-pressed=true]{color:var(--on);background:var(--cham)}

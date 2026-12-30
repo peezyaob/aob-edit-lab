@@ -41,7 +41,7 @@ export function Carousels({ focus }: { focus?: { id: string; n: number } | null 
   }
   if (!cars) return err ? <p className="warn">Couldn't load carousels: {err}</p> : <p className="meta">Loading carousels…</p>;
   const list = cars.slice().sort((a, b) => s(b.createdAt).localeCompare(s(a.createdAt)));
-  return <div className="box-s carousels"><h2>Carousels</h2>
+  return <div className="box-s carousels">
     {say ? <p className="say" role="status">{say}</p> : null}
     {undo ? <p className="say">Deleted. <button className="link" onClick={() => { const u = undo; setUndo(null); void restoreDoc("carousels", u.id, u.data).then(reload, () => setSay("Couldn't put it back.")); }}>Undo</button></p> : null}
     {!list.length ? <p className="meta">No carousels yet.</p> : list.map(c => {

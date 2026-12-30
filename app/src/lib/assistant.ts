@@ -60,12 +60,12 @@ export function videosNamed(name: string, videos: AnyDoc[]): AnyDoc[] {
 
 // ---- places ----
 const PLACES: [Where, string, string, string[]][] = [
-  ["home", "Home", "home", ["home", "today"]], ["videos", "Videos", "projects", ["videos", "projects", "video library", "pipeline", "clips", "drafts", "archive", "archived", "archived videos", "archived projects"]], ["scripts", "Scripts", "script", ["scripts", "ideas", "film day", "teleprompter"]],
+  ["home", "Home", "home", ["home", "today"]], ["videos", "Projects", "projects", ["videos", "projects", "video library", "pipeline", "clips", "drafts", "archive", "archived", "archived videos", "archived projects"]], ["scripts", "Scripts", "script", ["scripts", "ideas", "film day", "teleprompter"]],
   ["postkit", "Post kit", "captions", ["post kit", "trial hooks", "trial reels", "trials", "captions", "post captions", "hashtags", "prompts"]], ["sounds", "Sounds", "audio", ["sounds", "sound pool", "sound effects"]],
   ["carousels", "Carousels", "carousel", ["carousels"]], ["calendar", "Calendar", "calendar", ["calendar", "content calendar", "posting calendar", "schedule"]],
-  ["brand", "Brand", "assets", ["brand", "brands", "brand profile", "brand profiles", "brand color", "brand colors", "brand colours", "logo", "house style", "style rotation", "creator profile", "story bank", "playbook", "guides"]], ["library", "Library", "assets", ["library", "b-roll", "broll", "b roll", "keywords", "freebies", "vault", "old videos"]],
+  ["brand", "Voice and preferences", "assets", ["voice and preferences", "brand", "brands", "brand profile", "brand profiles", "brand color", "brand colors", "brand colours", "logo", "house style", "style rotation", "creator profile", "story bank", "playbook", "guides"]], ["library", "Footage", "assets", ["library", "b-roll", "broll", "b roll", "keywords", "freebies", "vault", "old videos"]],
   ["effects", "Effects", "effects", ["effects"]], ["phone", "This device", "video", ["this device", "this phone", "phone videos"]], ["decide", "Decisions", "check", ["decisions", "decide", "inbox", "messages", "intelligence"]],
-  ["results", "Results", "chart", ["results", "scoreboard", "analytics", "stats", "numbers"]], ["team", "Team", "team", ["team", "check-ins", "weekly report", "learn from this"]], ["spend", "AI clips", "video", ["ai clips", "ai clip"]],
+  ["results", "Growth", "chart", ["growth", "results", "scoreboard", "analytics", "stats", "numbers"]], ["team", "Team", "team", ["team", "check-ins", "weekly report", "learn from this"]], ["spend", "AI clips", "video", ["ai clips", "ai clip"]],
   ["health", "Health", "chart", ["health", "render health"]], ["design", "Design studio", "image", ["design studio"]], ["designs", "Designs", "image", ["designs", "my designs", "saved designs"]],
   ["favorites", "Favorites", "marker", ["favorites", "favourites", "saved"]], ["templates", "Templates", "effects", ["templates", "video styles"]], ["presets", "Presets", "effects", ["presets", "looks"]], ["fonts", "Fonts", "assets", ["fonts", "type"]],
 ];

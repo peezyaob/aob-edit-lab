@@ -21,7 +21,7 @@
 .ds *{min-width:0}.ds button{-webkit-tap-highlight-color:transparent}
 .ds button:disabled{opacity:.36}.ds :is(button,select,textarea,input,.ds-board):focus-visible,.ds-modal :focus-visible{outline:2px solid var(--champ);outline-offset:-2px}
 .ds-bar{display:flex;align-items:center;padding:5px 10px 5px 2px}.ds-bar .icon-btn{min-width:44px}.ds-bar .btn{flex:none;min-height:44px;margin-left:4px}
-.ds-name{flex:1;display:grid}.ds-name input{min-height:30px;width:100%;padding:0 2px;border:0;border-radius:6px;background:none;font:400 1.2rem var(--display);text-overflow:ellipsis}
+.ds-name{flex:1;display:grid}.ds-name input{min-height:30px;width:100%;padding:0 2px;border:0;border-radius:6px;background:none;font:800 1.2rem var(--display);text-overflow:ellipsis}
 .ds-name small{padding-left:2px;color:var(--silver);font-size:.75rem;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ds-stage{position:relative;overflow:hidden}.ds-board{position:absolute;inset:0;overflow:hidden;touch-action:none;cursor:grab;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 .ds-world{position:absolute;left:0;top:0;width:0;height:0}.ds-page{position:absolute;top:0;box-shadow:0 0 0 1px var(--hair),0 16px 44px var(--shade)}.ds-page.on{box-shadow:0 0 0 2px var(--champ),0 16px 44px var(--shade)}

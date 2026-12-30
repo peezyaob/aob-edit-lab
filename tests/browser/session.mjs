@@ -1,13 +1,13 @@
 // A sign-in ended somewhere else (signing out in the main AOB app ends it on every device) must bring back the sign-in
 // screen, not "Can't reach the renders". Run: LAB_PORT=5199 node tests/browser/session.mjs [folder for screenshots]
-import { b, failed, ok, open, out } from "./lab.mjs";
+import { b, failed, ok, open, out, dock } from "./lab.mjs";
 const cors = { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "*", "access-control-expose-headers": "X-Total-Count, Link, X-Supabase-Api-Version" };
 // Saved data keeps loading; the functions refuse the pass; `user` is what the sign-in service then says about it.
 async function refused(user) {
   const { p, c } = await open(390, 844); let asked = 0;
   await c.route(/\/functions\/v1\//, r => r.request().method() === "OPTIONS" ? r.fallback() : r.fulfill({ status: 401, headers: cors, contentType: "application/json", body: '{"error":"Session is not valid"}' }));
   await c.route(/\/auth\/v1\/user/, r => { if (r.request().method() === "OPTIONS") return r.fallback(); asked++; return user(r); });
-  await p.locator(".dockbar").getByText("Projects", { exact: true }).click({ timeout: 4000 }).catch(() => {}); // the sign-in screen may already be up
+  await dock(p, "Projects").catch(() => {}); // the sign-in screen may already be up
   await p.getByText("Your credit is your street rep").first().click({ timeout: 4000 }).catch(() => {});
   return { p, c, asked: () => asked };
 }

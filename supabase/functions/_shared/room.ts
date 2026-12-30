@@ -54,9 +54,17 @@ export const modeOf = (id: unknown): Mode => MODES.find(m => m.id === id) || MOD
 export type Choice = { name: string; note: string; colors: string[]; why?: string };
 /** `added`: sentences in `text` the Director wrote itself, not his own words. */
 export type Line = { part: string; text: string; point: string; added?: string[] };
-export type Shot = { text: string; line: string; on: "camera" | "broll"; how: string; screen: string; spot: string; /** Angle, light and movement. */ shoot?: string; why?: string; done?: boolean };
+export type Shot = { text: string; line: string; on: "camera" | "broll"; how: string; screen: string; spot: string; /** Angle, light and movement. */ shoot?: string; why?: string; done?: boolean;
+  /** The rest is only ever his own (added 2026-12-30 for the beat editor and shoot mode): how he moves, sound or transition, what to bring, kept as it is, skipped or to film again, his best try, a drawn card, and one of his own clips that fits. */
+  move?: string; sound?: string; props?: string; locked?: boolean; state?: "again" | "skip"; take?: string; card?: Card; clip?: { id: string; name: string } };
+export const CARDS = ["title", "number", "checklist", "steps", "compare", "quote"] as const;
+export type Card = { kind: typeof CARDS[number]; text: string };
 /** Everything chosen for one video in one mode. Saved on the post under `work[mode]`. */
-export type Work = { at: string; brief: string; question: string; said: string; lyrics: boolean; form: "script" | "points"; made: Record<string, Choice[]>; picks: Record<string, number>; lines: Line[]; shots: Shot[]; clips?: Clips; kit?: Kit; /** One of his own looks (a room_looks id). Missing: the Director picks the color. */ lut?: string };
+export type Work = { at: string; brief: string; question: string; said: string; lyrics: boolean; form: "script" | "points"; made: Record<string, Choice[]>; picks: Record<string, number>; lines: Line[]; shots: Shot[]; clips?: Clips; kit?: Kit; /** One of his own looks (a room_looks id). Missing: the Director picks the color. */ lut?: string; /** Which of the three cuts he picked (0 to 2). Missing: the first. */ cut?: number; slides?: Slide[]; results?: Result[] };
+/** One carousel slide. */
+export type Slide = { title: string; text: string };
+/** What a posted video did, typed in by him or left out. Never guessed. `cut`: which version it was. */
+export type Result = { cut: number; trial: boolean; views: number | null; saves: number | null; shares: number | null; follows: number | null; at: string };
 /** The raw clips sent for the cut: the upload's id and how many. */
 export type Clips = { id: string; n: number };
 /** A short checklist people get for commenting the keyword. */
@@ -70,9 +78,14 @@ export type Known = { kind: BrainKind; mode: ModeId | ""; title: string; text: s
 
 const str = (x: unknown, n: number) => typeof x === "string" ? x.trim().slice(0, n) : "";
 const list = (x: unknown): any[] => Array.isArray(x) ? x.filter(v => v && typeof v === "object") : [];
-const extra = (key: "why" | "shoot", v: unknown, n: number) => { const t = str(v, n); return t ? { [key]: t } : {}; };
+const extra = (key: "why" | "shoot" | "move" | "sound" | "props" | "take", v: unknown, n: number) => { const t = str(v, n); return t ? { [key]: t } : {}; };
 export const cleanChoices = (x: unknown): Choice[] => list(x).map(c => ({ name: str(c.name, 300), note: str(c.note, 400), colors: (Array.isArray(c.colors) ? c.colors : []).filter((h: unknown) => typeof h === "string" && /^#[0-9a-f]{6}$/i.test(h)).slice(0, 4), ...extra("why", c.why, 240) })).filter(c => c.name).slice(0, 3);
-export const cleanShots = (x: unknown): Shot[] => list(x).map(s => ({ text: str(s.text, 200), line: str(s.line, 200), on: s.on === "camera" ? "camera" as const : "broll" as const, how: str(s.how, 120), screen: str(s.screen, 120), spot: str(s.spot, 60), ...extra("shoot", s.shoot, 160), ...extra("why", s.why, 240), ...(s.done === true ? { done: true } : {}) })).filter(s => s.text).slice(0, 40);
+export const cleanShots = (x: unknown): Shot[] => list(x).map(s => ({ text: str(s.text, 200), line: str(s.line, 200), on: s.on === "camera" ? "camera" as const : "broll" as const, how: str(s.how, 120), screen: str(s.screen, 120), spot: str(s.spot, 60), ...extra("shoot", s.shoot, 160), ...extra("why", s.why, 240), ...(s.done === true ? { done: true } : s.state === "again" || s.state === "skip" ? { state: s.state } : {}),
+  ...extra("move", s.move, 160), ...extra("sound", s.sound, 160), ...extra("props", s.props, 160), ...extra("take", s.take, 60), ...(s.locked === true ? { locked: true } : {}), ...cleanCard(s.card), ...(str(s.clip?.id, 200) ? { clip: { id: str(s.clip.id, 200), name: str(s.clip.name, 200) } } : {}) })).filter(s => s.text).slice(0, 40);
+const cleanCard = (c: any): { card?: Card } => { const text = str(c?.text, 600); return text && CARDS.includes(c.kind) ? { card: { kind: c.kind, text } } : {}; };
+export const cleanSlides = (x: unknown): Slide[] => list(x).map(s => ({ title: str(s.title, 120), text: str(s.text, 400) })).slice(0, 10);
+const num = (x: unknown) => typeof x === "number" && Number.isSafeInteger(x) && x >= 0 ? x : null;
+export const cleanResults = (x: unknown): Result[] => list(x).filter(r => [0, 1, 2].includes(r.cut)).map(r => ({ cut: r.cut, trial: r.trial === true, views: num(r.views), saves: num(r.saves), shares: num(r.shares), follows: num(r.follows), at: str(r.at, 30) })).slice(0, 12);
 /** Only sentences that are still there word for word: one he rewrote is his own. */
 const addedTo = (text: string, raw: unknown[]) => { const added = [...new Set(raw.map(a => str(a, 600)).filter(a => a && text.includes(a)))]; return added.length ? { added } : {}; };
 /** Lines in the mode's own order, whatever order they came in. */
@@ -90,7 +103,7 @@ export const cleanKnown = (x: unknown): Known[] => list(x).map(k => ({ kind: ["s
 export function cleanWork(x: unknown, mode: Mode): Work {
   const w = (x && typeof x === "object" ? x : {}) as Record<string, any>, made: Work["made"] = {}, picks: Work["picks"] = {};
   for (const s of mode.steps) { const c = cleanChoices(w.made?.[s.id]); if (c.length) { made[s.id] = c; const n = Number(w.picks?.[s.id]); picks[s.id] = Number.isInteger(n) && n >= 0 && n < c.length ? n : 0; } }
-  return { at: mode.steps.some(s => s.id === w.at) ? w.at : mode.steps[0].id, brief: str(w.brief, 6000), question: str(w.question, 300), said: str(w.said, 6000), lyrics: w.lyrics === true, form: w.form === "points" ? "points" : "script", made, picks, lines: cleanLines(w.lines, mode), shots: cleanShots(w.shots), ...(typeof w.clips?.id === "string" && w.clips.id ? { clips: { id: w.clips.id.slice(0, 60), n: Number(w.clips.n) || 1 } } : {}), ...(w.kit ? { kit: cleanKit(w.kit)! } : {}), ...(typeof w.lut === "string" && w.lut ? { lut: w.lut.slice(0, 60) } : {}) };
+  return { at: mode.steps.some(s => s.id === w.at) ? w.at : mode.steps[0].id, brief: str(w.brief, 6000), question: str(w.question, 300), said: str(w.said, 6000), lyrics: w.lyrics === true, form: w.form === "points" ? "points" : "script", made, picks, lines: cleanLines(w.lines, mode), shots: cleanShots(w.shots), ...(typeof w.clips?.id === "string" && w.clips.id ? { clips: { id: w.clips.id.slice(0, 60), n: Number(w.clips.n) || 1 } } : {}), ...(w.kit ? { kit: cleanKit(w.kit)! } : {}), ...(typeof w.lut === "string" && w.lut ? { lut: w.lut.slice(0, 60) } : {}), ...([0, 1, 2].includes(w.cut) ? { cut: w.cut } : {}), ...(Array.isArray(w.slides) ? { slides: cleanSlides(w.slides) } : {}), ...(Array.isArray(w.results) ? { results: cleanResults(w.results) } : {}) };
 }
 
 const RULES = `You are the Director in this creator's private edit lab. You think like a filmmaker and a producer: strong pictures, easy to shoot, ready to post. He makes short vertical videos about credit, money and his own life, plus music videos.

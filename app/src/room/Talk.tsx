@@ -22,8 +22,11 @@ export function Talk({ lab, id }: { lab: Lab; id: string }) {
       setRows(await changeTalk(where, l => [...l, { who: "lab", text: a.reply, at: new Date().toISOString(), ...(a.script ? { script: a.script, title: a.title } : {}), ...(a.learned.length ? { learned: a.learned } : {}) }]));
     } catch (e) { setWrong(e instanceof Error ? e.message : "That didn't work. Try again."); }
   }
-  async function send(e?: FormEvent) {
-    e?.preventDefault(); const text = say.trim();
+  // What he typed on Home is sent once the talk is open, because he already tapped send there.
+  const first = useRef(false);
+  useEffect(() => { if (!rows || first.current || post) return; first.current = true; let t = ""; try { t = sessionStorage.getItem("vault.ask") || ""; sessionStorage.removeItem("vault.ask"); } catch { /* private mode */ } if (t) { setSay(t); void send(undefined, t); } }, [rows]); // eslint-disable-line react-hooks/exhaustive-deps
+  async function send(e?: FormEvent, words = say) {
+    e?.preventDefault(); const text = words.trim();
     if (working.current) return; if (!text) return lab.tell("Say something first.");
     working.current = true; setBusy(true); setSent(n => n + 1);
     try { const now = await changeTalk(where, l => [...l, { who: "you", text, at: new Date().toISOString() }]); setSay(""); setRows(now); await answer(now); }
@@ -43,9 +46,10 @@ export function Talk({ lab, id }: { lab: Lab; id: string }) {
     try { const p = await addPost(r.title || "New video", "yap", words); lab.add(p); location.hash = "edit/" + p.id; } catch { lab.tell("That didn't save. Try again."); }
   }
   return <div className="talk">
-    <h1>{post ? post.title : "Talk it out"}</h1>
-    {post ? <a className="text" href={"#edit/" + post.id}>Back to the video</a> : null}
+    {post ? <h1>{post.title}</h1> : null}
+    {post ? <a className="r-text" href={"#edit/" + post.id}>Back to the video</a> : null}
     {bad ? <div role="alert"><p>Your talk didn't load.</p><button className="line-btn" onClick={load}>Try again</button></div> : !rows ? <p role="status">Loading</p> : <>
+      {!rows.length && !busy ? <div><p className="hint">{post ? "Tell the Director what you want to change." : "Ramble. The Director asks one thing at a time and turns it into a script."}</p>{post ? null : <div className="starters">{["I have an idea for a video", "Help me find a topic", "Something happened to me today"].map(t => <button key={t} className="line-btn" onClick={() => setSay(t + ". ")}>{t}</button>)}</div>}</div> : null}
       <ol aria-live="polite">{rows.map(r => <li key={r.who + r.at} className={r.who}><p>{r.text}</p>
         {r.script ? <div className="paper"><p>{r.script}</p><button className="line-btn" onClick={() => void use(r)}>{post ? "Use it for this video" : "Make this a video"}</button></div> : null}
         {r.learned?.length ? <div className="paper"><ul>{r.learned.map(k => <li key={k.title}><b>{k.title}</b> {k.text}</li>)}</ul>{r.kept ? <small>Saved to the brain</small> : <button className="line-btn" onClick={() => void remember(r)}>Remember this</button>}</div> : null}</li>)}

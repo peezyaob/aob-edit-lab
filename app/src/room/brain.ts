@@ -5,8 +5,8 @@ import type { Pillar } from "./pillars";
 // What the Lab knows: one document per story, voice note or editing rule in `room_brain`, and one talk per video in `room_talk`.
 // These hold private stories. They live only in the database: never put them in this repo, a test or a pull request.
 const HOME = "room_brain";
-export type Kept = Known & { id: string; createdAt: string };
-const read = (d: Doc): Kept[] => cleanKnown([d]).map(k => ({ ...k, id: d.id, createdAt: typeof d.createdAt === "string" ? d.createdAt : "" }));
+export type Kept = Known & { id: string; createdAt: string; updatedAt: string };
+const read = (d: Doc): Kept[] => cleanKnown([d]).map(k => ({ ...k, id: d.id, createdAt: typeof d.createdAt === "string" ? d.createdAt : "", updatedAt: typeof d.updatedAt === "string" ? d.updatedAt : "" }));
 export const loadBrain = async () => (await loadCollection(HOME)).flatMap(read).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 /** The pillars in use, in the order of the week. */
 export const pillarsIn = (l: Kept[]): Pillar[] => l.filter(k => k.kind === "pillar" && k.use !== "no").map(k => ({ id: k.id, title: k.title, text: k.text, days: k.days || [] })).sort((a, b) => (a.days[0] ?? 9) - (b.days[0] ?? 9) || a.id.localeCompare(b.id));

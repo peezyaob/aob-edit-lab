@@ -51,3 +51,23 @@ export async function open(w, h, { hash = "", motion = "reduce", docs = DOCS, an
   });
   const p = await c.newPage(); p.on("pageerror", e => ok("no page errors", false, e.message)); await p.goto(URL0 + hash); await p.waitForSelector(".dockbar"); return { p, c, writes, calls };
 }
+/** Where every screen from before the five places lives now (Creator Vault). A test may name a screen by its old name:
+ *  if a screen were ever lost, the click here would fail. */
+const DOCKS = { Home: "Home", Projects: "Create", Assets: "Library", Intelligence: "Brain" };
+const PARTS = { Videos: ["Create", "Projects"], Scripts: ["Create", "Scripts"], "Post kit": ["Create", "Post kit"], Carousels: ["Create", "Carousels"], Designs: ["Create", "Designs"], Templates: ["Create", "Templates"], Calendar: ["Calendar", "Posting plan"], "Calendar tab": ["Calendar", "Calendar"],
+  Brand: ["Brain", "Voice and preferences"], Library: ["Library", "Footage"], Effects: ["Library", "Effects"], Sounds: ["Library", "Sounds"], Favorites: ["Library", "Favorites"], Presets: ["Library", "Presets"], Fonts: ["Library", "Fonts"], "This device": ["Library", "This device"],
+  Decisions: ["Brain", "Decisions"], Results: ["Brain", "Growth"], Team: ["Brain", "Team"], "AI clips": ["Brain", "AI clips"], Health: ["Brain", "Health"] };
+export const tab = (p, n) => p.locator(".dockbar .tab", { hasText: new RegExp(`^${DOCKS[n] || n}$`) }), dock = (p, n) => tab(p, n).click();
+export async function part(p, n) {
+  const [place, name] = PARTS[n] || [null, n], at = p.locator(".parts button", { hasText: new RegExp(`^${name}(\\d+\\+?)?$`) });
+  if (place && await tab(p, place).getAttribute("aria-current") !== "page" || !await at.count()) await dock(p, place);
+  await at.click();
+  if (n === "Library") { await p.locator(".lib-more > summary").click(); await p.locator(".lib-more .sec, .lib-more section, .lib-more details").first().waitFor(); } // the old Library is behind this line
+  if (n === "Effects") await p.getByRole("button", { name: "The Director's" }).click(); // next to the 100 Reel effects
+}
+/** The New button, which opens the Create sheet. */
+export const make = async p => { if (!await p.locator(".page-top .make").count()) { const back = p.getByRole("button", { name: /^All (videos|projects)$/ }); if (await back.count()) await back.first().click(); await dock(p, "Create"); } await p.locator(".page-top .make").click(); };
+/** Upload, from the Create sheet. Home also has it under "Your numbers, goal and how it works". */
+export const toUpload = async p => { await make(p); await p.locator(".make-sheet").getByRole("button", { name: /^Upload and auto edit/ }).click(); await p.locator(".upload").first().waitFor(); };
+/** The to-do box on Home sits behind one line. */
+export const openTodos = p => p.locator(".vh-today details").evaluate(d => { d.open = true; });
