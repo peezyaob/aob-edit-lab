@@ -34,7 +34,7 @@ export function linesOf({ words, clips }: Heard): string {
   return out.map(l => `[${l.start.toFixed(2)}-${l.end.toFixed(2)}] ${l.text}`).join("\n");
 }
 
-export function cutPrompt(title: string, mode: Mode, w: Work, asks: Ask[], heard: Heard, loud: { every: number; levels: number[] } | null, pictures: number, before: Row[]): string {
+export function cutPrompt(title: string, mode: Mode, w: Work, asks: Ask[], heard: Heard, loud: { every: number; levels: number[] } | null, pictures: number, before: Row[], ownLook = false): string {
   const pick = (id: string) => { const c = w.made[id]?.[w.picks[id] ?? 0]; return c ? `${c.name}. ${c.note}` : "yours to decide"; };
   return `You are now cutting this video yourself, start to finish. The creator does no editing: what you return is rendered and shown as the finished video.
 
@@ -69,7 +69,7 @@ HOW TO CUT
 - The script and the footage set the length. Never pad.
 - \`move\` is how the row starts: a plain cut almost always, blur only when the place changes, three times at most.
 - \`title\`: 2 to 4 words for the opening, 24 letters at most, or empty. \`titleStyle\`: behind puts it behind their head and only works when the video opens on their face and shoulders; card or slam for anything else; none for no title.
-- \`look\`, \`frame\`, \`captions\`, \`captionSize\`: the closest match to the mood and look they picked. One grade for the whole video. night is near black with amber light, cold shadows and rich skin. golden is late sun, warm gold and rich skin. film is teal shadows and faded color. mono is black and white. letterbox adds black bars and suits a wide, quiet video.
+- \`look\`, \`frame\`, \`captions\`, \`captionSize\`: the closest match to the mood and look they picked. One grade for the whole video. night is near black with amber light, cold shadows and rich skin. golden is late sun, warm gold and rich skin. film is teal shadows and faded color. mono is black and white. letterbox adds black bars and suits a wide, quiet video.${ownLook ? " The pictures already carry the color they chose themselves, so `look` is natural." : ""}
 - \`zooms\`: up to 5 slow moves in, each inside one row where they talk to camera, on the words that matter.
 - \`graphics\`: up to 4, one at a time, each 1 to 4 seconds inside one row. Only where it explains or lands a line. \`text\` is words said right then, or text from the shot plan exactly as written. scribble circles key words, wordbehind puts one word behind them, statement fills the screen, keywordpill is only for a comment keyword in the last part, spotlight has no text.
 - \`fixes\`: words the speech reader got wrong, like names, compared with the script. \`heard\` is exactly what is written above.
@@ -102,7 +102,7 @@ export function cleanRows(raw: unknown, h: Heard, mode: Mode): Row[] {
   return out;
 }
 /** The plan the worker renders: times stay on the footage's clock, and the worker moves them with the cut. */
-export function planOf(a: any, h: Heard, mode: Mode, w: Work, colors: string[]) {
+export function planOf(a: any, h: Heard, mode: Mode, w: Work, colors: string[], ownLook = false) {
   const rows = cleanRows(a?.rows, h, mode); if (!rows.length) return null;
   const oneOf = (v: unknown, l: string[]) => l.includes(String(v)) ? String(v) : l[0], inside = (at: number, until: number) => rows.some(r => at >= r.start - 0.05 && until <= r.end + 0.05);
   const spans = (raw: unknown, long: number, most: number) => { const out: any[] = []; for (const x of Array.isArray(raw) ? raw : []) { const at = num(x?.at), until = Math.min(num(x?.until), at + long); if (out.length < most && until - at >= 1 && inside(at, until) && !out.some(o => at < o.until && until > o.at)) out.push({ ...x, at: r2(at), until: r2(until) }); } return out; };
@@ -111,10 +111,17 @@ export function planOf(a: any, h: Heard, mode: Mode, w: Work, colors: string[]) 
     .filter(g => g.visual === "spotlight" || (g.text && (planned.includes(plain(g.text)) || plain(g.text).split(" ").every(t => has.has(t)))));
   const title = flat(a.title, 24), titleStyle = oneOf(a.titleStyle, TITLES), hex = (i: number, or: string) => /^#[0-9a-f]{6}$/i.test(colors[i] || "") ? colors[i] : or;
   return { archetype: "cinematic", renderFamily: "cinematic", color: "original", sound: "voice clarity",
-    recipe: { look: oneOf(a.look, LOOKS), frame: oneOf(a.frame, FRAMES), captions: oneOf(a.captions, CAPTIONS), captionSize: oneOf(a.captionSize, SIZES), captionColor: "white", pace: "calm", camera: "drift", transition: "cut" },
+    recipe: { look: ownLook ? "natural" : oneOf(a.look, LOOKS), frame: oneOf(a.frame, FRAMES), captions: oneOf(a.captions, CAPTIONS), captionSize: oneOf(a.captionSize, SIZES), captionColor: "white", pace: "calm", camera: "drift", transition: "cut" },
     palette: { main: hex(0, "#191919"), text: "#FFFFFF", accent: hex(3, "#E3C37E") }, hookWord: titleStyle === "none" ? "" : title, hookFx: titleStyle === "none" ? "" : titleStyle,
     rows, edits: spans(a.zooms, 6, 5).map(z => ({ at: z.at, until: z.until, type: "punch-in" })), animations: [], visuals: [...new Set(graphics.map(g => g.visual))], moments: graphics,
     fixes: (Array.isArray(a.fixes) ? a.fixes : []).slice(0, 40).map((f: any) => ({ heard: flat(f?.heard, 80), right: flat(f?.right, 80) })).filter((f: any) => f.heard && f.right), note: flat(a.note, 240), missing: flat(a.missing, 160) };
+}
+/** The color put on the raw clips before anything else: ids of `room_luts` tables. Null when there is nothing to put on.
+ * `camera` turns D-Log M into normal color. `look` is his own. A `log` look is made for D-Log M, so it goes on instead of `camera`. */
+export type Color = { camera: string; look: string; log: boolean };
+export function colorOf(camera: any, look: any, lut = ""): Color | null {
+  const c = { camera: camera?.profile !== "normal" && typeof camera?.lut === "string" ? camera.lut : "", look: look && lut ? lut : "", log: !!lut && look?.log === true };
+  return c.camera || c.look ? c : null;
 }
 /** What the page shows while the worker works. */
 export const STAGE_TEXT: Record<string, string> = { waiting: "Getting your clips", analyzing: "Watching your clips", transcribing: "Listening to what you said", directing: "Deciding the cut", cutting: "Cutting it", effects: "Adding the title", rendering: "Finishing the color and words", uploading: "Almost there" };

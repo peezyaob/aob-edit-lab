@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { changeKept, keep, loadBrain, pillarsIn, removeKept, type Kept } from "./brain";
+import { Color } from "./Color";
 import { learn } from "./director";
 import { MODES, type BrainKind, type Known, type ModeId, type Use } from "./modes";
 import { useKept } from "./parts";
@@ -17,10 +18,10 @@ export function Brain({ lab, id }: { lab: Lab; id: string }) {
   const shelf = SHELVES.find(s => s.id === id) || SHELVES[0], [all, setAll] = useState<Kept[] | null>(null), [bad, setBad] = useState(false);
   const load = () => { setBad(false); return loadBrain().then(l => { setAll(l); lab.setPillars(pillarsIn(l)); }, () => setBad(true)); };
   useEffect(() => { void load(); }, []);
-  const here = (all || []).filter(k => k.kind === shelf.kind && k.mode === shelf.mode);
+  const color = id === "color", here = (all || []).filter(k => k.kind === shelf.kind && k.mode === shelf.mode);
   return <div className="house brain"><h1>Brain</h1>
-    <nav className="tabs" aria-label="Brain">{SHELVES.map(s => <a key={s.id} href={"#brain/" + s.id} aria-current={s === shelf ? "page" : undefined}>{s.name}</a>)}</nav>
-    {bad ? <div role="alert"><p>The brain didn't load.</p><button className="line-btn" onClick={() => void load()}>Try again</button></div> : !all ? <p role="status">Loading</p> : <>
+    <nav className="tabs" aria-label="Brain">{SHELVES.map(s => <a key={s.id} href={"#brain/" + s.id} aria-current={!color && s === shelf ? "page" : undefined}>{s.name}</a>)}<a href="#brain/color" aria-current={color ? "page" : undefined}>Color</a></nav>
+    {color ? <Color lab={lab} /> : bad ? <div role="alert"><p>The brain didn't load.</p><button className="line-btn" onClick={() => void load()}>Try again</button></div> : !all ? <p role="status">Loading</p> : <>
       {shelf.kind === "pillar" ? <NewPillar lab={lab} load={load} /> : <Teach key={shelf.id} lab={lab} shelf={shelf} load={load} />}
       {here.length ? <ul className="known">{here.map(k => <Row key={k.id} lab={lab} k={k} load={load} />)}</ul> : <p>Nothing here yet.</p>}</>}
   </div>;

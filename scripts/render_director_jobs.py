@@ -1016,12 +1016,27 @@ def get_source(job, source, joined, join_dir):
     info = job.get("source") or {}
     join = info.get("join")
     video_id = str(job.get("content_video_id") or "")
+    color = None
+    if (job.get("plan_snapshot") or {}).get("clipColor"):
+        import director_color
+        key = json.dumps(job["plan_snapshot"]["clipColor"], sort_keys=True)
+        if joined.get(video_id + ":color") != key:  # another color: nothing made with the old one is used again
+            for kept in ("", ":light", ":saved"):
+                joined.pop(video_id + kept, None)
+            joined[video_id + ":color"] = key
+        # `graded`: the clips already carry it. A join without a grade is the untouched original, so it never gets color.
+        if not (info.get("graded") and not join) and not (join and not join.get("grade")):
+            color = director_color.fetch(job, lambda body: request(body, job["workerToken"], endpoint=ROOM_CUT_API), join_dir)
+    elif joined.pop(video_id + ":color", None):
+        for kept in ("", ":light", ":saved"):
+            joined.pop(video_id + kept, None)
     if not join:
         if joined.get(video_id + ":light"):
             _same_file(joined[video_id + ":light"], source)
             return
         download(info["url"], source)
-        light = lighter_copy(source, join_dir) if video_id else None
+        filters = color(source) if color else ""
+        light = director_color.colored(source, join_dir, filters) if filters else lighter_copy(source, join_dir) if video_id else None
         if light:
             joined[video_id + ":light"] = light
             os.remove(source)
@@ -1055,7 +1070,7 @@ def get_source(job, source, joined, join_dir):
                   f"{report['cuts']} cuts over {report['seconds']} s. {report['clips']}")
         else:
             from director_join import join_from_urls
-            path = join_from_urls(list(join["parts"]), work, download, join.get("grade"))
+            path = join_from_urls(list(join["parts"]), work, download, join.get("grade"), color)
             print(f"Joined {len(join['parts'])} clips into one source for {video_id}.")
         joined[video_id] = path  # kept even if saving it fails, so the next version doesn't build it again
     if not joined.get(video_id + ":saved"):

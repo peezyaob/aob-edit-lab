@@ -1,9 +1,10 @@
 // The new Lab's cut (Peezy, 2026-12-30): raw clips in, one finished Cinematic out.
 // start / status: the signed-in owner, for clips the new Lab uploaded. cut: the render worker, with the pass for its one job.
-// It reads room_posts and room_brain and never writes them. JWT checks are off at the gateway because the worker has no sign-in.
+// color: the worker again, for the color tables of its job.
+// It reads room_posts, room_brain, room_looks and room_luts and never writes them. JWT checks are off at the gateway because the worker has no sign-in.
 import Anthropic from "npm:@anthropic-ai/sdk@1.25.0";
 import { createClient } from "jsr:@supabase/supabase-js@2";
-import { cleanHeard, CUT_SCHEMA, cutPrompt, planOf, STAGE_TEXT } from "../_shared/cut.ts";
+import { cleanHeard, colorOf, CUT_SCHEMA, cutPrompt, planOf, STAGE_TEXT } from "../_shared/cut.ts";
 import { validLease } from "../_shared/lease.ts";
 import { cleanKnown, cleanWork, modeOf, systemFor } from "../_shared/room.ts";
 
@@ -22,13 +23,19 @@ Deno.serve(async (req: Request) => {
   try {
     const token = (req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, ""), body = await req.json(), action = String(body.action || "");
     const admin = createClient(URL, SERVICE, { auth: { persistSession: false, autoRefreshToken: false } });
-    const postOf = async (id: string) => (must(await admin.from("lab_docs").select("data").eq("collection", "room_posts").eq("id", id).maybeSingle()) as any)?.data;
+    const doc = async (collection: string, id: string) => (must(await admin.from("lab_docs").select("data").eq("collection", collection).eq("id", id).maybeSingle()) as any)?.data;
+    const postOf = (id: string) => doc("room_posts", id);
 
-    if (action === "cut") {
+    if (action === "cut" || action === "color") {
       const jobId = String(body.jobId || "");
       if (!UUID.test(jobId) || !await validLease(token, jobId, SERVICE)) throw new Say("Worker pass required", 401);
       const job = must(await admin.from("director_render_jobs").select("id,content_video_id,status,plan_snapshot").eq("id", jobId).maybeSingle()) as any;
       if (job?.status !== "rendering" || !job.plan_snapshot?.room) throw new Say("Not a cut in progress", 409);
+      const color = job.plan_snapshot.clipColor || null;
+      if (action === "color") {
+        const table = async (id: string) => { if (!id) return null; const d = (await doc("room_luts", id))?.data; if (typeof d !== "string") throw new Say("A color file is missing", 422); return d; };
+        return reply({ ok: true, camera: await table(color?.camera || ""), look: await table(color?.look || ""), log: color?.log === true });
+      }
       // A second try after a failed render uses the cut already paid for.
       if (job.plan_snapshot.rows?.length) return reply({ ok: true, plan: job.plan_snapshot });
       const video = must(await admin.from("content_videos").select("director_plan").eq("id", job.content_video_id).maybeSingle()) as any, saved = video?.director_plan || {};
@@ -43,18 +50,18 @@ Deno.serve(async (req: Request) => {
       const known = cleanKnown((must(await admin.from("lab_docs").select("data").eq("collection", "room_brain").order("id").limit(400)) as any[]).map(r => r.data));
       const secret = must(await admin.from("app_secrets").select("value").eq("name", "anthropic").single()) as any;
       const client = new Anthropic({ apiKey: String(secret.value), timeout: 135_000, maxRetries: 0 });
-      const prompt = cutPrompt(String(post.title || "").slice(0, 200), mode, w, asks, heard, levels.length > 1 ? { every: Number(body.loudness.every) || 1, levels } : null, pictures.length, Array.isArray(saved.rows) ? saved.rows : []);
+      const prompt = cutPrompt(String(post.title || "").slice(0, 200), mode, w, asks, heard, levels.length > 1 ? { every: Number(body.loudness.every) || 1, levels } : null, pictures.length, Array.isArray(saved.rows) ? saved.rows : [], !!color?.look);
       const r = await client.beta.messages.create({ model: "claude-opus-5-6", max_tokens: 20000, betas: ["server-side-fallback-2026-07-01"], fallbacks: "default",
         system: [{ type: "text", text: systemFor(known, mode.id), cache_control: { type: "ephemeral" } }], output_config: { effort: "medium", format: { type: "json_schema", schema: CUT_SCHEMA } },
         messages: [{ role: "user", content: [{ type: "text", text: prompt }, ...pictures.flatMap((s: any) => [{ type: "text" as const, text: `${Number(s.at).toFixed(1)}s` }, { type: "image" as const, source: { type: "base64" as const, media_type: "image/jpeg" as const, data: String(s.image) } }])] }] });
       console.log("[room-cut]", JSON.stringify({ in: r.usage.input_tokens, cached: r.usage.cache_read_input_tokens, out: r.usage.output_tokens, stop: r.stop_reason }));
       if (r.stop_reason !== "end_turn") throw new Say("The Director could not finish the cut");
       let answer: unknown; try { answer = JSON.parse(r.content.flatMap(b => b.type === "text" ? [b.text] : []).join("")); } catch { throw new Say("The Director's cut could not be read"); }
-      const plan = planOf(answer, heard, mode, w, w.made.look?.[w.picks.look ?? 0]?.colors || []);
+      const plan = planOf(answer, heard, mode, w, w.made.look?.[w.picks.look ?? 0]?.colors || [], !!color?.look);
       if (!plan) throw new Say("The Director found nothing to cut");
-      const next = { ...plan, room: job.plan_snapshot.room }, at = new Date().toISOString();
+      const next = { ...plan, room: job.plan_snapshot.room, ...(color ? { clipColor: color } : {}) }, at = new Date().toISOString();
       must(await admin.from("director_render_jobs").update({ plan_snapshot: next, updated_at: at }).eq("id", jobId).eq("status", "rendering"));
-      must(await admin.from("content_videos").update({ director_plan: { room: next.room, clips: heard.clips, rows: plan.rows, note: plan.note, missing: plan.missing }, director_updated_at: at }).eq("id", job.content_video_id));
+      must(await admin.from("content_videos").update({ director_plan: { room: next.room, clips: heard.clips, rows: plan.rows, note: plan.note, missing: plan.missing, ...(saved.grade ? { grade: saved.grade } : {}) }, director_updated_at: at }).eq("id", job.content_video_id));
       return reply({ ok: true, plan: next });
     }
 
@@ -73,8 +80,12 @@ Deno.serve(async (req: Request) => {
     if (action === "start") {
       if (video.status === "uploading") throw new Say("Your clips are still uploading.", 409);
       if (job && ["queued", "rendering"].includes(job.status)) return reply({ ok: true });
-      if (modeOf((await postOf(postId))?.mode).id !== "cinematic") throw new Say("The Director cuts Cinematic only for now.", 400);
-      const now = new Date().toISOString(), fresh = { status: "queued", attempts: 0, error: null, stage: null, stage_at: null, completed_at: null, updated_at: now, plan_snapshot: { room: postId } };
+      const post = await postOf(postId);
+      if (modeOf(post?.mode).id !== "cinematic") throw new Say("The Director cuts Cinematic only for now.", 400);
+      // His color goes on the raw clips, so the Director sees the real picture. `grade` names the colored copy: a new color, a new copy.
+      const lut = cleanWork(post.work?.cinematic, modeOf("cinematic")).lut || "", color = colorOf(await doc("room_looks", "camera"), lut ? await doc("room_looks", lut) : null, lut), { grade: _, ...rest } = video.director_plan || {};
+      must(await admin.from("content_videos").update({ director_plan: { ...rest, ...(color ? { grade: { by: "room-color", parts: [color] } } : {}) } }).eq("id", videoId));
+      const now = new Date().toISOString(), fresh = { status: "queued", attempts: 0, error: null, stage: null, stage_at: null, completed_at: null, updated_at: now, plan_snapshot: { room: postId, ...(color ? { clipColor: color } : {}) } };
       if (job) must(await admin.from("director_render_jobs").update(fresh).eq("id", job.id).in("status", ["completed", "failed"]));
       else must(await admin.from("director_render_jobs").insert({ content_video_id: videoId, version_index: 0, version_name: "Cinematic", ...fresh }));
       return reply({ ok: true });
