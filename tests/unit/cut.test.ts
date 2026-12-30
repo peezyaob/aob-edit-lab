@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { cleanHeard, cleanRows, cutPrompt, linesOf, planOf, type Heard } from "../../supabase/functions/_shared/cut.ts";
+import { colorOf, cleanHeard, cleanRows, cutPrompt, linesOf, planOf, type Heard } from "../../supabase/functions/_shared/cut.ts";
 import { validLease } from "../../supabase/functions/_shared/lease.ts";
 import { cleanWork, modeOf } from "../../supabase/functions/_shared/room.ts";
 
@@ -49,4 +49,11 @@ test("the worker's pass opens only its own job, until it runs out", async () => 
   const pass = async (x: object, secret = "s") => { const p = b64(e.encode(JSON.stringify({ aud: "aob-director-render", repo: "peezyaob/aob-edit-lab", jobId: "j1", exp: Date.now() / 1000 + 60, ...x }))), k = await crypto.subtle.importKey("raw", e.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]); return p + "." + b64(new Uint8Array(await crypto.subtle.sign("HMAC", k, e.encode(p)))); };
   assert.equal(await validLease(await pass({}), "j1", "s"), true);
   for (const [t, id] of [[await pass({}), "j2"], [await pass({ exp: 1 }), "j1"], [await pass({}, "other"), "j1"], [await pass({ aud: "x" }), "j1"], ["", "j1"], ["a.b", "j1"]]) assert.equal(await validLease(t, id, "s"), false);
+});
+
+test("his color: the conversion, his look, or nothing", () => {
+  const cam = { profile: "dlogm", lut: "c1" };
+  assert.deepEqual(colorOf(cam, null), { camera: "c1", look: "", log: false }); assert.deepEqual(colorOf(cam, { log: true }, "s1"), { camera: "c1", look: "s1", log: true });
+  assert.deepEqual(colorOf({ ...cam, profile: "normal" }, { log: false }, "s1"), { camera: "", look: "s1", log: false });
+  assert.equal(colorOf({ ...cam, profile: "normal" }, null), null); assert.equal(colorOf(undefined, null, "deleted"), null);
 });

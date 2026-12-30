@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { isDay, near } from "./dates";
 import { cutStatus, MOST, sendClips, startCut, useSending, type Cut } from "./clips";
 import { make, question } from "./director";
+import { loadLooks } from "./looks";
 import { SaveVideo } from "../screens/SaveVideo";
 import { modeOf, type Choice, type Mode, type ModeId, type Step, type Work } from "./modes";
 import { comingUp, reach, rework, STAGE_SAYS, stageSays, STAGES, waiting, workOf, type Ask, type Post } from "./posts";
@@ -91,12 +92,21 @@ function Desk({ lab, post }: { lab: Lab; post: Post }) {
         {step.kind === "script" && !w.lines.length && wrong[key] ? <button className="line-btn" onClick={() => void set(() => ({ lines: mode.parts.map(p => ({ part: p.id, text: p.name + ": ", point: "" })) }))}>Write it myself</button> : null}
         {step.kind === "shots" && w.shots.length ? <Plan w={w} music={mode.id === "music"} busy={!!busy} swap={i => void write(i)} tick={(i, done) => void set(w => ({ shots: w.shots.map((x, j) => { if (j !== i) return x; const { done: _, ...rest } = x; return done ? { ...rest, done } : rest; }) }))} /> : null}
         {!loading && (step.kind === "choice" || step.kind === "shots") ? <Own key={key + "own"} id={post.id + "." + key} hint={step.kind === "shots" ? "Add a shot" : "Or say your own"} add={own} lab={lab} /> : null}
+        {cuts && step.id === "look" && !loading ? <OwnColor lut={w.lut || ""} pick={lut => void set(() => ({ lut: lut || undefined }))} /> : null}
         <div className="row end">{n ? <button className="text" onClick={() => go(n - 1)}>Back</button> : null}{!empty(step, w) && step.ask && step.kind !== "idea" ? <button className="text" disabled={!!busy} onClick={() => void write()}>{busy === key ? "Writing" : step.kind === "script" ? "Write it again" : step.kind === "shots" ? "New list" : "Three more"}</button> : null}
           {ask && w.question ? <><button className="text" disabled={!!busy} onClick={() => setSkipped(true)}>Skip</button><button className="gold" disabled={!!busy || !w.said} onClick={() => void lab.change(post.id, () => ({})).then(ok => { if (ok) void write(undefined, false); })}>{busy === key ? "Writing it" : "Write my script"}</button></> : cuts && step.kind === "shots" && !w.clips && !(sending && !sending.wrong) ? <><button className="text" onClick={() => go(n + 1)}>Later</button><AddClips label="Add my clips" className="gold file" add={film} /></>
             : <button className="gold" disabled={busy === key} onClick={() => void next()}>{step.kind === "shots" && !cuts ? "I filmed it" : "Next"}</button>}</div>
         {n === 0 ? <More lab={lab} post={post} /> : null}
       </section></div>}
   </div>;
+}
+
+/** His own looks beside the Director's color. Nothing shows until he has one, and a failed load blocks nothing. */
+function OwnColor({ lut, pick }: { lut: string; pick: (id: string) => void }) {
+  const [all, setAll] = useState<Awaited<ReturnType<typeof loadLooks>> | null>(null); useEffect(() => { loadLooks().then(setAll, () => undefined); }, []);
+  if (!all) return null; const own = all.looks.some(l => l.id === lut);
+  return <>{all.looks.length ? <div className="own"><b>Color</b><div className="pair" role="group" aria-label="Color"><button aria-pressed={!own} onClick={() => pick("")}>Director's pick</button>{all.looks.map(l => <button key={l.id} aria-pressed={l.id === lut} onClick={() => pick(l.id)}>{l.name}</button>)}</div></div> : null}
+    {all.camera.profile === "dlogm" && !all.camera.lut ? <p>D-Log M clips will come out flat until DJI's file is in. <a className="text file" href="#brain/color">Add it</a></p> : null}</>;
 }
 
 /** The filming plan, spot by spot, or the script to read while filming. */

@@ -23,17 +23,21 @@ export const writeKit = async (postId: string, part: KitPart) => (await call<{ k
 export const talk = (messages: Said[], postId: string) => call<Answer>("room-director", { action: "talk", messages: messages.slice(-20), postId });
 
 const LINK = /https?:\/\/[^\s<>"]+/i, REEL = /^https?:\/\/(?:[\w-]+\.)*(instagram|tiktok)\.com\//i;
-/** Notes, one Instagram or TikTok link, or a video from this device. Other links can't be opened, and it says so. */
+/** Downloads the video behind one Instagram or TikTok link. Other links can't be opened, and it says so. */
+export async function openLink(url: string, step: (s: string) => void): Promise<{ clip: File; words: string[] }> {
+  if (!REEL.test(url)) throw new Error("The Lab opens Instagram and TikTok links only. For this one, add the video or type what you like about it.");
+  step("Opening the link");
+  const r = await call<{ needFrames?: boolean; videoUrl?: string; prep?: { title?: string; text?: string } }>("lab-learn", { url, text: "", want: "", frames: [] }).catch(() => null);
+  const res = r?.videoUrl ? await fetch(r.videoUrl).catch(() => null) : null;
+  if (!res?.ok) throw new Error("That link wouldn't open. It may be private. Save the video and add it here.");
+  return { clip: new File([await res.blob()], "reference.mp4", { type: "video/mp4" }), words: [r?.prep?.title || "", r?.prep?.text || ""] };
+}
+/** Notes, one link, or a video from this device. */
 export async function learn(kind: BrainKind, mode: ModeId | "", text: string, video: File | null, step: (s: string) => void): Promise<Known[]> {
   const url = LINK.exec(text)?.[0] || ""; let words = text, clip: File | null = video;
   if (url && !video) {
-    if (!REEL.test(url)) throw new Error("The Lab opens Instagram and TikTok links only. For this one, add the video or type what you like about it.");
-    step("Opening the link");
-    const r = await call<{ needFrames?: boolean; videoUrl?: string; prep?: { title?: string; text?: string } }>("lab-learn", { url, text: "", want: "", frames: [] }).catch(() => null);
-    const res = r?.videoUrl ? await fetch(r.videoUrl).catch(() => null) : null;
-    if (!res?.ok) throw new Error("That link wouldn't open. It may be private. Save the video and add it here.");
-    clip = new File([await res.blob()], "reference.mp4", { type: "video/mp4" });
-    words = [text.replace(url, "").trim() && "What he says about it: " + text.replace(url, "").trim(), r?.prep?.title, r?.prep?.text].filter(Boolean).join("\n");
+    const got = await openLink(url, step), said = text.replace(url, "").trim(); clip = got.clip;
+    words = [said && "What he says about it: " + said, ...got.words].filter(Boolean).join("\n");
   }
   if (clip) step("Watching the video");
   const frames = clip ? await Promise.all((await grabFrames(clip, 8)).frames.map(toDataUrl)) : [];

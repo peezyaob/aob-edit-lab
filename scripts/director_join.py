@@ -88,13 +88,13 @@ def work_rate(path: str, total: float = 0.0) -> list[str]:
 
 
 def normalize(path: str, out: str, width: int, height: int, lut: str | None = None,
-              total: float = 0.0, fps=FPS) -> None:
-    """One clip at the shared size, 30 fps unless told otherwise, H.264 + stereo AAC 48 kHz (near-lossless working copy)."""
+              total: float = 0.0, fps=FPS, color: str = "") -> None:
+    """`color`: filters from director_color, which also fixes the color tags. One clip at the shared size, 30 fps unless told otherwise, H.264 + stereo AAC 48 kHz (near-lossless working copy)."""
     grade = ""
     if lut:  # numpy is only needed when a match grade is applied
         from director_grade import lut_filter
         grade = lut_filter(lut)
-    picture = (f"{grade}scale={width}:{height}:force_original_aspect_ratio=decrease:flags=lanczos,"
+    picture = (f"{color}{grade}scale={width}:{height}:force_original_aspect_ratio=decrease:flags=lanczos,"
                f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1,fps={fps},format=yuv420p")
     # Two threads each way: left alone, FFmpeg opens one 4K decoder per core of the shared machine.
     cmd = ["ffmpeg", "-v", "error", "-y", "-threads", "2", "-i", path]
@@ -106,6 +106,7 @@ def normalize(path: str, out: str, width: int, height: int, lut: str | None = No
         cmd += [*(["-t", f"{length:.3f}"] if length else []), "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo",
                 "-map", "0:v:0", "-map", "1:a:0", *([] if length else ["-shortest"])]
     cmd += ["-vf", picture, "-c:v", "libx264", "-preset", "superfast", "-crf", "12", "-threads", "2", *work_rate(path, total),
+            *(["-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv"] if color else []),
             "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2",
             "-video_track_timescale", "15360", "-movflags", "+faststart", out]
     subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=1800)
@@ -125,8 +126,8 @@ def clips_of(joined) -> list[dict]:
 
 
 def join_clips(parts: list[str], out: str, workdir: str, luts: list[str | None] | None = None,
-               drop: bool = False) -> str:
-    """Join local clip files, in order, into one MP4 at `out`. `drop` deletes each one once it is converted."""
+               drop: bool = False, color=None) -> str:
+    """Join local clip files, in order, into one MP4 at `out`. `color(path)` gives a clip's color filters. `drop` deletes each one once it is converted."""
     if len(parts) < 2:
         raise ValueError("Joining needs at least two clips.")
     width, height = display_size(parts[0])
@@ -134,7 +135,8 @@ def join_clips(parts: list[str], out: str, workdir: str, luts: list[str | None] 
     ready = []
     for index, part in enumerate(parts, start=1):
         fixed = os.path.join(workdir, f"joined-part-{index:02d}.mp4")
-        normalize(part, fixed, width, height, luts[index - 1] if luts and index - 1 < len(luts) else None, total)
+        normalize(part, fixed, width, height, luts[index - 1] if luts and index - 1 < len(luts) else None, total,
+                  **({"color": color(part)} if color else {}))
         ready.append(fixed)
         if drop:
             os.remove(part)
@@ -159,7 +161,7 @@ def join_clips(parts: list[str], out: str, workdir: str, luts: list[str | None] 
     return out
 
 
-def join_from_urls(urls: list[str], workdir: str, download, grade=None) -> str:
+def join_from_urls(urls: list[str], workdir: str, download, grade=None, color=None) -> str:
     """Download each part in order, join them, and return the joined file's path."""
     local = []
     for index, url in enumerate(urls, start=1):
@@ -167,7 +169,7 @@ def join_from_urls(urls: list[str], workdir: str, download, grade=None) -> str:
         download(url, target)
         local.append(target)
     luts = None
-    if grade:
+    if grade and not color:
         from director_grade import part_luts
         luts = part_luts(grade, len(local), workdir)
-    return join_clips(local, os.path.join(workdir, "joined-source.mp4"), workdir, luts, drop=True)
+    return join_clips(local, os.path.join(workdir, "joined-source.mp4"), workdir, luts, drop=True, color=color)
