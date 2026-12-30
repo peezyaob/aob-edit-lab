@@ -5,6 +5,7 @@ import {
 } from "../lib/editModel";
 import { hideKind, packRows, slideLayer, snap, snapPoints, trimLayer, type Result } from "../lib/layers";
 import { getAsset } from "../lib/media";
+import { reelFx } from "../lib/reelfx";
 import { rampGain } from "../lib/renderDraft";
 import type { Mark } from "../lib/directorMarks";
 import { Icon } from "./icons";
@@ -144,7 +145,7 @@ function Poster({ l }: { l: Layer }) {
 }
 
 const clock = (t: Ticks) => { const s = Math.max(0, sec(t)); return `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, "0")}`; };
-export const layerName = (l: Layer) => l.kind === "text" ? l.text || "Text" : l.kind === "effect" ? EFFECT_NAME[l.effect!] : l.name || (l.kind === "graphic" ? SHAPE_NAME[l.shape!] : TRACKS[l.kind].label);
+export const layerName = (l: Layer) => l.kind === "text" ? l.text || "Text" : l.kind === "effect" ? EFFECT_NAME[l.effect!] || reelFx(l.effect)?.name || "Effect" : l.name || (l.kind === "graphic" ? SHAPE_NAME[l.shape!] : TRACKS[l.kind].label);
 export const EFFECT_NAME: Record<string, string> = { zoom: "Zoom punch", shake: "Shake", flash: "Flash", mono: "Black and white", vignette: "Vignette", grain: "Film grain", glitch: "Glitch", leak: "Light leak", bars: "Film bars" };
 export const SHAPE_NAME: Record<string, string> = { image: "Photo or logo", box: "Frame", ring: "Highlight ring", arrow: "Arrow", bar: "Accent line", progress: "Progress bar" };
 

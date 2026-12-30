@@ -10,13 +10,14 @@ import { rework, workOf, type Post } from "./posts";
 import { Stage, Words } from "./parts";
 import { askLine, dayName, fullText, needs, wordMissing, type Tab } from "./ready";
 import type { Lab } from "./Room";
+import { Debrief, Slides, Trial } from "../vault/Kit";
 
-const TABS: [Tab, string][] = [["caption", "Caption"], ["cover", "Cover"], ["freebie", "Freebie"], ["post", "Post it"]];
+const TABS: [Tab, string][] = [["caption", "Caption"], ["cover", "Cover"], ["freebie", "Freebie"], ["slides", "Carousel"], ["trial", "Test"], ["post", "Post it"]];
 type Props = { lab: Lab; post: Post; w: Work; cut: Cut; fresh: () => Promise<string>; date: ReactNode; posted: ReactNode };
 
 /** After he approves a cut: the caption, the cover and the freebie, then what is left before it goes out. The Lab never posts it. */
 export function Ready({ lab, post, w, cut, fresh, date, posted }: Props) {
-  const kit = w.kit, [tab, setTab] = useState<Tab>("caption"), [busy, setBusy] = useState<KitPart | "">(""), [wrong, setWrong] = useState(""), working = useRef(false), [stills, setStills] = useState<Blob[] | null>(null), n = TABS.findIndex(t => t[0] === tab);
+  const out = post.stage === "posted", tabs: [Tab, string][] = out ? [["results", "Results"], ...TABS.filter(t => t[0] !== "post"), ["post", "Posted"]] : TABS, kit = w.kit, [tab, setTab] = useState<Tab>(out ? "results" : "caption"), [busy, setBusy] = useState<KitPart | "">(""), [wrong, setWrong] = useState(""), working = useRef(false), [stills, setStills] = useState<Blob[] | null>(null), n = tabs.findIndex(t => t[0] === tab);
   /** Changes only what is given, on the newest saved copy. */
   const set = (how: (k: Kit) => Partial<Kit>, done?: string) => lab.change(post.id, now => { const k = now.mode === post.mode && workOf(now).kit; return k ? rework(now, () => ({ kit: { ...k, ...how(k) } })) : {}; }, done);
   async function write(part: KitPart) {
@@ -35,10 +36,11 @@ export function Ready({ lab, post, w, cut, fresh, date, posted }: Props) {
   const again = (part: KitPart, label: string) => <button className="r-text" disabled={!!busy} onClick={() => void write(part)}>{busy === part ? "Writing" : label}</button>;
   return <div className="bench watching ready">
     <Stage className="r-cut"><video src={cut.url} controls playsInline preload="metadata" /></Stage>
-    <section className="step" aria-busy={!!busy}><h2>Get it ready</h2>
-      <div className="pair r-parts" role="group" aria-label="What goes with it">{TABS.map(([id, name]) => <button key={id} aria-pressed={tab === id} onClick={() => setTab(id)}>{name}</button>)}</div>
+    <section className="step" aria-busy={!!busy}><h2>{out ? "It's out" : "Get it ready"}</h2>
+      <div className="pair r-parts" role="group" aria-label="What goes with it">{tabs.map(([id, name]) => <button key={id} aria-pressed={tab === id} onClick={() => setTab(id)}>{name}</button>)}</div>
       {wrong ? <div className="paper" role="alert"><p>{wrong}</p>{kit ? null : <div className="r-row"><button className="line-btn" onClick={() => void write("all")}>Try again</button><button className="r-text" onClick={() => { setWrong(""); void lab.change(post.id, now => rework(now, w => w.kit ? {} : { kit: blank })); }}>Write it myself</button></div>}</div> : null}
-      {!kit ? busy ? <p className="r-wait" role="status">Writing your caption, cover and freebie</p> : wrong ? null : <button className="gold big" onClick={() => void write("all")}>Write it for me</button>
+      {tab === "results" ? <Debrief lab={lab} post={post} w={w} /> : tab === "slides" ? <Slides lab={lab} post={post} w={w} /> : tab === "trial" ? <Trial lab={lab} post={post} w={w} />
+      : !kit ? busy ? <p className="r-wait" role="status">Writing your caption, cover and freebie</p> : wrong ? null : <button className="gold big" onClick={() => void write("all")}>Write it for me</button>
       : tab === "caption" ? <>
         <Words key={"cap" + kit.caption.length} id={post.id + ".kit.caption"} saved={kit.caption} name="Caption" hint="What goes under the video" rows={9} save={caption => set(() => ({ caption }))} lab={lab} />
         {wordMissing(kit) ? <button className="line-btn left" onClick={() => void set(k => ({ caption: [k.caption, askLine(k)].filter(Boolean).join("\n\n") }))}>Add "Comment {kit.keyword}"</button> : null}
@@ -50,7 +52,7 @@ export function Ready({ lab, post, w, cut, fresh, date, posted }: Props) {
       : <><div className="needs" role="status">{left.length ? <ul>{left.map(x => <li key={x.text}><span>{x.text}</span>{x.tab !== "post" ? <button className="r-text" onClick={() => setTab(x.tab)}>{x.soft ? "Look" : "Fix"}</button> : <button className="line-btn" onClick={() => void lab.change(post.id, () => ({ postDate: free }), `It posts ${dayName(free)}.`)}>{dayName(free)}</button>}</li>)}</ul> : <p className="r-now">Ready to post.</p>}</div>
         <div className="r-row"><SaveVideo url={cut.url} title={post.title} version="" className="line-btn save" label="Save the video" fresh={fresh} /><button className="line-btn" onClick={() => setTab("cover")}>Get the cover</button><button className="line-btn" onClick={() => copy(fullText(kit))}>Copy the caption</button></div>
         <p>The Lab doesn't post for you yet.</p>{date}{posted}</>}
-      {kit && tab !== "post" ? <div className="r-row end"><button className="gold" onClick={() => setTab(TABS[n + 1][0])}>Next</button></div> : null}
+      {kit && !out && tab !== "post" ? <div className="r-row end"><button className="gold" onClick={() => setTab(tabs[n + 1][0])}>Next</button></div> : null}
     </section></div>;
 }
 

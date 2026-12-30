@@ -14,6 +14,8 @@ export type Lab = {
   change: (id: string, how: (now: Post) => Change, done?: string) => Promise<boolean>;
   remove: (p: Post) => Promise<void>;
   tell: (text: string, undo?: () => void) => void;
+  /** Opens a finished cut in the editor. The edited copy saves to this device; the cut itself never changes. */
+  edit?: (c: { id: string; name: string; url: string }) => void;
 };
 /** The Cinematic, Yap and Music video records, shared by every place in the app. */
 export function useRoom() {

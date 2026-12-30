@@ -78,7 +78,7 @@ Look: ${pick("look")}
 THE SCRIPT, in order:
 ${w.lines.map(l => `[${l.part}] ${l.text}`).join("\n") || "None was written. Find the story in what is said."}
 THE SHOT PLAN:
-${w.shots.map((s, i) => `${i + 1}. ${s.text}${s.line ? `. ${s.on === "camera" ? "On camera" : "Picture over"}: "${s.line}"` : ""}${s.screen ? `. Text on screen: "${s.screen}"` : ""}${ticks ? s.done ? " (he ticked it as filmed)" : " (not ticked, maybe never filmed)" : ""}`).join("\n") || "None."}
+${w.shots.map((s, i) => `${i + 1}. ${s.text}${s.line ? `. ${s.on === "camera" ? "On camera" : "Picture over"}: "${s.line}"` : ""}${s.screen ? `. Text on screen: "${s.screen}"` : ""}${s.sound ? `. Sound or transition: ${s.sound}` : ""}${s.state === "skip" ? " (he chose not to film this one)" : ticks ? s.done ? " (he ticked it as filmed)" : " (not ticked, maybe never filmed)" : ""}`).join("\n") || "None."}
 WORDS HEARD, with their seconds:
 ${linesOf(heard) || "Nobody speaks."}
 ${takes.length ? `LINES THAT LOOK LIKE THE SAME LINE SAID AGAIN, every try with its seconds. Compare them by the words, the loudness and his face:

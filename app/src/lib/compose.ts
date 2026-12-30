@@ -6,6 +6,7 @@ import {
 } from "./editModel.ts";
 import { dipLevel, frameAt, wrapLines } from "./renderDraft.ts";
 import { fitLayers, placeAt } from "./layers.ts";
+import { drawReelFx, overCaptions, placed, reelFx } from "./reelfx.ts";
 import { curveTable, hasColor, hasCurve, hasLut, hasTone, toneShift, type Cube } from "./color.ts";
 
 export type Pic = HTMLVideoElement | HTMLImageElement | ImageBitmap | HTMLCanvasElement;
@@ -173,8 +174,12 @@ export function compose(ctx: CanvasRenderingContext2D, doc: EditDoc, t: Ticks, s
   const live = (d.layers || []).filter(l => !l.hidden && t >= l.start && t < l.end);
   for (const l of live) if (l.kind === "broll") { const b = drawPicture(ctx, l, t, sc.media(l), true); if (b) boxes.push(b); }
   drawMix(ctx, m, t);
+  // The Reel effects (reelfx.ts): camera, cuts, light and frames change the picture; words and graphics go over the captions.
+  const reel = (over: boolean) => { for (const l of live) if (l.kind === "effect" && reelFx(l.effect) && overCaptions(l.effect) === over) { const b = drawReelFx(ctx, l, t, d, placed(l.effect) ? placeAt(l, t) : undefined); if (b) boxes.push({ id: l.id, ...b }); } };
+  reel(false);
   for (const l of live) if (l.kind === "graphic") { const b = drawGraphic(ctx, l, t, sc); if (b) boxes.push(b); }
   drawCaption(ctx, d, t);
+  reel(true);
   for (const l of live) if (l.kind === "text") { const b = drawText(ctx, l, t); if (b) boxes.push(b); }
   return { boxes, graded };
 }

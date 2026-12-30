@@ -355,3 +355,12 @@ Peezy asked for a full redesign and rebuild, section by section. He picked the "
 - After changing the cut also run `python3 scripts/test_director_room.py`. Changing the worker needs a manual redeploy.
 - Its look is only in `room.css`, with its own tokens. Don't mix it with `theme.css`.
 - Run `LAB_PORT=5199 sh tests/browser/room.sh` after changing it (all of `room.mjs`, parts side by side).
+
+## Approved: 100 Reel effects (2026-12-30)
+Peezy asked for 100 Reel effects made by Claude in code, in the Lab. `app/src/lib/reelfx.ts` holds exactly 100 in six groups: zooms and camera, transitions, light and color, frames, words, graphics.
+- `compose.ts` draws each one, so the preview and the saved file match. Never add one that only previews. They are 2D canvas, always draw the same thing at the same time, read no pixels, load nothing and cost nothing.
+- Effect ids are saved in edits (`layer.effect`) and in favorites (`reel:<id>`). Never rename one. A new id also goes in `reelfxIds.ts`, which `editModel.ts` checks against without loading the drawing code.
+- They live in the editor. The Director's worker can't draw them, so the Director never picks them and `docs/director-4/tool-registry.json` (the worker's tools) doesn't list them.
+- Library, Effects shows them on a street drawn in code or on his own clip, and "Use it on a video" opens the editor with the effect in place. On a finished Cinematic, "Add effects" opens a copy; the cut itself doesn't change.
+- Flashing stays at two dips a second or slower.
+- After changing one run `node tests/browser/reelfx.mjs`, then `export.mjs`.

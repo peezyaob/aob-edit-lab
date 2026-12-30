@@ -1,3 +1,5 @@
+import { due } from "./beats";
+import { workOf } from "../room/posts";
 import { statusOf } from "../screens/Projects";
 import { Icon } from "../screens/icons";
 import { HowItWorks } from "../screens/HowItWorks";
@@ -82,6 +84,7 @@ export function Home({ go, onUpload, onNew, onRoom, onTalk, onGrowth, onMonth, r
   d.cars.filter(c => !c.pickedVersion && c.status !== "posted" && c.status !== "skipped").forEach(c => add("Pick a carousel version", String(c.title || ""), 2, () => go("plan", undefined, c.id)));
   const live = d.scripts.filter(x => x.status === "new");
 
+  room.lab.posts.filter(p => due(p.postDate, p.stage, workOf(p).results)).slice(0, 1).forEach(p => add("Add the 48-hour numbers", p.title, 2, () => onRoom(p.id)));
   const unr = d.inbox.filter(m => !m.read).length;
   vids.forEach(v => { if (!v.engineId && v.stage === "dropped" && v.code && v.upload?.done && hoursSince((v.upload as any).at) > 20) add("A clip never arrived", v.title || "", 1, () => go("videos", v), true); });
   const ready = live.filter(x => x.approved) as Script[], day = todayLA(), set = ready.filter(x => x.filmDate === day), toFilm = (n: number) => `Film ${n} ${n === 1 ? "script" : "scripts"}`;

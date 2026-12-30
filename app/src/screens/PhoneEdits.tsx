@@ -4,7 +4,9 @@ import { Fav, FavFull, useFavorites } from "./Fav";
 import { Icon } from "./icons";
 
 // Files kept in this browser for the editor. Nothing here is uploaded or saved to the Lab.
-export type PhoneClip = { id: string; name: string; url: string };
+export type PhoneClip = { id: string; name: string; url: string; fx?: FxStart };
+/** An effect picked in the Library, added when the editor opens. */
+export type FxStart = { id: string; amount?: number; text?: string; color?: string };
 export const plainName = (s: string) => s.replace(/\.[a-z0-9]{2,5}$/i, "").replace(/[_-]+/g, " ").trim().slice(0, 60) || "Video";
 export async function openClip(id: string): Promise<PhoneClip> {
   const a = await getAsset(id); if (!a) throw new Error("That file is no longer on this device.");

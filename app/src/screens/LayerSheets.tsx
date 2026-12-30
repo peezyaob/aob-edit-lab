@@ -6,6 +6,8 @@ import { accepts, keepFile, listAssets, type Asset, type Want } from "../lib/med
 import { Seg, Slider, type Edit } from "./Controls";
 import { EFFECT_NAME, SHAPE_NAME, TRACKS } from "./Timeline";
 import { Icon } from "./icons";
+import { inked, placed, reelFx, type ReelFx } from "../lib/reelfx";
+import { FxTabs, FxThumb, useFxList } from "./ReelFx";
 
 const pct = (v: number) => Math.round(v * 100) + "%";
 export const COLORS = [["#FFF8ED", "Ivory"], ["#E8C581", "Gold"], ["#E32661", "Crimson"], ["#A30D40", "Ruby"], ["#09090D", "Black"], ["#FFFFFF", "White"]] as const;
@@ -34,10 +36,17 @@ export function TextSheet({ add, onClose }: { add: Add; onClose: () => void }) {
   return <Sheet title="Add text" onClose={onClose}><div className="tiles">{TEXTS.map(t => <button key={t.label} className={"tile t-" + t.cls} onClick={() => add({ kind: "text", x: 0.5, color: "#FFF8ED", ...t.l }, t.s)}><b>{t.label}</b></button>)}</div>
     <p className="meta">Drag it on the picture to place it.</p></Sheet>;
 }
-export function EffectSheet({ add, onClose, colorOk }: { add: Add; onClose: () => void; colorOk: boolean }) {
+/** The 100 Reel effects by kind, plus the nine basics. `frame` is his own picture at the playhead, so each one is shown on his video. */
+export function EffectSheet({ add, onClose, colorOk, addFx, frame }: { add: Add; onClose: () => void; colorOk: boolean; addFx: (f: ReelFx) => void; frame: HTMLCanvasElement | null }) {
+  const l = useFxList("camera"), [pic] = useState(() => { if (!frame?.width) return null; const c = document.createElement("canvas"); c.width = 270; c.height = Math.round((270 * frame.height) / frame.width); c.getContext("2d")!.drawImage(frame, 0, 0, c.width, c.height); return c; });
+  return <Sheet title="Add an effect" onClose={onClose}><FxTabs l={l} extra="Basics" />
+    {!l.group && !l.searching ? <Basics add={add} colorOk={colorOk} /> : l.list.length ? <div className="tiles fxr-tiles">{l.list.map(f => <button key={f.id} className="tile" title={f.what} onClick={() => addFx(f)}><FxThumb f={f} pic={pic} /><b>{f.name}</b></button>)}</div>
+      : <p className="meta">{l.searching ? "No effect matches that." : "Nothing saved yet. Bookmark effects in Library, Effects."}</p>}</Sheet>;
+}
+function Basics({ add, colorOk }: { add: Add; colorOk: boolean }) {
   const len: Record<Effect, number> = { zoom: 1.2, shake: 0.5, flash: 0.15, mono: 2, vignette: 4, grain: 4, glitch: 0.6, leak: 3, bars: 4 };
-  return <Sheet title="Add an effect" onClose={onClose}><div className="tiles fx">{EFFECTS.map(k => { const off = !colorOk && (k === "mono" || k === "glitch");
-    return <button key={k} className={"tile fx-" + k} disabled={off} onClick={() => add({ kind: "effect", effect: k, amount: k === "mono" ? 1 : 0.6 }, len[k])}><i aria-hidden="true" /><b>{EFFECT_NAME[k]}</b>{off ? <small>Not on this browser</small> : null}</button>; })}</div></Sheet>;
+  return <div className="tiles fx">{EFFECTS.map(k => { const off = !colorOk && (k === "mono" || k === "glitch");
+    return <button key={k} className={"tile fx-" + k} disabled={off} onClick={() => add({ kind: "effect", effect: k, amount: k === "mono" ? 1 : 0.6 }, len[k])}><i aria-hidden="true" /><b>{EFFECT_NAME[k]}</b>{off ? <small>Not on this browser</small> : null}</button>; })}</div>;
 }
 /** Picks a file from the phone and hands back a stored copy. */
 function useFile(done: (a: { id: string; name: string; seconds: number; type: string }, tag: string) => void) {
@@ -112,6 +121,7 @@ export function AudioSheet({ add, now, onClose, onMix, mute }: { add: Add; now: 
 
 export function LayerSheet({ doc, l, head, e, onClose, start }: { doc: EditDoc; l: Layer; head: Ticks; e: Edit; onClose: () => void; start?: "motion" }) {
   const [tab, setTab] = useState<"main" | "motion">(start || "main"), at = Math.max(l.start, Math.min(l.end, head)), pl = placeAt(l, at), visual = l.kind === "text" || l.kind === "graphic" || l.kind === "broll";
+  const fx = l.kind === "effect" ? reelFx(l.effect) : undefined;
   const set = (patch: Partial<Layer>) => patchLayer(doc, l.id, patch), put = (patch: Parameters<typeof placeLayer>[3]) => e.live(placeLayer(doc, l.id, at, patch));
   const onKey = l.keys?.some(k => Math.abs(k.t - (at - l.start)) < TB / 60);
   return <Sheet title={TRACKS[l.kind].label} onClose={onClose}>
@@ -127,7 +137,12 @@ export function LayerSheet({ doc, l, head, e, onClose, start }: { doc: EditDoc; 
         </> : null}
         {l.kind === "text" || (l.kind === "graphic" && l.shape !== "image") ? <Swatches value={l.color || "#FFF8ED"} onPick={c => e.apply(set({ color: c }))} onLive={c => e.live(set({ color: c }))} e={e} /> : null}
         {l.kind === "graphic" && l.shape !== "image" ? <Seg<Shape> label="Shape" value={l.shape!} onPick={v => e.apply(set({ shape: v }))} options={SHAPES.filter(s => s !== "image").map(s => ({ v: s, label: SHAPE_NAME[s] }))} /> : null}
-        {l.kind === "effect" ? <><Seg<Effect> label="Effect" value={l.effect!} onPick={v => e.apply(set({ effect: v }))} options={EFFECTS.map(s => ({ v: s, label: EFFECT_NAME[s] }))} />
+        {l.kind === "effect" && fx ? <><p className="meta"><b>{fx.name}.</b> {fx.what}</p>
+          {fx.text ? <textarea rows={2} maxLength={300} aria-label="Words" value={l.text ?? fx.text} onFocus={e.begin} onChange={ev => e.live(set({ text: ev.target.value }))} onBlur={e.end} /> : null}
+          <Slider label={fx.group === "words" || fx.group === "graphic" ? "Size and strength" : "Strength"} min={0.05} max={1} step={0.05} value={l.amount ?? fx.amount} fmt={pct} e={e} onLive={v => e.live(set({ amount: v }))} />
+          {inked(fx) ? <Swatches value={l.color || fx.ink || "#FFF8ED"} onPick={c => e.apply(set({ color: c }))} onLive={c => e.live(set({ color: c }))} e={e} /> : null}
+          {placed(fx.id) ? <><Slider label="Left–right" min={0} max={1} step={0.005} value={pl.x} fmt={pct} e={e} onLive={v => put({ x: v })} /><Slider label="Up–down" min={0} max={1} step={0.005} value={pl.y} fmt={pct} e={e} onLive={v => put({ y: v })} /></> : null}</> : null}
+        {l.kind === "effect" && !fx ? <><Seg<Effect> label="Effect" value={l.effect as Effect} onPick={v => e.apply(set({ effect: v }))} options={EFFECTS.map(s => ({ v: s, label: EFFECT_NAME[s] }))} />
           <Slider label="Strength" min={0.05} max={1} step={0.05} value={l.amount ?? 0.6} fmt={pct} e={e} onLive={v => e.live(set({ amount: v }))} /></> : null}
         {isAudio(l) ? <><Slider label="Volume" min={0} max={2} step={0.05} value={l.gain ?? 1} fmt={pct} e={e} onLive={v => e.live(set({ gain: v }))} />
           {l.kind === "music" ? <Slider label="Dip under voice" min={0} max={1} step={0.05} value={l.duck ?? 0} fmt={pct} e={e} onLive={v => e.live(set({ duck: v }))} /> : null}

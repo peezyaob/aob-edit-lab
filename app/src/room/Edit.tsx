@@ -4,13 +4,16 @@ import { costOf, cutStatus, MOST, sendClips, startCut, useSending, type Check, t
 import { make, question } from "./director";
 import { loadLooks } from "./looks";
 import { SaveVideo } from "../screens/SaveVideo";
-import { modeOf, type Choice, type Mode, type ModeId, type Step, type Work } from "./modes";
+import { modeOf, type Choice, type Mode, type ModeId, type Shot, type Step, type Work } from "./modes";
 import { comingUp, reach, rework, STAGE_SAYS, stageSays, STAGES, waiting, workOf, type Ask, type Post } from "./posts";
 import { dayName } from "./ready";
 import { dayFor, pillarOf, wants } from "./pillars";
 import { Icon, ModeKeys, NAMELESS, NewIdea, PillarKeys, Stage, Still, useKept, Words } from "./parts";
 import { Ready } from "./Ready";
 import { Mic } from "./speech";
+import { Beats } from "../vault/Beats";
+import { Debrief } from "../vault/Kit";
+import { HOUSE, keepLocked, left as notFilmed } from "../vault/beats";
 import type { Lab } from "./Room";
 
 export function Edit({ lab, id }: { lab: Lab; id: string }) {
@@ -42,10 +45,11 @@ function Desk({ lab, post }: { lab: Lab; post: Post }) {
     try {
       const m = await (first ? question(post.id, step.id) : make(post.id, step.id, swap));
       if (first) await lab.change(post.id, now => now.mode !== mode.id ? {} : rework(now, () => ({ question: m.question || "" })));
-      else
-      await lab.change(post.id, now => now.mode !== mode.id ? {} : rework(now, w => swap !== undefined ? { shots: w.shots.map((s, i) => i === swap ? m.shots[0] : s) }
-        : { ...(m.choices.length && step.kind !== "shots" ? { made: { ...w.made, [step.id]: m.choices }, picks: { ...w.picks, [step.id]: 0 } } : {}), ...(step.kind === "script" ? { lines: m.lines } : {}), ...(step.kind === "shots" ? { shots: m.shots } : {}),
+      else { let old: Shot | null = null;
+      await lab.change(post.id, now => now.mode !== mode.id ? {} : rework(now, w => swap !== undefined ? { shots: w.shots.map((s, i) => { if (i !== swap || !m.shots[0]) return s; old = s; return m.shots[0]; }) }
+        : { ...(m.choices.length && step.kind !== "shots" ? { made: { ...w.made, [step.id]: m.choices }, picks: { ...w.picks, [step.id]: 0 } } : {}), ...(step.kind === "script" ? { lines: m.lines } : {}), ...(step.kind === "shots" ? { shots: keepLocked(w.shots, m.shots) } : {}),
           ...(step.id === "hook" && m.choices.length ? { lines: opening(mode, w, m.choices[0].name) } : {}) }));
+      const back = old as Shot | null; if (back && swap !== undefined) lab.tell("New beat.", () => void set(w => ({ shots: w.shots.map((s, i) => i === swap ? back : s) }))); }
     } catch (e) { const says = e instanceof Error ? e.message : "That didn't work. Try again."; setWrong(x => ({ ...x, [key]: says })); if (swap !== undefined) lab.tell(says); }
     working.current = false; setBusy("");
   }
@@ -91,8 +95,9 @@ function Desk({ lab, post }: { lab: Lab; post: Post }) {
         {step.kind === "choice" && choices[w.picks[step.id] ?? 0]?.why ? <p className="r-why"><b>Why:</b> {choices[w.picks[step.id] ?? 0].why}</p> : null}
         {step.kind === "script" && w.lines.length ? <Script key={key} lab={lab} post={post} mode={mode} w={w} set={set} skip={said} /> : null}
         {step.kind === "script" && !w.lines.length && wrong[key] ? <button className="line-btn" onClick={() => void set(() => ({ lines: mode.parts.map(p => ({ part: p.id, text: p.name + ": ", point: "" })) }))}>Write it myself</button> : null}
-        {step.kind === "shots" && w.shots.length ? <Plan w={w} music={mode.id === "music"} busy={!!busy} swap={i => void write(i)} tick={(i, done) => void set(w => ({ shots: w.shots.map((x, j) => { if (j !== i) return x; const { done: _, ...rest } = x; return done ? { ...rest, done } : rest; }) }))} /> : null}
+        {step.kind === "shots" && w.shots.length ? <Beats lab={lab} post={post} w={w} busy={!!busy} set={set} swap={i => void write(i)} /> : null}
         {!loading && (step.kind === "choice" || step.kind === "shots") ? <Own key={key + "own"} id={post.id + "." + key} hint={step.kind === "shots" ? "Add a shot" : "Or say your own"} add={own} lab={lab} /> : null}
+        {step.id === "look" && !loading ? <HouseLooks on={choices[w.picks[step.id] ?? 0]?.name} pick={h => void set(w => ({ made: { ...w.made, look: [{ name: h.name, note: h.note, colors: h.colors }, ...(w.made.look || []).filter(c => c.name !== h.name).slice(0, 2)] }, picks: { ...w.picks, look: 0 } }))} /> : null}
         {cuts && step.id === "look" && !loading ? <OwnColor lut={w.lut || ""} pick={lut => void set(() => ({ lut: lut || undefined }))} /> : null}
         <div className="r-row end">{n ? <button className="r-text" onClick={() => go(n - 1)}>Back</button> : null}{!empty(step, w) && step.ask && step.kind !== "idea" ? <button className="r-text" disabled={!!busy} onClick={() => void write()}>{busy === key ? "Writing" : step.kind === "script" ? "Write it again" : step.kind === "shots" ? "New list" : "Three more"}</button> : null}
           {ask && w.question ? <><button className="r-text" disabled={!!busy} onClick={() => setSkipped(true)}>Skip</button><button className="gold" disabled={!!busy || !w.said} onClick={() => void lab.change(post.id, () => ({})).then(ok => { if (ok) void write(undefined, false); })}>{busy === key ? "Writing it" : "Write my script"}</button></> : cuts && step.kind === "shots" && !w.clips && !(sending && !sending.wrong) ? <><button className="r-text" onClick={() => go(n + 1)}>Later</button><AddClips label="Add my clips" className="gold r-file" add={film} /></>
@@ -102,23 +107,15 @@ function Desk({ lab, post }: { lab: Lab; post: Post }) {
   </div>;
 }
 
+/** Five looks that are always there. One tap makes it this video's look, and the Director cuts to it. */
+const HouseLooks = ({ on, pick }: { on?: string; pick: (h: typeof HOUSE[number]) => void }) => <details className="hl" open={HOUSE.some(h => h.name === on)}><summary>House looks</summary><ul>{HOUSE.map(h => <li key={h.name}><button aria-pressed={on === h.name} onClick={() => pick(h)}><span className="r-swatch" aria-hidden="true">{h.colors.map(c => <i key={c} style={{ background: c }} />)}</span><b>{h.name}</b><small>{h.for}</small></button></li>)}</ul><a className="r-text r-file" href="#brain/niche">Videos you studied</a></details>;
+
 /** His own looks beside the Director's color. Nothing shows until he has one, and a failed load blocks nothing. */
 function OwnColor({ lut, pick }: { lut: string; pick: (id: string) => void }) {
   const [all, setAll] = useState<Awaited<ReturnType<typeof loadLooks>> | null>(null); useEffect(() => { loadLooks().then(setAll, () => undefined); }, []);
   if (!all) return null; const own = all.looks.some(l => l.id === lut);
   return <>{all.looks.length ? <div className="r-own"><b>Color</b><div className="pair" role="group" aria-label="Color"><button aria-pressed={!own} onClick={() => pick("")}>Director's pick</button>{all.looks.map(l => <button key={l.id} aria-pressed={l.id === lut} onClick={() => pick(l.id)}>{l.name}</button>)}</div></div> : null}
     {all.camera.profile === "dlogm" && !all.camera.lut ? <p>D-Log M clips will come out flat until DJI's file is in. <a className="r-text r-file" href="#brain/color">Add it</a></p> : null}</>;
-}
-
-/** The filming plan, spot by spot, or the script to read while filming. */
-function Plan({ w, music, busy, swap, tick }: { w: Work; music: boolean; busy: boolean; swap: (i: number) => void; tick: (i: number, done: boolean) => void }) {
-  const [reading, setReading] = useState(false), [open, setOpen] = useState(-1);
-  return <>{!music && w.lines.length ? <div className="pair" role="group" aria-label="Show">{[false, true].map(r => <button key={String(r)} aria-pressed={reading === r} onClick={() => setReading(r)}>{r ? "Script to read" : "Shots"}</button>)}</div> : null}
-    {reading ? <div className="read">{w.lines.map(l => <p key={l.part}>{w.form === "points" && l.point ? l.point : l.text}</p>)}</div>
-      : <ul className="shots">{w.shots.map((s, i) => <li key={i + s.text}>{s.spot && s.spot !== w.shots[i - 1]?.spot ? <h3>{s.spot}</h3> : null}<div><label><input type="checkbox" checked={!!s.done} onChange={e => tick(i, e.target.checked)} /><span><b>{s.text}</b>
-        {s.line ? <small>{s.on === "camera" ? "You: " : "Over: "}{s.line}</small> : null}{s.shoot ? <small>{s.shoot}</small> : null}{s.how ? <small className="how">{s.how}</small> : null}{s.screen ? <small className="onscreen">{s.screen}</small> : null}</span></label>
-        <button className="r-text" aria-expanded={open === i} aria-label={"More: " + s.text} onClick={() => setOpen(open === i ? -1 : i)}>More</button></div>
-        {open === i ? <div className="shot-more">{s.why ? <p className="r-why"><b>Why:</b> {s.why}</p> : null}<button className="r-text" disabled={busy} aria-label={"Swap: " + s.text} onClick={() => swap(i)}>Swap for an easier one</button></div> : null}</li>)}</ul>}</>;
 }
 
 function Title({ lab, post }: { lab: Lab; post: Post }) {
@@ -187,7 +184,7 @@ function Screening({ lab, post, mode, w, add }: { lab: Lab; post: Post; mode: Mo
   }
   /** One tap turns something found in the cut into a change. It still waits for his own tap to cut again. */
   const add1 = (c: Check) => lab.change(post.id, now => now.asks.some(a => a.mode === mode.id && a.part === c.part && a.text === c.ask && forCut(a, i)) ? {} : { asks: [...now.asks, { mode: mode.id, part: c.part, text: c.ask, at: new Date().toISOString(), cut: i }] }, "Added to your changes.");
-  const left = w.shots.some(s => s.done) ? w.shots.filter(s => !s.done) : [], fresh = async () => (await cutStatus(post.id, id))[i].url;
+  const left = w.shots.some(s => s.done || s.state) ? notFilmed(w.shots) : [], fresh = async () => (await cutStatus(post.id, id))[i].url;
   const done = cut?.state === "done", news = done ? post.asks.filter(a => a.mode === mode.id && a.at > cut.at && forCut(a, i)) : [], wants = news.length > 0;
   if (done && cut.url && STAGES.indexOf(post.stage) >= STAGES.indexOf("approved")) return <Ready lab={lab} post={post} w={w} cut={cut} fresh={fresh} date={<PostDate lab={lab} post={post} />} posted={<Approve lab={lab} post={post} />} />;
   return <div className="bench watching">
@@ -205,7 +202,8 @@ function Screening({ lab, post, mode, w, add }: { lab: Lab; post: Post; mode: Mo
       {begun && !wrong && (cut?.state === "failed" || cut?.state === "none") ? <div className="pay"><button className="gold big" disabled={busy} onClick={() => void start(i)}>{busy ? "Starting" : cut.state === "failed" ? "Cut it again" : "Make this cut"}</button><Cost n={1} /></div> : null}
       {!begun ? <Clips id={post.id} n={w.clips?.n} add={add} /> : null}
       {done ? <>{post.stage !== "posted" ? <Changes lab={lab} post={post} mode={mode} cut={i} /> : null}{wants ? <div className="pay"><button className="gold big" disabled={busy} onClick={() => void start(i)}>{busy ? "Starting" : "Make these changes"}</button><Cost n={1} /></div> : null}
-        <SaveVideo key={i} url={cut.url} title={post.title} version={cut.name} className="line-btn save" label="Save the video" fresh={fresh} /></> : null}
+        <SaveVideo key={i} url={cut.url} title={post.title} version={cut.name} className="line-btn save" label="Save the video" fresh={fresh} />
+        {lab.edit && cut.url ? <button className="line-btn" onClick={() => lab.edit!({ id: `cut-${post.id}-${i}-${cut.at.replace(/\W/g, "")}`, name: post.title, url: cut.url })}>Add effects</button> : null}</> : null}
       {done ? <Approve lab={lab} post={post} quiet={wants} cut={i} /> : null}
       {done && cut.rows?.some(r => r.why) ? <Reasons rows={cut.rows} mode={mode} play={t => { const v = film.current; if (v) { v.currentTime = t; v.scrollIntoView({ block: "nearest" }); } }} /> : null}
       <More lab={lab} post={post} /></section></div>;
@@ -233,7 +231,7 @@ function Watch({ lab, post, mode }: { lab: Lab; post: Post; mode: Mode }) {
     <section className="step"><h2>Watch the cut</h2>
       <p role="status">{unplayable ? "This browser can't play that video. Try an .mp4." : file ? file.name : `The Director can't cut in here yet for ${mode.name}. Open your own cut to watch it.`}</p>
       <label className="line-btn r-file">{file ? "Open another" : "Open a video"}<input type="file" accept="video/*" onChange={e => { const f = e.target.files?.[0]; e.target.value = ""; if (f) { setUnplayable(false); setFile({ url: URL.createObjectURL(f), name: f.name }); } }} /></label>
-      <Changes lab={lab} post={post} mode={mode} /><Approve lab={lab} post={post} />
+      {post.stage === "posted" ? <Debrief lab={lab} post={post} w={workOf(post)} /> : <Changes lab={lab} post={post} mode={mode} />}<Approve lab={lab} post={post} />
       <More lab={lab} post={post} /></section></div>;
 }
 function More({ lab, post }: { lab: Lab; post: Post }) {

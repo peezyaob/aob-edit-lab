@@ -7,6 +7,8 @@
 // - Unknown fields from older or newer drafts are kept in `extra` and written back.
 // Nothing here touches the network or the database.
 
+import { REEL_FX_IDS } from "./reelfxIds.ts";
+
 export const TB = 120000; // divisible by 24, 25, 30, 48, 50, 60 and 120 fps
 export const SCHEMA = 1;
 
@@ -57,7 +59,7 @@ export type Layer = {
   text?: string; font?: "display" | "body" | "mono"; size?: number; color?: string; bg?: "none" | "box" | "outline"; animIn?: Anim; animOut?: Anim;
   shape?: Shape;
   media?: string; mediaIn?: Ticks; mediaLen?: Ticks; still?: boolean; // a file kept on this device (see media.ts)
-  effect?: Effect; amount?: number;
+  effect?: string; amount?: number; // one of EFFECTS, or an id from reelfx.ts (those may also use text, color, x and y)
   gain?: number; fadeIn?: Ticks; fadeOut?: Ticks; duck?: number;
   master?: boolean; // music only: the song the edit runs on. It starts at 0, and the edit is as long as it is.
 };
@@ -216,7 +218,7 @@ export function rampProblem(r: unknown): string {
 export function layerProblem(l: Layer): string {
   if (!l || typeof l.id !== "string" || !l.id || !(LAYER_KINDS as readonly string[]).includes(l.kind)) return "A layer in this draft can't be read.";
   if (!Number.isInteger(l.start) || !Number.isInteger(l.end) || l.start < 0 || l.end <= l.start) return "A layer has broken timing. Undo the last change.";
-  if (l.kind === "effect" && !(EFFECTS as readonly string[]).includes(l.effect || "")) return "That effect isn't available.";
+  if (l.kind === "effect" && !(EFFECTS as readonly string[]).includes(l.effect || "") && !REEL_FX_IDS.has(l.effect || "")) return "That effect isn't available.";
   if (l.kind === "graphic" && !(SHAPES as readonly string[]).includes(l.shape || "")) return "That graphic isn't available.";
   if ((["broll", "voice", "music", "sfx"].includes(l.kind) || l.shape === "image") && !l.media) return "A layer is missing its file.";
   if (l.text !== undefined && (typeof l.text !== "string" || l.text.length > 300)) return "Text can be up to 300 characters.";
