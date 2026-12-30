@@ -4,8 +4,9 @@ import { cutStatus, MOST, sendClips, startCut, useSending, type Cut } from "./cl
 import { make, question } from "./director";
 import { SaveVideo } from "../screens/SaveVideo";
 import { modeOf, type Choice, type Mode, type ModeId, type Step, type Work } from "./modes";
-import { comingUp, reach, rework, STAGE_SAYS, STAGES, waiting, workOf, type Ask, type Post } from "./posts";
-import { Icon, ModeKeys, NAMELESS, NewIdea, Stage, Still, useKept } from "./parts";
+import { comingUp, reach, rework, STAGE_SAYS, stageSays, STAGES, waiting, workOf, type Ask, type Post } from "./posts";
+import { Icon, ModeKeys, NAMELESS, NewIdea, Stage, Still, useKept, Words } from "./parts";
+import { Ready } from "./Ready";
 import { Mic } from "./speech";
 import type { Lab } from "./Room";
 
@@ -18,7 +19,7 @@ function Pick({ lab, missing }: { lab: Lab; missing: boolean }) {
   const [mode, setMode] = useState<ModeId>("cinematic"), all = [...comingUp(lab.posts), ...waiting(lab.posts), ...lab.posts.filter(p => p.stage === "posted")];
   return <div className="house choose"><h1>{missing ? "That video isn't here anymore" : "Pick a video"}</h1>
     <NewIdea lab={lab} mode={mode} setMode={setMode} button="Start" done={p => { location.hash = "edit/" + p.id; }} />
-    <ul className="reel">{all.map(p => <li key={p.id}><a href={"#edit/" + p.id}><span className="frame"><Still mode={p.mode} /></span><span><b>{p.title}</b><small>{STAGE_SAYS[p.stage]}{p.postDate ? `, ${near(p.postDate, lab.today)}` : ""}</small></span></a></li>)}</ul></div>;
+    <ul className="reel">{all.map(p => <li key={p.id}><a href={"#edit/" + p.id}><span className="frame"><Still mode={p.mode} /></span><span><b>{p.title}</b><small>{stageSays(p)}{p.postDate ? `, ${near(p.postDate, lab.today)}` : ""}</small></span></a></li>)}</ul></div>;
 }
 
 /** A step whose first pick is also the first line he says. */
@@ -111,18 +112,6 @@ function Title({ lab, post }: { lab: Lab; post: Post }) {
   return <h1 data-title={title}><textarea aria-label="Title" rows={1} value={title} maxLength={200} onChange={e => setTitle(e.target.value.replace(/\n/g, " "))} onBlur={() => void rename()} onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); e.currentTarget.blur(); } }} /></h1>;
 }
 
-/** A box that saves a moment after he stops, and keeps words on the device until they are saved. */
-function Words({ id, saved, name, hint, rows, save, lab, mic = true }: { id: string; saved: string; name: string; hint?: string; rows: number; save: (s: string) => Promise<boolean>; lab: Lab; mic?: boolean }) {
-  const [draft, setDraft] = useKept("room.words." + id), [text, setText] = useState(draft || saved), was = useRef(saved), wait = useRef<ReturnType<typeof setTimeout>>(undefined), last = useRef<(() => void) | null>(null);
-  useEffect(() => { if (saved !== was.current) { was.current = saved; if (!last.current) setText(saved); } }, [saved]);
-  useEffect(() => () => { clearTimeout(wait.current); last.current?.(); }, []);
-  function change(s: string) {
-    setText(s); setDraft(s); clearTimeout(wait.current);
-    last.current = () => { last.current = null; if (s.trim() === was.current) return setDraft(""); void save(s.trim()).then(ok => { if (ok && !last.current) { was.current = s.trim(); setDraft(""); } }); };
-    wait.current = setTimeout(() => last.current?.(), 900);
-  }
-  return <div className="say"><textarea aria-label={name} rows={rows} maxLength={6000} value={text} placeholder={hint} onChange={e => change(e.target.value)} onBlur={() => { clearTimeout(wait.current); last.current?.(); }} />{mic ? <Mic value={text} set={change} tell={lab.tell} /> : null}</div>;
-}
 function Own({ id, hint, add, lab }: { id: string; hint: string; add: (s: string) => Promise<boolean>; lab: Lab }) {
   const [text, setText] = useKept("room.own." + id);
   return <form className="line" onSubmit={e => { e.preventDefault(); const t = text.trim(); if (t) void add(t).then(ok => { if (ok) setText(""); }); }}><input aria-label={hint} value={text} maxLength={200} placeholder={hint} onChange={e => setText(e.target.value)} /><Mic value={text} set={s => setText(s.slice(0, 200))} tell={lab.tell} />{text.trim() ? <button className="line-btn">Add</button> : null}</form>;
@@ -175,6 +164,7 @@ function Screening({ lab, post, mode, w, add }: { lab: Lab; post: Post; mode: Mo
     setBusy(false);
   }
   const done = cut?.state === "done", wants = done && post.asks.some(a => a.mode === mode.id && a.at > cut.at);
+  if (done && cut.url && STAGES.indexOf(post.stage) >= STAGES.indexOf("approved")) return <Ready lab={lab} post={post} w={w} cut={cut} fresh={async () => (await cutStatus(post.id, id)).url} date={<PostDate lab={lab} post={post} />} posted={<Approve lab={lab} post={post} />} />;
   return <div className="bench watching">
     <Stage className="cut">{cut?.url ? <video src={cut.url} controls playsInline preload="metadata" /> : <div className="poster"><Still mode={mode.id} /></div>}</Stage>
     <section className="step" aria-busy={working || busy}><h2>{done ? "Watch the cut" : working ? "Cutting your video" : "Ready to cut"}</h2>

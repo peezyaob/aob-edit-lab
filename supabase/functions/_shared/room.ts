@@ -55,9 +55,13 @@ export type Choice = { name: string; note: string; colors: string[] };
 export type Line = { part: string; text: string; point: string; added?: string[] };
 export type Shot = { text: string; line: string; on: "camera" | "broll"; how: string; screen: string; spot: string; done?: boolean };
 /** Everything chosen for one video in one mode. Saved on the post under `work[mode]`. */
-export type Work = { at: string; brief: string; question: string; said: string; lyrics: boolean; form: "script" | "points"; made: Record<string, Choice[]>; picks: Record<string, number>; lines: Line[]; shots: Shot[]; clips?: Clips };
+export type Work = { at: string; brief: string; question: string; said: string; lyrics: boolean; form: "script" | "points"; made: Record<string, Choice[]>; picks: Record<string, number>; lines: Line[]; shots: Shot[]; clips?: Clips; kit?: Kit };
 /** The raw clips sent for the cut: the upload's id and how many. */
 export type Clips = { id: string; n: number };
+/** A short checklist people get for commenting the keyword. */
+export type Freebie = { title: string; intro: string; items: string[] };
+/** What goes out with a finished video. `cover` is the cover's title and `still` which picture it sits on. `set`: he says the keyword sends the freebie. */
+export type Kit = { caption: string; tags: string[]; cover: string; still: number; keyword: string; freebie: Freebie | null; set: boolean };
 /** One thing the Lab knows: a story, a trait of his voice, or an editing rule of one mode. */
 export type BrainKind = "story" | "voice" | "rule";
 export type Use = "yes" | "ask" | "no";
@@ -71,12 +75,20 @@ export const cleanShots = (x: unknown): Shot[] => list(x).map(s => ({ text: str(
 const addedTo = (text: string, raw: unknown[]) => { const added = [...new Set(raw.map(a => str(a, 600)).filter(a => a && text.includes(a)))]; return added.length ? { added } : {}; };
 /** Lines in the mode's own order, whatever order they came in. */
 export const cleanLines = (x: unknown, mode: Mode): Line[] => { const l = list(x); return mode.parts.flatMap(p => { const all = l.filter(v => v.part === p.id), text = all.map(v => str(v.text, 4000)).filter(Boolean).join(" "); return text ? [{ part: p.id, text, point: all.map(v => str(v.point, 300)).filter(Boolean).join(". "), ...addedTo(text, all.flatMap(v => Array.isArray(v.added) ? v.added : [])) }] : []; }); };
+export const cleanWord = (x: unknown) => str(x, 60).toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 20);
+export const cleanTags = (x: unknown): string[] => [...new Set((Array.isArray(x) ? x : []).map(t => str(t, 60).replace(/[^\p{L}\p{N}_]/gu, "")).filter(Boolean))].slice(0, 5);
+export function cleanFreebie(x: any): Freebie | null { const items = (Array.isArray(x?.items) ? x.items : []).map((i: unknown) => str(i, 300)).filter(Boolean).slice(0, 12), title = str(x?.title, 80); return title && items.length ? { title, intro: str(x.intro, 300), items } : null; }
+export function cleanKit(x: any): Kit | null {
+  if (!x || typeof x !== "object") return null;
+  const n = Number(x.still);
+  return { caption: str(x.caption, 2000), tags: cleanTags(x.tags), cover: str(x.cover, 60), still: Number.isInteger(n) && n >= 0 && n < 8 ? n : 0, keyword: cleanWord(x.keyword), freebie: cleanFreebie(x.freebie), set: x.set === true };
+}
 export const cleanKnown = (x: unknown): Known[] => list(x).map(k => ({ kind: ["story", "voice", "rule"].includes(k.kind) ? k.kind : "rule", mode: MODES.some(m => m.id === k.mode) ? k.mode : "", title: str(k.title, 80), text: str(k.text, 1500), use: ["yes", "ask", "no"].includes(k.use) ? k.use : "yes" }) as Known)
   .filter(k => k.title && k.text && (k.kind !== "rule" || k.mode));
 export function cleanWork(x: unknown, mode: Mode): Work {
   const w = (x && typeof x === "object" ? x : {}) as Record<string, any>, made: Work["made"] = {}, picks: Work["picks"] = {};
   for (const s of mode.steps) { const c = cleanChoices(w.made?.[s.id]); if (c.length) { made[s.id] = c; const n = Number(w.picks?.[s.id]); picks[s.id] = Number.isInteger(n) && n >= 0 && n < c.length ? n : 0; } }
-  return { at: mode.steps.some(s => s.id === w.at) ? w.at : mode.steps[0].id, brief: str(w.brief, 6000), question: str(w.question, 300), said: str(w.said, 6000), lyrics: w.lyrics === true, form: w.form === "points" ? "points" : "script", made, picks, lines: cleanLines(w.lines, mode), shots: cleanShots(w.shots), ...(typeof w.clips?.id === "string" && w.clips.id ? { clips: { id: w.clips.id.slice(0, 60), n: Number(w.clips.n) || 1 } } : {}) };
+  return { at: mode.steps.some(s => s.id === w.at) ? w.at : mode.steps[0].id, brief: str(w.brief, 6000), question: str(w.question, 300), said: str(w.said, 6000), lyrics: w.lyrics === true, form: w.form === "points" ? "points" : "script", made, picks, lines: cleanLines(w.lines, mode), shots: cleanShots(w.shots), ...(typeof w.clips?.id === "string" && w.clips.id ? { clips: { id: w.clips.id.slice(0, 60), n: Number(w.clips.n) || 1 } } : {}), ...(w.kit ? { kit: cleanKit(w.kit)! } : {}) };
 }
 
 const RULES = `You are the Director in this creator's private edit lab. You think like a filmmaker and a producer: strong pictures, easy to shoot, ready to post. He makes short vertical videos about credit, money and his own life, plus music videos.
@@ -115,6 +127,19 @@ export function makePrompt(title: string, mode: Mode, w: Work, step: Step, swap 
     : (step.ask || "") + (w.made[step.id]?.length ? ` He wasn't sold on these, so make new ones: ${w.made[step.id].map(c => c.name).join(" / ")}` : "");
   return `<data>\n${postText(title, mode, w)}\n</data>\n\nThe parts of this mode, in locked order:\n${partsText(mode)}\n\nThis step is ${step.name}. ${ask}\nEach item of \`lines\` has \`part\` (one of the ids above, each used once, in order), \`text\` (the exact words he says, or for music what happens) \`point\` (the same part as a talking point under 10 words) and \`added\` (the sentences in \`text\` you wrote yourself, copied exactly, or an empty list).\nLeave \`question\` empty unless this step asks for one.\nLeave every list this step doesn't ask for empty.`;
 }
+/** What to write once he approves the finished video. */
+export type KitPart = "all" | "caption" | "freebie";
+export function kitPrompt(title: string, mode: Mode, w: Work, part: KitPart): string {
+  const k = w.kit, last = w.lines[w.lines.length - 1]?.text || "";
+  return `<data>\n${postText(title, mode, w)}${k ? `\nCaption now: ${k.caption}\nComment keyword now: ${k.keyword || "none"}${k.freebie ? `\nFreebie now: ${k.freebie.title}. ${k.freebie.items.join(" / ")}` : ""}` : ""}\n</data>
+
+The video is filmed, cut and approved. Its last spoken line is: "${last}". Write what goes out with it on Instagram.
+- \`caption\`: the first line is what somebody with this problem would type into search, said the way he talks. Then the one useful thing from the video in short lines. Under 100 words, no hashtags in it. It ends with exactly one next step, the same one the last spoken line asks for.
+- \`tags\`: 3 to 5 specific hashtags without the # sign.
+- \`cover\`: the big title on the cover, 2 to 5 words that make a stranger want to know. Not the opening line word for word, and nothing the video doesn't deliver.
+- \`keyword\` and \`freebie\`: when the last spoken line asks people to comment a word, use exactly that word and write what they get for it. ${part === "freebie" ? "He wants a freebie on this one, so always write one, with one easy word to comment." : "When it asks for something else, leave \`keyword\`, the freebie's texts and \`items\` empty, because a video carries one ask only."} The freebie is a one page checklist: \`title\` of 2 to 6 words, \`intro\` of one sentence, and 5 to 9 \`items\`, each one thing a person can do or check today, in plain words. Everything in it must be true for anyone in the United States. Leave out anything you aren't sure of, and never tell people to dispute something that is correct.
+${part === "caption" ? "He wants a new caption and new hashtags. Keep the keyword and freebie as they are now and make the caption clearly different from the one now." : part === "freebie" && k?.freebie ? "Make a clearly different freebie from the one now." : ""}`;
+}
 export const TALK = `He is sending you messages, usually spoken, so read past small speech-to-text mistakes. Answer like a sharp friend in the room: 1 to 4 short sentences, then at most one question. Don't list options unless he asks.
 - When he tells you something true about himself worth using later (a story, how he talks, what he wants in a mode), put it in \`learned\` in his own words, short. Otherwise leave it empty. Don't repeat what the Lab already knows.
 - When he asks for a script, or a script is ready, put the full script in \`script\` with a new line per sentence, and keep \`reply\` to one sentence. Otherwise leave it empty.
@@ -130,4 +155,5 @@ export const SCHEMAS = {
   make: obj({ question: S, choices: arr(obj({ name: S, note: S, colors: arr(S) })), lines: arr(obj({ part: S, text: S, point: S, added: arr(S) })), shots: arr(obj({ text: S, line: S, on: { type: "string", enum: ["camera", "broll"] }, how: S, screen: S, spot: S })) }),
   talk: obj({ reply: S, learned: KNOWN, script: S, title: S }),
   learn: obj({ learned: KNOWN }),
+  kit: obj({ caption: S, tags: arr(S), cover: S, keyword: S, freebie: obj({ title: S, intro: S, items: arr(S) }) }),
 };

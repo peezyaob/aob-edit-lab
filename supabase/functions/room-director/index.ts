@@ -2,7 +2,7 @@
 // It reads only the new Lab's own records (room_posts, room_brain) and saves nothing: the page saves what he keeps.
 import Anthropic from "npm:@anthropic-ai/sdk@1.25.0";
 import { createClient } from "jsr:@supabase/supabase-js@2";
-import { cleanChoices, cleanKnown, cleanLines, cleanShots, cleanWork, LEARN, makePrompt, MODES, modeOf, postText, SCHEMAS, systemFor, TALK, type BrainKind } from "../_shared/room.ts";
+import { cleanChoices, cleanKit, cleanKnown, cleanLines, cleanShots, cleanWork, kitPrompt, LEARN, makePrompt, MODES, modeOf, postText, SCHEMAS, systemFor, TALK, type BrainKind, type KitPart } from "../_shared/room.ts";
 
 const URL = Deno.env.get("SUPABASE_URL")!, ANON = Deno.env.get("SUPABASE_ANON_KEY")!, SERVICE = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 const MODEL = "claude-opus-5-6";
@@ -67,6 +67,13 @@ Deno.serve(async (req: Request) => {
       const enough = swap >= 0 || step.kind === "shots" ? made.shots.length : step.kind === "script" ? made.lines.length > 1 : made.choices.length > 1;
       if (!enough) throw new Say("The Director came back empty. Try again.");
       return reply({ ok: true, ...made });
+    }
+    if (action === "kit") {
+      const mode = modeOf(post?.mode), part = (["caption", "freebie"].includes(body.part) ? body.part : "all") as KitPart;
+      if (!post || !["approved", "posted"].includes(post.stage)) throw new Say("Approve the video first.", 400);
+      const kit = cleanKit(await ask(key, systemFor(known, mode.id), [{ role: "user", content: kitPrompt(String(post.title || "").slice(0, 200), mode, cleanWork(post.work?.[mode.id], mode), part) }], SCHEMAS.kit, "medium"));
+      if (!kit || (part === "freebie" ? !kit.freebie || !kit.keyword : !kit.caption)) throw new Say("The Director came back empty. Try again.");
+      return reply({ ok: true, kit });
     }
     if (action === "talk") {
       const said = (Array.isArray(body.messages) ? body.messages : []).filter((m: any) => m && typeof m.text === "string" && m.text.trim()).slice(-20);

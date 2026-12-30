@@ -1,6 +1,6 @@
 import { sb } from "../lib/supabase";
 import { grabFrames, toDataUrl } from "../lib/upload";
-import type { BrainKind, Choice, Known, Line, ModeId, Shot } from "./modes";
+import type { BrainKind, Choice, Kit, KitPart, Known, Line, ModeId, Shot } from "./modes";
 
 /** The new Lab's own Director. It answers and writes; the page saves what is kept. */
 export async function call<T>(fn: string, body: Record<string, unknown>): Promise<T> {
@@ -18,6 +18,8 @@ export type Answer = { reply: string; learned: Known[]; script: string; title: s
 export const make = (postId: string, step: string, swap?: number) => call<Made>("room-director", { action: "make", postId, step, swap });
 /** The one question he answers out loud before a script is written. */
 export const question = (postId: string, step: string) => call<Made>("room-director", { action: "make", postId, step, first: true });
+/** The caption, cover title and freebie for a video he approved. */
+export const writeKit = async (postId: string, part: KitPart) => (await call<{ kit: Kit }>("room-director", { action: "kit", postId, part })).kit;
 export const talk = (messages: Said[], postId: string) => call<Answer>("room-director", { action: "talk", messages: messages.slice(-20), postId });
 
 const LINK = /https?:\/\/[^\s<>"]+/i, REEL = /^https?:\/\/(?:[\w-]+\.)*(instagram|tiktok)\.com\//i;
