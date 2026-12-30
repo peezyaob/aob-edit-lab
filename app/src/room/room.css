@@ -99,6 +99,10 @@ textarea::placeholder{color:#b9a79d;opacity:1}
 .wait{padding:26px 0;color:var(--soft)}
 .file{position:relative;align-self:flex-start}.file input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}.file:focus-within{outline:3px solid #f0c987;outline-offset:2px}
 .watching{grid-template-columns:minmax(0,5fr) minmax(300px,4fr)}.cut{height:min(600px,68vh);display:flex;justify-content:center}.cut video{height:100%;max-width:100%;background:#000;z-index:1}.poster{height:100%;aspect-ratio:9/16}
+.left{align-self:flex-start}.now{color:var(--gold);font-size:21px;font-weight:600}.keyword b{color:var(--gold)}
+.needs li{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:56px;padding:4px 0;border-bottom:1px solid var(--thin)}.needs .line-btn{white-space:nowrap;padding:0 14px}
+.cover{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}.cover>img,.cover>span{width:100%;aspect-ratio:9/16;border-radius:4px;background:var(--seat)}
+.stills{display:grid;grid-template:repeat(4,minmax(0,1fr))/repeat(2,minmax(0,1fr));gap:8px}.stills button{position:relative;min-height:0;padding:0;border:2px solid transparent;border-radius:4px;background:none;overflow:hidden}.stills img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}.stills [aria-checked=true]{border-color:var(--gold)}
 .more{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 20px;padding-top:12px;border-top:1px solid var(--thin)}.date{display:flex;align-items:center;gap:14px}
 .danger{color:#f0b9b9}
 
@@ -132,7 +136,7 @@ textarea::placeholder{color:#b9a79d;opacity:1}
   .house{padding:24px 16px 28px}.house section>.modes{flex-direction:column}.house section>.modes button{min-height:72px;flex-basis:auto}.house section>.modes b{font-size:30px}
   .reel{grid-template-columns:1fr;gap:16px}.reel a{flex-direction:row;align-items:center;gap:14px}.reel .frame{width:108px;height:72px;border-width:5px 0}
   .cal,.desk{padding-left:16px;padding-right:16px}.step .modes button,.cal aside .modes button{padding:6px 10px;text-align:center}.step .modes b,.cal aside .modes b{font-size:22px}
-  .cut{height:360px}
+  .cut{height:360px}.ready .cut{display:none}.ready .parts{display:grid;grid-template-columns:repeat(4,auto);gap:6px}.ready .parts button{padding:4px 6px}
   .titles h1{font-size:40px}.titles .line-btn{padding:0 14px}.steps6{gap:3px}.steps6 button{flex-direction:column;justify-content:center;gap:2px;min-height:54px;padding:2px}.steps6 b{font-size:17px}.steps6 span{font-size:13px}
   .step h2{font-size:38px}.row.end,.talk form{bottom:calc(63px + env(safe-area-inset-bottom))}.talk{min-height:calc(100dvh - 130px - env(safe-area-inset-bottom))}.talk h1{font-size:40px}.brain>h1{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}.tabs a{padding:0 11px}.talk form{gap:6px}.talk form .gold{padding:0 16px}
   .choose>h1{font-size:50px}

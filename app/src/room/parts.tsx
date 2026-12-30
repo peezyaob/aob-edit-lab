@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import cinematic from "./art/cinematic.svg";
 import yap from "./art/yap.svg";
 import music from "./art/music.svg";
@@ -27,6 +27,19 @@ export function useKept(key: string) {
   const [text, setText] = useState(() => { try { return localStorage.getItem(key) || ""; } catch { return ""; } });
   useEffect(() => { try { if (text) localStorage.setItem(key, text); else localStorage.removeItem(key); } catch { /* private mode */ } }, [key, text]);
   return [text, setText] as const;
+}
+
+/** A box that saves a moment after he stops, and keeps words on the device until they are saved. */
+export function Words({ id, saved, name, hint, rows, save, lab, mic = true }: { id: string; saved: string; name: string; hint?: string; rows: number; save: (s: string) => Promise<boolean>; lab: Lab; mic?: boolean }) {
+  const [draft, setDraft] = useKept("room.words." + id), [text, setText] = useState(draft || saved), was = useRef(saved), wait = useRef<ReturnType<typeof setTimeout>>(undefined), last = useRef<(() => void) | null>(null);
+  useEffect(() => { if (saved !== was.current) { was.current = saved; if (!last.current) setText(saved); } }, [saved]);
+  useEffect(() => () => { clearTimeout(wait.current); last.current?.(); }, []);
+  function change(s: string) {
+    setText(s); setDraft(s); clearTimeout(wait.current);
+    last.current = () => { last.current = null; if (s.trim() === was.current) return setDraft(""); void save(s.trim()).then(ok => { if (ok && !last.current) { was.current = s.trim(); setDraft(""); } }); };
+    wait.current = setTimeout(() => last.current?.(), 900);
+  }
+  return <div className="say"><textarea aria-label={name} rows={rows} maxLength={6000} value={text} placeholder={hint} onChange={e => change(e.target.value)} onBlur={() => { clearTimeout(wait.current); last.current?.(); }} />{mic ? <Mic value={text} set={change} tell={lab.tell} /> : null}</div>;
 }
 
 /** A new idea: one line and a mode. */

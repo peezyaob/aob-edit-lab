@@ -1,5 +1,6 @@
 import { addDoc, changeDoc, deleteDoc, loadCollection, restoreDoc, type Doc } from "../lib/studioDocs";
 import { isDay } from "./dates";
+import { allSet } from "./ready";
 import { cleanWork, modeOf, type ModeId, type Work } from "./modes";
 
 // The new Lab keeps its own records. One document per video in `room_posts`: an idea is a post with no date yet.
@@ -12,6 +13,8 @@ export type Post = { id: string; title: string; mode: ModeId; stage: Stage; post
 export type Change = Partial<Pick<Post, "title" | "mode" | "stage" | "postDate" | "asks" | "work">>;
 
 export const STAGE_SAYS: Record<Stage, string> = { idea: "idea", script: "script ready", filmed: "filmed", cut: "cut ready", approved: "approved", posted: "posted" };
+/** What a video is waiting on, in a few words. An approved one is ready only when nothing is left to do. */
+export const stageSays = (p: Post) => p.stage === "approved" && p.mode === "cinematic" && allSet(workOf(p).kit, p.postDate) ? "ready to post" : STAGE_SAYS[p.stage];
 /** A video only moves forward by itself: going back over a step never undoes a stage. */
 export const reach = (now: Stage, to: Stage): Stage => STAGES.indexOf(to) > STAGES.indexOf(now) ? to : now;
 

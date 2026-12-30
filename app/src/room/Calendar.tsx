@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { day, long, monday, monthDays, near, plus, say } from "./dates";
 import { MODES, modeOf, type ModeId } from "./modes";
-import { comingUp, STAGE_SAYS, waiting, type Post } from "./posts";
+import { comingUp, stageSays, waiting, type Post } from "./posts";
 import { Icon, NewIdea } from "./parts";
 import type { Lab } from "./Room";
 
@@ -29,7 +29,7 @@ export function Calendar({ lab }: { lab: Lab }) {
       <div className="grid"><div className="days" aria-hidden="true">{["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map(d => <span key={d}>{d}</span>)}</div>
         {monthDays(month.y, month.m).map(d => <div key={d} className={"cell" + (d === lab.today ? " today" : "") + (day(d).getMonth() !== month.m ? " other" : "")}>
           <button className="pick" aria-label={dayName(d)} onClick={() => void place(d)}>{day(d).getDate() === 1 || d === monthDays(month.y, month.m)[0] ? say(d, { month: "short", day: "numeric" }) : day(d).getDate()}</button>
-          {(on.get(d) || []).map(p => <a key={p.id} className={"post " + p.mode} href={"#edit/" + p.id}><b>{p.title}</b><small>{STAGE_SAYS[p.stage]}</small></a>)}</div>)}</div>
+          {(on.get(d) || []).map(p => <a key={p.id} className={"post " + p.mode} href={"#edit/" + p.id}><b>{p.title}</b><small>{stageSays(p)}</small></a>)}</div>)}</div>
     </section>
     <section className="fortnight" aria-labelledby="two-name">
       <div className="monthbar"><h1 id="two-name">{week === monday(lab.today) ? "Next two weeks" : `${say(week, { month: "short", day: "numeric" })} to ${say(two[13], { month: "short", day: "numeric" })}`}</h1>
@@ -37,9 +37,9 @@ export function Calendar({ lab }: { lab: Lab }) {
       <p>{help}</p>
       <div className="strip">{two.map(d => <button key={d} aria-label={dayName(d)} className={(on.get(d)?.[0]?.mode || "") + (d === lab.today ? " today" : "")} onClick={() => void place(d)}><span>{say(d, { weekday: "short" })}</span><b>{day(d).getDate()}</b></button>)}</div>
     </section>
-    <section className="soon"><h2>Posting soon</h2>{soon.length ? <ul>{soon.map(p => <li key={p.id}><a href={"#edit/" + p.id}><span className="when">{near(p.postDate, lab.today)}</span><span><b>{p.title}</b><small>{modeOf(p.mode).name}, {STAGE_SAYS[p.stage]}{p.postDate < lab.today ? ", day has passed" : ""}</small></span></a></li>)}</ul> : <p>Nothing has a date yet.</p>}</section>
+    <section className="soon"><h2>Posting soon</h2>{soon.length ? <ul>{soon.map(p => <li key={p.id}><a href={"#edit/" + p.id}><span className="when">{near(p.postDate, lab.today)}</span><span><b>{p.title}</b><small>{modeOf(p.mode).name}, {stageSays(p)}{p.postDate < lab.today ? ", day has passed" : ""}</small></span></a></li>)}</ul> : <p>Nothing has a date yet.</p>}</section>
     <aside aria-labelledby="ideas-name"><h2 id="ideas-name">Ideas</h2><p className="help">{help}</p>
       <NewIdea lab={lab} mode={mode} setMode={setMode} />
-      <ul className="ideas">{ideas.map(p => <li key={p.id}><button aria-pressed={p.id === picked} onClick={() => setPicked(p.id === picked ? "" : p.id)}><b>{p.title}</b><small>{modeOf(p.mode).name}, {STAGE_SAYS[p.stage]}</small></button><a href={"#edit/" + p.id} aria-label={"Open " + p.title}>Open</a></li>)}</ul></aside>
+      <ul className="ideas">{ideas.map(p => <li key={p.id}><button aria-pressed={p.id === picked} onClick={() => setPicked(p.id === picked ? "" : p.id)}><b>{p.title}</b><small>{modeOf(p.mode).name}, {stageSays(p)}</small></button><a href={"#edit/" + p.id} aria-label={"Open " + p.title}>Open</a></li>)}</ul></aside>
   </div>;
 }

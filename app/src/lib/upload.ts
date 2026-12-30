@@ -215,7 +215,8 @@ async function sendFiles(files: File[], title: string, note: string, onProg: OnP
 export const sendRoomClips = async (files: File[], title: string, note: string, onProg: OnProg, onLost: () => void) => (await sendFiles(files, title, note, onProg, onLost)).id;
 
 // --- Stills for the AI Director: grabFrames / grabClipFrames ---
-export function grabFrames(file: File | string, n: number): Promise<{ frames: Blob[]; len: number }> {
+/** `most` is the longest side of each picture. */
+export function grabFrames(file: File | string, n: number, most = 560): Promise<{ frames: Blob[]; len: number }> {
   return new Promise((resolve, reject) => {
     const owns = typeof file !== "string", url = owns ? URL.createObjectURL(file) : file, v = document.createElement("video"), out: Blob[] = [], times: number[] = [];
     let done = false, i = 0, tok = 0, wait: number | undefined, started = false;
@@ -241,11 +242,11 @@ export function grabFrames(file: File | string, n: number): Promise<{ frames: Bl
       try {
         const w = v.videoWidth, h = v.videoHeight;
         if (w && h) {
-          const sc = Math.min(1, 560 / Math.max(w, h)), c = document.createElement("canvas");
+          const sc = Math.min(1, most / Math.max(w, h)), c = document.createElement("canvas");
           c.width = Math.round(w * sc); c.height = Math.round(h * sc);
           const ctx = c.getContext("2d"); if (!ctx) throw new Error("no canvas");
           ctx.drawImage(v, 0, 0, c.width, c.height);
-          c.toBlob((b) => { if (done) return; if (b) { out.push(b); progress(); } next(); }, "image/jpeg", 0.72);
+          c.toBlob((b) => { if (done) return; if (b) { out.push(b); progress(); } next(); }, "image/jpeg", most > 560 ? 0.9 : 0.72);
           return;
         }
       } catch (e) { fin(new Error("Could not read a picture from the clip: " + String((e as Error)?.message || e).slice(0, 120))); return; }
