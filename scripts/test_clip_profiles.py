@@ -12,6 +12,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 os.environ.setdefault("DIRECTOR_RENDER_URL", "https://example.invalid/functions/v1/aob-director-render")
 os.environ.setdefault("DIRECTOR_RENDER_TOKEN", "test")
 import director_color as dc
+from director_balance import stats, corrections, table, MAX_STOPS, MAX_WB
 import render_director_jobs as rj
 
 grid = np.linspace(0, 1, dc.SIZE)
@@ -57,13 +58,14 @@ with tempfile.TemporaryDirectory() as folder:
     rj.download=lambda a,b,*_:shutil.copy(a,b)
     rj.upload=lambda a,b,*_:shutil.copy(b,a)
     n=0
-    def run(files,profiles,camera_table=camera,custom=None,log=False,cache=None,configured="dlogm",graded=False):
+    def run(files,profiles,camera_table=camera,custom=None,log=False,cache=None,configured="dlogm",graded=False,balance=None):
         global n
         n+=1
         tables.update(camera=camera_table,look=custom,log=log)
         out=p(f"out{n}.mp4")
         source={"url":files[0],**({"graded":True} if graded else {})} if len(files)==1 else {"join":{"parts":files,"uploadUrl":p(f"joined{n}.mp4"),"grade":{"by":"room-color","parts":[{}]}}}
         snap={"camera":"cam" if camera_table else "","look":"creative" if custom else "","log":log,"version":2,"cameraProfile":configured,"profiles":profiles}
+        if balance is not None: snap["balance"]=balance
         rj.get_source({"id":"j1","content_video_id":"v1","workerToken":"t","source":source,"plan_snapshot":{"room":"p1","clipColor":snap}},out,{} if cache is None else cache,folder)
         return out
     normal=pixels(plain)
@@ -99,4 +101,42 @@ with tempfile.TemporaryDirectory() as folder:
     try: run([flat,plain],["auto"])
     except ValueError as exc: assert "match the uploaded parts" in str(exc)
     else: raise AssertionError("mismatched profile count accepted")
+    # A gray gradient with a modest warm cast, no protected media or AI provider.
+    def gradient(path, brightness, cast, flatten=False):
+        row=np.linspace(.19,.72,160)[:,None]*brightness*np.array(cast)[None,:]
+        if flatten: row=row*.62+.14
+        frame=np.repeat(np.round(np.clip(row,0,1)*255).astype(np.uint8)[None],128,0)
+        subprocess.run(["ffmpeg","-y","-v","error","-f","rawvideo","-pix_fmt","rgb24","-s","160x128","-r","10","-i","-",
+                        "-vf","scale=out_color_matrix=bt709:out_range=tv,format=yuv420p","-c:v","libx264","-threads","2",
+                        "-preset","ultrafast","-crf","8","-colorspace","bt709","-color_trc","bt709","-color_primaries","bt709",path],
+                       input=frame.tobytes()*10,check=True)
+        return path
+    warm=gradient(p("warm.mp4"),.90,[1.07,1.,.94])
+    warm_log=gradient(p("warm-log.mp4"),.90,[1.07,1.,.94],True)
+    bright=gradient(p("bright.mp4"),1.06,[1.,1.,1.])
+    base=run([warm_log,bright],["dlogm","rec709"],balance=[False,False])
+    matched=run([warm_log,bright],["dlogm","rec709"],balance=[True,True])
+    before,after=pixels(base,.4)[1:3],pixels(matched,.4)[1:3]
+    assert abs(after[:,0]-after[:,2]).mean() < abs(before[:,0]-before[:,2]).mean(),(before,after)
+    assert abs(pixels(matched,.4).mean()-pixels(matched,1.4).mean()) < abs(pixels(base,.4).mean()-pixels(base,1.4).mean())
+    flipped=run([warm_log,bright],["dlogm","rec709"],balance=[True,True],custom=look)
+    close(pixels(flipped,.4),pixels(matched,.4)[:,::-1],by=15)
+    close(pixels(run([warm],["rec709"],balance=[False])),pixels(warm))
+    close(pixels(run([warm_log],["dlogm"],custom=camera,log=True,balance=[True])),pixels(warm),by=12)
+    try: run([warm],["rec709"],balance=[True,False])
+    except ValueError as exc: assert "shot balance choices" in str(exc)
+    else: raise AssertionError("wrong balance count accepted")
+
+# Bound the corrections, preserve endpoints and leave extreme/featureless material alone.
+ramp=np.linspace(.19,.72,1000)[:,None]*np.array([[1.06,1.,.94]])
+shot=stats(ramp)
+assert shot is not None
+ev,gain=corrections([shot])[0]
+assert abs(ev)<=MAX_STOPS and np.max(abs(gain-1))<=MAX_WB+1e-9
+assert gain[0]<1<gain[2]
+assert stats(np.zeros((1000,3))) is None
+assert stats(np.full((1000,3),.5)) is None
+lut=table(33,ev,gain)
+assert np.allclose(lut[0],0) and np.allclose(lut[-1],1)
+assert np.all((lut>=0)&(lut<=1))
 print("clip_profiles: all checks passed")
