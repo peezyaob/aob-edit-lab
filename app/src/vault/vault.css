@@ -181,3 +181,62 @@ main .screen>.back{margin:0 0 4px;padding:0 12px 0 0;border:0;background:none;co
 @media(min-width:1024px) and (min-height:501px){.lib-top .page-h{flex:1}.lib-find{order:0;width:360px}.lib-folders{grid-template-columns:repeat(4,minmax(0,1fr));gap:18px}.lib-grid{grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:20px 18px}}
 .shell .lib-top .btn{display:flex;align-items:center;gap:8px;width:auto;min-height:48px}.shell .lib-top .lib-find{flex:none;display:flex;height:50px}.shell .lib-find input[type=search]{height:46px;min-height:0;margin:0;padding:0;border:0;background:none;box-shadow:none}
 .lib-grid .lib-open{flex:none;height:auto;min-height:0;isolation:isolate}.shell .lib-open .cover-frame{z-index:0;display:block;background:repeating-linear-gradient(90deg,#F8EEDA 0 14px,#F1E2C4 14px 28px)}.shell .lib-open .cover-frame::after{content:none}.shell .lib-open .cover-frame .mono-mark,.lib-open .cover-frame>.ico{position:absolute;inset:0;margin:auto;display:grid;place-items:center;font-size:3rem;color:#96722A}.lib-open em{z-index:1;font-style:normal}
+
+/* Ideas and Hook Bank: the existing bank and project hooks, one suggestion at a time. */
+.room .hb-studio{display:grid;gap:18px;align-items:start}
+.hb-discover,.hb-saved{display:grid;grid-template-columns:minmax(0,1fr);min-width:0;gap:12px}
+.room .hb-heading{display:flex;align-items:baseline;justify-content:space-between;gap:10px}
+.room .hb-heading h2{font-size:2rem;margin:0}
+.hb-heading>span{font-size:.875rem;color:var(--silver);white-space:nowrap}
+.hb-deck{display:grid;gap:12px;padding:15px;border:1px solid var(--line);border-radius:20px;background:var(--card);box-shadow:0 8px 24px var(--shade)}
+.hb-deck-top{display:flex;align-items:center;justify-content:space-between;gap:12px;color:var(--silver);font-size:.875rem;font-weight:600}
+.hb-deck-body{position:relative;min-width:0;border:2px solid transparent;border-radius:16px;background:var(--field) padding-box,var(--edge) border-box;padding:9px;box-shadow:inset 0 0 0 1px var(--line2),0 5px 12px var(--shade);touch-action:pan-y}
+.hb-hook-card{display:flex;flex-direction:column;min-height:230px;gap:14px;padding:20px 17px 16px;border:1px solid var(--line);border-radius:10px;background:var(--warm);overflow-wrap:anywhere;user-select:none}
+.hb-kind{align-self:flex-start;padding:5px 11px;border-radius:99px;background:var(--cham);color:var(--ink);font-size:.875rem;font-weight:700}
+.room .hb-quote{font:800 clamp(1.8rem,6.8vw,2.7rem)/1.06 var(--display);color:var(--ink);margin:8px 0;overflow-wrap:anywhere}
+.hb-fit{display:grid;gap:4px;margin-top:auto;padding-top:13px;border-top:1px solid var(--line2)}
+.hb-fit b{color:var(--ruby);font-size:.88rem;font-weight:700}
+.hb-fit p{font-size:.95rem;color:var(--silver);line-height:1.4}
+.hb-browse-nav{display:flex;align-items:center;justify-content:space-between;gap:8px;color:var(--silver);font-size:.875rem}
+.room .hb-browse-nav button{display:grid;place-items:center;width:44px;height:44px;flex:none;border:1px solid var(--line2);border-radius:50%;background:var(--card);color:var(--ink);font-size:1.75rem;line-height:1;box-shadow:none}
+.hb-save-controls{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.7fr);gap:8px}
+.room .hb-save-controls button{width:100%;padding:0 10px;min-height:52px}
+.room .hb-reset{justify-self:center;font-size:.875rem}
+.hb-deck-empty{min-height:230px;align-content:center;justify-items:center;text-align:center;padding:24px 18px}
+.hb-empty-icon{display:grid;place-items:center;width:60px;height:60px;border:2px solid var(--cham2);border-radius:15px;background:var(--note);color:var(--ruby)}
+.hb-empty-icon span{font:800 3.5rem/.8 var(--display);transform:translateY(6px)}
+.room .hb-deck-empty h3{font-size:1.3rem;line-height:1.2}
+.hb-deck-empty p,.hb-bank-empty{color:var(--silver);font-size:.95rem}
+.hb-related{display:grid;gap:0;border:1px solid var(--line);border-radius:14px;background:var(--card);padding:0 13px}
+.room .hb-route{display:flex;min-height:48px;align-items:center;justify-content:space-between;gap:10px;color:var(--ruby);font-weight:600;font-size:.95rem;overflow-wrap:anywhere}
+.hb-related .hb-route+.hb-route{border-top:1px solid var(--line)}
+.hb-route span{font-size:1.55rem;line-height:1;flex:none}
+.room .hb-add{display:grid;grid-template-columns:minmax(0,1fr) 48px auto;gap:7px;align-items:center}
+.room .hb-add input{width:100%;min-width:0;padding:0 12px}
+.room .hb-add .gold{padding:0 14px;min-width:56px}
+.room .hb-add .mic{width:48px;height:48px}
+.room .hb-search{width:100%;max-width:none}
+.room .hb-saved .rp-steps{margin:0;padding:2px 0;min-width:0}
+.hb-bank-empty{padding:16px;border:1px dashed var(--line2);border-radius:14px;background:var(--card)}
+.hb-bank-empty small{display:block;margin-top:5px}
+.room .hb-saved .hb-list{grid-template-columns:minmax(0,1fr)}
+.room .hb-saved .hb-list li{min-width:0;padding:13px 15px;gap:8px}
+.room .hb-saved .hb-text{font-size:1.1rem;overflow-wrap:anywhere}
+.room .hb-source{font-size:.85rem;color:var(--silver);overflow-wrap:anywhere}
+.hb-saved-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0}
+.room .hb-saved-actions select{width:auto;min-width:0;max-width:100%;min-height:48px;flex:1}
+.room .hb-saved-actions .r-text{font-size:.875rem}
+.room .hb-saved-actions .hb-start{min-height:48px;margin-left:auto;white-space:normal;text-align:center;padding:0 12px;flex:1 1 140px}
+@media (min-width:1024px) and (min-height:501px){
+  .room .hb-studio{grid-template-columns:minmax(0,1fr) minmax(0,1.24fr);gap:24px}
+  .hb-deck{padding:21px}
+  .hb-hook-card{min-height:275px;padding:26px 23px 20px}
+  .room .hb-quote{font-size:clamp(2rem,3.1vw,3.25rem)}
+  .room .hb-saved-actions .hb-start{flex:none}
+}
+@media(max-width:359px){
+  .hb-deck{padding:12px}.hb-hook-card{padding:16px 12px}
+  .room .hb-add{grid-template-columns:minmax(0,1fr) 46px auto;gap:5px}
+  .room .hb-add .mic{width:46px;height:46px}
+  .room .hb-add .gold{padding:0 9px}
+}
