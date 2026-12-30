@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from "react";
 import { grabFrames } from "../lib/upload";
-import still from "./art/cinematic.svg";
 import { cubeText, design, faded, looksLog, madeForLog, measure, mix, paint, readCube, type Side, type Table } from "./color";
 import { openLink } from "./director";
 import { fileName, handOver } from "./draw";
@@ -11,6 +10,12 @@ export const DJI = "https://www.dji.com/downloads/softwares/osmo-pocket-3-dlog-t
 /** Something being made: not saved until he taps Keep. The slider is `part`. */
 type Draft = { from: From; name: string; part: number; make: (part: number) => Side; ends: [string, string]; mixed: string };
 type Picture = { px: ImageData; log: boolean; own: boolean };
+/** A color chart drawn here, for before he adds his own picture: skin tones, sky, leaves and greys. */
+function chart(): ImageData {
+  const c = document.createElement("canvas"); c.width = 480; c.height = 300; const x = c.getContext("2d", { willReadFrequently: true })!, ink = ["#F0C9A8", "#C68A5E", "#8D5637", "#4A2A1C", "#6FA3D0", "#2C5C8A", "#7D9B4E", "#36532A", "#C23B32", "#E2B33C", "#7A3F8C", "#D9D3C8"];
+  ink.forEach((k, i) => { x.fillStyle = k; x.fillRect(i % 4 * 120, Math.floor(i / 4) * 80, 120, 80); });
+  const g = x.createLinearGradient(0, 0, 480, 0); g.addColorStop(0, "#000"); g.addColorStop(1, "#fff"); x.fillStyle = g; x.fillRect(0, 240, 480, 60); return x.getImageData(0, 0, 480, 300);
+}
 let shown: Picture | null = null; // his own picture stays while he moves around the Lab
 
 async function pixels(from: Blob | string, most: number): Promise<ImageData> {
@@ -28,7 +33,7 @@ const says = (e: unknown) => e instanceof Error ? e.message : "That didn't work.
 export function Color({ lab }: { lab: Lab }) {
   const [all, setAll] = useState<{ camera: Camera; looks: OwnLook[] } | null>(null), [bad, setBad] = useState(false), [on, setOn] = useState(""), [draft, setDraft] = useState<Draft | null>(null), [picture, setPicture] = useState<Picture | null>(shown), [before, setBefore] = useState(false), [busy, setBusy] = useState(""), [wrong, setWrong] = useState(""), [link, setLink] = useState("");
   const load = () => { setBad(false); return loadLooks().then(setAll, () => setBad(true)); };
-  useEffect(() => { void load(); if (!shown) void pixels(still, 480).then(px => setPicture(p => p || { px, log: false, own: false }), () => undefined); }, []);
+  useEffect(() => { void load(); if (!shown) setPicture(p => p || { px: chart(), log: false, own: false }); }, []);
   async function run(says0: string, f: () => Promise<void>) { if (busy) return; setBusy(says0); setWrong(""); try { await f(); } catch (e) { setWrong(says(e)); } setBusy(""); }
   if (bad) return <div role="alert"><p>Your looks didn't load.</p><button className="line-btn" onClick={() => void load()}>Try again</button></div>;
   if (!all) return <p role="status">Loading</p>;
@@ -48,26 +53,26 @@ export function Color({ lab }: { lab: Lab }) {
   const drop = (l: OwnLook) => run("Deleting", async () => { const undo = await dropLook(l); setOn(""); await load(); lab.tell(`Deleted ${l.name}.`, () => void undo().then(load, () => lab.tell("That didn't come back. Try again."))); });
 
   return <div className="grade"><section className="view"><Preview picture={picture} camera={camera} look={draft ? null : look || null} draft={draft} before={before} fail={setWrong} />
-      <div className="row"><Pick label={picture?.own ? "Change picture" : "Use my own clip"} accept="video/*,image/*" pick={show} /><button className="line-btn" aria-pressed={before} disabled={!look && !draft} onClick={() => setBefore(!before)}>{before ? "Show the look" : "Show without"}</button></div></section>
+      <div className="r-row"><Pick label={picture?.own ? "Change picture" : "Use my own clip"} accept="video/*,image/*" pick={show} /><button className="line-btn" aria-pressed={before} disabled={!look && !draft} onClick={() => setBefore(!before)}>{before ? "Show the look" : "Show without"}</button></div></section>
     <section aria-busy={!!busy}>
       {busy ? <p role="status">{busy}</p> : null}{wrong ? <div className="paper" role="alert"><p>{wrong}</p></div> : null}
       {draft ? <div className="paper"><b>{draft.from === "mix" ? "Your mix" : "Close to that color"}</b>{draft.from === "copy" ? <p>It copies the contrast and the tint. The light in the room is still yours to set.</p> : null}
         <label className="slide"><span>{draft.ends[0]}</span><input type="range" min={0} max={1} step={0.05} value={draft.part} aria-label={draft.from === "mix" ? "How much of each" : "How strong"} onChange={e => setDraft({ ...draft, part: Number(e.target.value) })} /><span>{draft.ends[1]}</span></label>
         <input aria-label="Name it" placeholder="Name it" maxLength={60} value={draft.name} onChange={e => setDraft({ ...draft, name: e.target.value })} />
-        <div className="row"><button className="gold" disabled={!!busy} onClick={() => void keep()}>Keep</button><button className="line-btn" onClick={() => setDraft(null)}>No</button></div></div> : <>
+        <div className="r-row"><button className="gold" disabled={!!busy} onClick={() => void keep()}>Keep</button><button className="line-btn" onClick={() => setDraft(null)}>No</button></div></div> : <>
         <div><h2>You film in</h2><div className="pair" role="group" aria-label="You film in">{(["dlogm", "normal"] as const).map(p => <button key={p} aria-pressed={camera.profile === p} onClick={() => void run("Saving", async () => { await setCamera({ profile: p }); await load(); })}>{p === "dlogm" ? "D-Log M" : "Normal color"}</button>)}</div></div>
-        {missing ? <div className="paper"><p>One file is missing, so D-Log M clips would come out flat. Get DJI's free D-Log M to Rec.709 LUT, then add it here.</p><div className="row"><Pick label="Add DJI's file" className="gold" accept=".cube" pick={dji} /><a className="text file" href={DJI} target="_blank" rel="noreferrer">Get it from DJI</a></div></div>
-          : camera.profile === "dlogm" ? <div className="row"><p>D-Log M turns into normal color by itself.</p><Pick label="Change the file" className="text" accept=".cube" pick={dji} /></div> : null}
-        <div><h2>Your looks</h2>{looks.length ? <ul className="known">{looks.map(l => <li key={l.id}><button className="open" aria-expanded={l.id === on} onClick={() => { setBefore(false); setOn(l.id === on ? "" : l.id); }}><b>{l.name}</b><small>{l.log ? "For D-Log M" : ""}</small></button>
+        {missing ? <div className="paper"><p>One file is missing, so D-Log M clips would come out flat. Get DJI's free D-Log M to Rec.709 LUT, then add it here.</p><div className="r-row"><Pick label="Add DJI's file" className="gold" accept=".cube" pick={dji} /><a className="r-text r-file" href={DJI} target="_blank" rel="noreferrer">Get it from DJI</a></div></div>
+          : camera.profile === "dlogm" ? <div className="r-row"><p>D-Log M turns into normal color by itself.</p><Pick label="Change the file" className="r-text" accept=".cube" pick={dji} /></div> : null}
+        <div><h2>Your looks</h2>{looks.length ? <ul className="known">{looks.map(l => <li key={l.id}><button className="r-open" aria-expanded={l.id === on} onClick={() => { setBefore(false); setOn(l.id === on ? "" : l.id); }}><b>{l.name}</b><small>{l.log ? "For D-Log M" : ""}</small></button>
           {l.id === on ? <Own l={l} others={looks.filter(x => x.id !== l.id)} load={load} lab={lab} mix={id => void mixWith(l, id)} drop={() => void drop(l)} /> : null}</li>)}</ul> : <p>None yet. The Director picks the color until you add one.</p>}</div>
-        <div className="row"><Pick label="Add a LUT" className="gold" pick={add} many /></div>
-        <div><h2>Copy a look</h2><form className="line" onSubmit={e => { e.preventDefault(); const url = link.trim(); if (!url) return lab.tell("Paste a link first."); void run("Opening the link", async () => copy((await openLink(url, setBusy)).clip)); }}><input aria-label="Instagram or TikTok link" placeholder="Paste a Reel link" value={link} onChange={e => setLink(e.target.value)} /><button className="line-btn" disabled={!!busy}>Copy it</button></form>
-          <Pick label="Or use a video or picture" className="text" accept="video/*,image/*" pick={f => f[0] && run("Reading the color", () => copy(f[0]))} /></div></>}
+        <div className="r-row"><Pick label="Add a LUT" className="gold" pick={add} many /></div>
+        <div><h2>Copy a look</h2><form className="r-line" onSubmit={e => { e.preventDefault(); const url = link.trim(); if (!url) return lab.tell("Paste a link first."); void run("Opening the link", async () => copy((await openLink(url, setBusy)).clip)); }}><input aria-label="Instagram or TikTok link" placeholder="Paste a Reel link" value={link} onChange={e => setLink(e.target.value)} /><button className="line-btn" disabled={!!busy}>Copy it</button></form>
+          <Pick label="Or use a video or picture" className="r-text" accept="video/*,image/*" pick={f => f[0] && run("Reading the color", () => copy(f[0]))} /></div></>}
     </section></div>;
 }
 
 /** iPhones gray out .cube files when a page asks for them by name, so a LUT button takes any file and checks it after. */
-const Pick = ({ label, pick, accept, className = "line-btn", many }: { label: string; pick: (f: File[]) => unknown; accept?: string; className?: string; many?: boolean }) => <label className={className + " file"}>{label}<input type="file" accept={accept === ".cube" ? undefined : accept} multiple={many} onChange={e => { const l = [...e.target.files || []]; e.target.value = ""; void pick(l); }} /></label>;
+const Pick = ({ label, pick, accept, className = "line-btn", many }: { label: string; pick: (f: File[]) => unknown; accept?: string; className?: string; many?: boolean }) => <label className={className + " r-file"}>{label}<input type="file" accept={accept === ".cube" ? undefined : accept} multiple={many} onChange={e => { const l = [...e.target.files || []]; e.target.value = ""; void pick(l); }} /></label>;
 
 function Own({ l, others, load, lab, mix, drop }: { l: OwnLook; others: OwnLook[]; load: () => Promise<void>; lab: Lab; mix: (id: string) => void; drop: () => void }) {
   const [name, setName] = useState(l.name), [sure, setSure] = useState(false); useEffect(() => setName(l.name), [l.name]);
@@ -75,8 +80,8 @@ function Own({ l, others, load, lab, mix, drop }: { l: OwnLook; others: OwnLook[
   return <div><input aria-label="Name" maxLength={60} value={name} onChange={e => setName(e.target.value)} onBlur={() => { const n = name.trim(); if (!n) setName(l.name); else if (n !== l.name) void change({ name: n }); }} />
     <label className="tick"><input type="checkbox" checked={l.log} onChange={e => void change({ log: e.target.checked })} />Made for D-Log M footage</label>
     {others.length ? <select aria-label="Mix with another look" value="" onChange={e => mix(e.target.value)}><option value="" disabled>Mix it with another</option>{others.map(o => <option key={o.id} value={o.id}>{o.name}</option>)}</select> : null}
-    <div className="row"><button className="line-btn" onClick={() => void tableOf(l.id).then(t => handOver(new Blob([cubeText(t, l.name)], { type: "text/plain" }), fileName(l.name, "lut.cube"))).catch(() => lab.tell("That look didn't load. Try again."))}>Download</button>
-      <button className="text danger" onBlur={() => setSure(false)} onClick={() => sure ? drop() : setSure(true)}>{sure ? "Tap again to delete" : "Delete"}</button></div></div>;
+    <div className="r-row"><button className="line-btn" onClick={() => void tableOf(l.id).then(t => handOver(new Blob([cubeText(t, l.name)], { type: "text/plain" }), fileName(l.name, "lut.cube"))).catch(() => lab.tell("That look didn't load. Try again."))}>Download</button>
+      <button className="r-text r-danger" onBlur={() => setSure(false)} onClick={() => sure ? drop() : setSure(true)}>{sure ? "Tap again to delete" : "Delete"}</button></div></div>;
 }
 
 /** The picture with the color on it, in the same order the finished video gets it. */

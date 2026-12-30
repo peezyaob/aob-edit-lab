@@ -117,7 +117,7 @@ function Studio({ first, full, sure, brands, videos, back, onBack }: { back: str
     parts.add(asset, pic); const swap = picking === "swap" ? item : cur.items.find(i => i.kind === "pic" && !i.asset && !i.locked && !i.hidden);
     if (swap) { edit(D.withItem(d, pid, swap.id, i => ({ ...i, asset }))); setSel(swap.id); } else added(D.newPic(d, asset, pic.naturalWidth / pic.naturalHeight)); setPicking("");
   }
-  const logo = () => { if (!d.look.logo) { const id = brand && logos()[brand.id]; if (!id) { setPanel("brand"); setSay(`${d.look.name} has no logo on this device yet. Add one under Assets, Brand.`); return; } }
+  const logo = () => { if (!d.look.logo) { const id = brand && logos()[brand.id]; if (!id) { setPanel("brand"); setSay(`${d.look.name} has no logo on this device yet. Add one under Brain, Voice and preferences.`); return; } }
     const l = brand ? lookFor(brand) : d.look, w = Math.min(d.w, d.h) * 0.4, it: D.Item = { id: D.newKey(), kind: "logo", x: d.w / 2, y: d.h * 0.88, w, h: w * 0.5 }; edit(D.addItem({ ...d, look: { ...d.look, logo: d.look.logo || l.logo } }, pid, it)); setSel(it.id); setPanel(""); };
   const mine = notes.filter(q => q.item === sel), tool = (p: Panel, icon: string, label: string, extra?: ReactNode) => <button className="ds-tool" aria-label={extra ? `${label}, ${notes.length} to look at` : label} aria-pressed={panel === p} onClick={() => setPanel(panel === p ? "" : p)}><Icon n={icon} /><span>{label}</span>{extra}</button>;
   const act = (icon: string, label: string, f: () => void, off = false) => <button className="ds-tool" disabled={off} onClick={f}><Icon n={icon} /><span>{label}</span></button>;

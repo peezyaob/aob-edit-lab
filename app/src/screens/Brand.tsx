@@ -5,6 +5,8 @@ export function Mark({ size = 30 }: { size?: number }) {
   return <svg className="mark" width={size} height={size} viewBox="0 0 30 30" aria-hidden="true">
     {BARS.map((h, i) => <rect key={i} x={1.5 + i * 4} y={15 - h / 2} width="2.6" height={h} rx="1.3" fill={i === 4 ? "#FFF8ED" : "#F4DA96"} />)}</svg>;
 }
+/** The name, as Peezy approved it: a gold bar, the Lab, and Creator Vault under it. */
+export const Wordmark = () => <span className="wordmark"><i aria-hidden="true" /><b>AOB Edit Lab</b><small>Creator Vault</small></span>;
 /** Good news, once: the Lab's wave plays as the words appear. */
 export function Done({ children }: { children: ReactNode }) {
   return <p className="say done" role="status"><i aria-hidden="true">{BARS.map((h, i) => <b key={i} style={{ height: h + 3, animationDelay: Math.abs(i - 3) * 40 + "ms" }} />)}</i><span>{children}</span></p>;

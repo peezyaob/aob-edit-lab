@@ -123,7 +123,7 @@ function Mix() {
     <p>There is one style: the AI Director mixes everything and uses what fits each moment. It can draw on {many(catalog.effects.length, "opening effect")}, {many(catalog.visuals.length, "visual")}{styles.length ? `, ${many(catalog.base.length, "layout")} and ${many(styles.length, "saved style")}` : ` and ${many(catalog.base.length, "layout")}`}.</p>
     <details className="st-grp"><summary>What it can use</summary>
       {ideas.map(([t, l]) => l.length ? <div key={t}><h4>{t} ({l.length})</h4><div className="st-chips">{l.map((x, i) => <span key={i} className="st-chip">{x}</span>)}</div></div> : null)}
-      <p className="meta">Comment thread, Email arrives, DM arrives and Inbox fan-out are used only once a keyword is marked Tested under Assets, Library.</p></details>
+      <p className="meta">Comment thread, Email arrives, DM arrives and Inbox fan-out are used only once a keyword is marked Tested under Library, Footage.</p></details>
     <StyleMixer styles={styles} onSaved={data.reload} />
   </div>;
 }

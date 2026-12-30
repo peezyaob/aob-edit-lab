@@ -1,0 +1,47 @@
+import type { Video } from "../lib/labDocs";
+import { phaseOf } from "../lib/phases.ts";
+import { near } from "../room/dates.ts";
+import { cleanWork, modeOf } from "../room/modes.ts";
+import type { Post } from "../room/posts.ts";
+import { allSet } from "../room/ready.ts";
+
+// Every project as one list, whichever records it is kept in. Worked out from what is saved; nothing here is stored.
+export const STEPS = ["Idea", "Script", "Film", "Edit", "Test", "Post"] as const;
+export type Item = {
+  key: string; title: string; /** What it is waiting on, in a few words. */ state: string; /** What the button says. */ go: string; /** Which of STEPS it is on. */ step: number;
+  /** Lower needs him sooner. */ rank: number; /** There is a finished cut to play. */ preview: boolean; date: string; at: string;
+} & ({ post: Post; video?: undefined } | { video: Video; post?: undefined });
+type Status = { label: string; group: "needs" | "working" | "footage" | "done" };
+
+const STALE = 21 * 86400000;
+/** A project nobody has touched in three weeks waits behind the live ones. It is never hidden from Create. */
+const old = (at: string, now: number) => { const t = Date.parse(at); return isNaN(t) || now - t > STALE ? 10 : 0; };
+
+export function postItem(p: Post, today: string, now = Date.now()): Item | null {
+  if (p.stage === "posted") return null;
+  const w = cleanWork(p.work[p.mode], modeOf(p.mode)), due = !!p.postDate && p.postDate <= today, set = p.stage === "approved" && p.mode === "cinematic" && allSet(w.kit, p.postDate);
+  const [state, go, step, rank] = p.stage === "idea" ? w.lines.length ? ["Script started", "Keep going", 1, 3] as const : ["Idea", "Write the script", 0, 4] as const
+    : p.stage === "script" ? ["Film next", "Film it", 2, 2] as const : p.stage === "filmed" ? ["Ready to cut", "Cut it", 3, 1] as const
+    : p.stage === "cut" ? ["Review the cut", "Review cut", 3, 0] as const : set || p.mode !== "cinematic" ? ["Ready to post", "Post it", 5, 1] as const : ["Approved", "Get it ready", 5, 1] as const;
+  return { key: "p" + p.id, title: p.title, state, go, step, rank: (due ? Math.min(rank, 1) : rank + old(p.updatedAt || p.createdAt, now)) - (due ? 0.5 : 0), preview: p.stage === "cut" || p.stage === "approved", date: p.postDate, at: p.updatedAt || p.createdAt, post: p };
+}
+const PHASE: Record<string, number> = { plan: 1, capture: 2, create: 3, review: 3, publish: 4, grow: 5 };
+export function videoItem(v: Video, s: Status, now = Date.now()): Item | null {
+  if (v.stage === "posted" || v.stage === "dropped" || (v as { archivedAt?: string }).archivedAt || (s.group === "done" && v.source === "personal")) return null;
+  const review = s.label === "Review the cuts" || (v.turn === "you" && (v.stage === "review" || v.stage === "cut")), pick = s.label === "Ready to post", stuck = s.label === "Needs attention";
+  const rank = s.group === "done" ? 6 : review ? 0 : stuck ? 1 : s.group === "needs" ? 1 : s.group === "footage" ? 4 : 5;
+  return { key: "v" + v.id, title: v.title || "Untitled video", state: review ? "Review edit" : s.label, go: review ? "Review cut" : pick ? "Pick one" : stuck ? "Try again" : s.group === "footage" ? "Add the clips" : "Open it", step: PHASE[phaseOf(v)],
+    rank: rank + old(String(v.updatedAt || v.createdAt || ""), now), preview: review || pick || s.label.startsWith("Version chosen") || s.label.startsWith("Picked"), date: "", at: String(v.updatedAt || v.createdAt || ""), video: v };
+}
+export const inOrder = (l: (Item | null)[]): Item[] => l.filter((x): x is Item => !!x).sort((a, b) => a.rank - b.rank || (a.date || "9").localeCompare(b.date || "9") || b.at.localeCompare(a.at));
+/** The most important one in the middle, the next two either side, and so on out. */
+export function centered<T>(l: T[]): { list: T[]; mid: number } {
+  const list: T[] = []; l.forEach((x, i) => i % 2 ? list.push(x) : list.unshift(x)); return { list, mid: l.length ? list.indexOf(l[0]) : 0 };
+}
+export const when = (i: Item, today: string) => i.date ? `${i.date < today ? "Was due" : "Posts"} ${near(i.date, today)}` : "";
+/** Seven days from today: how many videos go out on each. Posts already scheduled by the team count too. */
+export function week(posts: Post[], upcoming: unknown, days: string[]): { day: string; titles: string[] }[] {
+  const up = (Array.isArray(upcoming) ? upcoming : []) as { at?: unknown; title?: unknown; role?: unknown }[];
+  const dayOf = (at: unknown) => { const d = new Date(String(at)); return isNaN(+d) ? "" : new Intl.DateTimeFormat("en-CA", { timeZone: "America/Los_Angeles" }).format(d); };
+  return days.map(day => ({ day, titles: [...posts.filter(p => p.postDate === day).map(p => p.title), ...up.filter(x => x?.role !== "drip" && dayOf(x?.at) === day).map(x => String(x.title || "A scheduled post"))] }));
+}

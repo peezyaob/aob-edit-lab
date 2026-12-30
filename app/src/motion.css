@@ -19,7 +19,7 @@
 /* sheets: rise from the thumb, and pull down to close (lib/swipe.ts) */
 .make-sheet{overscroll-behavior:contain}
 .make-sheet[open]::backdrop{animation:appear .2s}
-@media(pointer:coarse) and (max-width:899px){.make-in:before{content:"";justify-self:center;width:38px;height:4px;margin:0 0 -6px;border-radius:4px;background:#D9CCB6}}
+@media(pointer:coarse) and (max-width:899px){.make-in:before{content:"";justify-self:center;width:38px;height:4px;margin:0 0 -6px;border-radius:4px;background:#D3C09A}}
 
 /* the waveform: plays a few beats and rests, so it never runs on out of sight */
 .pulse b{animation-iteration-count:5}
@@ -29,7 +29,7 @@ p.done i b{width:3px;border-radius:3px;background:var(--crim);animation:sound .5
 p.done i b:nth-child(5){background:var(--cham)}
 
 /* loading: a band of light that slides, on its own layer */
-.skel i{position:relative;overflow:hidden;background:#EFE6D6;animation:none}
+.skel i{position:relative;overflow:hidden;background:#EBE0CC;animation:none}
 .skel i:after{content:"";position:absolute;inset:0;background:linear-gradient(100deg,transparent 30%,#FFFFFFB0 50%,transparent 70%);transform:translateX(-100%);animation:slide 1.4s ease-in-out infinite}
 @keyframes slide{to{transform:translateX(100%)}}
 @media(prefers-reduced-motion:reduce){::backdrop{animation:none!important}}

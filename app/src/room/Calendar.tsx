@@ -28,18 +28,18 @@ export function Calendar({ lab }: { lab: Lab }) {
   return <div className={"cal" + (idea ? " placing" : "")}>
     <section className="month" aria-labelledby="month-name">
       <div className="monthbar"><h1 id="month-name">{first.toLocaleDateString("en-US", { month: "long", ...(month.y !== day(lab.today).getFullYear() ? { year: "numeric" } : {}) })}</h1>
-        <div className="steps"><button aria-label="Month before" onClick={() => turn(-1)}><Icon name="back" /></button><button aria-label="Next month" onClick={() => turn(1)}><Icon name="next" /></button></div>
+        <div className="r-steps"><button aria-label="Month before" onClick={() => turn(-1)}><Icon name="back" /></button><button aria-label="Next month" onClick={() => turn(1)}><Icon name="next" /></button></div>
         <ul className="key">{MODES.map(m => <li key={m.id}><i className={m.id} />{m.name}</li>)}</ul></div>
-      <div className="grid"><div className="days" aria-hidden="true">{["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map(d => <span key={d}>{d}</span>)}</div>
-        {monthDays(month.y, month.m).map(d => <div key={d} className={"cell" + (d === lab.today ? " today" : "") + (day(d).getMonth() !== month.m ? " other" : "")}>
+      <div className="r-grid"><div className="days" aria-hidden="true">{["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map(d => <span key={d}>{d}</span>)}</div>
+        {monthDays(month.y, month.m).map(d => <div key={d} className={"cell" + (d === lab.today ? " r-today" : "") + (day(d).getMonth() !== month.m ? " other" : "")}>
           <button className="pick" aria-label={dayName(d)} onClick={() => void place(d)}>{day(d).getDate() === 1 || d === monthDays(month.y, month.m)[0] ? say(d, { month: "short", day: "numeric" }) : day(d).getDate()}</button>
-          {(on.get(d) || []).map(p => <a key={p.id} className={"post " + p.mode} href={"#edit/" + p.id}><b>{p.title}</b><small>{stageSays(p)}</small></a>)}</div>)}</div>
+          {(on.get(d) || []).map(p => <a key={p.id} className={"r-post " + p.mode} href={"#edit/" + p.id}><b>{p.title}</b><small>{stageSays(p)}</small></a>)}</div>)}</div>
     </section>
     <section className="fortnight" aria-labelledby="two-name">
       <div className="monthbar"><h1 id="two-name">{week === monday(lab.today) ? "Next two weeks" : `${say(week, { month: "short", day: "numeric" })} to ${say(two[13], { month: "short", day: "numeric" })}`}</h1>
-        <div className="steps"><button aria-label="Two weeks before" onClick={() => setWeek(plus(week, -14))}><Icon name="back" /></button><button aria-label="Two weeks after" onClick={() => setWeek(plus(week, 14))}><Icon name="next" /></button></div></div>
+        <div className="r-steps"><button aria-label="Two weeks before" onClick={() => setWeek(plus(week, -14))}><Icon name="back" /></button><button aria-label="Two weeks after" onClick={() => setWeek(plus(week, 14))}><Icon name="next" /></button></div></div>
       <p>{help}</p>
-      <div className="strip">{two.map(d => <button key={d} aria-label={dayName(d)} className={(on.get(d)?.[0]?.mode || "") + (d === lab.today ? " today" : "")} onClick={() => void place(d)}><span>{say(d, { weekday: "short" })}</span><b>{day(d).getDate()}</b></button>)}</div>
+      <div className="strip">{two.map(d => <button key={d} aria-label={dayName(d)} className={(on.get(d)?.[0]?.mode || "") + (d === lab.today ? " r-today" : "")} onClick={() => void place(d)}><span>{say(d, { weekday: "short" })}</span><b>{day(d).getDate()}</b></button>)}</div>
     </section>
     {lab.pillars.length ? <Week lab={lab} /> : null}
     {lab.pillars.length && !soon.length ? null : <section className="soon"><h2>{lab.pillars.length ? "Today and later" : "Posting soon"}</h2>{soon.length ? <ul>{soon.map(p => <li key={p.id}><a href={"#edit/" + p.id}><span className="when">{near(p.postDate, lab.today)}</span><span><b>{p.title}</b><small>{modeOf(p.mode).name}, {stageSays(p)}{p.postDate < lab.today ? ", day has passed" : ""}</small></span></a></li>)}</ul> : <p>Nothing has a date yet.</p>}</section>}
@@ -65,8 +65,8 @@ function Week({ lab }: { lab: Lab }) {
     try { const p = await addPost(NAMELESS, "cinematic", "", pillar, day); lab.add(p); location.hash = "edit/" + p.id; } catch { lab.tell("That didn't save. Try again."); }
     setBusy(false);
   }
-  return <section className="mix" aria-labelledby="mix-name"><div className="row"><h2 id="mix-name">Next 7 days</h2><span className="banked"><b>{done}</b> finished and waiting</span></div>
+  return <section className="r-mix" aria-labelledby="mix-name"><div className="r-row"><h2 id="mix-name">Next 7 days</h2><span className="banked"><b>{done}</b> finished and waiting</span></div>
     <ul>{days.map(d => <li key={d.day}><span className="when">{d.day === plus(lab.today, 1) ? "Tomorrow" : say(d.day, { weekday: "long" })}</span>{d.posts.length ? <a href={"#edit/" + d.posts[0].id}><b>{d.posts.map(p => p.title).join(", ")}</b><small>{[pillarOf(lab.pillars, d.posts[0])?.title, stageSays(d.posts[0])].filter(Boolean).join(", ")}</small></a>
-      : <><span><b>{d.pillars.map(x => x.title).join(" or ") || "Open"}</b><small>{plan.some(x => x.day === d.day) ? "an idea is waiting" : "nothing yet"}</small></span>{d.pillars.length && !plan.some(x => x.day === d.day) ? <button className="text" disabled={busy} aria-label={`New idea for ${near(d.day, lab.today)}`} onClick={() => void start(d.pillars[0].id, d.day)}>New idea</button> : null}</>}</li>)}</ul>
-    <div className="row">{plan.length ? <button className="gold" disabled={busy} onClick={() => void fill()}>{busy ? "Planning" : "Plan the week"}</button> : null}{film ? <a className="line-btn" href="#calendar/film">Film day, {film === 1 ? "1 video" : film + " videos"}</a> : null}</div></section>;
+      : <><span><b>{d.pillars.map(x => x.title).join(" or ") || "Open"}</b><small>{plan.some(x => x.day === d.day) ? "an idea is waiting" : "nothing yet"}</small></span>{d.pillars.length && !plan.some(x => x.day === d.day) ? <button className="r-text" disabled={busy} aria-label={`New idea for ${near(d.day, lab.today)}`} onClick={() => void start(d.pillars[0].id, d.day)}>New idea</button> : null}</>}</li>)}</ul>
+    <div className="r-row">{plan.length ? <button className="gold" disabled={busy} onClick={() => void fill()}>{busy ? "Planning" : "Plan the week"}</button> : null}{film ? <a className="line-btn" href="#calendar/film">Film day, {film === 1 ? "1 video" : film + " videos"}</a> : null}</div></section>;
 }

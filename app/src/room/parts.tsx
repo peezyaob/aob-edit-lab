@@ -1,8 +1,4 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import cinematic from "./art/cinematic.svg";
-import yap from "./art/yap.svg";
-import music from "./art/music.svg";
-import curtain from "./art/curtain.svg";
 import { MODES, type ModeId } from "./modes";
 import { addPost, type Post } from "./posts";
 import { short, wants } from "./pillars";
@@ -13,13 +9,14 @@ const PATHS: Record<string, string> = { home: "M4 11l8-7 8 7v9h-5v-6H9v6H4z", ca
   lock: "M7 11V8a5 5 0 0110 0v3M5 11h14v9H5z", back: "M15 5l-7 7 7 7", next: "M9 5l7 7-7 7",
   mic: "M9 5a3 3 0 016 0v6a3 3 0 01-6 0zM5 11a7 7 0 0014 0M12 18v3", stop: "M7 7h10v10H7z", talk: "M4 5h16v11H11l-5 4v-4H4z", brain: "M4 5a3 3 0 013-1h5v16H7a3 3 0 01-3-1zM12 4h5a3 3 0 013 1v14a3 3 0 01-3 1h-5" };
 export const Icon = ({ name }: { name: string }) => <svg className="icon" viewBox="0 0 24 24" aria-hidden="true"><path d={PATHS[name]} /></svg>;
-export const STILL: Record<ModeId, string> = { cinematic, yap, music };
-export const Still = ({ mode }: { mode: ModeId }) => <img className="still" src={STILL[mode]} alt="" />;
+const DRAWN: Record<ModeId, string> = { cinematic: "M4 8h16v11H4zM4 8l3-4 3 4M10 8l3-4 3 4M16 8l3-4", yap: "M12 4a3 3 0 0 1 3 3v4a3 3 0 0 1-6 0V7a3 3 0 0 1 3-3M6 11a6 6 0 0 0 12 0M12 17v3", music: "M9 18a2.5 2.5 0 1 1-2.5-2.5H9zM9 17V6l10-2v11M19 16a2.5 2.5 0 1 1-2.5-2.5H19z" };
+/** Stands in until a video has a picture of its own. */
+export const Still = ({ mode }: { mode: ModeId }) => <span className="film-blank" aria-hidden="true"><svg viewBox="0 0 24 24"><path d={DRAWN[mode]} /></svg></span>;
 export const Stage = ({ children, className = "" }: { children: ReactNode; className?: string }) =>
-  <div className={"stage " + className}>{children}<img className="curtain" src={curtain} alt="" /><img className="curtain right" src={curtain} alt="" /></div>;
+  <div className={"r-stage " + className}>{children}</div>;
 
 export function ModeKeys({ value, pick, notes = false }: { value: ModeId | ""; pick: (m: ModeId) => void; notes?: boolean }) {
-  return <div className="modes" role="group" aria-label="Mode">{MODES.map(m =>
+  return <div className="r-modes" role="group" aria-label="Mode">{MODES.map(m =>
     <button key={m.id} type="button" aria-pressed={value === m.id} onClick={() => pick(m.id)}><b>{m.name}</b>{notes ? <span>{m.note}</span> : null}</button>)}</div>;
 }
 
@@ -44,7 +41,7 @@ export function Words({ id, saved, name, hint, rows, save, lab, mic = true }: { 
     last.current = () => { last.current = null; if (s.trim() === was.current) return setDraft(""); void save(s.trim()).then(ok => { if (ok && !last.current) { was.current = s.trim(); setDraft(""); } }); };
     wait.current = setTimeout(() => last.current?.(), 900);
   }
-  return <div className="say"><textarea aria-label={name} rows={rows} maxLength={6000} value={text} placeholder={hint} onChange={e => change(e.target.value)} onBlur={() => { clearTimeout(wait.current); last.current?.(); }} />{mic ? <Mic value={text} set={change} tell={lab.tell} /> : null}</div>;
+  return <div className="r-say"><textarea aria-label={name} rows={rows} maxLength={6000} value={text} placeholder={hint} onChange={e => change(e.target.value)} onBlur={() => { clearTimeout(wait.current); last.current?.(); }} />{mic ? <Mic value={text} set={change} tell={lab.tell} /> : null}</div>;
 }
 
 /** A new idea: one line and a mode. */
@@ -67,7 +64,7 @@ export function NewIdea({ lab, mode, setMode, button = "Save idea", done }: { la
   }
   return <form className="idea" onSubmit={save}>
     <label htmlFor="new-idea">New idea</label>
-    <div className="line"><input id="new-idea" value={text} maxLength={200} placeholder="Your idea" onChange={e => setText(e.target.value)} /><Mic value={text} set={s => setText(s.slice(0, 200))} tell={lab.tell} name="Say the idea" /><button className="gold" disabled={busy}>{button}</button></div>
+    <div className="r-line"><input id="new-idea" value={text} maxLength={200} placeholder="Your idea" onChange={e => setText(e.target.value)} /><Mic value={text} set={s => setText(s.slice(0, 200))} tell={lab.tell} name="Say the idea" /><button className="gold" disabled={busy}>{button}</button></div>
     {setMode ? <ModeKeys value={mode} pick={setMode} /> : null}
     {wants(mode) ? <PillarKeys lab={lab} value={pillar} pick={id => setPillar(id === pillar ? "" : id)} /> : null}
   </form>;

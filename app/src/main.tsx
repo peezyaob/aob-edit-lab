@@ -3,9 +3,11 @@ import { createRoot } from "react-dom/client";
 import { App } from "./App";
 import "./styles.css";
 import "./theme.css";
+import "./room/room.css";
 import "./access.css";
 import "./motion.css";
 import "./desktop.css";
+import "./vault/vault.css";
 import { swipeSheets } from "./lib/swipe";
 
 swipeSheets();
