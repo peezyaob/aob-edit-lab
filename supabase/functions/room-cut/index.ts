@@ -60,9 +60,11 @@ Deno.serve(async (req: Request) => {
       let answer: unknown; try { answer = JSON.parse(r.content.flatMap(b => b.type === "text" ? [b.text] : []).join("")); } catch { throw new Say("The Director's cut could not be read"); }
       const plan = planOf(answer, heard, mode, w, w.made.look?.[w.picks.look ?? 0]?.colors || [], !!color?.look);
       if (!plan) throw new Say("The Director found nothing to cut");
+      // What he asked for since the last cut. Anything else that moved is flagged.
+      const last = String(saved.at || ""), fresh = asks.filter((a: { at: string }) => a.at > last);
       const next = { ...plan, room: job.plan_snapshot.room, ...(color ? { clipColor: color } : {}) }, at = new Date().toISOString();
       must(await admin.from("director_render_jobs").update({ plan_snapshot: next, updated_at: at }).eq("id", jobId).eq("status", "rendering"));
-      must(await admin.from("content_videos").update({ director_plan: { room: next.room, clips: heard.clips, rows: plan.rows, ...(before.length ? { was: before } : {}), note: plan.note, missing: plan.missing, unseen: unseen((answer as any).clips, plan.rows, w.shots, heard.clips.length), checks: checkCut(plan.rows, heard, mode, w, before, fresh), ...(saved.grade ? { grade: saved.grade } : {}) }, director_updated_at: at }).eq("id", job.content_video_id));
+      must(await admin.from("content_videos").update({ director_plan: { room: next.room, clips: heard.clips, rows: plan.rows, ...(before.length ? { was: before } : {}), note: plan.note, missing: plan.missing, unseen: unseen((answer as any).clips, plan.rows, w.shots, heard.clips.length), checks: checkCut(plan.rows, heard, mode, w, before, fresh), at, ...(saved.grade ? { grade: saved.grade } : {}) }, director_updated_at: at }).eq("id", job.content_video_id));
       return reply({ ok: true, plan: next });
     }
 

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { colorOf, cleanHeard, cleanRows, cutPrompt, linesOf, planOf, type Heard } from "../../supabase/functions/_shared/cut.ts";
+import { checkCut, colorOf, cleanHeard, cleanRows, cutPrompt, linesOf, planOf, takesOf, unseen, type Heard } from "../../supabase/functions/_shared/cut.ts";
 import { validLease } from "../../supabase/functions/_shared/lease.ts";
 import { cleanWork, modeOf } from "../../supabase/functions/_shared/room.ts";
 
@@ -56,4 +56,28 @@ test("his color: the conversion, his look, or nothing", () => {
   assert.deepEqual(colorOf(cam, null), { camera: "c1", look: "", log: false }); assert.deepEqual(colorOf(cam, { log: true }, "s1"), { camera: "c1", look: "s1", log: true });
   assert.deepEqual(colorOf({ ...cam, profile: "normal" }, { log: false }, "s1"), { camera: "", look: "s1", log: false });
   assert.equal(colorOf({ ...cam, profile: "normal" }, null), null); assert.equal(colorOf(undefined, null, "deleted"), null);
+});
+
+test("a line said again is found, false starts too, other lines are not", () => {
+  const h: Heard = { seconds: 60, clips: [{ start: 0, end: 30 }, { start: 30, end: 60 }], words: [...say(1, "I opened the letter and"), ...say(5, "I opened the letter and sat down slowly."), ...say(12, "Then the store said no to me."), ...say(32, "I opened that letter and sat down slowly.")] };
+  const t = takesOf(h); assert.equal(t.length, 1); assert.deepEqual(t[0].map(x => x.start), [1, 5, 32]);
+  const p = cutPrompt("T", mode, work, [], h, { every: 1, levels: Array(60).fill(-20) }, 9, []); assert.ok(p.includes("SAID AGAIN") && p.includes("-20 dB")); assert.equal(takesOf(heard).length, 0);
+});
+test("clips are matched to shots, and what no clip shows is named", () => {
+  const w = cleanWork({ shots: [{ text: "Letter close", done: true }, { text: "Store wide" }] }, mode), p = cutPrompt("T", mode, w, [], heard, null, 9, []);
+  assert.ok(p.includes("(he ticked it as filmed)") && p.includes("(not ticked, maybe never filmed)") && p.includes("`clips` lists every clip")); assert.ok(!cutPrompt("T", mode, work, [], heard, null, 9, []).includes("not ticked"));
+  const rows = cleanRows([row(1, 3, { shot: 1, why: "Cleanest take." }), row(4, 6, { shot: 9 })], heard, mode, 2); assert.deepEqual([rows[0].shot, rows[0].why, rows[1].shot], [1, "Cleanest take.", undefined]);
+  assert.deepEqual(unseen([{ clip: 1, shots: [1] }, { clip: 2, shots: [] }], rows, w.shots, 2), ["Store wide"]); assert.deepEqual(unseen([], [], w.shots, 2), []); assert.deepEqual(unseen([{ clip: 7, shots: [2] }, { clip: 1, shots: [1] }], [], w.shots, 2), ["Store wide"]);
+});
+test("the finished cut is checked against the script", () => {
+  const w = cleanWork({ lines: [{ part: "object", text: "I opened the letter." }, { part: "turn", text: "Then the store said no. Nobody ever told me why." }] }, mode), says = (rows: any[]) => checkCut(cleanRows(rows, heard, mode), heard, mode, w).map(c => c.says);
+  const good = says([row(0.9, 3), row(3.9, 6.5)]); assert.equal(good.length, 1); assert.match(good[0], /wasn't heard in your clips: "Nobody ever told me why/);
+  const cut = checkCut(cleanRows([row(0.9, 3)], heard, mode), heard, mode, w), gone = cut.find(c => c.says.includes("isn't in the cut"))!; assert.equal(gone.part, "turn"); assert.match(gone.ask, /^Put this line back in: "Then the store said no\."$/);
+  const twice: Heard = { ...heard, words: [...say(1, "I opened the letter."), ...say(4, "I opened the letter.")] }, one = cleanWork({ lines: [{ part: "object", text: "I opened the letter." }] }, mode);
+  assert.ok(checkCut(cleanRows([row(0.9, 3), row(3.9, 6)], twice, mode), twice, mode, one).some(c => c.says.startsWith("This line plays twice"))); assert.deepEqual(checkCut(cleanRows([row(0.9, 3)], twice, mode), twice, mode, one), []);
+  const back = [row(3.9, 6.5), row(0.9, 3)], two = cleanWork({ lines: [{ part: "object", text: "I opened the letter." }, { part: "turn", text: "Then the store said no." }] }, mode); assert.ok(checkCut(cleanRows(back, heard, mode), heard, mode, two).some(c => c.says.startsWith("It doesn't end on your last line")));
+});
+test("a part that moved without being asked is flagged, and only after a change", () => {
+  const rows = (end: number) => cleanRows([row(0.9, 3), row(3.9, end, { part: "turn" })], heard, mode), w = cleanWork({}, mode), moved = (asks: any[], end = 8) => checkCut(rows(end), heard, mode, w, rows(6.5), asks);
+  assert.equal(moved([{ part: "object", text: "Shorter" }])[0]?.part, "turn"); assert.deepEqual(moved([{ part: "turn", text: "Longer" }]), []); assert.deepEqual(moved([]), []); assert.deepEqual(moved([{ part: "object", text: "x" }], 6.5), []);
 });

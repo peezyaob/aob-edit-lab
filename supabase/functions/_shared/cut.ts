@@ -83,8 +83,8 @@ ${asks.map(a => `- ${mode.parts.find(p => p.id === a.part)?.name || "Whole video
 HOW TO CUT
 - \`rows\` is the finished video in playing order. \`start\` and \`end\` are the piece of SOUND to use; its own picture plays with it unless \`picture\` is a second to take the picture from instead. \`picture\` is -1 for the row's own picture. \`part\` is one of: ${mode.parts.map(p => p.id).join(", ")}, in that order.
 - Follow the script. People repeat lines while filming: use the best full take of each line once, usually the last clean one, and drop false starts, "let me do that again", talking to someone else, and the reach for the camera at the start and end of a clip. If they said a line differently from the script and it works, keep what they said.
-- First match the clips to the shot plan. `clips` lists every clip by its number with the numbers of the planned shots it holds, or an empty list. A clip can hold several shots, and a shot he didn't film belongs to none: never guess one in. `shot` on each row is the number of the planned shot on screen, or 0. Use a shot over the line it was planned for unless something else clearly works better.
-- `why` on each row: one plain sentence, under 14 words, on why this take or picture is here.
+- First match the clips to the shot plan. \`clips\` lists every clip by its number with the numbers of the planned shots it holds, or an empty list. A clip can hold several shots, and a shot he didn't film belongs to none: never guess one in. \`shot\` on each row is the number of the planned shot on screen, or 0. Use a shot over the line it was planned for unless something else clearly works better.
+- \`why\` on each row: one plain sentence, under 14 words, on why this take or picture is here.
 - Never cut inside a word or join halves of two sentences into something they didn't say. The meaning stays theirs.
 - Cover the voice with pictures. A covering picture comes from a clip without talking, fits the words over it, and needs enough footage after \`picture\` inside the same clip to last the whole row. Split a long spoken line into several rows to change the picture on a new thought. Don't show the same moment twice.
 - To camera at the turn and the main point. Hold those longer.
@@ -146,7 +146,7 @@ export function checkCut(rows: Row[], h: Heard, mode: Mode, w: Work, before: Row
     else if (n > 1 && l.words.length > 3 && n > lines.filter(x => x.words.join(" ") === l.words.join(" ")).length) out.push({ says: `This line plays twice: "${short(l.text)}"`, part: l.part, ask: `Use this line only once: "${l.text}"`.slice(0, 400) });
   }
   const last = lines[lines.length - 1];
-  if (last && found(last.words, kept).length && share(last.words, kept.slice(-Math.ceil(last.words.length * 1.4))) < 0.7) out.push({ says: `It doesn't end on your last line: "${short(last.text)}"`, part: last.part, ask: `End on this line: "${last.text}"`.slice(0, 400) });
+  if (last && found(last.words, kept).length && share(last.words, kept.slice(-last.words.length - 1)) < 0.7) out.push({ says: `It doesn't end on your last line: "${short(last.text)}"`, part: last.part, ask: `End on this line: "${last.text}"`.slice(0, 400) });
   if (before.length && asks.length) for (const p of mode.parts) {
     const a = before.filter(r => r.part === p.id), b = rows.filter(r => r.part === p.id), close = (x: number, y: number) => Math.abs(x - y) < 0.3;
     if (a.length && !asks.some(x => x.part === p.id) && (a.length !== b.length || a.some((r, i) => !close(r.start, b[i].start) || !close(r.end, b[i].end) || !close(r.picture, b[i].picture)))) out.push({ says: `${p.name} changed too, and you didn't ask for that.`, part: p.id, ask: "Put this part back exactly how it was in the cut before." });
