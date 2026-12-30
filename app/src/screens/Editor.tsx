@@ -21,6 +21,7 @@ import { ClipSheet, givenClip } from "./ClipSheet";
 import { songGap } from "../lib/song";
 import type { Eye } from "./ColorLab";
 import { newFx, reelFx, type ReelFx } from "../lib/reelfx";
+import { SOUND_ID, soundFx, startGain, type SoundFx } from "../lib/soundfx";
 import { TimelineView, ZOOM, loadPeaks, useFilm } from "./Timeline";
 import { Icon } from "./icons";
 import "./editor.css";
@@ -34,6 +35,7 @@ type Props = {
   edits?: Timed[]; animations?: Timed[]; captions?: { start: number; end: number; text: string }[];
   onBack: () => void;
   fx?: { id: string; amount?: number; text?: string; color?: string }; // a Reel effect picked in the Library, added once on opening
+  sound?: string; // one of the 50 sound effects picked in the Library, added once on opening
   local?: boolean; // a file from this device, edited without uploading
   at?: number; // open at this second of the version, before any edits
   range?: { start: number; end: number }; // mark this stretch, in the same seconds
@@ -195,8 +197,10 @@ function Workspace(p: Space) {
     const real = now.current?.present; if (!real) return; const at = from ?? player.current?.t ?? 0, n = newFx(f, real.clips.slice(1).map(c => clipStart(real, c.id)!), at, totalLen(real));
     if (add({ ...n.layer, ...more }, f.secs, n.at, f.group === "cut" ? n.onCut ? `${f.name} is on the cut.` : `${f.name} added here. It looks best over a cut: split the clip or add another.` : `${f.name} added.`) && f.text) setPanel("layer");
   }
+  /** One of the 50 sound effects, at the playhead. It starts under his voice; the layer's volume changes it. */
+  const addSound = (f: SoundFx, from?: Ticks) => void add({ kind: "sfx", media: SOUND_ID + f.id, name: f.name, mediaLen: ticks(f.secs), gain: startGain(f) }, f.secs, from, `${f.name} added${from === undefined ? "" : " at the start. Drag it where you want it"}.`);
   const took = useRef(false);
-  useEffect(() => { if (!h || took.current || !p.fx) return; took.current = true; const f = reelFx(p.fx.id), { id: _, ...set } = p.fx; if (f) addFx(f, set, 0); }, [h]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (!h || took.current || !(p.fx || p.sound)) return; took.current = true; const s = soundFx(p.sound); if (s) addSound(s, 0); if (!p.fx) return; const f = reelFx(p.fx.id), { id: _, ...set } = p.fx; if (f) addFx(f, set, 0); }, [h]); // eslint-disable-line react-hooks/exhaustive-deps
   const drop = () => { setGiven(null); p.onUsed?.(); };
   const [finding, setFinding] = useState("");
   async function find(l: Lost, f: File) {
@@ -471,7 +475,7 @@ function Workspace(p: Space) {
       {panel === "text" ? <TextSheet add={add} onClose={() => setPanel("")} /> : null}
       {panel === "effects" ? <EffectSheet add={add} addFx={addFx} frame={canvas.current} colorOk={colorOk} onClose={() => setPanel("")} /> : null}
       {panel === "graphics" ? <GraphicSheet add={add} onClose={() => setPanel("")} /> : null}
-      {panel === "audio" ? <AudioSheet add={add} now={() => player.current?.t || 0} onMix={() => pickClip("Audio")} mute={on => { if (on) player.current?.pause(); }} onClose={() => setPanel("")} /> : null}
+      {panel === "audio" ? <AudioSheet add={add} addSound={addSound} now={() => player.current?.t || 0} onMix={() => pickClip("Audio")} mute={on => { if (on) player.current?.pause(); }} onClose={() => setPanel("")} /> : null}
       {(panel === "layer" || panel === "motion") && layer ? <LayerSheet key={panel + layer.id} start={panel === "motion" ? "motion" : undefined} doc={real} l={layer} head={head} e={edit} onClose={() => setPanel("")} /> : null}
       {panel === "cue" ? <CueSheet doc={real} id={cue} e={edit} burned={burned} onClose={() => setPanel("")} /> : null}
       {panel === "canvas" ? <CanvasSheet doc={real} e={edit} onFrame={() => pickClip("Frame")} guides={guides} setGuides={setGuides} quality={quality} setQuality={setQuality} onClose={() => setPanel("")} /> : null}

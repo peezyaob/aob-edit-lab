@@ -366,6 +366,14 @@ Peezy asked for 100 Reel effects made by Claude in code, in the Lab. `app/src/li
 - Flashing stays at two dips a second or slower.
 - After changing one run `node tests/browser/reelfx.mjs`, then `export.mjs`.
 
+## Approved: 50 sound effects (2026-12-30)
+Peezy asked for sound effects for his videos. `app/src/lib/soundfx.ts` holds exactly 50 in eight kinds, each made with math: no recordings, files, licenses, network or cost.
+- An edit saves only the id, as a layer's `media: "sfx:<id>"`, and favorites use the same id. `getAsset` in `media.ts` makes the sound again, so it can't go missing. Never rename an id or change how an existing one sounds; add a new one.
+- Library, Sounds plays, finds, bookmarks and saves them as .wav, and "Use it on a video" opens the editor with the sound at the start. In the editor they are under Audio, Add a sound effect. They start quieter than his voice (`startGain`).
+- They play only on a tap, one at a time. The Director's worker doesn't have them, so the Director never picks them.
+- The 16 names of his short list (`SOUNDS` in `postKit.ts`) are all here, and `soundfx.test.ts` checks it.
+- After changing one run `node tests/browser/soundfx.mjs` and `postkit.mjs`. These are not sounds the Lab itself makes when you tap things; those are asked for and not built.
+
 ## Creator Vault: one app, one look, five places (2026-12-30)
 Peezy's brief: "AOB Edit Lab, Creator Vault". Where it differs from an older section, this one wins. What each part does, what proves it and what is missing is in `docs/creator-vault/CAPABILITIES.md`: keep it true.
 - Look: cream page `#F3EBDD`, ink `#191919`, burgundy `#6B2438` for the main action, champagne `#B89A55` for trim and progress (never as text on cream: use `--champ`), ivory cards. Barlow Condensed 800 for titles, DM Sans for the rest. One light theme, the editor included. Only the picture itself (`.ws-frame`), players and the teleprompter are dark. In the editor on a computer (1200px and wider) `EditorSide.tsx` shows the script and clips on the left, and the Director or the open tool on the right. One main button per screen, few words, no made-up numbers.

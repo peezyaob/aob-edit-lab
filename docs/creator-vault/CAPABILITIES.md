@@ -33,4 +33,4 @@ States: **Works** (built and tested here), **Partly** (works, with the named gap
 A real Opus answer for the three cuts, his real Pocket 3 footage, DJI's own color file, a live upload, Safari, an iPhone or an Android phone. The worker's test with a made-up voice needs a program this machine doesn't have.
 
 ## Touches from earlier versions that were dropped
-Theater curtains, seats and marquee, the League Gothic, Newsreader and Work Sans fonts. Asked for earlier and not built yet: the vault door that opens once a day, sounds, and a premiere moment for a finished video.
+Theater curtains, seats and marquee, the League Gothic, Newsreader and Work Sans fonts. Asked for earlier and not built yet: the vault door that opens once a day, sounds the Lab makes when you tap things, and a premiere moment for a finished video.

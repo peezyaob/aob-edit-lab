@@ -183,7 +183,7 @@ function AccountWorkspace() {
     <button className="icon-btn bell" aria-label={unread ? `Decisions and messages, ${unread} waiting` : "Decisions and messages"} onClick={() => show("decide")}><Icon n="bell" />{unread ? <i aria-hidden="true" /> : null}</button>
     <button className="av" aria-label="Voice and preferences" onClick={() => show("prefs")}>P</button></>;
 
-  if (phone) return <Suspense fallback={<Loading />}><Editor local fx={phone.fx} videoId={"phone-" + phone.id} versionIndex={0} versionName={phone.name} renderId={"phone-" + phone.id} url={phone.url}
+  if (phone) return <Suspense fallback={<Loading />}><Editor local fx={phone.fx} sound={phone.sound} videoId={"phone-" + phone.id} versionIndex={0} versionName={phone.name} renderId={"phone-" + phone.id} url={phone.url}
     onBack={() => { URL.revokeObjectURL(phone.url); setPhone(null); }} /></Suspense>;
   return (
     <main className={"shell at-" + (shell ? place : "work")}>
@@ -209,7 +209,7 @@ function AccountWorkspace() {
           : part === "templates" ? <Templates onDesign={designAt} onBrand={() => show("prefs")} onVideos={() => show("projects")} />
           : part === "month" ? inRoom(<RoomCalendar lab={lab} />) : part === "film" ? inRoom(<RoomFilm lab={lab} />)
           : part === "carousels" ? <Plan key="carousels" part="carousels" focus={carFocus} /> : part === "plan" ? <Plan key="calendar" part="calendar" /> : part === "footage" ? inRoom(<Library lab={lab} onOpen={setOpen} onAdd={() => upload("clip")} />)
-          : part === "effects" ? <Effects onPhone={setPhone} /> : part === "sounds" ? <Sounds /> : part === "presets" ? <Presets onDesign={designAt} /> : part === "fonts" ? <Fonts /> : part === "phone" ? <PhoneFiles onEdit={setPhone} />
+          : part === "effects" ? <Effects onPhone={setPhone} /> : part === "sounds" ? <Sounds onPhone={setPhone} /> : part === "presets" ? <Presets onDesign={designAt} /> : part === "fonts" ? <Fonts /> : part === "phone" ? <PhoneFiles onEdit={setPhone} />
           : part === "favorites" ? <Favorites onDesign={designAt} onPhone={setPhone} onPart={(x: string) => { const to = spotFor(x as Where); if (to) visit(to); }} />
           : part === "mine" ? inRoom(<RoomBrain lab={lab} id={id} />) : part === "color" ? inRoom(<RoomBrain lab={lab} id="color" />)
           : part === "prefs" ? <><YourStudio only={["house", "rot", "guides"]} title="Your brand" note="A rule you change here applies from the next video." /><Brands /><Profile /></>

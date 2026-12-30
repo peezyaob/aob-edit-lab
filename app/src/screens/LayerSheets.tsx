@@ -8,6 +8,8 @@ import { EFFECT_NAME, SHAPE_NAME, TRACKS } from "./Timeline";
 import { Icon } from "./icons";
 import { inked, placed, reelFx, type ReelFx } from "../lib/reelfx";
 import { FxTabs, FxThumb, useFxList } from "./ReelFx";
+import { SoundPicker } from "./SoundFx";
+import type { SoundFx } from "../lib/soundfx";
 
 const pct = (v: number) => Math.round(v * 100) + "%";
 export const COLORS = [["#FFF8ED", "Ivory"], ["#E8C581", "Gold"], ["#E32661", "Crimson"], ["#A30D40", "Ruby"], ["#09090D", "Black"], ["#FFFFFF", "White"]] as const;
@@ -77,12 +79,12 @@ const NO_MIC: Record<string, string> = {
   NotAllowedError: "The microphone is off for this site. Turn it on in your browser settings, then try again.",
   NotFoundError: "No microphone was found on this device.",
 };
-export function AudioSheet({ add, now, onClose, onMix, mute }: { add: Add; now: () => Ticks; onClose: () => void; onMix: () => void; mute: (on: boolean) => void }) {
+export function AudioSheet({ add, addSound, now, onClose, onMix, mute }: { add: Add; addSound: (f: SoundFx) => void; now: () => Ticks; onClose: () => void; onMix: () => void; mute: (on: boolean) => void }) {
   const f = useFile((a, tag) => {
     const kind = tag as "music" | "voice" | "sfx";
     add({ kind, media: a.id, name: a.name, mediaLen: ticks(a.seconds), gain: kind === "music" ? 0.5 : 1, ...(kind === "music" ? { duck: 0.6, fadeOut: TB } : {}) }, a.seconds, kind === "music" ? 0 : undefined);
   });
-  const [saved, setSaved] = useState<Asset[]>([]);
+  const [saved, setSaved] = useState<Asset[]>([]), [fx, setFx] = useState(false);
   useEffect(() => { listAssets().then(l => setSaved(l.filter(a => a.type.startsWith("audio/") && a.name !== "Voiceover").slice(0, 8)), () => {}); }, []);
   const [rec, setRec] = useState<MediaRecorder | null>(null), [asking, setAsking] = useState(false), dead = useRef(false);
   useEffect(() => { dead.current = false; return () => { dead.current = true; }; }, []);
@@ -107,11 +109,14 @@ export function AudioSheet({ add, now, onClose, onMix, mute }: { add: Add; now: 
     } catch (x) { off(); f.setErr(NO_MIC[(x as Error)?.name] || "The microphone couldn't start. Close any other app using it, then try again."); }
     setAsking(false);
   }
+  if (fx) return <Sheet title="Sound effects" onClose={onClose}>{f.input}
+    <div className="ed-tools two"><button className="btn ghost" onClick={() => setFx(false)}><Icon n="back" size={20} /> Audio</button><button className="btn ghost" disabled={f.busy} onClick={() => f.pick("sound", "sfx")}>{f.busy ? "Adding…" : "Use my own"}</button></div>
+    {f.err ? <p className="warn" role="alert">{f.err}</p> : null}<SoundPicker add={addSound} before={() => mute(true)} /></Sheet>;
   return <Sheet title="Audio" onClose={onClose}>{f.input}
     <div className="rows">
       <button className={rec ? "rowbtn live" : "rowbtn"} disabled={asking} onClick={() => void record()}><Icon n="mic" /><span><b>{rec ? "Stop recording" : "Record a voiceover"}</b><small>{rec ? "Listening now" : asking ? "Waiting for the microphone" : "Lands at the playhead"}</small></span></button>
       <button className="rowbtn" disabled={f.busy || !!rec} onClick={() => f.pick("sound", "music")}><Icon n="music" /><span><b>Add music</b><small>Dips under your voice on its own</small></span></button>
-      <button className="rowbtn" disabled={f.busy || !!rec} onClick={() => f.pick("sound", "sfx")}><Icon n="audio" /><span><b>Add a sound effect</b><small>Lands at the playhead</small></span></button>
+      <button className="rowbtn" disabled={f.busy || !!rec} onClick={() => setFx(true)}><Icon n="audio" /><span><b>Add a sound effect</b><small>50 to pick from, or your own</small></span></button>
       <button className="rowbtn" disabled={!!rec} onClick={onMix}><Icon n="edit" /><span><b>Volume of the footage</b><small>Level, mute and fades</small></span></button>
     </div>
     {f.busy ? <p className="meta">Adding the file…</p> : null}{f.err ? <p className="warn" role="alert">{f.err}</p> : null}
