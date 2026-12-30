@@ -123,7 +123,15 @@ if (part("cut")) { // Cinematic: raw clips in, the finished cut out, then a chan
   await p.setInputFiles(".r-row.end input[type=file]", Array.from({ length: 11 }, (_, i) => buf(`c${i}.mp4`))); await p.waitForSelector("text=Pick up to 10 clips"); ok("nothing was sent", !state.sent);
   state.refuse = true; await p.setInputFiles(".paper input[type=file]", [buf("a.mp4"), buf("b.mp4")]); await p.waitForSelector("text=The upload stopped", { timeout: 30000 }); state.refuse = false; await shot(p, "phone-cut-stopped");
   await p.setInputFiles(".paper input[type=file]", [buf("a.mp4"), buf("b.mp4")]); await until("the clips are on the video", () => w().clips?.id === "vid1" && w().clips.n === 2); ok("the video moves to filmed", now().stage === "filmed"); ok("the upload names its video", state.note === "LAB room p1", state.note); ok("what this page doesn't know stays", w().extra === "kept");
-  await p.waitForSelector("text=Make my three cuts"); ok("adding clips goes straight to the cut", !await p.$(".left")); await p.click(".steps6 button >> nth=4"); await p.click(".bt-tick >> nth=0"); await until("a shot ticks", () => w().shots[0].done === true); await p.click(".bt-open >> nth=0"); ok("a shot says how to film it and why", (await p.locator(".bt-edit textarea").evaluateAll(l => l.map(x => x.value).join(" "))).includes("window light") && (await p.textContent(".bt-edit .r-why")).includes("opening line")); await shot(p, "phone-shot-more");
+  await p.waitForSelector("text=Make my three cuts"); ok("adding clips goes straight to the cut", !await p.$(".left"));
+  ok("source filenames are in actual uploaded order", w().clips.sources.map(s=>s.name).join(",")==="a.mp4,b.mp4");
+  await p.locator(".r-clip-profiles summary").click();
+  await p.getByRole("button",{name:"All D-Log M",exact:true}).click(); await until("bulk profile saves without paying",()=>w().clips.sources.every(s=>s.profile==="dlogm")&&cuts("start")===0);
+  await p.getByLabel("Clip 2 color profile",{exact:true}).selectOption("rec709"); await until("mixed source profiles stay separate",()=>w().clips.sources.map(s=>s.profile).join(",")==="dlogm,rec709");
+  await p.reload(); await p.click(".steps6 button >> nth=5"); await p.waitForSelector(".r-clip-profiles select"); ok("profile choices survive reload",await p.getByLabel("Clip 1 color profile",{exact:true}).inputValue()==="dlogm"&&await p.getByLabel("Clip 2 color profile",{exact:true}).inputValue()==="rec709");
+  await p.getByRole("button",{name:"Reset to auto",exact:true}).click(); await until("reset does not start a render",()=>w().clips.sources.every(s=>s.profile==="auto")&&cuts("start")===0);
+  await shot(p,"phone-clip-profiles");
+   await p.click(".steps6 button >> nth=4"); await p.click(".bt-tick >> nth=0"); await until("a shot ticks", () => w().shots[0].done === true); await p.click(".bt-open >> nth=0"); ok("a shot says how to film it and why", (await p.locator(".bt-edit textarea").evaluateAll(l => l.map(x => x.value).join(" "))).includes("window light") && (await p.textContent(".bt-edit .r-why")).includes("opening line")); await shot(p, "phone-shot-more");
   await p.click(".steps6 button >> nth=5"); await p.waitForSelector("text=Make my three cuts"); ok("shots he didn't tick are named before the cut", (await p.textContent(".left")).includes("2 shots aren't ticked")); await shot(p, "phone-cut-ready"); ok("no cut is paid for before he taps", cuts("start") === 0); ok("the price is there before the tap", (await p.textContent(".pay .cost")).includes("About 75 cents for all three"));
   await p.click("text=Make my three cuts"); await p.waitForSelector("text=Watching your clips"); ok("one tap, three cuts", cuts("start") === 1 && await p.locator(".cuts3 button").count() === 3 && await p.locator(".cuts3 [data-state=working]").count() === 3 && !(await p.$(".r-cut video"))); await shot(p, "phone-cut-working");
   await p.reload(); await p.click(".steps6 button >> nth=5"); await p.waitForSelector("text=Watching your clips"); ok("coming back shows it still going, without a second cut", cuts("start") === 1);
@@ -292,5 +300,6 @@ if (part("after")) { // The carousel, the other openings, the 48-hour numbers, a
 }
 if (part("signin")) { const { p, c } = await room(390, 844, { signedIn: false }); ok("signed out shows only sign in", !!await p.$("input[type=email]") && !await p.$("nav")); await shot(p, "phone-signin"); await c.close(); }
 await b.close(); process.exit(failed() ? 1 : 0);
+
 
 
