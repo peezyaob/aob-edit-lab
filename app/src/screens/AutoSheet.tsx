@@ -1,20 +1,26 @@
 import { useEffect, useMemo, useState } from "react";
 import { sec, ticks, type EditDoc, type Ticks } from "../lib/editModel";
 import { MOST, addIdeas, retime, stamp, suggest, type Idea, type Known } from "../lib/autoPlace";
+import { suggestReel } from "../lib/suggestReel";
 import { Sheet } from "./LayerSheets";
 import { Icon } from "./icons";
 
 // The list of suggested effects. Everything that is on shows in the preview, and nothing is in the edit until Add.
 export function AutoSheet({ doc, known, head, onTrial, onAccept, onSeek, onClose }: { doc: EditDoc; known: Known; head: () => Ticks; onTrial: (d: EditDoc | null) => void; onAccept: (d: EditDoc, n: number) => void; onSeek: (t: Ticks) => void; onClose: () => void }) {
-  const [all] = useState(() => suggest(doc, known, Infinity)), [list, setList] = useState<Idea[]>(() => all.slice(0, MOST)), [found] = useState(list.length), [strength, setStrength] = useState(1), [open, setOpen] = useState("");
+  const [standard] = useState(() => suggest(doc, known, Infinity)), [reel] = useState(() => suggestReel(doc, known));
+  const [standardList, setStandardList] = useState<Idea[]>(() => standard.slice(0, MOST)), [reelList, setReelList] = useState<Idea[]>(() => reel);
+  const [mode, setMode] = useState<"standard" | "reel">("standard"), [strength, setStrength] = useState(1), [open, setOpen] = useState("");
+  const canReel = !known.burned && doc.base.kind === "source", isReel = mode === "reel";
+  const all = isReel ? reel : standard, list = isReel ? reelList : standardList, setList = isReel ? setReelList : setStandardList, found = all.length;
   const out = useMemo(() => addIdeas(doc, list, strength, known.burned), [doc, list, strength, known.burned]), on = list.filter(i => i.on).length;
   useEffect(() => { onTrial("doc" in out ? out.doc : null); }, [out]); // eslint-disable-line react-hooks/exhaustive-deps
   const change = (id: string, to: (i: Idea) => Idea) => setList(l => l.map(i => i.id === id ? to(i) : i));
   const move = (i: Idea, t: Ticks) => { const n = retime(doc, i, t); change(i.id, () => n); onSeek(n.start + Math.min(Math.round(n.len / 2), ticks(0.4))); };
   return <Sheet title="Suggested effects" onClose={onClose}>
-    <p className="meta">This can't see the picture, so check that nothing covers a face.</p>
+    {canReel ? <div className="lib-tabs" role="group" aria-label="Suggestion style"><button aria-pressed={!isReel} onClick={() => { setMode("standard"); setOpen(""); }}>Standard</button><button aria-pressed={isReel} onClick={() => { setMode("reel"); setOpen(""); }}>Reel effects</button></div> : null}
+    <p className="meta">{isReel ? "Suggested from your opening line, cuts and marked beats. Preview before adding." : "This can't see the picture, so check that nothing covers a face."}</p>
     {all.length > MOST ? <p className="meta">First {MOST} of {all.length}. Add them, then open this again for the rest.</p> : null}
-    {!found ? <p className="meta">Nothing to suggest here.</p> : !list.length ? <p className="meta">You removed every suggestion.</p> : <>
+    {!found ? <p className="meta">{isReel ? "No clear moments for Reel effects. You can still add any effect from the editor." : "Nothing to suggest here."}</p> : !list.length ? <p className="meta">You removed every suggestion.</p> : <>
       <label className="ctl-row" htmlFor="auto-strength"><span>Strength</span><input id="auto-strength" type="range" min={0.4} max={1.6} step={0.1} value={strength} onChange={e => setStrength(Number(e.target.value))} /><output>{Math.round(strength * 100)}%</output></label>
       <ul className="auto">{list.map(i => <li key={i.id} data-off={!i.on || undefined}>
         <label><input type="checkbox" checked={i.on} onChange={e => change(i.id, x => ({ ...x, on: e.target.checked }))} /><span><b>{stamp(i.start)} {i.what}</b><small>{i.why}</small></span></label>
@@ -24,6 +30,6 @@ export function AutoSheet({ doc, known, head, onTrial, onAccept, onSeek, onClose
       </li>)}</ul>
       <button className="btn wide" disabled={!on || "error" in out} onClick={() => { if ("doc" in out) onAccept(out.doc, on); }}>Add {on}</button>
       {"error" in out && on ? <p className="warn" role="alert">{out.error}</p> : null}
-      {known.burned ? null : <p className="meta">The timing of big words is an estimate.</p>}</>}
+      {known.burned || isReel ? null : <p className="meta">The timing of big words is an estimate.</p>}</>}
   </Sheet>;
 }
