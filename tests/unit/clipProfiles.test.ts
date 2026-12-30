@@ -35,3 +35,17 @@ test("room jobs use their own frozen grade rather than the mutable video grade",
   assert.equal(gradeForJob({room:"p"},latest),null);
   assert.equal(gradeForJob({},legacy),legacy);
 });
+test("balance opt-out is saved for the same clip only and frozen in new job snapshots", () => {
+  const sources=clipSources(2,[{name:"graded",profile:"rec709",balance:false},{name:"camera",profile:"dlogm",balance:true}]);
+  assert.equal(sources[0].balance,false);
+  assert.equal(sources[1].balance,undefined);
+  const prior={id:"v",n:2,sources};
+  assert.equal(uploadedSources(["graded","camera"],prior,"v")[0].balance,false);
+  assert.equal(uploadedSources(["graded","camera"],prior,"new")[0].balance,undefined);
+  assert.equal(cleanWork({clips:prior},modeOf("cinematic")).clips?.sources?.[0].balance,false);
+  const on=jobColor({},null,"",["rec709","dlogm"],[true,true]);
+  const off=jobColor({},null,"",["rec709","dlogm"],[false,true]);
+  assert.deepEqual(off.balance,[false,true]);
+  assert.notDeepEqual(gradeForJob({room:"p",clipColor:on},null),gradeForJob({room:"p",clipColor:off},null));
+  assert.equal(jobColor({},null,"",["rec709"]).balance,undefined);
+});
