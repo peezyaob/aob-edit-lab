@@ -15,7 +15,7 @@ const busy = () => [...now.values()].some(s => !s.wrong);
 addEventListener("beforeunload", e => { if (busy()) e.preventDefault(); });
 
 /** Uploads the clips in the order they were filmed. Picking the same ones again after a lost connection carries on. */
-export async function sendClips(postId: string, title: string, picked: File[], done: (videoId: string, n: number) => Promise<boolean>) {
+export async function sendClips(postId: string, title: string, picked: File[], done: (videoId: string, names: string[]) => Promise<boolean>) {
   const last = now.get(postId); if (last && !last.wrong) return;
   const fail = (wrong: string) => put(postId, { text: "", part: 0, wrong });
   if (picked.some(f => !isClip(f))) return fail("One of those isn't a video.");
@@ -25,7 +25,7 @@ export async function sendClips(postId: string, title: string, picked: File[], d
   try {
     const id = await sendRoomClips(files, title, "LAB room " + postId, (sent, total, i, n) => { part = sent / Math.max(1, total); put(postId, { text: n > 1 ? `Clip ${i} of ${n}` : "Uploading", part, wrong: "" }); },
       () => put(postId, { text: "Connection lost. It carries on by itself", part, wrong: "" }));
-    if (!await done(id, files.length)) return fail("Your clips are up, but this didn't save. Pick them again.");
+    if (!await done(id, files.map(f => f.name))) return fail("Your clips are up, but this didn't save. Pick them again.");
     put(postId, null);
   } catch (e) { fail(/^Sign in/.test((e as Error)?.message) ? "Sign in again, then pick the same clips. It carries on." : "The upload stopped. Pick the same clips again and it carries on."); }
 }
@@ -42,3 +42,4 @@ export const startCut = (postId: string, videoId: string, cut?: number) => call<
 export const redoCut = (postId: string, videoId: string, cut: number, off: string[]) => call<{ ok: true }>("room-cut", { action: "touches", postId, videoId, cut, off });
 export type { Placed };
 export const costOf = (n: number) => `About ${CUT_CENTS * n} cents`;
+
