@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { checkCut, colorOf, cleanHeard, cleanRows, cutPrompt, linesOf, planOf, takesOf, unseen, type Heard } from "../../supabase/functions/_shared/cut.ts";
+import { CUTS, checkCut, colorOf, cleanHeard, cleanRows, cutPrompt, linesOf, planOf, takesOf, unseen, type Heard } from "../../supabase/functions/_shared/cut.ts";
 import { validLease } from "../../supabase/functions/_shared/lease.ts";
 import { cleanWork, modeOf } from "../../supabase/functions/_shared/room.ts";
 
@@ -80,4 +80,12 @@ test("the finished cut is checked against the script", () => {
 test("a part that moved without being asked is flagged, and only after a change", () => {
   const rows = (end: number) => cleanRows([row(0.9, 3), row(3.9, end, { part: "turn" })], heard, mode), w = cleanWork({}, mode), moved = (asks: any[], end = 8) => checkCut(rows(end), heard, mode, w, rows(6.5), asks);
   assert.equal(moved([{ part: "object", text: "Shorter" }])[0]?.part, "turn"); assert.deepEqual(moved([{ part: "turn", text: "Longer" }]), []); assert.deepEqual(moved([]), []); assert.deepEqual(moved([{ part: "object", text: "x" }], 6.5), []);
+});
+
+test("three cuts, each asked for its own way, the first follows the script", () => {
+  assert.equal(CUTS.length, 3); assert.equal(new Set(CUTS.map(c => c.name)).size, 3);
+  const all = CUTS.map((_, i) => cutPrompt("T", mode, work, [], heard, null, 9, [], false, [], i));
+  all.forEach((p, i) => { assert.ok(p.includes(CUTS[i].ask)); CUTS.forEach((c, j) => j !== i && assert.ok(!p.includes(c.ask))); });
+  assert.equal(cutPrompt("T", mode, work, [], heard, null, 9, []), all[0]);
+  assert.equal(cleanWork({ cut: 2 }, mode).cut, 2); assert.equal(cleanWork({ cut: 9 }, mode).cut, undefined);
 });

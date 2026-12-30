@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { isDay, near } from "./dates";
-import { cutStatus, MOST, sendClips, startCut, useSending, type Check, type Cut } from "./clips";
+import { costOf, cutStatus, MOST, sendClips, startCut, useSending, type Check, type Cut } from "./clips";
 import { make, question } from "./director";
 import { loadLooks } from "./looks";
 import { SaveVideo } from "../screens/SaveVideo";
@@ -139,20 +139,21 @@ function Script({ lab, post, mode, w, set, skip }: { lab: Lab; post: Post; mode:
 }
 
 /** Changes he wants, by part of the video. Tap a part, say it, Add. */
-function Changes({ lab, post, mode }: { lab: Lab; post: Post; mode: Mode }) {
-  const [partId, setPart] = useState(mode.parts[0].id), part = mode.parts.find(p => p.id === partId) || mode.parts[0], [say, setSay] = useKept("room.note." + post.id), mine = post.asks.filter(a => a.mode === mode.id);
-  const drop = (gone: Ask) => lab.change(post.id, now => ({ asks: now.asks.filter(a => !(a.mode === gone.mode && a.part === gone.part && a.text === gone.text)) }));
-  async function note(e: FormEvent) { e.preventDefault(); const text = say.trim(); if (!text) return lab.tell("Say the change first."); if (await lab.change(post.id, now => now.asks.some(a => a.mode === mode.id && a.part === part.id && a.text === text) ? {} : { asks: [...now.asks, { mode: mode.id, part: part.id, text, at: new Date().toISOString() }] })) setSay(""); }
+function Changes({ lab, post, mode, cut }: { lab: Lab; post: Post; mode: Mode; cut?: number }) {
+  const [partId, setPart] = useState(mode.parts[0].id), part = mode.parts.find(p => p.id === partId) || mode.parts[0], [say, setSay] = useKept("room.note." + post.id), mine = post.asks.filter(a => a.mode === mode.id && forCut(a, cut));
+  const drop = (gone: Ask) => lab.change(post.id, now => ({ asks: now.asks.filter(a => !(a.mode === gone.mode && a.part === gone.part && a.text === gone.text && a.cut === gone.cut)) }));
+  async function note(e: FormEvent) { e.preventDefault(); const text = say.trim(); if (!text) return lab.tell("Say the change first."); if (await lab.change(post.id, now => now.asks.some(a => a.mode === mode.id && a.part === part.id && a.text === text && a.cut === cut) ? {} : { asks: [...now.asks, { mode: mode.id, part: part.id, text, at: new Date().toISOString(), ...(cut === undefined ? {} : { cut }) }] })) setSay(""); }
   return <><div className="pair r-parts" role="group" aria-label="Part to change">{mode.parts.map(p => <button key={p.id} aria-pressed={p === part} onClick={() => setPart(p.id)}>{p.name}</button>)}</div>
     <form className="r-line" onSubmit={note}><input id="note" aria-label={`Change ${part.name}`} value={say} maxLength={400} placeholder={`Change the ${part.name.toLowerCase()}`} onChange={e => setSay(e.target.value)} /><Mic value={say} set={s => setSay(s.slice(0, 400))} tell={lab.tell} /><button className="line-btn">Add</button></form>
     {mine.length ? <ul className="asks">{mode.parts.flatMap(p => mine.filter(a => a.part === p.id).map(a => <li key={p.id + a.text}><span><b>{p.name}</b> {a.text}</span><button className="r-text" aria-label={`Remove: ${p.name}, ${a.text}`} onClick={() => void drop(a)}>Remove</button></li>))}</ul> : null}</>;
 }
+const forCut = (a: Ask, cut?: number) => cut === undefined || a.cut === undefined || a.cut === cut;
 /** Approving also gives it the next open day of its pillar, so finished videos line up one a day by themselves. */
-function Approve({ lab, post, quiet }: { lab: Lab; post: Post; quiet?: boolean }) {
+function Approve({ lab, post, quiet, cut }: { lab: Lab; post: Post; quiet?: boolean; cut?: number }) {
   const at = STAGES.indexOf(post.stage), back = at >= STAGES.indexOf("approved") ? STAGES[at - 1] : null;
   return <>{post.stage === "posted" ? <p className="r-now">Posted.</p> : quiet ? null : <button className="gold big" onClick={() => {
     const to = post.stage === "approved" ? "posted" as const : "approved" as const, day = to === "approved" && !post.postDate && pillarOf(lab.pillars, post) ? dayFor(lab.posts, lab.pillars, post, lab.today) : "";
-    void lab.change(post.id, now => ({ stage: reach(now.stage, to), ...(day && !now.postDate ? { postDate: day } : {}) }), to === "posted" ? "Posted." : day ? `Approved. It posts ${dayName(day)}.` : "Approved."); }}>{post.stage === "approved" ? "I posted it" : "Approve it"}</button>}
+    void lab.change(post.id, now => ({ stage: reach(now.stage, to), ...(cut !== undefined && to === "approved" ? rework(now, () => ({ cut })) : {}), ...(day && !now.postDate ? { postDate: day } : {}) }), to === "posted" ? "Posted." : day ? `Approved. It posts ${dayName(day)}.` : "Approved."); }}>{post.stage === "approved" ? "I posted it" : "Approve it"}</button>}
     {back ? <button className="r-text" onClick={() => void lab.change(post.id, () => ({ stage: back }), `Back to ${STAGE_SAYS[back]}.`)}>Undo {STAGE_SAYS[post.stage]}</button> : null}</>;
 }
 const AddClips = ({ label, className, add }: { label: string; className: string; add: (f: File[]) => void }) => <label className={className}>{label}<input type="file" accept="video/*" multiple onChange={e => { const l = [...e.target.files || []]; e.target.value = ""; add(l); }} /></label>;
@@ -164,46 +165,52 @@ function Clips({ id, n, add }: { id: string; n?: number; add: (f: File[]) => voi
   return n ? <p className="sending">{n === 1 ? "1 clip is in." : `${n} clips are in.`} <AddClips label="Send others" className="r-text r-file" add={add} /></p> : null;
 }
 
-/** Cinematic's last step: the Director cuts the raw clips and the finished video plays here. */
+const SAYS: Record<Cut["state"], string> = { none: "Not made yet", working: "Cutting", done: "Ready", failed: "Didn't finish" };
+/** Cinematic's last step: the Director makes three real cuts of the raw clips and he picks one. A cut is only ever shown as ready when its own video is done. */
 function Screening({ lab, post, mode, w, add }: { lab: Lab; post: Post; mode: Mode; w: Work; add: (f: File[]) => void }) {
-  const id = w.clips?.id || "", [cut, setCut] = useState<Cut | null>(null), [wrong, setWrong] = useState(""), [busy, setBusy] = useState(false), sending = useSending(post.id), alive = useRef(true), film = useRef<HTMLVideoElement>(null), working = cut?.state === "working";
+  const id = w.clips?.id || "", [cuts, setCuts] = useState<Cut[] | null>(null), [at, setAt] = useState<number | null>(w.cut ?? null), [wrong, setWrong] = useState(""), [busy, setBusy] = useState(false), sending = useSending(post.id), alive = useRef(true), film = useRef<HTMLVideoElement>(null);
+  // Until he picks one: the first that is ready, or the recommended one.
+  const i = at ?? Math.max(0, cuts?.findIndex(c => c.state === "done") ?? 0), cut = cuts?.[i], working = !!cuts?.some(c => c.state === "working"), begun = !!cuts?.some(c => c.state !== "none");
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   async function look() {
-    try { const c = await cutStatus(post.id, id); if (!alive.current) return; setWrong(""); setCut(old => old?.at && old.at === c.at && old.url && c.url ? { ...c, url: old.url } : c);
-      if (c.state === "done" && reach(post.stage, "cut") !== post.stage) void lab.change(post.id, now => ({ stage: reach(now.stage, "cut") })); }
+    try { const l = await cutStatus(post.id, id); if (!alive.current) return; setWrong(""); setCuts(old => l.map((c, i) => { const o = old?.[i]; return o?.at && o.at === c.at && o.url && c.url ? { ...c, url: o.url } : c; }));
+      if (l.some(c => c.state === "done") && reach(post.stage, "cut") !== post.stage) void lab.change(post.id, now => ({ stage: reach(now.stage, "cut") })); }
     catch (e) { if (alive.current) setWrong(e instanceof Error ? e.message : "Couldn't reach the Director."); }
   }
   useEffect(() => { if (id) void look(); }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
   // Looking costs nothing. Only while the page is on screen.
   useEffect(() => { if (!working) return; const t = setInterval(() => { if (document.visibilityState === "visible") void look(); }, 8000); return () => clearInterval(t); }, [working, id]); // eslint-disable-line react-hooks/exhaustive-deps
-  async function start() {
+  async function start(one?: number) {
     if (busy) return; setBusy(true); setWrong("");
-    try { if (await lab.change(post.id, () => ({}))) { await startCut(post.id, id); await look(); } } catch (e) { setWrong(e instanceof Error ? e.message : "That didn't work. Try again."); }
+    try { if (await lab.change(post.id, () => ({}))) { await startCut(post.id, id, one); await look(); } } catch (e) { setWrong(e instanceof Error ? e.message : "That didn't work. Try again."); }
     setBusy(false);
   }
   /** One tap turns something found in the cut into a change. It still waits for his own tap to cut again. */
-  const add1 = (c: Check) => lab.change(post.id, now => now.asks.some(a => a.mode === mode.id && a.part === c.part && a.text === c.ask) ? {} : { asks: [...now.asks, { mode: mode.id, part: c.part, text: c.ask, at: new Date().toISOString() }] }, "Added to your changes.");
-  const left = w.shots.some(s => s.done) ? w.shots.filter(s => !s.done) : [];
-  const done = cut?.state === "done", wants = done && post.asks.some(a => a.mode === mode.id && a.at > cut.at);
-  if (done && cut.url && STAGES.indexOf(post.stage) >= STAGES.indexOf("approved")) return <Ready lab={lab} post={post} w={w} cut={cut} fresh={async () => (await cutStatus(post.id, id)).url} date={<PostDate lab={lab} post={post} />} posted={<Approve lab={lab} post={post} />} />;
+  const add1 = (c: Check) => lab.change(post.id, now => now.asks.some(a => a.mode === mode.id && a.part === c.part && a.text === c.ask && forCut(a, i)) ? {} : { asks: [...now.asks, { mode: mode.id, part: c.part, text: c.ask, at: new Date().toISOString(), cut: i }] }, "Added to your changes.");
+  const left = w.shots.some(s => s.done) ? w.shots.filter(s => !s.done) : [], fresh = async () => (await cutStatus(post.id, id))[i].url;
+  const done = cut?.state === "done", news = done ? post.asks.filter(a => a.mode === mode.id && a.at > cut.at && forCut(a, i)) : [], wants = news.length > 0;
+  if (done && cut.url && STAGES.indexOf(post.stage) >= STAGES.indexOf("approved")) return <Ready lab={lab} post={post} w={w} cut={cut} fresh={fresh} date={<PostDate lab={lab} post={post} />} posted={<Approve lab={lab} post={post} />} />;
   return <div className="bench watching">
-    <Stage className="r-cut">{cut?.url ? <video ref={film} src={cut.url} controls playsInline preload="metadata" /> : <div className="r-poster"><Still mode={mode.id} /></div>}</Stage>
-    <section className="step" aria-busy={working || busy}><h2>{done ? "Watch the cut" : working ? "Cutting your video" : "Ready to cut"}</h2>
-      {working ? <p className="r-wait" role="status">{cut.says}</p> : null}{working ? <p>You can close the Lab. It keeps going.</p> : null}
+    <Stage className="r-cut">{cut?.url ? <video key={i} ref={film} src={cut.url} controls playsInline preload="metadata" aria-label={cut.name} /> : <div className="r-poster"><Still mode={mode.id} /></div>}</Stage>
+    <section className="step" aria-busy={working || busy}><h2>{!begun ? "Ready to cut" : cuts!.every(c => c.state === "done") ? "Pick your cut" : working ? "Cutting your video" : "Your three cuts"}</h2>
+      {begun ? <div className="cuts3" role="radiogroup" aria-label="Your three cuts">{cuts!.map((c, n) => <button key={n} role="radio" aria-checked={n === i} data-state={c.state} onClick={() => setAt(n)}><b>{c.name}</b>{n === 0 ? <em>Recommended</em> : null}<small>{c.about}</small><span className="is">{SAYS[c.state]}</span></button>)}</div> : null}
+      {cut?.state === "working" ? <p className="r-wait" role="status">{cut.says}</p> : null}{working ? <p>You can close the Lab. It keeps going.</p> : null}
       {done && cut.note ? <p>{cut.note}</p> : null}{done && cut.missing ? <p className="miss"><b>Would make it better:</b> {cut.missing}</p> : null}
-      {done ? <Found cut={cut} asks={post.asks.filter(a => a.mode === mode.id && a.at > cut.at)} add={post.stage === "posted" ? undefined : add1} /> : null}
-      {!working && !done && id && left.length ? <div className="left"><p>{left.length === 1 ? "One shot isn't ticked. The cut works without it." : `${left.length} shots aren't ticked. The cut works without them.`}</p><ul>{left.map((s, i) => <li key={i}>{s.text}</li>)}</ul></div> : null}
+      {done ? <Found cut={cut} asks={news} add={post.stage === "posted" ? undefined : add1} /> : null}
+      {!begun && id && left.length ? <div className="left"><p>{left.length === 1 ? "One shot isn't ticked. The cuts work without it." : `${left.length} shots aren't ticked. The cuts work without them.`}</p><ul>{left.map((s, i) => <li key={i}>{s.text}</li>)}</ul></div> : null}
       {cut?.state === "failed" ? <p role="alert">That cut didn't finish. Your clips are safe.</p> : null}
       {wrong ? <div className="paper" role="alert"><p>{wrong}</p><button className="line-btn" onClick={() => void look()}>Try again</button></div> : null}
       {!id && !sending ? <><p>Add the clips you filmed. The Director does the rest.</p><AddClips label="Add my clips" className="gold big r-file" add={add} /></> : null}
-      {!working && !done && !wrong && (sending || id) ? <button className="gold big" disabled={busy || !!sending || !cut} onClick={() => void start()}>{busy ? "Starting" : cut?.state === "failed" ? "Cut it again" : "Cut my video"}</button> : null}
-      {!done && !working ? <Clips id={post.id} n={w.clips?.n} add={add} /> : null}
-      {done ? <>{post.stage !== "posted" ? <Changes lab={lab} post={post} mode={mode} /> : null}{wants ? <button className="gold big" disabled={busy} onClick={() => void start()}>{busy ? "Starting" : "Make these changes"}</button> : null}
-        <SaveVideo url={cut.url} title={post.title} version="" className="line-btn save" label="Save the video" fresh={async () => (await cutStatus(post.id, id)).url} /></> : null}
-      {done ? <Approve lab={lab} post={post} quiet={wants} /> : null}
+      {!begun && !wrong && (sending || id) ? <div className="pay"><button className="gold big" disabled={busy || !!sending || !cuts} onClick={() => void start()}>{busy ? "Starting" : "Make my three cuts"}</button><Cost n={3} /></div> : null}
+      {begun && !wrong && (cut?.state === "failed" || cut?.state === "none") ? <div className="pay"><button className="gold big" disabled={busy} onClick={() => void start(i)}>{busy ? "Starting" : cut.state === "failed" ? "Cut it again" : "Make this cut"}</button><Cost n={1} /></div> : null}
+      {!begun ? <Clips id={post.id} n={w.clips?.n} add={add} /> : null}
+      {done ? <>{post.stage !== "posted" ? <Changes lab={lab} post={post} mode={mode} cut={i} /> : null}{wants ? <div className="pay"><button className="gold big" disabled={busy} onClick={() => void start(i)}>{busy ? "Starting" : "Make these changes"}</button><Cost n={1} /></div> : null}
+        <SaveVideo key={i} url={cut.url} title={post.title} version={cut.name} className="line-btn save" label="Save the video" fresh={fresh} /></> : null}
+      {done ? <Approve lab={lab} post={post} quiet={wants} cut={i} /> : null}
       {done && cut.rows?.some(r => r.why) ? <Reasons rows={cut.rows} mode={mode} play={t => { const v = film.current; if (v) { v.currentTime = t; v.scrollIntoView({ block: "nearest" }); } }} /> : null}
       <More lab={lab} post={post} /></section></div>;
 }
+const Cost = ({ n }: { n: number }) => <small className="cost">{costOf(n)} for {n === 1 ? "this one cut" : "all three"}. It's an estimate: longer footage costs more.</small>;
 
 /** What the check found in the finished cut: a line missing or twice, a part he didn't ask to change, a shot no clip has. */
 function Found({ cut, asks, add }: { cut: Cut; asks: Ask[]; add?: (c: Check) => unknown }) {

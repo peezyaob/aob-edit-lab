@@ -8,7 +8,7 @@ import { cleanWork, modeOf, type ModeId, type Work } from "./modes";
 const HOME = "room_posts";
 export const STAGES = ["idea", "script", "filmed", "cut", "approved", "posted"] as const;
 export type Stage = typeof STAGES[number];
-export type Ask = { mode: ModeId; part: string; text: string; at: string };
+export type Ask = { mode: ModeId; part: string; text: string; at: string; /** Which of the three cuts it is for. Missing: whichever is cut next. */ cut?: number };
 export type Post = { id: string; title: string; mode: ModeId; stage: Stage; postDate: string; asks: Ask[]; /** The pillar it belongs to: the id of a room_brain record, or "". */ pillar: string; work: Partial<Record<ModeId, unknown>>; createdAt: string; updatedAt: string };
 export type Change = Partial<Pick<Post, "title" | "mode" | "stage" | "postDate" | "asks" | "pillar" | "work">>;
 

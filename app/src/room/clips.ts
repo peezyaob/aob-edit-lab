@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { clipOrder, isClip, sendRoomClips } from "../lib/upload";
+import { CUT_CENTS, CUTS } from "../../../supabase/functions/_shared/cut";
 import { call } from "./director";
 
 /** Raw clips on their way to the Director. An upload carries on while he moves to the next step or another video. */
@@ -28,9 +29,11 @@ export async function sendClips(postId: string, title: string, picked: File[], d
   } catch (e) { fail(/^Sign in/.test((e as Error)?.message) ? "Sign in again, then pick the same clips. It carries on." : "The upload stopped. Pick the same clips again and it carries on."); }
 }
 
-export type Cut = { state: "none" | "working" | "done" | "failed"; says: string; url: string; at: string; note: string; missing: string;
+export type Cut = { index: number; name: string; about: string; state: "none" | "working" | "done" | "failed"; says: string; url: string; at: string; note: string; missing: string;
   /** Missing until the newer room-cut is deployed. */ checks?: Check[]; unseen?: string[]; rows?: { part: string; seconds: number; why: string }[] };
 export type Check = { says: string; part: string; ask: string };
-export const cutStatus = (postId: string, videoId: string) => call<Cut>("room-cut", { action: "status", postId, videoId });
-/** One paid cut. Only ever from a tap. */
-export const startCut = (postId: string, videoId: string) => call<{ ok: true }>("room-cut", { action: "start", postId, videoId });
+/** Every cut of a video, always three. */
+export const cutStatus = (postId: string, videoId: string) => call<{ cuts: Cut[] }>("room-cut", { action: "status", postId, videoId }).then(r => CUTS.map((c, i): Cut => r.cuts?.[i] ? { ...r.cuts[i], index: i, name: c.name, about: c.about } : { index: i, name: c.name, about: c.about, state: "none", says: "", url: "", at: "", note: "", missing: "" }));
+/** Paid, about `CUT_CENTS` each. Only ever from a tap, with the price beside it. No `cut`: every one that isn't made yet. */
+export const startCut = (postId: string, videoId: string, cut?: number) => call<{ ok: true }>("room-cut", { action: "start", postId, videoId, ...(cut === undefined ? {} : { cut }) });
+export const costOf = (n: number) => `About ${CUT_CENTS * n} cents`;

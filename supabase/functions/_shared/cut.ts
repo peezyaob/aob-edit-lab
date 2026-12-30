@@ -9,6 +9,16 @@ export type Row = Span & { picture: number; part: string; move: "cut" | "blur"; 
 export type Heard = { words: Word[]; clips: Span[]; seconds: number };
 export type Ask = { part: string; text: string };
 
+/** The three cuts of every video (Peezy, 2026-12-30: "3 cuts"). Each is its own real edit and its own paid answer. The order is saved
+ * (`version_index`), so never reorder. The first is the recommended one: it is closest to the script he approved. */
+export const CUTS: { name: string; about: string; ask: string }[] = [
+  { name: "Your script", about: "Follows your script, start to finish.", ask: "Follow the script's order and give every line its moment. This is the cut they are most likely to post." },
+  { name: "Hook first", about: "Opens on your strongest line and moves faster.", ask: "Open on the most gripping line they say, even when it comes later in the script, then go back to the start. That one line may leave its part's place, and it isn't said again later. Keep pieces short, change the picture more often, and drop any line the story survives without." },
+  { name: "Slow burn", about: "Longer shots and more quiet.", ask: "Let shots breathe. Fewer, longer pieces, real silence around the biggest line, and hold on their face or a strong picture longer than feels safe. At most two graphics and two zooms." },
+];
+/** A rough price in US cents for one cut, shown before he starts. An estimate: longer footage costs more. */
+export const CUT_CENTS = 20;
+
 const LOOKS = ["night", "golden", "natural", "warm", "cool", "film", "mono"], FRAMES = ["full", "letterbox"], CAPTIONS = ["lower-clean", "film-subtitle", "none"], SIZES = ["small", "medium", "large"];
 const TITLES = ["behind", "card", "slam", "none"], GRAPHICS = ["wordbehind", "scribble", "statement", "keywordpill", "spotlight"];
 const S = { type: "string" }, N = { type: "number" }, one = (l: string[]) => ({ type: "string", enum: l }), arr = (items: unknown) => ({ type: "array", items });
@@ -52,10 +62,12 @@ export function takesOf(h: Heard): Word[][] {
 type Loud = { every: number; levels: number[] } | null;
 const level = (l: Span, loud: Loud) => { const x = loud ? loud.levels.slice(Math.floor(l.start / loud.every), Math.ceil(l.end / loud.every)) : []; return x.length ? `, ${Math.round(x.reduce((a, b) => a + b, 0) / x.length)} dB` : ""; };
 
-export function cutPrompt(title: string, mode: Mode, w: Work, asks: Ask[], heard: Heard, loud: Loud, pictures: number, before: Row[], ownLook = false, older: Row[] = []): string {
+export function cutPrompt(title: string, mode: Mode, w: Work, asks: Ask[], heard: Heard, loud: Loud, pictures: number, before: Row[], ownLook = false, older: Row[] = [], way = 0): string {
   const takes = takesOf(heard), ticks = w.shots.some(s => s.done);
   const pick = (id: string) => { const c = w.made[id]?.[w.picks[id] ?? 0]; return c ? `${c.name}. ${c.note}` : "yours to decide"; };
   return `You are now cutting this video yourself, start to finish. The creator does no editing: what you return is rendered and shown as the finished video.
+
+THIS CUT is "${CUTS[way].name}", one of three different edits of the same footage. ${CUTS[way].ask}
 
 THE FOOTAGE is ${heard.seconds.toFixed(1)} seconds of raw clips laid end to end. Every time you give is a second on that one clock.${heard.clips.length > 1 ? ` The clips: ${heard.clips.map((c, i) => `${i + 1}) ${c.start.toFixed(2)}-${c.end.toFixed(2)}`).join("  ")}.` : ""} ${pictures} small pictures, each labeled with its second, show all of it. Look at every one before you decide.
 ${loud ? `Loudness in dB for every ${loud.every} seconds: ${loud.levels.join(" ")}.\n` : ""}
