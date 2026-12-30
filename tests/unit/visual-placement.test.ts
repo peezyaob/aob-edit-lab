@@ -1,3 +1,5 @@
+import {customPrompt} from "../../supabase/functions/_shared/performer.ts";
+import {visualRequestKey, visualQuotePatch, visualApprovalPatch, verifiedVisualQuote, visualClaimPatch, visualClaimToken, visualResultPatch} from "../../supabase/functions/_shared/visualRunner.ts";
 import {captionAt} from "../../app/src/lib/captionProtection.ts";
 import {roomCaptionMap} from "../../supabase/functions/_shared/roomCaptions.ts";
 import test from "node:test";
@@ -6,7 +8,13 @@ import {beatKey, visualRows, reviewable,recommendPlacements,type VisualPlacement
 import {createDoc,history,commit,undo,ticks,split,validate,totalLen,type EditDoc} from "../../app/src/lib/editModel.ts";
 import {insertVisuals,type LocalVisual} from "../../app/src/lib/visualInsert.ts";
 const shot={text:"Room from window",line:"Make a plan",spot:"Room",on:"camera"};
-const quote={id:"req",roomPostId:"sample-post",uploadId:"sample-upload",kind:"restyle",visualKind:"cleanup",status:"done",beatIndex:0,beatKey:beatKey(shot),startSeconds:5,duration:5,ask:"Cosmetic edit",model:"videoshop_edit",quoteAt:"2026-12-30T00:00:00Z",approvedAt:"2026-12-30T00:01:00Z",credits:5,approvedCredits:5,result:{jobId:"job",url:"https://example.test/result.mp4"}};
+const base={id:"req",roomPostId:"sample-post",uploadId:"sample-upload",kind:"restyle",visualKind:"cleanup",status:"suggested",beatIndex:0,beatKey:beatKey(shot),startSeconds:5,duration:5,ask:customPrompt("Cosmetic edit"),aspect:"9:16",visualProtocol:1,visualAttempt:"2026-12-30T00:00:00Z",modelHint:"videoshop_edit",modelParamsHint:{resolution:"720p"}};
+const price={version:1,requestKey:visualRequestKey(base)!,model:"videoshop_edit",sourceSha256:"a".repeat(64),mediaId:"sample-media",quoteId:"sample-price",credits:5,at:"2026-12-30T00:00:00Z",expiresAt:"2026-12-30T01:00:00Z"};
+const quoted={...base,...visualQuotePatch(base,price,Date.parse(price.at))};
+const approved={...quoted,...visualApprovalPatch(quoted,verifiedVisualQuote(quoted)!.token,"2026-12-30T00:01:00Z")};
+const claimed={...approved,...visualClaimPatch(approved,price,"claim","2026-12-30T00:01:01Z")};
+const submitted={...claimed,visualSubmission:{claimToken:visualClaimToken(claimed),jobId:"job"}};
+const quote={...submitted,...visualResultPatch(submitted,{claimToken:visualClaimToken(submitted),jobId:"job",url:"https://example.test/result.mp4",sha256:"b".repeat(64),chargedCredits:5,seconds:5,width:720,height:1280})};
 const review=(d:Record<string,unknown>)=>{const v=reviewable(d,"sample-post","sample-upload");assert.ok(v);return {...d,visualReview:{token:v.token,at:"2026-12-30T00:02:00Z"}};};
 const reviewed=review(quote), rows=visualRows([{start:0,end:2,picture:-1},{start:10,end:15,picture:6,shot:1}],[shot]);
 test("completed quote is not itself a visual approval",()=>{
@@ -16,7 +24,7 @@ test("completed quote is not itself a visual approval",()=>{
 });
 test("stale or foreign jobs and invalid ranges fail closed",()=>{
  for(const patch of [{status:"making"},{uploadId:"new"},{roomPostId:"other"},{beatKey:""},{startSeconds:-1},{duration:Infinity},{approvedCredits:4},{model:""},{result:{jobId:"job",url:"http://example.test/x"}}])assert.equal(reviewable({...reviewed,...patch},"sample-post","sample-upload"),null);
- for(const patch of [{ask:"changed"},{beatIndex:1},{result:{jobId:"next",url:"https://example.test/result.mp4"}},{result:{jobId:"job",url:"https://example.test/other.mp4"}}])assert.equal(reviewable({...reviewed,...patch},"sample-post","sample-upload")?.reviewed,false);
+ for(const patch of [{ask:"changed"},{beatIndex:1},{result:{jobId:"next",url:"https://example.test/result.mp4"}},{result:{jobId:"job",url:"https://example.test/other.mp4"}}])assert.equal(reviewable({...reviewed,...patch},"sample-post","sample-upload"),null);
 });
 test("picture offset, not script estimate, gives exact placement",()=>{
  const p=recommendPlacements([reviewable(reviewed,"sample-post","sample-upload")!],rows,[shot]);

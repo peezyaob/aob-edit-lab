@@ -4,7 +4,7 @@ import { chooseVisual, visualChoices, visualDirection, visualRequest, validRange
 import { validPrompt } from "../../supabase/functions/_shared/performer.ts";
 import { cleanWork, modeOf, type Shot } from "../../supabase/functions/_shared/room.ts";
 const shot: Shot = {text:"Living room couch",line:"Keep the space tidy",on:"broll",spot:"Living room",how:"",screen:""};
-const source = {postId:"sample-project",uploadId:"sample-upload",title:"Sample",beat:0,kind:"cleanup" as const,prompt:visualDirection("cleanup"),start:1,duration:5,total:10,at:"2026-12-29T00:00:00Z"};
+const source = {postId:"sample-project",uploadId:"sample-upload",title:"Sample",beat:0,beatKey:"sample-beat",kind:"cleanup" as const,prompt:visualDirection("cleanup"),start:1,duration:5,total:10,at:"2026-12-29T00:00:00Z"};
 test("always three different recommendations and no invented asset",()=>{
   for (const beat of [shot,{...shot,text:"Write a checklist at the desk"},{...shot,text:"Walk through the door"},{...shot,text:"Speak to camera",on:"camera" as const}]) {
     for (const has of [false,true]) { const choices=visualChoices(beat,[],has);assert.equal(choices.length,3);assert.equal(new Set(choices.map(x=>x.id)).size,3);assert.ok(choices.every(x=>!x.clip));assert.equal(choices[0].kind,has?"reframe":"film"); }
@@ -25,7 +25,7 @@ test("angle plan persists in the proper shot field, preserves words and locks",(
 test("source-based edits create only a quote, never credits or fake video card",()=>{
   for (const kind of ["angle","cleanup"] as const) {
     const req=visualRequest({...source,kind,prompt:visualDirection(kind)});
-    assert.ok(req);assert.equal(req.status,"suggested");assert.equal(req.kind,"restyle");assert.equal(req.uploadId,source.uploadId);assert.equal(req.roomPostId,source.postId);assert.ok(validPrompt(req.ask));
+    assert.ok(req);assert.equal(req.status,"suggested");assert.equal(req.kind,"restyle");assert.equal(req.uploadId,source.uploadId);assert.equal(req.roomPostId,source.postId);assert.equal(req.visualProtocol,1);assert.equal(req.modelParamsHint.resolution,"720p");assert.ok(validPrompt(req.ask));
     assert.equal("approvedCredits" in req,false);assert.equal("videoId" in req,false);
     assert.match(req.ask,/original performer/);
   }
@@ -35,3 +35,4 @@ test("no source, invalid interval or prompt cannot queue",()=>{
   for(const patch of [{uploadId:""},{postId:""},{start:-1},{start:6},{start:NaN},{total:Infinity},{duration:3},{beat:-1},{prompt:""}]) assert.equal(visualRequest({...source,...patch}),null);
   assert.equal(validRange(5,5,10),true);
 });
+

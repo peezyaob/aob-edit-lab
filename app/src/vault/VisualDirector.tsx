@@ -1,3 +1,4 @@
+import type { VisualResolution } from "../../../supabase/functions/_shared/visualRunner";
 import { useRef, useState } from "react";
 import { addDoc, loadDoc } from "../lib/studioDocs";
 import { loadSourceUrl } from "../lib/labDocs";
@@ -13,6 +14,7 @@ export function VisualDirector({ post, beat, index, clips = [], pick, locked = f
   const uploadId = workOf(post).clips?.id || "";
   const options = visualChoices(beat, clips, !!uploadId);
   const [mode, setMode] = useState<VisualEdit | null>(null), [prompt, setPrompt] = useState(""), [source, setSource] = useState(""), [total, setTotal] = useState(0), [start, setStart] = useState<number | null>(null), [duration, setDuration] = useState(5), [checked, setChecked] = useState(false), [busy, setBusy] = useState(false), [message, setMessage] = useState(""), [saved, setSaved] = useState(false);
+  const [resolution,setResolution]=useState<VisualResolution>("720p");
   const video = useRef<HTMLVideoElement>(null), pending = useRef(false);
   function open(kind: VisualEdit, angle = "") {
     setMode(kind); setPrompt(visualDirection(kind, angle)); setChecked(false); setSaved(false); setMessage("");
@@ -26,7 +28,7 @@ export function VisualDirector({ post, beat, index, clips = [], pick, locked = f
   }
   async function quote() {
     if (!mode || !checked || start === null || pending.current || saved || locked) return;
-    const request = visualRequest({ postId: post.id, uploadId, title: post.title, beat: index, beatKey:beatKey(beat), kind: mode, prompt, start, duration, total, at: new Date().toISOString() });
+    const request = visualRequest({ postId: post.id, uploadId, title: post.title, beat: index, beatKey:beatKey(beat), kind: mode, resolution, prompt, start, duration, total, at: new Date().toISOString() });
     if (!request) { setMessage("Choose a valid source range and direction."); return; }
     pending.current = true; setBusy(true); setMessage("");
     try {
@@ -54,12 +56,14 @@ export function VisualDirector({ post, beat, index, clips = [], pick, locked = f
           {start !== null ? <small>Start: {start.toFixed(1)} s · original source time</small> : null}
         </> : <button type="button" className="line-btn" disabled={busy} onClick={() => void sourcePreview()}>Preview original footage</button>}
         <label>Clip length<select disabled={busy || saved} value={duration} onChange={e => { setDuration(Number(e.target.value)); setChecked(false); }}>{[5,8,10].map(n => <option value={n} key={n}>{n} seconds</option>)}</select></label>
+        <label>AI clip quality<select disabled={busy||saved} value={resolution} onChange={e=>{setResolution(e.target.value==="1080p"?"1080p":"720p");setChecked(false);}}><option value="720p">720p · save credits</option><option value="1080p">1080p · higher quality</option></select></label>
         <label>Editable direction<textarea rows={4} maxLength={600} disabled={busy || saved} value={prompt} onChange={e => { setPrompt(e.target.value); setChecked(false); }} /></label>
         {start !== null && !validRange(start,duration,total) ? <small role="alert">Selection is longer than the footage remaining. Choose an earlier moment or shorter clip.</small> : null}
-        {start !== null && validRange(start,duration,total) ? <label className="visual-check"><input type="checkbox" checked={checked} disabled={busy || saved} onChange={e => setChecked(e.target.checked)} />I checked this original moment and want a price for an AI edit.</label> : null}
+        {start !== null && validRange(start,duration,total) ? <label className="visual-check"><input type="checkbox" checked={checked} disabled={busy || saved} onChange={e => setChecked(e.target.checked)} />I checked this moment. Send only this excerpt to Higgsfield for a price, not generation.</label> : null}
         <button type="button" className="gold" disabled={busy || saved || !checked || start === null || !validRange(start,duration,total) || !prompt.trim()} onClick={() => void quote()}>{saved ? "Quote requested" : busy ? "Saving…" : "Ask for a price"}</button>
         <button type="button" className="r-text" disabled={busy} onClick={() => setMode(null)}>Close</button>
       </section> : null}</>}
     {message ? <p role="status">{message}</p> : null}{saved ? <a className="line-btn" href="#brain/spend">Open AI clips</a> : null}
   </details>;
 }
+

@@ -1,3 +1,4 @@
+import { verifiedVisualQuote, visualApprovalPatch, visualReset, visualRetrySafe } from "../../../supabase/functions/_shared/visualRunner.ts";
 import { WatchLink } from "./WatchLink";
 import { PromptEditor } from "./PromptEditor";
 import { customPrompt, direction, validPrompt, revision } from "../../../supabase/functions/_shared/performer.ts";
@@ -10,7 +11,7 @@ import { catalog } from "../lib/catalog";
 import { loadVideos } from "../lib/labDocs";
 import { ago } from "../lib/inbox";
 import {
-  changeDoc, loadCollection, loadDoc, rowsOf, saveClipSnapshot, addDoc, deleteDoc, restoreDoc, today, type Doc,
+  changeDoc, loadCollection, loadDoc, rowsOf, saveClipSnapshot, deleteVisualSnapshot, addDoc, deleteDoc, restoreDoc, today, type Doc,
 } from "../lib/studioDocs";
 
 // "Your studio", moved from the classic page (index.html stHouse / stRot / stTeam / stLearn / stGuides / stAi).
@@ -247,10 +248,10 @@ async function roomOriginal(r: Record<string, unknown>) {
 }
 function AiClips({ say }: { say: (m: string) => void }) {
   const data = useLoad(async () => {
-    const [videos, reqs, hf] = await Promise.all([loadVideos(), loadCollection("higgsfield"), loadDoc("profile", "higgsfield").catch(() => null)]);
+    const [videos, reqs, hf, health] = await Promise.all([loadVideos(), loadCollection("higgsfield"), loadDoc("profile", "higgsfield").catch(() => null),loadDoc("health","higgsfield").catch(()=>null)]);
     const recent = reqs.slice().sort((a,b)=>s(b.at).localeCompare(s(a.at))).slice(0,30);
     const rooms = new Map(await Promise.all(recent.filter(r=>typeof r.roomPostId === "string").map(async r=>[r.id,await roomOriginal(r).catch(()=>null)] as const)));
-    return { videos,reqs,hf,rooms };
+    return { videos,reqs,hf,rooms,health };
   });
   const [ask, setAsk] = useState(""), [source, setSource] = useState(""), [len, setLen] = useState("5"), [from, setFrom] = useState("0");
   const [busy, setBusy] = useState(false);
@@ -269,12 +270,17 @@ function AiClips({ say }: { say: (m: string) => void }) {
     if (busy) return; setBusy(true);
     try {
       if (patch.status === "approved" && snapshot.roomPostId && !await roomOriginal(snapshot)) { say("The original project upload changed. Request a new quote from the current beat."); setReview(""); data.reload(); setBusy(false); return; }
+      if(patch.status==="approved" && snapshot.roomPostId){
+        const approval=visualApprovalPatch(snapshot,review,new Date().toISOString());
+        if(!approval){say("This source-edit quote is missing, expired or changed. Request a fresh price.");setReview("");data.reload();return;}
+        patch=approval;
+      }
       const saved = await saveClipSnapshot(snapshot, patch);
       setReview(""); setEdit(null); data.reload();
       say(saved ? msg : "This request changed. Review the latest version and price.");
     }
     catch { say("That did not save. Check your connection and try again."); }
-    setBusy(false);
+    finally { setBusy(false); }
   }
   async function submit() {
     const t = customPrompt(ask); if (!selected?.upload?.id || !t) { say("Say what the clip should show first."); return; }
@@ -289,12 +295,13 @@ function AiClips({ say }: { say: (m: string) => void }) {
     if (arm !== r.id) { setArm(r.id); return; }
     setArm(""); setBusy(true);
     try {
-      const copy = await deleteDoc("higgsfield", r);
+      const copy = r.roomPostId?await deleteVisualSnapshot(r):await deleteDoc("higgsfield", r);
+      if(!copy){say("This request changed. Review its latest status.");data.reload();return;}
       if (undo.current) clearTimeout(undo.current.t);
       undo.current = { id: r.id, data: copy, t: setTimeout(() => { undo.current = null; setUndoId(""); }, 30000) };
       setUndoId(r.id); data.reload(); say("AI clip request deleted.");
     } catch { say("That did not delete. Check your connection and try again."); }
-    setBusy(false);
+    finally {setBusy(false);}
   }
   async function putBack() {
     const u = undo.current; if (!u) return;
@@ -303,8 +310,9 @@ function AiClips({ say }: { say: (m: string) => void }) {
   }
   return <div className="st-body">
     <p className="meta">Choose an upload with one clear performer. Keep the same person in frame throughout. Check the original before approving credits.</p>
-    <p><b>{st?.connected ? "Higgsfield connected. " : "Higgsfield not connected yet. "}</b>
+    <p><b>{st?.connected ? "Higgsfield connection reported. " : "Higgsfield not connected yet. "}</b>
       {bal !== null ? `Balance ${bal} credits${st?.checkedAt ? ` (checked ${s(st.checkedAt).slice(0, 10)})` : ""}. ` : ""}{st?.sampleQuote ? s(st.sampleQuote) + "." : ""}</p>
+    <p className="meta">{data.v.health?.at ? (data.v.health.ok===true?"Runner last checked ":"Runner reported an issue ") + ago(s(data.v.health.at)) : "No runner check recorded."}</p>
     {undoId ? <p className="say">Request deleted. <button className="link" onClick={() => void putBack()}>Undo</button></p> : null}
     <form className="stack" onSubmit={e => { e.preventDefault(); void submit(); }}>
       <label>Original footage<select required value={source} onChange={e => setSource(e.target.value)}>
@@ -322,7 +330,9 @@ function AiClips({ say }: { say: (m: string) => void }) {
       const room = data.v?.rooms.get(r.id);
       const eligible = (!!original || !!room) && validPrompt(r.ask) && r.kind === "restyle";
       const from = typeof r.startSeconds === "number" ? r.startSeconds : null, range = from !== null && Number(r.duration) > 0 ? { start: from, seconds: Number(r.duration) } : {};
-      const token = JSON.stringify([r.id, r.uploadId, r.ask, r.quoteAt, cr, r.model, from, r.duration, r.roomPostId, r.beatIndex, r.beatKey]);
+      const vault=!!r.roomPostId, vq=vault?verifiedVisualQuote(r,Date.now()):null;
+      const quoteOK=!vault||!!vq, retryOK=!vault||visualRetrySafe(r);
+      const token = vq?.token || JSON.stringify([r.id, r.uploadId, r.ask, r.quoteAt, cr, r.model, from, r.duration, r.roomPostId, r.beatIndex, r.beatKey]);
       const editing = edit?.token === token;
       const url = (r.result as Record<string, unknown> | undefined)?.url;
       return <div key={r.id} className="ai-req">
@@ -330,7 +340,10 @@ function AiClips({ say }: { say: (m: string) => void }) {
         {room && <span className="meta">Creator Vault · {room.title}{typeof r.beatIndex === "number" ? " · beat " + (r.beatIndex + 1) : ""}</span>}
         {r.roomPostId && !room ? <p className="meta">Original project upload is unavailable. This request cannot be approved.</p> : null}
         {room && r.visualKind === "cleanup" && <p className="meta">Cosmetic AI visualization, not documentary evidence. Compare the room and performer with the original.</p>}
-        {!editing && eligible && (stt === "quoted" || stt === "done") && <SourceCheck checked={review === token} key={token} id={s(r.uploadId)} {...range} confirm={stt === "quoted" ? ok => setReview(ok ? token : "") : undefined} />}
+        {!editing && eligible && (stt === "quoted" || stt === "done") && <SourceCheck checked={review === token} key={token} id={s(r.uploadId)} {...range} confirm={stt === "quoted" && quoteOK ? ok => setReview(ok ? token : "") : undefined} />}
+        {vault && (stt==="quoted"||stt==="approved") && !quoteOK ? <p className="meta" role="status">Waiting for a verified price for this exact source, model and quality. No approval until the runner confirms it.</p>:null}
+        {vault && !retryOK && stt==="failed" ? <p className="meta" role="status">A generation may already have been charged. Do not ask again until its job is reconciled.</p>:null}
+        {vault && <span className="meta">{r.visualKind==="angle"?"Source video · camera angle":"Source video · room cleanup"} · {s((r.modelParamsHint as Record<string,unknown>|undefined)?.resolution||"quality not set")}</span>}
         {eligible && stt === "quoted" && from === null ? <p className="meta">This request has no start time saved. Ask your team which seconds it covers before you approve.</p> : null}
         {!eligible && ["suggested","quoted"].includes(stt) && <p className="meta">Choose an upload and request a new performer effect above.</p>}
         {stt === "done" && <p className="meta">Compare face, movement and lip sync with the original before using this clip.</p>}
@@ -340,7 +353,7 @@ function AiClips({ say }: { say: (m: string) => void }) {
             <PromptEditor value={edit.text} reset={direction(r.ask)} disabled={busy} change={text => setEdit({ token, text })} />
             <p className="meta">Saving replaces this prompt and requests a new price. Nothing runs until you approve.</p>
             <button className="btn" disabled={busy || !customPrompt(edit.text) || customPrompt(edit.text) === r.ask}
-              onClick={() => void save(r, { ...revision(edit.text), ...(r.roomPostId ? { visualReview: null } : {}) }, "Prompt saved. Waiting for a new price.")}>Save and reprice</button>
+              onClick={() => void save(r, { ...revision(edit.text), ...(r.roomPostId ? visualReset(new Date().toISOString()) : {}) }, "Prompt saved. Waiting for a new price.")}>Save and reprice</button>
             <button className="btn ghost" disabled={busy} onClick={() => setEdit(null)}>Cancel edit</button>
           </div> :
           <button className="btn ghost" disabled={busy}
@@ -350,11 +363,12 @@ function AiClips({ say }: { say: (m: string) => void }) {
         {r.why ? <span className="meta">Why: {s(r.why)}</span> : null}{r.note ? <span className="meta">{s(r.note)}</span> : null}
         {typeof url === "string" && /^https:\/\//.test(url) ? <WatchLink className="link" url={url}>{stt === "done" ? "Open the clip" : "Open the previous clip"}</WatchLink> : null}
         <div className="st-row" hidden={editing}>
-          {!editing && eligible && stt === "quoted" && cr !== null && Number.isFinite(cr) && cr >= 0 ? <button className="btn" disabled={short || busy || review !== token} onClick={() => void save(r, { status: "approved", approvedCredits: cr, approvedAt: new Date().toISOString() }, "Approved. Your team makes it on its next check.")}>
+          {!editing && eligible && stt === "quoted" && quoteOK && cr !== null && Number.isFinite(cr) && cr >= 0 ? <button className="btn" disabled={short || busy || review !== token} onClick={() => void save(r, { status: "approved", approvedCredits: cr, approvedAt: new Date().toISOString() }, "Approved. Your team makes it on its next check.")}>
             {short ? `Not enough credits (${cr})` : `Approve (${cr} credits)`}</button> : null}
+          {!editing && vault && eligible && (stt==="quoted"||stt==="approved") && !quoteOK && <button className="btn ghost" disabled={busy} onClick={()=>void save(r,{...visualReset(new Date().toISOString()),status:"suggested"},"Requested a new verified price.")}>Request fresh price</button>}
           {!editing && ["suggested", "quoted", "approved"].includes(stt) ? <button className="btn ghost" disabled={busy} onClick={() => void save(r, { status: "skipped" }, "Skipped. Nothing will be made.")}>Skip</button> : null}
-          {eligible && ["done", "failed", "skipped"].includes(stt) ? <button className="btn ghost" disabled={busy} onClick={() => void save(r, { status: "suggested", credits: null, note: "Asked again", ...(r.roomPostId ? { visualReview: null, quoteAt: null, approvedAt: null, approvedCredits: null, model: null } : {}) }, "Asked again. It gets a new price on the next check.")}>Ask again</button> : null}
-          {!editing && stt !== "approved" && stt !== "making" ? <button className={arm === r.id ? "btn" : "btn ghost"} disabled={busy} onClick={() => void remove(r)}>{arm === r.id ? "Tap again to delete" : "Delete"}</button> : null}
+          {eligible && retryOK && ["done", "failed", "skipped"].includes(stt) ? <button className="btn ghost" disabled={busy} onClick={() => void save(r, { status: "suggested", credits: null, note: "Asked again", ...(r.roomPostId ? visualReset(new Date().toISOString()) : {}) }, "Asked again. It gets a new price on the next check.")}>Ask again</button> : null}
+          {!editing && stt !== "approved" && stt !== "making" && retryOK ? <button className={arm === r.id ? "btn" : "btn ghost"} disabled={busy} onClick={() => void remove(r)}>{arm === r.id ? "Tap again to delete" : "Delete"}</button> : null}
         </div>
       </div>;
     })}
