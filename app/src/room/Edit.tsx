@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { isDay, near } from "./dates";
-import { clock, modeOf, QUICK, startIn, type ModeId } from "./modes";
-import { comingUp, NEXT, STAGE_SAYS, STAGES, waiting, type Ask, type Post } from "./posts";
-import { Icon, ModeKeys, NewIdea, Stage, Still, useKept } from "./parts";
+import { make, question } from "./director";
+import { modeOf, type Choice, type Mode, type ModeId, type Step, type Work } from "./modes";
+import { comingUp, reach, rework, STAGE_SAYS, STAGES, waiting, workOf, type Ask, type Post } from "./posts";
+import { Icon, ModeKeys, NAMELESS, NewIdea, Stage, Still, useKept } from "./parts";
+import { Mic } from "./speech";
 import type { Lab } from "./Room";
 
 export function Edit({ lab, id }: { lab: Lab; id: string }) {
@@ -14,47 +16,136 @@ function Pick({ lab, missing }: { lab: Lab; missing: boolean }) {
   const [mode, setMode] = useState<ModeId>("cinematic"), all = [...comingUp(lab.posts), ...waiting(lab.posts), ...lab.posts.filter(p => p.stage === "posted")];
   return <div className="house choose"><h1>{missing ? "That video isn't here anymore" : "Pick a video"}</h1>
     <NewIdea lab={lab} mode={mode} setMode={setMode} button="Start" done={p => { location.hash = "edit/" + p.id; }} />
-    <ul className="reel">{all.map(p => <li key={p.id}><a href={"#edit/" + p.id}><span className="frame"><Still mode={p.mode} /></span><span><b>{p.title}</b><small>{modeOf(p.mode).name}, {STAGE_SAYS[p.stage]}{p.postDate ? `, ${near(p.postDate, lab.today)}` : ""}</small></span></a></li>)}</ul></div>;
+    <ul className="reel">{all.map(p => <li key={p.id}><a href={"#edit/" + p.id}><span className="frame"><Still mode={p.mode} /></span><span><b>{p.title}</b><small>{STAGE_SAYS[p.stage]}{p.postDate ? `, ${near(p.postDate, lab.today)}` : ""}</small></span></a></li>)}</ul></div>;
 }
 
+/** A step whose first pick is also the first line he says. */
+const opens = (mode: Mode, step: Step) => mode.id !== "music" && (step.id === "hook" || step.kind === "script");
+const opening = (mode: Mode, w: Work, text: string) => w.lines.map(l => l.part === mode.parts[0].id ? { ...l, text } : l);
+/** The Director's one question comes before the script, until he answers or skips it. */
+const asking = (step: Step, w: Work, skipped: boolean) => !!step.first && !w.lines.length && !skipped;
+const empty = (step: Step, w: Work) => step.kind === "choice" ? !w.made[step.id] : step.kind === "script" ? !w.lines.length : step.kind === "shots" ? !w.shots.length : false;
+
+/** One step at a time. The Lab's pick is already chosen, so Next goes all the way through. */
 function Desk({ lab, post }: { lab: Lab; post: Post }) {
-  const mode = modeOf(post.mode), [partId, setPart] = useState(mode.parts[0].id), part = mode.parts.find(p => p.id === partId) || mode.parts[0];
-  const [say, setSay] = useKept("room.note." + post.id), [title, setTitle] = useState(post.title), [sure, setSure] = useState(false);
-  const [file, setFile] = useState<{ url: string; name: string } | null>(null), [length, setLength] = useState(0), [unplayable, setUnplayable] = useState(false), video = useRef<HTMLVideoElement>(null);
-  useEffect(() => () => { if (file) URL.revokeObjectURL(file.url); }, [file]);
-  useEffect(() => setTitle(post.title), [post.title]);
-  const step = NEXT[post.stage], back = STAGES[STAGES.indexOf(post.stage) - 1], mine = post.asks.filter(a => a.mode === post.mode), here = mine.filter(a => a.part === part.id);
-  const same = (a: Ask, text: string) => a.mode === mode.id && a.part === part.id && a.text === text;
-  const drop = (gone: Ask) => lab.change(post.id, now => ({ asks: now.asks.filter(a => !(a.mode === gone.mode && a.part === gone.part && a.text === gone.text)) }));
-  const add = (text: string) => lab.change(post.id, now => now.asks.some(a => same(a, text)) ? {} : { asks: [...now.asks, { mode: mode.id, part: part.id, text, at: new Date().toISOString() }] });
-  async function note(e: FormEvent) { e.preventDefault(); const t = say.trim(); if (!t) return lab.tell("Type the change first."); if (await add(t)) setSay(""); }
-  function open(id: string) { setPart(id); const v = video.current, p = mode.parts.find(x => x.id === id)!; if (v && length) v.currentTime = startIn(mode, p, length); }
-  async function rename() { const t = title.trim(); if (!t) return setTitle(post.title); if (t !== post.title && !await lab.change(post.id, () => ({ title: t }), "Renamed.")) setTitle(t); }
-  const total = length || mode.length;
+  const mode = modeOf(post.mode), w = workOf(post), [at, setAt] = useState(w.at), n = Math.max(0, mode.steps.findIndex(s => s.id === at)), step = mode.steps[n];
+  const [busy, setBusy] = useState(""), [wrong, setWrong] = useState<Record<string, string>>({}), working = useRef(false), top = useRef<HTMLHeadingElement>(null), [skipped, setSkipped] = useState(false);
+  const key = mode.id + "/" + step.id, ask = asking(step, w, skipped), set = (how: (w: Work) => Partial<Work>, done?: string) => lab.change(post.id, now => rework(now, how), done);
+  async function write(swap?: number, first = ask && !w.question) {
+    if (working.current) return; working.current = true; setBusy(key); setWrong(x => ({ ...x, [key]: "" }));
+    try {
+      const m = await (first ? question(post.id, step.id) : make(post.id, step.id, swap));
+      if (first) await lab.change(post.id, now => now.mode !== mode.id ? {} : rework(now, () => ({ question: m.question || "" })));
+      else
+      await lab.change(post.id, now => now.mode !== mode.id ? {} : rework(now, w => swap !== undefined ? { shots: w.shots.map((s, i) => i === swap ? m.shots[0] : s) }
+        : { ...(m.choices.length && step.kind !== "shots" ? { made: { ...w.made, [step.id]: m.choices }, picks: { ...w.picks, [step.id]: 0 } } : {}), ...(step.kind === "script" ? { lines: m.lines } : {}), ...(step.kind === "shots" ? { shots: m.shots } : {}),
+          ...(step.id === "hook" && m.choices.length ? { lines: opening(mode, w, m.choices[0].name) } : {}) }));
+    } catch (e) { const says = e instanceof Error ? e.message : "That didn't work. Try again."; setWrong(x => ({ ...x, [key]: says })); if (swap !== undefined) lab.tell(says); }
+    working.current = false; setBusy("");
+  }
+  useEffect(() => { if (empty(step, w) && !(ask && w.question) && !wrong[key] && !busy) void write(); }, [key, busy, skipped]); // eslint-disable-line react-hooks/exhaustive-deps
+  function go(i: number) { setAt(mode.steps[i].id); requestAnimationFrame(() => { scrollTo(0, 0); top.current?.focus({ preventScroll: true }); }); }
+  /** Saves where he is, and moves the video's stage along when a step finishes it. */
+  async function next() {
+    const to = mode.steps[n + 1], stage = step.kind === "script" ? "script" as const : step.kind === "shots" ? "filmed" as const : "idea" as const;
+    if (await lab.change(post.id, now => ({ ...rework(now, () => ({ at: to.id })), stage: reach(now.stage, stage) }))) go(n + 1);
+  }
+  const choose = (i: number) => void set(w => ({ picks: { ...w.picks, [step.id]: i }, ...(opens(mode, step) ? { lines: opening(mode, w, w.made[step.id][i].name) } : {}) }));
+  /** An idea he taps becomes what the video is about, and its name if it had none. */
+  const useIdea = (c: Choice) => lab.change(post.id, now => ({ ...rework(now, () => ({ brief: `${c.name}. ${c.note}` })), ...(now.title === NAMELESS ? { title: c.name.slice(0, 200) } : {}) }));
+  const own = (text: string) => set(w => step.kind === "shots" ? { shots: [...w.shots, { text, line: "", on: "broll", how: "", screen: "", spot: "" }] }
+    : { made: { ...w.made, [step.id]: [{ name: text, note: "", colors: [] }, ...(w.made[step.id] || []).slice(0, 2)] }, picks: { ...w.picks, [step.id]: 0 }, ...(opens(mode, step) ? { lines: opening(mode, w, text) } : {}) });
+  const choices = w.made[step.id] || [], loading = busy === key && empty(step, w), said = step.kind === "script" && opens(mode, step) && choices.length > 0;
   return <div className="desk">
-    <h1 data-title={title}><textarea aria-label="Title" rows={1} value={title} maxLength={200} onChange={e => setTitle(e.target.value.replace(/\n/g, " "))} onBlur={() => void rename()} onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); e.currentTarget.blur(); } }} /></h1>
-    <div className="screen">
-      <ModeKeys value={post.mode} pick={m => { if (m !== post.mode) void lab.change(post.id, () => ({ mode: m })).then(ok => { if (ok) setPart(modeOf(m).parts[0].id); }); }} />
-      <Stage className="cut">{file && !unplayable ? <video ref={video} src={file.url} controls playsInline onLoadedMetadata={e => setLength(Number.isFinite(e.currentTarget.duration) ? e.currentTarget.duration : 0)} onError={() => setUnplayable(true)} />
-        : <div className="poster"><Still mode={post.mode} /><div><h2>{part.name}</h2><p>{part.what}</p></div></div>}</Stage>
-      <div className="watch"><label className="line-btn">{file ? "Watch another video" : "Watch a video from this device"}<input type="file" accept="video/*" onChange={e => { const f = e.target.files?.[0]; e.target.value = ""; if (f) { setLength(0); setUnplayable(false); setFile({ url: URL.createObjectURL(f), name: f.name }); } }} /></label>
-        <p role="status">{unplayable ? "This browser can't play that video. Try an .mp4." : file ? `${file.name}. It stays on this device.` : "It plays here only. Nothing uploads."}</p></div>
-      <p className="locked"><Icon name="lock" />{mode.name} order, locked. {length ? clock(length) + " long." : "About " + clock(mode.length) + "."}</p>
-      <ol className="parts">{mode.parts.map((p, i) => <li key={p.id} style={{ flexGrow: (mode.parts[i + 1]?.at ?? mode.length) - p.at }}>
-        <button aria-pressed={p.id === part.id} onClick={() => open(p.id)}><b>{p.name}</b><span>{clock(startIn(mode, p, total))}</span><small>{p.what}</small>{mine.some(a => a.part === p.id) ? <em>{mine.filter(a => a.part === p.id).length} to change</em> : null}</button></li>)}</ol>
-    </div>
-    <aside>
-      <p className="now">Now: {STAGE_SAYS[post.stage]}{back ? <button className="text" onClick={() => void lab.change(post.id, () => ({ stage: back }), `Back to ${STAGE_SAYS[back]}.`)}>Back a step</button> : null}</p>
-      {step ? <button className="gold big" onClick={() => void lab.change(post.id, now => now.stage === post.stage ? { stage: step.to } : {}, `${post.title} is now ${STAGE_SAYS[step.to]}.`)}>{step.label}</button> : null}
-      <PostDate lab={lab} post={post} />
-      <section><h2>Change {part.name.toLowerCase()}</h2><p>Everything else stays the same.</p>
-        <div className="quick">{QUICK.map(q => { const a = here.find(x => x.text === q); return <button key={q} aria-pressed={!!a} onClick={() => void (a ? drop(a) : add(q))}>{q}</button>; })}</div>
-        <form className="idea" onSubmit={note}><label htmlFor="note">Or say it your way</label><div className="line"><input id="note" value={say} maxLength={400} placeholder="Hold on my face longer" onChange={e => setSay(e.target.value)} /><button className="line-btn">Add</button></div></form>
-        <div className="asks">{mine.length ? <><h3>Your changes</h3><ul>{mode.parts.flatMap(p => mine.filter(a => a.part === p.id).map(a => <li key={p.id + a.text}><span><b>{p.name}</b> {a.text}</span><button aria-label={`Remove: ${p.name}, ${a.text}`} onClick={() => void drop(a)}>Remove</button></li>))}</ul></> : null}
-          <p>{mine.length ? "Saved with this video. " : ""}The Director isn't connected to the new Lab yet, so it won't recut from these.</p></div></section>
-      <button className="text danger" onBlur={() => setSure(false)} onClick={() => sure ? void lab.remove(post) : setSure(true)}>{sure ? "Tap again to delete" : "Delete this video"}</button>
-    </aside>
+    <div className="titles"><Title lab={lab} post={post} /><a className="line-btn" href={"#talk/" + post.id}><Icon name="mic" />Talk it out</a></div>
+    <ol className="steps6" aria-label={mode.name + " steps"}>{mode.steps.map((s, i) => <li key={s.id}><button aria-current={i === n ? "step" : undefined} aria-label={`${i + 1}. ${s.name}`} onClick={() => go(i)}><span>{i + 1}</span><b>{s.name}</b></button></li>)}</ol>
+    {step.kind === "watch" ? <Watch lab={lab} post={post} mode={mode} /> : <div className="bench">
+      <Stage className="side"><Still mode={mode.id} /></Stage>
+      <section className="step" aria-busy={busy === key}>
+        <h2 ref={top} tabIndex={-1}>{ask ? "Answer out loud" : step.title}</h2>
+        {n === 0 ? <ModeKeys value={post.mode} pick={m => { if (m !== post.mode) void lab.change(post.id, () => ({ mode: m })).then(ok => { if (ok) setAt(modeOf(m).steps[0].id); }); }} /> : null}
+        {step.kind === "idea" || step.kind === "song" ? <Words key={key} id={post.id + "." + key} saved={w.brief} name="Tell it more" hint={step.kind === "song" ? "What the song is about, or the lyrics" : "Say it, or paste a script you have"} rows={5} save={brief => set(() => ({ brief }))} lab={lab} /> : null}
+        {step.kind === "song" ? <label className="tick"><input type="checkbox" checked={w.lyrics} onChange={e => { const lyrics = e.target.checked; void set(() => ({ lyrics })); }} />Lyrics on screen</label> : null}
+        {step.kind === "idea" && step.ask ? <div className="ideas3">{choices.map((c, i) => <button key={i} onClick={() => void useIdea(c)}><b>{c.name}</b><small>{c.note}</small></button>)}
+          <button className="line-btn" disabled={!!busy} onClick={() => void write()}>{busy === key ? "Thinking" : choices.length ? "Three more" : "Give me ideas"}</button></div> : null}
+        {ask && w.question ? <div className="asked"><p>{w.question}</p><Words key={key + "said"} id={post.id + "." + key + ".said"} saved={w.said} name="Your answer" hint="Tap the mic and just talk" rows={6} save={said => set(() => ({ said }))} lab={lab} /></div> : null}
+        {loading && !(ask && w.question) ? <p className="wait" role="status">{ask ? "Thinking of a question" : "Writing it"}</p> : null}
+        {wrong[key] ? <div className="paper" role="alert"><p>{wrong[key]}</p><button className="line-btn" onClick={() => void write()}>Try again</button></div> : null}
+        {choices.length && step.kind !== "idea" ? <div className="three" role="radiogroup" aria-label={step.title}>{choices.map((c, i) => <button key={i} role="radio" aria-checked={i === w.picks[step.id]} onClick={() => choose(i)}>
+          {c.colors.length ? <span className="swatch" aria-hidden="true">{c.colors.map((h, j) => <i key={j} style={{ background: h }} />)}</span> : null}<b className={opens(mode, step) ? "spoken" : ""}>{c.name}</b>{c.note ? <small>{c.note}</small> : null}</button>)}</div> : null}
+        {step.kind === "script" && w.lines.length ? <Script key={key} lab={lab} post={post} mode={mode} w={w} set={set} skip={said} /> : null}
+        {step.kind === "script" && !w.lines.length && wrong[key] ? <button className="line-btn" onClick={() => void set(() => ({ lines: mode.parts.map(p => ({ part: p.id, text: p.name + ": ", point: "" })) }))}>Write it myself</button> : null}
+        {step.kind === "shots" && w.shots.length ? <Plan w={w} music={mode.id === "music"} busy={!!busy} swap={i => void write(i)} tick={(i, done) => void set(w => ({ shots: w.shots.map((x, j) => { if (j !== i) return x; const { done: _, ...rest } = x; return done ? { ...rest, done } : rest; }) }))} /> : null}
+        {!loading && (step.kind === "choice" || step.kind === "shots") ? <Own key={key + "own"} id={post.id + "." + key} hint={step.kind === "shots" ? "Add a shot" : "Or say your own"} add={own} lab={lab} /> : null}
+        <div className="row end">{n ? <button className="text" onClick={() => go(n - 1)}>Back</button> : null}{!empty(step, w) && step.ask && step.kind !== "idea" ? <button className="text" disabled={!!busy} onClick={() => void write()}>{busy === key ? "Writing" : step.kind === "script" ? "Write it again" : step.kind === "shots" ? "New list" : "Three more"}</button> : null}
+          {ask && w.question ? <><button className="text" disabled={!!busy} onClick={() => setSkipped(true)}>Skip</button><button className="gold" disabled={!!busy || !w.said} onClick={() => void lab.change(post.id, () => ({})).then(ok => { if (ok) void write(undefined, false); })}>{busy === key ? "Writing it" : "Write my script"}</button></> : <button className="gold" disabled={busy === key} onClick={() => void next()}>{step.kind === "shots" ? "I filmed it" : "Next"}</button>}</div>
+        {n === 0 ? <More lab={lab} post={post} /> : null}
+      </section></div>}
   </div>;
+}
+
+/** The filming plan, spot by spot, or the script to read while filming. */
+function Plan({ w, music, busy, swap, tick }: { w: Work; music: boolean; busy: boolean; swap: (i: number) => void; tick: (i: number, done: boolean) => void }) {
+  const [reading, setReading] = useState(false);
+  return <>{!music && w.lines.length ? <div className="pair" role="group" aria-label="Show">{[false, true].map(r => <button key={String(r)} aria-pressed={reading === r} onClick={() => setReading(r)}>{r ? "Script to read" : "Shots"}</button>)}</div> : null}
+    {reading ? <div className="read">{w.lines.map(l => <p key={l.part}>{w.form === "points" && l.point ? l.point : l.text}</p>)}</div>
+      : <ul className="shots">{w.shots.map((s, i) => <li key={i + s.text}>{s.spot && s.spot !== w.shots[i - 1]?.spot ? <h3>{s.spot}</h3> : null}<div><label><input type="checkbox" checked={!!s.done} onChange={e => tick(i, e.target.checked)} /><span><b>{s.text}</b>
+        {s.line ? <small>{s.on === "camera" ? "You: " : "Over: "}{s.line}</small> : null}{s.how ? <small className="how">{s.how}</small> : null}{s.screen ? <small className="onscreen">{s.screen}</small> : null}</span></label>
+        <button className="text" disabled={busy} aria-label={"Swap: " + s.text} onClick={() => swap(i)}>Swap</button></div></li>)}</ul>}</>;
+}
+
+function Title({ lab, post }: { lab: Lab; post: Post }) {
+  const [title, setTitle] = useState(post.title); useEffect(() => setTitle(post.title), [post.title]);
+  async function rename() { const t = title.trim(); if (!t) return setTitle(post.title); if (t !== post.title && !await lab.change(post.id, () => ({ title: t }), "Renamed.")) setTitle(t); }
+  return <h1 data-title={title}><textarea aria-label="Title" rows={1} value={title} maxLength={200} onChange={e => setTitle(e.target.value.replace(/\n/g, " "))} onBlur={() => void rename()} onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); e.currentTarget.blur(); } }} /></h1>;
+}
+
+/** A box that saves a moment after he stops, and keeps words on the device until they are saved. */
+function Words({ id, saved, name, hint, rows, save, lab, mic = true }: { id: string; saved: string; name: string; hint?: string; rows: number; save: (s: string) => Promise<boolean>; lab: Lab; mic?: boolean }) {
+  const [draft, setDraft] = useKept("room.words." + id), [text, setText] = useState(draft || saved), was = useRef(saved), wait = useRef<ReturnType<typeof setTimeout>>(undefined), last = useRef<(() => void) | null>(null);
+  useEffect(() => { if (saved !== was.current) { was.current = saved; if (!last.current) setText(saved); } }, [saved]);
+  useEffect(() => () => { clearTimeout(wait.current); last.current?.(); }, []);
+  function change(s: string) {
+    setText(s); setDraft(s); clearTimeout(wait.current);
+    last.current = () => { last.current = null; if (s.trim() === was.current) return setDraft(""); void save(s.trim()).then(ok => { if (ok && !last.current) { was.current = s.trim(); setDraft(""); } }); };
+    wait.current = setTimeout(() => last.current?.(), 900);
+  }
+  return <div className="say"><textarea aria-label={name} rows={rows} maxLength={6000} value={text} placeholder={hint} onChange={e => change(e.target.value)} onBlur={() => { clearTimeout(wait.current); last.current?.(); }} />{mic ? <Mic value={text} set={change} tell={lab.tell} /> : null}</div>;
+}
+function Own({ id, hint, add, lab }: { id: string; hint: string; add: (s: string) => Promise<boolean>; lab: Lab }) {
+  const [text, setText] = useKept("room.own." + id);
+  return <form className="line" onSubmit={e => { e.preventDefault(); const t = text.trim(); if (t) void add(t).then(ok => { if (ok) setText(""); }); }}><input aria-label={hint} value={text} maxLength={200} placeholder={hint} onChange={e => setText(e.target.value)} /><Mic value={text} set={s => setText(s.slice(0, 200))} tell={lab.tell} />{text.trim() ? <button className="line-btn">Add</button> : null}</form>;
+}
+function Script({ lab, post, mode, w, set, skip }: { lab: Lab; post: Post; mode: Mode; w: Work; set: (how: (w: Work) => Partial<Work>) => Promise<boolean>; skip: boolean }) {
+  const field = w.form === "points" ? "point" as const : "text" as const;
+  return <>{mode.id === "yap" ? <div className="pair" role="group" aria-label="How to read it">{(["script", "points"] as const).map(f => <button key={f} aria-pressed={w.form === f} onClick={() => void set(() => ({ form: f }))}>{f === "script" ? "Full script" : "Talking points"}</button>)}</div> : null}
+    <div className="lines">{w.lines.filter(l => !(skip && l.part === mode.parts[0].id)).map(l => <div key={l.part + field}><Words id={`${post.id}.${mode.id}.${l.part}.${field}`} saved={l[field]} name={mode.parts.find(p => p.id === l.part)!.name} rows={Math.min(9, Math.ceil(l[field].length / 42) || 1)} lab={lab} mic={false}
+      save={s => set(w => ({ lines: w.lines.map(x => x.part === l.part ? { ...x, [field]: s || x[field] } : x) }))} />{field === "text" && l.added?.length ? <small className="new"><b>New, not your words:</b> {l.added.join(" ")}</small> : null}</div>)}</div></>;
+}
+
+/** The last step. The Director can't cut in here yet, so a finished cut is opened from the device. */
+function Watch({ lab, post, mode }: { lab: Lab; post: Post; mode: Mode }) {
+  const [partId, setPart] = useState(mode.parts[0].id), part = mode.parts.find(p => p.id === partId) || mode.parts[0], [say, setSay] = useKept("room.note." + post.id);
+  const [file, setFile] = useState<{ url: string; name: string } | null>(null), [unplayable, setUnplayable] = useState(false);
+  useEffect(() => () => { if (file) URL.revokeObjectURL(file.url); }, [file]);
+  const mine = post.asks.filter(a => a.mode === mode.id), at = STAGES.indexOf(post.stage), back = at >= STAGES.indexOf("approved") ? STAGES[at - 1] : null;
+  const drop = (gone: Ask) => lab.change(post.id, now => ({ asks: now.asks.filter(a => !(a.mode === gone.mode && a.part === gone.part && a.text === gone.text)) }));
+  async function note(e: FormEvent) { e.preventDefault(); const text = say.trim(); if (!text) return lab.tell("Say the change first."); if (await lab.change(post.id, now => now.asks.some(a => a.mode === mode.id && a.part === part.id && a.text === text) ? {} : { asks: [...now.asks, { mode: mode.id, part: part.id, text, at: new Date().toISOString() }] })) setSay(""); }
+  return <div className="bench watching">
+    <Stage className="cut">{file && !unplayable ? <video src={file.url} controls playsInline onError={() => setUnplayable(true)} /> : <div className="poster"><Still mode={mode.id} /></div>}</Stage>
+    <section className="step"><h2>Watch the cut</h2>
+      <p role="status">{unplayable ? "This browser can't play that video. Try an .mp4." : file ? file.name : "The Director can't cut in here yet. Open your own cut to watch it."}</p>
+      <label className="line-btn file">{file ? "Open another" : "Open a video"}<input type="file" accept="video/*" onChange={e => { const f = e.target.files?.[0]; e.target.value = ""; if (f) { setUnplayable(false); setFile({ url: URL.createObjectURL(f), name: f.name }); } }} /></label>
+      <div className="pair parts" role="group" aria-label="Part to change">{mode.parts.map(p => <button key={p.id} aria-pressed={p === part} onClick={() => setPart(p.id)}>{p.name}</button>)}</div>
+      <form className="line" onSubmit={note}><input id="note" aria-label={`Change ${part.name}`} value={say} maxLength={400} placeholder={`Change the ${part.name.toLowerCase()}`} onChange={e => setSay(e.target.value)} /><Mic value={say} set={s => setSay(s.slice(0, 400))} tell={lab.tell} /><button className="line-btn">Add</button></form>
+      {mine.length ? <ul className="asks">{mode.parts.flatMap(p => mine.filter(a => a.part === p.id).map(a => <li key={p.id + a.text}><span><b>{p.name}</b> {a.text}</span><button className="text" aria-label={`Remove: ${p.name}, ${a.text}`} onClick={() => void drop(a)}>Remove</button></li>))}</ul> : null}
+      {post.stage === "posted" ? <p className="now">Posted.</p> : <button className="gold big" onClick={() => { const to = post.stage === "approved" ? "posted" as const : "approved" as const; void lab.change(post.id, now => ({ stage: reach(now.stage, to) }), to === "posted" ? "Posted." : "Approved."); }}>{post.stage === "approved" ? "I posted it" : "Approve it"}</button>}
+      {back ? <button className="text" onClick={() => void lab.change(post.id, () => ({ stage: back }), `Back to ${STAGE_SAYS[back]}.`)}>Undo {STAGE_SAYS[post.stage]}</button> : null}
+      <More lab={lab} post={post} /></section></div>;
+}
+function More({ lab, post }: { lab: Lab; post: Post }) {
+  const [sure, setSure] = useState(false);
+  return <div className="more"><PostDate lab={lab} post={post} /><button className="text danger" onBlur={() => setSure(false)} onClick={() => sure ? void lab.remove(post) : setSure(true)}>{sure ? "Tap again to delete" : "Delete"}</button></div>;
 }
 
 /** Typing a date passes through half-typed ones, so it saves a moment after the last change, or on leaving. */

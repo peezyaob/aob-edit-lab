@@ -5,10 +5,12 @@ import music from "./art/music.svg";
 import curtain from "./art/curtain.svg";
 import { MODES, type ModeId } from "./modes";
 import { addPost, type Post } from "./posts";
+import { Mic } from "./speech";
 import type { Lab } from "./Room";
 
 const PATHS: Record<string, string> = { home: "M4 11l8-7 8 7v9h-5v-6H9v6H4z", calendar: "M4 6h16v14H4zM4 10h16M8 3v5M16 3v5", edit: "M4 5h16v14H4zM8 5v14M16 5v14M4 12h16",
-  lock: "M7 11V8a5 5 0 0110 0v3M5 11h14v9H5z", back: "M15 5l-7 7 7 7", next: "M9 5l7 7-7 7" };
+  lock: "M7 11V8a5 5 0 0110 0v3M5 11h14v9H5z", back: "M15 5l-7 7 7 7", next: "M9 5l7 7-7 7",
+  mic: "M9 5a3 3 0 016 0v6a3 3 0 01-6 0zM5 11a7 7 0 0014 0M12 18v3", stop: "M7 7h10v10H7z", talk: "M4 5h16v11H11l-5 4v-4H4z", brain: "M4 5a3 3 0 013-1h5v16H7a3 3 0 01-3-1zM12 4h5a3 3 0 013 1v14a3 3 0 01-3 1h-5" };
 export const Icon = ({ name }: { name: string }) => <svg className="icon" viewBox="0 0 24 24" aria-hidden="true"><path d={PATHS[name]} /></svg>;
 export const STILL: Record<ModeId, string> = { cinematic, yap, music };
 export const Still = ({ mode }: { mode: ModeId }) => <img className="still" src={STILL[mode]} alt="" />;
@@ -28,20 +30,23 @@ export function useKept(key: string) {
 }
 
 /** A new idea: one line and a mode. */
+export const NAMELESS = "New video";
 export function NewIdea({ lab, mode, setMode, button = "Save idea", done }: { lab: Lab; mode: ModeId; setMode?: (m: ModeId) => void; button?: string; done?: (p: Post) => void }) {
   const [text, setText] = useKept("room.idea"), [busy, setBusy] = useState(false);
   async function save(e: FormEvent) {
     e.preventDefault();
     if (busy) return;
-    if (!text.trim()) return lab.tell("Type the idea first.");
+    // With no idea yet, a Cinematic opens on its first step, where the Director offers some.
+    const idea = text.trim() || (done && mode === "cinematic" ? NAMELESS : "");
+    if (!idea) return lab.tell("Type the idea first.");
     setBusy(true);
-    try { const p = await addPost(text, mode); setText(""); lab.add(p); if (done) done(p); else lab.tell(`Saved ${p.title}.`); }
+    try { const p = await addPost(idea, mode); setText(""); lab.add(p); if (done) done(p); else lab.tell(`Saved ${p.title}.`); }
     catch { lab.tell("That didn't save. Your words are still here, so try again."); }
     setBusy(false);
   }
   return <form className="idea" onSubmit={save}>
     <label htmlFor="new-idea">New idea</label>
-    <div className="line"><input id="new-idea" value={text} maxLength={200} placeholder="Say it in a line" onChange={e => setText(e.target.value)} /><button className="gold" disabled={busy}>{button}</button></div>
+    <div className="line"><input id="new-idea" value={text} maxLength={200} placeholder="Your idea" onChange={e => setText(e.target.value)} /><Mic value={text} set={s => setText(s.slice(0, 200))} tell={lab.tell} name="Say the idea" /><button className="gold" disabled={busy}>{button}</button></div>
     {setMode ? <ModeKeys value={mode} pick={setMode} /> : null}
   </form>;
 }

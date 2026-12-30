@@ -7,6 +7,7 @@ Project: `fdcaugbezpkwortcfeph` (shared with the AOB Dispute app). Moved here fr
 | `aob-ai-director` | on | Lab pages (signed in), render worker (job lease) |
 | `aob-director-render` | **off** (checks its own worker key / job lease) | render worker, Lab Health screen (owner sign-in) |
 | `lab-learn` | on | Lab pages |
+| `room-director` | on (and checks `is_lab_admin`) | the new Lab at `/new/` (signed in) |
 | `lab-coach` | off (checks the caller itself) | nightly job, Lab pages |
 | `lab-notify` | off (checks `x-aob-key` or the owner's sign-in) | `lab_docs` trigger, Lab pages |
 | `lab-posts` | off (checks the owner's sign-in) | Lab pages |
