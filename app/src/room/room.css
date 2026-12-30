@@ -146,3 +146,7 @@
 .room .profile-list label span{display:flex;flex-direction:column;min-width:0;overflow-wrap:anywhere}
 .room .profile-list select{min-width:0}
 @media(max-width:360px){.room .profile-list label{grid-template-columns:minmax(0,1fr)}}
+
+.room .profile-shot{display:grid;gap:6px;padding-bottom:8px;border-bottom:1px solid var(--line2)}
+.room .profile-list .profile-balance{display:flex;min-height:44px;align-items:center;gap:10px;cursor:pointer}
+.room .profile-balance input{width:20px;height:20px;accent-color:var(--gold);flex:none}
