@@ -4,6 +4,7 @@ import { customPrompt, direction, validPrompt, revision } from "../../../supabas
 import { SourceCheck } from "./SourceCheck";
 import { StyleMixer } from "./StyleMixer";
 import { read as readRoomPost, workOf as roomWork } from "../room/posts";
+import { beatKey } from "../../../supabase/functions/_shared/visualPlacement";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { catalog } from "../lib/catalog";
 import { loadVideos } from "../lib/labDocs";
@@ -241,7 +242,8 @@ async function roomOriginal(r: Record<string, unknown>) {
   const doc = await loadDoc("room_posts", r.roomPostId);
   if (!doc) return null;
   const post = readRoomPost({ ...doc, id: r.roomPostId });
-  return post.mode === "cinematic" && roomWork(post).clips?.id === r.uploadId ? post : null;
+  const w=roomWork(post), shot=typeof r.beatIndex==="number" ? w.shots[r.beatIndex] : undefined;
+  return post.mode === "cinematic" && w.clips?.id === r.uploadId && (!r.beatKey || (!!shot && !shot.locked && beatKey(shot)===r.beatKey)) ? post : null;
 }
 function AiClips({ say }: { say: (m: string) => void }) {
   const data = useLoad(async () => {
@@ -320,7 +322,7 @@ function AiClips({ say }: { say: (m: string) => void }) {
       const room = data.v?.rooms.get(r.id);
       const eligible = (!!original || !!room) && validPrompt(r.ask) && r.kind === "restyle";
       const from = typeof r.startSeconds === "number" ? r.startSeconds : null, range = from !== null && Number(r.duration) > 0 ? { start: from, seconds: Number(r.duration) } : {};
-      const token = JSON.stringify([r.id, r.uploadId, r.ask, r.quoteAt, cr, r.model, from]);
+      const token = JSON.stringify([r.id, r.uploadId, r.ask, r.quoteAt, cr, r.model, from, r.duration, r.roomPostId, r.beatIndex, r.beatKey]);
       const editing = edit?.token === token;
       const url = (r.result as Record<string, unknown> | undefined)?.url;
       return <div key={r.id} className="ai-req">
@@ -338,7 +340,7 @@ function AiClips({ say }: { say: (m: string) => void }) {
             <PromptEditor value={edit.text} reset={direction(r.ask)} disabled={busy} change={text => setEdit({ token, text })} />
             <p className="meta">Saving replaces this prompt and requests a new price. Nothing runs until you approve.</p>
             <button className="btn" disabled={busy || !customPrompt(edit.text) || customPrompt(edit.text) === r.ask}
-              onClick={() => void save(r, revision(edit.text), "Prompt saved. Waiting for a new price.")}>Save and reprice</button>
+              onClick={() => void save(r, { ...revision(edit.text), ...(r.roomPostId ? { visualReview: null } : {}) }, "Prompt saved. Waiting for a new price.")}>Save and reprice</button>
             <button className="btn ghost" disabled={busy} onClick={() => setEdit(null)}>Cancel edit</button>
           </div> :
           <button className="btn ghost" disabled={busy}
@@ -351,7 +353,7 @@ function AiClips({ say }: { say: (m: string) => void }) {
           {!editing && eligible && stt === "quoted" && cr !== null && Number.isFinite(cr) && cr >= 0 ? <button className="btn" disabled={short || busy || review !== token} onClick={() => void save(r, { status: "approved", approvedCredits: cr, approvedAt: new Date().toISOString() }, "Approved. Your team makes it on its next check.")}>
             {short ? `Not enough credits (${cr})` : `Approve (${cr} credits)`}</button> : null}
           {!editing && ["suggested", "quoted", "approved"].includes(stt) ? <button className="btn ghost" disabled={busy} onClick={() => void save(r, { status: "skipped" }, "Skipped. Nothing will be made.")}>Skip</button> : null}
-          {eligible && ["done", "failed", "skipped"].includes(stt) ? <button className="btn ghost" disabled={busy} onClick={() => void save(r, { status: "suggested", credits: null, note: "Asked again" }, "Asked again. It gets a new price on the next check.")}>Ask again</button> : null}
+          {eligible && ["done", "failed", "skipped"].includes(stt) ? <button className="btn ghost" disabled={busy} onClick={() => void save(r, { status: "suggested", credits: null, note: "Asked again", ...(r.roomPostId ? { visualReview: null, quoteAt: null, approvedAt: null, approvedCredits: null, model: null } : {}) }, "Asked again. It gets a new price on the next check.")}>Ask again</button> : null}
           {!editing && stt !== "approved" && stt !== "making" ? <button className={arm === r.id ? "btn" : "btn ghost"} disabled={busy} onClick={() => void remove(r)}>{arm === r.id ? "Tap again to delete" : "Delete"}</button> : null}
         </div>
       </div>;

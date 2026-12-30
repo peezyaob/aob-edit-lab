@@ -12,6 +12,7 @@ import { Icon, ModeKeys, NAMELESS, NewIdea, PillarKeys, Stage, Still, useKept, W
 import { Ready } from "./Ready";
 import { Mic } from "./speech";
 import { Beats } from "../vault/Beats";
+import { VisualResults } from "../vault/VisualResults";
 import { VisualDirector } from "../vault/VisualDirector";
 import { chooseVisual } from "../vault/visualDirector";
 import { find, type Clip } from "../vault/beats";
@@ -208,6 +209,7 @@ function Screening({ lab, post, mode, w, add }: { lab: Lab; post: Post; mode: Mo
       {!begun && !wrong && (sending || id) ? <div className="pay"><button className="gold big" disabled={busy || !!sending || !cuts} onClick={() => void start()}>{busy ? "Starting" : "Make my three cuts"}</button><Cost n={3} /></div> : null}
       {begun && !wrong && (cut?.state === "failed" || cut?.state === "none") ? <div className="pay"><button className="gold big" disabled={busy} onClick={() => void start(i)}>{busy ? "Starting" : cut.state === "failed" ? "Cut it again" : "Make this cut"}</button><Cost n={1} /></div> : null}
       {!begun ? <Clips id={post.id} n={w.clips?.n} add={add} /> : null}
+      {id && post.stage !== "posted" ? <VisualResults key={id+"."+i+"."+cut?.at} lab={lab} post={post} cut={cut}/> : null}
       {id && w.shots.length && post.stage !== "posted" ? <ScreeningVisuals key={id} lab={lab} post={post} w={w} /> : null}
       {done ? <>{post.stage !== "posted" ? <Changes lab={lab} post={post} mode={mode} cut={i} /> : null}{wants ? <div className="pay"><button className="gold big" disabled={busy} onClick={() => void start(i)}>{busy ? "Starting" : "Make these changes"}</button><Cost n={1} /></div> : null}
         <SaveVideo key={i} url={cut.url} title={post.title} version={cut.name} className="line-btn save" label="Save the video" fresh={fresh} />

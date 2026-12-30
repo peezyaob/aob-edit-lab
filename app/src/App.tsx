@@ -183,7 +183,7 @@ function AccountWorkspace() {
     <button className="icon-btn bell" aria-label={unread ? `Decisions and messages, ${unread} waiting` : "Decisions and messages"} onClick={() => show("decide")}><Icon n="bell" />{unread ? <i aria-hidden="true" /> : null}</button>
     <button className="av" aria-label="Voice and preferences" onClick={() => show("prefs")}>P</button></>;
 
-  if (phone) return <Suspense fallback={<Loading />}><Editor local fx={phone.fx} sound={phone.sound} videoId={"phone-" + phone.id} versionIndex={0} versionName={phone.name} renderId={"phone-" + phone.id} url={phone.url}
+  if (phone) return <Suspense fallback={<Loading />}><Editor local fx={phone.fx} sound={phone.sound} visuals={phone.visuals} videoId={"phone-" + phone.id} versionIndex={0} versionName={phone.name} renderId={"phone-" + phone.id} url={phone.url}
     onBack={() => { URL.revokeObjectURL(phone.url); setPhone(null); }} /></Suspense>;
   return (
     <main className={"shell at-" + (shell ? place : "work")}>

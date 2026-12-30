@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { CUBE, accepts, dropAsset, getAsset, keepFile, listAssets, type Asset } from "../lib/media";
 import { Fav, FavFull, useFavorites } from "./Fav";
+import type { VisualPlacement } from "../../../supabase/functions/_shared/visualPlacement";
 import { Icon } from "./icons";
 
 // Files kept in this browser for the editor. Nothing here is uploaded or saved to the Lab.
-export type PhoneClip = { id: string; name: string; url: string; fx?: FxStart; /** One of the 50 sound effects, by id. */ sound?: string };
+export type PhoneClip = { id: string; name: string; url: string; fx?: FxStart; /** One of the 50 sound effects, by id. */ sound?: string; visuals?: VisualPlacement[] };
 /** An effect picked in the Library, added when the editor opens. */
 export type FxStart = { id: string; amount?: number; text?: string; color?: string };
 export const plainName = (s: string) => s.replace(/\.[a-z0-9]{2,5}$/i, "").replace(/[_-]+/g, " ").trim().slice(0, 60) || "Video";

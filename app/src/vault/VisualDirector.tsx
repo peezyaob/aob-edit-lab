@@ -4,6 +4,7 @@ import { loadSourceUrl } from "../lib/labDocs";
 import { read, workOf, type Post } from "../room/posts";
 import type { Clip } from "./beats";
 import { visualChoices, visualDirection, visualRequest, validRange, type VisualBeat, type VisualChoice, type VisualEdit } from "./visualDirector";
+import { beatKey } from "../../../supabase/functions/_shared/visualPlacement";
 import "./visualDirector.css";
 
 export function VisualDirector({ post, beat, index, clips = [], pick, locked = false, preview = false }: {
@@ -25,14 +26,14 @@ export function VisualDirector({ post, beat, index, clips = [], pick, locked = f
   }
   async function quote() {
     if (!mode || !checked || start === null || pending.current || saved || locked) return;
-    const request = visualRequest({ postId: post.id, uploadId, title: post.title, beat: index, kind: mode, prompt, start, duration, total, at: new Date().toISOString() });
+    const request = visualRequest({ postId: post.id, uploadId, title: post.title, beat: index, beatKey:beatKey(beat), kind: mode, prompt, start, duration, total, at: new Date().toISOString() });
     if (!request) { setMessage("Choose a valid source range and direction."); return; }
     pending.current = true; setBusy(true); setMessage("");
     try {
       const fresh = await loadDoc("room_posts", post.id);
       if (!fresh) throw new Error("Project changed or was deleted.");
       const current = read({ ...fresh, id: post.id }), work = workOf(current);
-      if (current.mode !== "cinematic" || work.clips?.id !== uploadId || !work.shots[index] || work.shots[index].locked || work.shots[index].text !== beat.text || work.shots[index].line !== beat.line) throw new Error("This beat or upload changed. Reopen the latest plan.");
+      if (current.mode !== "cinematic" || work.clips?.id !== uploadId || !work.shots[index] || work.shots[index].locked || beatKey(work.shots[index]) !== beatKey(beat)) throw new Error("This beat or upload changed. Reopen the latest plan.");
       await addDoc("higgsfield", request);
       setSaved(true); setChecked(false); setMessage("Quote requested. Review the price and source in AI clips. Nothing has been generated.");
     } catch (e) { setMessage(e instanceof Error ? e.message : "Could not save the request. Try again."); }

@@ -36,11 +36,11 @@ export function validRange(start: number, duration: number, total: number) {
 }
 
 /** Quote only. Existing AI Clips owns approval; never attach a fictitious video card or an unverified source range. */
-export function visualRequest(input: { postId: string; uploadId: string; title: string; beat: number; kind: VisualEdit; prompt: string; start: number; duration: number; total: number; at: string }) {
+export function visualRequest(input: { postId: string; uploadId: string; title: string; beat: number; beatKey?: string; kind: VisualEdit; prompt: string; start: number; duration: number; total: number; at: string }) {
   const ask = customPrompt(input.prompt);
   if (!input.postId || !input.uploadId || !Number.isInteger(input.beat) || input.beat < 0 || !ask || !validRange(input.start, input.duration, input.total)) return null;
   const name = input.kind === "cleanup" ? "Room cleanup" : "Alternate camera view";
-  return { roomPostId: input.postId, uploadId: input.uploadId, title: (name + " · " + input.title).slice(0, 80), ask, kind: "restyle", visualKind: input.kind, beatIndex: input.beat, duration: input.duration, startSeconds: input.start, aspect: "9:16", by: "AI Director", why: "Source-based " + name.toLowerCase() + "; beat " + (input.beat + 1) + ". Check the real footage and price before making.", status: "suggested", at: input.at };
+  return { roomPostId: input.postId, uploadId: input.uploadId, title: (name + " · " + input.title).slice(0, 80), ask, kind: "restyle", visualKind: input.kind, beatIndex: input.beat, ...(input.beatKey ? { beatKey: input.beatKey } : {}), modelHint: input.kind === "angle" ? "videoshop_camera_move" : "videoshop_edit", modelParamsHint: input.kind === "angle" ? { mode: "angles", render: "edit", resolution: "1080p" } : { resolution: "1080p" }, duration: input.duration, startSeconds: input.start, aspect: "9:16", by: "AI Director", why: "Source-based " + name.toLowerCase() + "; beat " + (input.beat + 1) + ". Check the real footage and price before making.", status: "suggested", at: input.at };
 }
 
 /** Explicit plan selection, never marks a shot filmed or destroys a locked beat. */
