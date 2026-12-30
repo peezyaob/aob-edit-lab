@@ -30,7 +30,10 @@ async function room(w, h, { docs = [], brain = [], hash = "", signedIn = true, d
     if (q.method() === "OPTIONS") return r.fulfill({ status: 200, headers });
     if (u.protocol === "blob:") return r.continue();
     if (u.host.startsWith("fonts.")) { if (!fonts.has(u.href)) fonts.set(u.href, curl(u.href)); const f = fonts.get(u.href); return f ? r.fulfill({ status: 200, headers, contentType: u.host.includes("googleapis") ? "text/css" : "font/ttf", body: f }) : r.abort(); }
-    if (u.host === "media.test") return r.fulfill({ status: 200, headers, contentType: "video/webm", body: readFileSync("app/dev/clip.webm") });
+    if (u.host === "media.test") { // like the real video host: it answers a range, or the player can't jump
+      const body = readFileSync("app/dev/clip.webm"), m = /bytes=(\d+)-(\d*)/.exec(r.request().headers().range || ""); if (!m) return r.fulfill({ status: 200, headers: { ...headers, "accept-ranges": "bytes" }, contentType: "video/webm", body });
+      const from = +m[1], to = m[2] ? Math.min(+m[2], body.length - 1) : body.length - 1; return r.fulfill({ status: 206, headers: { ...headers, "accept-ranges": "bytes", "content-range": `bytes ${from}-${to}/${body.length}` }, contentType: "video/webm", body: body.subarray(from, to + 1) });
+    }
     if (u.pathname.includes("/functions/")) {
       const a = { fn: u.pathname.split("/").pop(), ...JSON.parse(q.postData() || "{}") }; calls.push(a);
       if (a.fn === "room-cut" && !state.off) { if (a.action === "start") { state.cut = { state: "working", says: "Watching your clips", url: "", at: "", note: "", missing: "", ...(state.cut?.url ? { url: state.cut.url } : {}) }; return r.fulfill({ status: 200, headers, json: { ok: true } }); } return r.fulfill({ status: 200, headers, json: { ok: true, ...(state.cut || { state: "none", says: "", url: "", at: "", note: "", missing: "" }) } }); }
