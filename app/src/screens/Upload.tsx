@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { typeOf } from "../lib/library.ts";
 import type { Video } from "../lib/labDocs";
 import { keepWords, keptWords, useWords } from "../lib/words";
-import { clipOrder, isClip, isSong, loadScripts, mb, titleFromFile, unfinished, uploadAndDirect, type Script, type Wants } from "../lib/upload";
+import { clipOrder, isClip, isSong, loadScripts, mb, titleFromFile, unfinished, uploadAndDirect, VIDEOS, type Script, type Wants } from "../lib/upload";
 import { keepAwake } from "../lib/awake";
 
 // Upload in the Studio (owner, 2026-12-19): pick clips, the AI edits. Saves exactly what the classic
@@ -170,12 +170,12 @@ export function Upload({ onBack, onDone, music = false, into = null }: { music?:
       <p className="meta">Up to 10 clips. The AI Director makes three cuts for you to review.</p>
       <form onSubmit={go} className={files.length ? "has-clips" : ""}>
         <label className="pickbox">
-          <input ref={input} type="file" accept="video/*,.mov,.mp4,.m4v" multiple disabled={busy} onChange={e => pick(e.target.files)} />
+          <input ref={input} type="file" accept={song ? "video/*,.mov,.mp4,.m4v" : VIDEOS} multiple disabled={busy} onChange={e => pick(e.target.files)} />
           <span className="btn wide">{files.length ? "Replace clips" : "Pick clips from your device"}</span>
           {busy ? null : <span className="drop-hint" aria-hidden="true">{over ? "Let go to add them" : "or drop them anywhere on this page"}</span>}
         </label>
         {files.length > 0 && files.length < 10 && !busy ? <label className="pickbox append">
-          <input type="file" aria-label="Add clips" accept="video/*,.mov,.mp4,.m4v" multiple onChange={e => { append(e.target.files); e.target.value = ""; }} />
+          <input type="file" aria-label="Add clips" accept={song ? "video/*,.mov,.mp4,.m4v" : VIDEOS} multiple onChange={e => { append(e.target.files); e.target.value = ""; }} />
           <span className="btn wide">＋ Add clips · {files.length}/10</span>
         </label> : null}
         {files.length > 0 && (

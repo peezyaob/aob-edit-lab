@@ -165,12 +165,11 @@ def chapters(plan, duration):
 
 def stills(source, duration, most=36, clips=()):
     """Small pictures through the whole video, so the Director sees all of it before it decides anything."""
-    n = int(max(8, min(most, duration / 1.5)))
+    each = [(c["start"] + c["end"]) / 2 for c in clips[:40]] if len(clips) > 1 else []  # every clip is seen at least once, however short
+    n = int(max(8, min(most, 60 - len(each), duration / 1.5)))  # room-cut looks at 60
     out = []
     times = [duration * (i + 0.5) / n for i in range(n)]
-    if len(clips) > 1:  # every clip is seen at least once, however short
-        times += [(c["start"] + c["end"]) / 2 for c in clips[:10]]
-    for at in sorted(times):
+    for at in sorted(times + each):
         raw = subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-threads", "1", "-ss", f"{at:.2f}", "-i", source, "-frames:v", "1",
                               "-vf", "scale=320:320:force_original_aspect_ratio=decrease:force_divisible_by=2", "-q:v", "7", "-c:v", "mjpeg", "-f", "image2pipe", "-"],
                              capture_output=True, timeout=60).stdout

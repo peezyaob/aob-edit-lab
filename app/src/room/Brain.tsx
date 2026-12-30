@@ -8,6 +8,7 @@ import { useKept } from "./parts";
 import { WEEKDAYS } from "./pillars";
 import { Mic } from "./speech";
 import type { Lab } from "./Room";
+import { VIDEOS } from "../lib/upload";
 import { Icon } from "../screens/icons";
 
 type Shelf = { id: string; name: string; kind: BrainKind; mode: ModeId | ""; ask: string };
@@ -52,7 +53,7 @@ function Teach({ lab, shelf, load }: { lab: Lab; shelf: Shelf; load: () => Promi
   }
   const words = text.trim(), plain: Known = { kind: shelf.kind, mode: shelf.mode, title: words.split(/\s+/).slice(0, 5).join(" ").slice(0, 80), text: words.slice(0, 1500), use: "yes" };
   return <section className="teach"><div className="r-say"><textarea aria-label={shelf.ask} rows={2} maxLength={6000} value={text} placeholder={shelf.ask} onChange={e => setText(e.target.value)} /><Mic value={text} set={setText} tell={lab.tell} /></div>
-    <div className="r-row">{shelf.kind === "rule" ? <label className="line-btn r-file">{video ? "Change video" : "Add a video"}<input type="file" accept="video/*" onChange={e => { const f = e.target.files?.[0]; e.target.value = ""; if (f) setVideo(f); }} /></label> : null}
+    <div className="r-row">{shelf.kind === "rule" ? <label className="line-btn r-file">{video ? "Change video" : "Add a video"}<input type="file" accept={VIDEOS} onChange={e => { const f = e.target.files?.[0]; e.target.value = ""; if (f) setVideo(f); }} /></label> : null}
       <button className="gold" disabled={!!doing} onClick={() => void teach()}>{doing || "Teach it"}</button></div>
     {video ? <small>{video.name}</small> : null}
     {found ? <div className="paper" role="status">{found.length ? <><ul>{found.map(k => <li key={k.title}><b>{k.title}</b> {k.text}</li>)}</ul><div className="r-row"><button className="gold" onClick={() => void save(found)}>Keep</button><button className="line-btn" onClick={() => setFound(null)}>No</button></div></> : <p>Nothing new in that one.</p>}</div> : null}

@@ -66,7 +66,8 @@ export type Slide = { title: string; text: string };
 /** What a posted video did, typed in by him or left out. Never guessed. `cut`: which version it was. */
 export type Result = { cut: number; trial: boolean; views: number | null; saves: number | null; shares: number | null; follows: number | null; at: string };
 /** The raw clips sent for the cut: the upload's id and how many. */
-export type Clips = { id: string; n: number };
+/** `secs`: how long they are together, when the browser could tell. */
+export type Clips = { id: string; n: number; secs?: number };
 /** A short checklist people get for commenting the keyword. */
 export type Freebie = { title: string; intro: string; items: string[] };
 /** What goes out with a finished video. `cover` is the cover's title and `still` which picture it sits on. `set`: he says the keyword sends the freebie. */
@@ -103,7 +104,7 @@ export const cleanKnown = (x: unknown): Known[] => list(x).map(k => ({ kind: ["s
 export function cleanWork(x: unknown, mode: Mode): Work {
   const w = (x && typeof x === "object" ? x : {}) as Record<string, any>, made: Work["made"] = {}, picks: Work["picks"] = {};
   for (const s of mode.steps) { const c = cleanChoices(w.made?.[s.id]); if (c.length) { made[s.id] = c; const n = Number(w.picks?.[s.id]); picks[s.id] = Number.isInteger(n) && n >= 0 && n < c.length ? n : 0; } }
-  return { at: mode.steps.some(s => s.id === w.at) ? w.at : mode.steps[0].id, brief: str(w.brief, 6000), question: str(w.question, 300), said: str(w.said, 6000), lyrics: w.lyrics === true, form: w.form === "points" ? "points" : "script", made, picks, lines: cleanLines(w.lines, mode), shots: cleanShots(w.shots), ...(typeof w.clips?.id === "string" && w.clips.id ? { clips: { id: w.clips.id.slice(0, 60), n: Number(w.clips.n) || 1 } } : {}), ...(w.kit ? { kit: cleanKit(w.kit)! } : {}), ...(typeof w.lut === "string" && w.lut ? { lut: w.lut.slice(0, 60) } : {}), ...([0, 1, 2].includes(w.cut) ? { cut: w.cut } : {}), ...(Array.isArray(w.slides) ? { slides: cleanSlides(w.slides) } : {}), ...(Array.isArray(w.results) ? { results: cleanResults(w.results) } : {}) };
+  return { at: mode.steps.some(s => s.id === w.at) ? w.at : mode.steps[0].id, brief: str(w.brief, 6000), question: str(w.question, 300), said: str(w.said, 6000), lyrics: w.lyrics === true, form: w.form === "points" ? "points" : "script", made, picks, lines: cleanLines(w.lines, mode), shots: cleanShots(w.shots), ...(typeof w.clips?.id === "string" && w.clips.id ? { clips: { id: w.clips.id.slice(0, 60), n: Number(w.clips.n) || 1, ...(w.clips.secs > 0 ? { secs: Math.round(Number(w.clips.secs)) } : {}) } } : {}), ...(w.kit ? { kit: cleanKit(w.kit)! } : {}), ...(typeof w.lut === "string" && w.lut ? { lut: w.lut.slice(0, 60) } : {}), ...([0, 1, 2].includes(w.cut) ? { cut: w.cut } : {}), ...(Array.isArray(w.slides) ? { slides: cleanSlides(w.slides) } : {}), ...(Array.isArray(w.results) ? { results: cleanResults(w.results) } : {}) };
 }
 
 const RULES = `You are the Director in this creator's private edit lab. You think like a filmmaker and a producer: strong pictures, easy to shoot, ready to post. He makes short vertical videos about credit, money and his own life, plus music videos.
