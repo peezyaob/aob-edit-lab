@@ -10,6 +10,7 @@ import { dayName } from "./ready";
 import { dayFor, pillarOf, wants } from "./pillars";
 import { Icon, ModeKeys, NAMELESS, NewIdea, PillarKeys, Stage, Still, useKept, Words } from "./parts";
 import { Ready } from "./Ready";
+import { Script } from "./ScriptBoard";
 import { Mic } from "./speech";
 import type { Lab } from "./Room";
 
@@ -72,8 +73,8 @@ function Desk({ lab, post }: { lab: Lab; post: Post }) {
   return <div className="desk">
     <div className="titles"><Title lab={lab} post={post} /><a className="line-btn" href={"#talk/" + post.id}><Icon name="mic" />Talk it out</a></div>
     <ol className="steps6" aria-label={mode.name + " steps"}>{mode.steps.map((s, i) => <li key={s.id}><button aria-current={i === n ? "step" : undefined} aria-label={`${i + 1}. ${s.name}`} onClick={() => go(i)}><span>{i + 1}</span><b>{s.name}</b></button></li>)}</ol>
-    {step.kind === "watch" && cuts ? <Screening key={w.clips?.id || ""} lab={lab} post={post} mode={mode} w={w} add={film} /> : step.kind === "watch" ? <Watch lab={lab} post={post} mode={mode} /> : <div className="bench">
-      <Stage className="side"><Still mode={mode.id} /></Stage>
+    {step.kind === "watch" && cuts ? <Screening key={w.clips?.id || ""} lab={lab} post={post} mode={mode} w={w} add={film} /> : step.kind === "watch" ? <Watch lab={lab} post={post} mode={mode} /> : <div className={"bench" + (step.kind === "script" ? " script-bench" : "")}>
+      {step.kind !== "script" ? <Stage className="side"><Still mode={mode.id} /></Stage> : null}
       <section className="step" aria-busy={busy === key}>
         <h2 ref={top} tabIndex={-1}>{ask ? "Answer out loud" : step.title}</h2>
         {cuts && step.kind === "shots" ? <Clips id={post.id} n={w.clips?.n} add={film} /> : null}
@@ -131,13 +132,6 @@ function Own({ id, hint, add, lab }: { id: string; hint: string; add: (s: string
   const [text, setText] = useKept("room.own." + id);
   return <form className="r-line" onSubmit={e => { e.preventDefault(); const t = text.trim(); if (t) void add(t).then(ok => { if (ok) setText(""); }); }}><input aria-label={hint} value={text} maxLength={200} placeholder={hint} onChange={e => setText(e.target.value)} /><Mic value={text} set={s => setText(s.slice(0, 200))} tell={lab.tell} />{text.trim() ? <button className="line-btn">Add</button> : null}</form>;
 }
-function Script({ lab, post, mode, w, set, skip }: { lab: Lab; post: Post; mode: Mode; w: Work; set: (how: (w: Work) => Partial<Work>) => Promise<boolean>; skip: boolean }) {
-  const field = w.form === "points" ? "point" as const : "text" as const;
-  return <>{mode.id === "yap" ? <div className="pair" role="group" aria-label="How to read it">{(["script", "points"] as const).map(f => <button key={f} aria-pressed={w.form === f} onClick={() => void set(() => ({ form: f }))}>{f === "script" ? "Full script" : "Talking points"}</button>)}</div> : null}
-    <div className="lines">{w.lines.filter(l => !(skip && l.part === mode.parts[0].id)).map(l => <div key={l.part + field}><Words id={`${post.id}.${mode.id}.${l.part}.${field}`} saved={l[field]} name={mode.parts.find(p => p.id === l.part)!.name} rows={Math.min(9, Math.ceil(l[field].length / 42) || 1)} lab={lab} mic={false}
-      save={s => set(w => ({ lines: w.lines.map(x => x.part === l.part ? { ...x, [field]: s || x[field] } : x) }))} />{field === "text" && l.added?.length ? <small className="r-new"><b>New, not your words:</b> {l.added.join(" ")}</small> : null}</div>)}</div></>;
-}
-
 /** Changes he wants, by part of the video. Tap a part, say it, Add. */
 function Changes({ lab, post, mode, cut }: { lab: Lab; post: Post; mode: Mode; cut?: number }) {
   const [partId, setPart] = useState(mode.parts[0].id), part = mode.parts.find(p => p.id === partId) || mode.parts[0], [say, setSay] = useKept("room.note." + post.id), mine = post.asks.filter(a => a.mode === mode.id && forCut(a, cut));
