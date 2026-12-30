@@ -1,7 +1,7 @@
 // Start a project, Plan and filming, and the review theater, in the real screens with the pretend Lab from lab.mjs:
 // nothing live is read or changed. Run: LAB_PORT=5199 node tests/browser/production.mjs [folder for screenshots]
 import { readFileSync } from "node:fs";
-import { ago, b, DOCS, failed, LINK, ok, open, out, plan, vid } from "./lab.mjs";
+import { ago, b, DOCS, failed, LINK, ok, open, out, plan, vid, dock, part } from "./lab.mjs";
 const S = d => ({ ...DOCS.find(x => x.id === "script-0").data, ...d }), TITLE = "Your credit is your street rep";
 const full = S({ body: ["Pull your report before you apply.", "Then send the letter the same day."], setup: "Desk", cameraAngles: "Eye level", props: "Letter", wardrobe: "Black hoodie", lighting: "Window light", filmHook: "hold", sceneNotes: [{ says: "Pull your report before you apply.", at: 1, angle: "Close up" }], shots: [{ what: "Say: Then send the letter the same day.", where: "Kitchen" }, { what: "Hands on the desk", where: "" }] });
 const base = () => DOCS.filter(d => !["script-0", "idea-1"].includes(d.id)).concat({ collection: "scripts", id: "script-0", data: full }, { collection: "ideas", id: "idea-1", data: { text: "Why landlords check your score", status: "new", createdAt: ago(6) } },
@@ -44,7 +44,7 @@ async function start() {
   await way("Song"); await sheet.getByLabel("Song title").fill("Night Drive"); await sheet.getByRole("button", { name: "Plan it first" }).click(); await p.locator(".review-head").getByText("Night Drive").waitFor(); const song = x.docs.find(d => d.data.songTitle === "Night Drive"); ok("a planned song is a normal card with the existing song field", song?.collection === "videos" && song.data.title === "Night Drive" && !song.data.scriptId, song);
   await x.c.close();
 }
-const project = async (x, title) => { await x.p.locator(".dockbar").getByRole("button", { name: "Projects" }).click(); await x.p.locator(".parts").getByRole("button", { name: "Videos" }).click(); await x.p.getByText(title).first().click(); await x.p.waitForSelector(".review"); };
+const project = async (x, title) => { await dock(x.p, "Projects"); await part(x.p, "Videos"); await x.p.getByText(title).first().click(); await x.p.waitForSelector(".review"); };
 async function film() {
   const x = await lab(390, 844), { p } = x, box = p.locator("#plan"); await project(x, "Planned one"); await box.getByText("0 of 3 filmed").waitFor(); const t = await box.textContent();
   ok("the words, scenes and shoot plan are here", ["Aye, check my Peez.", "Pull your report", "Angle: Close up", "Shot: Say: Then send", "Kitchen", "Hands on the desk", "Desk", "Eye level", "Letter", "Black hoodie", "Window light", "Hold up the letter"].every(k => t.includes(k)), t); await shot(p, "plan");

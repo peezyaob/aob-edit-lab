@@ -1,13 +1,13 @@
 // Post kit, Sounds and the Home numbers in the real app with the pretend Lab from lab.mjs, which here keeps what is saved.
 // Run: LAB_PORT=5199 node tests/browser/postkit.mjs [folder for screenshots]
-import { b, DOCS, failed, ok, open, out } from "./lab.mjs";
+import { b, DOCS, failed, ok, open, out, dock as toDock, part as toPart } from "./lab.mjs";
 const docs = structuredClone(DOCS), net = { down: false }, x = await open(390, 844, { docs }), { p, c } = x; p.setDefaultTimeout(8000);
 await c.grantPermissions(["clipboard-read", "clipboard-write"]);
 await p.route(u => u.pathname.endsWith("/lab_docs"), async r => { if (net.down) return r.abort(); const q = r.request(); if (q.method() === "POST") { const d = q.postDataJSON(), old = docs.find(y => y.collection === d.collection && y.id === d.id); if (old) old.data = d.data; else docs.push(d); } return r.fallback(); });
-const doc = id => docs.find(d => d.id === id)?.data, dock = n => p.locator(".dockbar").getByRole("button", { name: n }).click(), part = n => p.locator(".parts").getByRole("button", { name: n, exact: true }).click(), clip = () => p.evaluate(() => navigator.clipboard.readText());
+const doc = id => docs.find(d => d.id === id)?.data, dock = n => toDock(p, n), part = n => toPart(p, n), clip = () => p.evaluate(() => navigator.clipboard.readText());
 const seen = l => l.waitFor().then(() => true, () => false), shot = n => out ? p.screenshot({ path: `${out}/${n}.png`, fullPage: true }) : null;
 
-await p.getByText("Your numbers").waitFor(); const nums = await p.locator(".nums button").allInnerTexts(); ok("Home counts what is in the Lab", nums[0].includes("1") && nums[3].includes("Add"), nums);
+await p.locator(".vh-more > summary").click(); await p.locator(".nums button").first().waitFor(); const nums = await p.locator(".nums button").allInnerTexts(); ok("Home counts what is in the Lab", nums[0].includes("1") && nums[3].includes("Add"), nums);
 await p.locator(".nums button").nth(3).click(); await p.locator("#views-in").fill("lots"); await p.getByRole("button", { name: "Save views" }).click(); ok("words are not views", await seen(p.getByText("Type a number")) && !doc("numbers"));
 await p.locator("#views-in").fill("12.4k"); await p.getByRole("button", { name: "Save views" }).click(); ok("typed views are kept and dated", await seen(p.getByText("You typed this")) && doc("numbers").views30 === "12.4K", doc("numbers")); await shot("home");
 

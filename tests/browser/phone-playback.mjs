@@ -1,7 +1,7 @@
 // What went wrong on Peezy's iPhone on 2026-12-23, each kept fixed by a check. Run: node tests/browser/phone-playback.mjs
 // Needs `npx vite --port 5199` (or LAB_PORT). The Lab's answers are pretend. Chromium copies the phone's faults; it is not an iPhone.
 import { readFileSync } from "node:fs";
-import { b, failed, LINK, ok, open, out, plan, PORT, vid } from "./lab.mjs";
+import { b, dock, failed, LINK, ok, open, out, plan, PORT, vid } from "./lab.mjs";
 
 async function project() {
   let n = 0;
@@ -12,7 +12,7 @@ async function project() {
   // Served in parts, as the Lab's storage does, so the video can be moved.
   await p.route("https://media.test/**", q => { const m = /bytes=(\d+)-(\d*)/.exec(q.request().headers().range || ""), a = +(m?.[1] || 0), z = m?.[2] ? +m[2] : clip.length - 1;
     return q.fulfill({ status: m ? 206 : 200, headers: { "access-control-allow-origin": "*", "accept-ranges": "bytes", ...(m ? { "content-range": `bytes ${a}-${z}/${clip.length}` } : {}) }, contentType: "video/webm", body: clip.subarray(a, z + 1) }); });
-  await p.getByRole("button", { name: "Projects" }).first().click(); await p.getByText("Steady player").first().click(); await v.waitFor();
+  await dock(p, "Projects"); await p.getByText("Steady player").first().click(); await v.waitFor();
   await p.waitForFunction(() => { const v = document.querySelector(".stage-player video"); return v.readyState >= 2 && !v.seeking && v.currentTime > 0.1; }, null, { timeout: 8000 }).then(() => ok("the player rests on a picture, not on the black first moment", true), () => ok("the player rests on a picture, not on the black first moment", false));
   await v.evaluate(e => { e.dataset.same = "yes"; e.muted = true; return e.play(); }); const from = await v.evaluate(e => e.currentTime); ok("and still plays from the start", from < 0.5, from);
   await v.evaluate(e => e.pause());
@@ -67,7 +67,7 @@ async function music() {
 async function link() {
   // A finished personal video whose only link is the file itself.
   const { p, c } = await open(390, 844, { docs: [vid("video-aaaa", "Night drive", { source: "personal", stage: "review", link: LINK + "edit-v2.mp4", upload: { done: false } }, 1)] });
-  await p.getByRole("button", { name: "Projects" }).first().click(); await p.getByText("Night drive").first().click();
+  await dock(p, "Projects"); await p.getByText("Night drive").first().click();
   await p.locator(".review-head").waitFor(); await p.evaluate(() => document.querySelectorAll("details").forEach(d => { d.open = true; }));
   const pages = c.pages().length, at = p.url(); await p.getByText("Watch it", { exact: true }).first().click(); await p.locator(".film video").waitFor();
   ok("Watch it plays the video inside the Lab", c.pages().length === pages && p.url() === at); await p.getByRole("button", { name: "Close video" }).click();  await p.locator(".film").waitFor({ state: "detached", timeout: 3000 }).catch(() => 0);
@@ -84,7 +84,7 @@ async function saving() {
     await new Promise(r => setTimeout(r, 400)); return q.fulfill({ status: 200, headers: { "access-control-allow-origin": "*" }, contentType: "video/mp4", body: clip }); });
   await p.evaluate(() => { window.shared = []; window.tap = 0; window.end = ""; addEventListener("click", () => { window.tap = performance.now(); }, true); navigator.canShare = d => d.files?.length === 1 && d.files[0].type === "video/mp4";
     navigator.share = async d => { if (performance.now() - window.tap > 200) throw new DOMException("no tap", "NotAllowedError"); if (window.end) throw new DOMException("closed", window.end); window.shared.push([d.files[0].name, d.files[0].type, d.files[0].size]); }; });
-  await p.getByRole("button", { name: "Projects" }).first().click(); await p.getByText("Keep me").first().click(); const box = p.locator("#choice"), btn = t => box.getByRole("button", { name: t }), at = p.url();
+  await dock(p, "Projects"); await p.getByText("Keep me").first().click(); const box = p.locator("#choice"), btn = t => box.getByRole("button", { name: t }), at = p.url();
   await btn(/^Save to phone/).waitFor(); mode = "down"; await btn(/^Save to phone/).click(); await btn(/^Try again/).waitFor(); ok("a failed save says so and offers Files", await box.getByRole("link", { name: "Download to Files instead" }).count() === 1 && !(await p.evaluate(() => window.shared.length)));
   mode = "old"; got.length = 0; await btn(/^Try again/).click(); await btn(/^Save it now/).waitFor(); ok("a link that stopped working is replaced by itself", got.length === 2 && got[0] !== got[1], got);
   if (out) await p.screenshot({ path: `${out}/save-ready.png` });
@@ -100,7 +100,7 @@ async function story() {
   const { p, c } = await open(390, 844, { docs }), pages = c.pages().length, body = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
   await p.route("**/one.png*", q => q.fulfill({ status: 200, headers: { "access-control-allow-origin": "*" }, contentType: "image/png", body }));
   await p.evaluate(() => { window.shared = []; navigator.canShare = d => d.files?.[0].type === "image/png"; navigator.share = async d => { window.shared.push([d.files[0].name, d.files[0].type, d.files[0].size]); }; });
-  await p.getByRole("button", { name: "Projects" }).first().click(); await p.getByText("Keep me").first().click(); await p.locator(".vset > summary").first().click();
+  await dock(p, "Projects"); await p.getByText("Keep me").first().click(); await p.locator(".vset > summary").first().click();
   await p.evaluate(() => { for (let e = document.querySelector('[id^="sec-stories-"]'); e; e = e.parentElement) if (e.tagName === "DETAILS") e.open = true; });
   const box = p.locator('[id^="sec-stories-"]'); await box.getByRole("button", { name: "Save", exact: true }).click(); await box.getByRole("button", { name: /^Save it again/ }).waitFor();
   const sent = await p.evaluate(() => window.shared); ok("a Story picture goes to the share sheet as a picture", JSON.stringify(sent) === JSON.stringify([["keep-me-story-1.png", "image/png", body.length]]) && (await box.innerText()).includes("Save Image") && c.pages().length === pages, sent);

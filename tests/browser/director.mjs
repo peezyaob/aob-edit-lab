@@ -2,7 +2,7 @@
 // read or changed. Covers the exact path (server says it can), today's path (a note to the Director), and layout.
 // Run: LAB_PORT=5199 node tests/browser/director.mjs [folder for screenshots]
 import { readFileSync } from "node:fs";
-import { b, DOCS, failed, ok, open, out, LINK } from "./lab.mjs";
+import { b, DOCS, failed, ok, open, out, LINK, dock } from "./lab.mjs";
 import { applyDecisions, endOf, putBack, stampOf, withRevision } from "../../supabase/functions/aob-ai-director/decide.ts";
 const cues = [{ start: 0, end: 1.5, text: "Your credit" }, { start: 1.5, end: 9, text: "is your street rep" }], catalog = { effects: [{ id: "slam", name: "Big word slam" }, { id: "bar", name: "Highlight bar" }], visuals: ["step", "sticky", "window"].map(id => ({ id, name: id })) };
 const version = name => ({ name, archetype: "hype", styleId: "s", hookFx: "slam", fxName: "Big word slam", hookWord: "credit", color: "grade", captionStyle: "Big gold words", pacing: "Fast", visuals: ["step"], higgsfield: [{ idea: "Slow push-in", prompt: "x", at: 1, seconds: 5 }],
@@ -32,7 +32,7 @@ const clip = readFileSync("app/dev/clip.webm"), cors = { "access-control-allow-o
 async function media(p) { await p.route("https://media.test/**", r => { const m = /bytes=(\d+)-(\d*)/.exec(r.request().headers().range || ""), a = Number(m?.[1] || 0), z = m?.[2] ? Number(m[2]) : clip.length - 1;
   return r.fulfill({ status: m ? 206 : 200, headers: { ...cors, "accept-ranges": "bytes", ...(m ? { "content-range": `bytes ${a}-${z}/${clip.length}` } : {}) }, contentType: "video/webm", body: clip.subarray(a, z + 1) }); }); }
 async function project(w, h, s) {
-  const x = await open(w, h, { docs, answer: s.answer }); await media(x.p); await x.p.locator(".dockbar").getByRole("button", { name: "Projects" }).click(); await x.p.getByText("Your credit is your street rep").first().click(); await x.p.waitForSelector(".dd");
+  const x = await open(w, h, { docs, answer: s.answer }); await media(x.p); await dock(x.p, "Projects"); await x.p.getByText("Your credit is your street rep").first().click(); await x.p.waitForSelector(".dd");
   await x.p.waitForFunction(() => !document.querySelector(".dd").textContent.includes("Checking the newest")); return { ...x, s, dd: x.p.locator(".dd"), tap: n => x.p.locator(".dd").getByRole("button", { name: n, exact: typeof n === "string" }).first().click() };
 }
 const asks = (x, action) => x.calls.filter(c => c.action === action), shot = (x, n) => out ? x.dd.screenshot({ path: `${out}/dd-${n}.png` }) : null;
@@ -48,7 +48,7 @@ async function exact() {
   await tap(/^Play from 0:05, Big/); await p.waitForTimeout(400); ok("tapping a time moves the player", Math.abs(await p.locator("#watch video").evaluate(v => v.currentTime) - 5) < 0.3, await p.locator("#watch video").evaluate(v => v.currentTime));
   await tap("Automatic"); ok("and stay in Automatic too", await dd.getByRole("button", { name: "Review 3 changes" }).count() === 1);
   await p.locator(".cuts button").nth(1).click(); ok("another version has its own list", !(await dd.textContent()).includes("not applied")); await p.locator(".cuts button").first().click();
-  await p.reload(); await p.waitForSelector(".dockbar"); await p.locator(".dockbar").getByRole("button", { name: "Projects" }).click(); await p.getByText("Your credit is your street rep").first().click();
+  await p.reload(); await p.waitForSelector(".review");
   await dd.getByRole("button", { name: "Review 3 changes" }).click(); const diff = await dd.locator(".dd-diff li").allInnerTexts(); await shot(x, "review");
   ok("after a reload, before and after lists all three", diff.length === 3 && diff.some(t => /Punchy, bright color[\s\S]*Natural color/.test(t)) && diff.some(t => /0:05 for 1 s[\s\S]*Zoom in at 0:05.5/.test(t)), diff);
   ok("nothing was sent yet", !asks(x, "decide").length && !asks(x, "revise").length);
@@ -119,14 +119,14 @@ async function choose2() {
   ok("the full-screen review shows the same next steps", (await rt.locator(".next-acts b").allInnerTexts()).join("|") === "Post it|Edit it myself|Change something|Save to phone" && fits);
   await rt.getByRole("button", { name: /^Change something/ }).click(); ok("Change something opens the request there", await rt.getByText("Request changes to Hype").count() === 1); await rt.getByRole("button", { name: "Not now" }).click();
   await rt.getByRole("button", { name: /^Post it/ }).click(); await p.getByText("Nothing here posts").waitFor(); ok("Post it leaves the review for Prepare to post", !await rt.count()); await x.c.close();
-  const own = docs.map(d => d.id === "video-aaaa" ? { ...d, data: { ...d.data, source: "personal" } } : d), y = await open(390, 844, { docs: own, answer: server(true).answer }); await media(y.p); await y.p.locator(".dockbar").getByRole("button", { name: "Projects" }).click(); await y.p.getByText("Your credit is your street rep").first().click();
+  const own = docs.map(d => d.id === "video-aaaa" ? { ...d, data: { ...d.data, source: "personal" } } : d), y = await open(390, 844, { docs: own, answer: server(true).answer }); await media(y.p); await dock(y.p, "Projects"); await y.p.getByText("Your credit is your street rep").first().click();
   await y.p.getByRole("button", { name: "Choose Hype" }).click(); await y.p.locator("#choice").getByText("You chose Hype.").waitFor(); ok("a personal video is never offered for posting", !(await y.p.locator(".review").textContent()).includes("Post it") && await y.p.getByRole("button", { name: "Prepare to post" }).count() === 0); await y.c.close();
 }
 const cardOf = x => x.writes.map(w => JSON.parse(w)).map(w => (Array.isArray(w) ? w[0] : w)).filter(w => w.collection === "videos").pop()?.data;
 /** The server's pick wins over an older one on the card, and a card that didn't save says so. */
 async function picks() {
   const mine = structuredClone(docs), s = server(true), plan = mine.find(d => d.id === "video-aaaa").data.directorPlan; Object.assign(plan, { recommended: 0, chosenAt: "2026-12-20T00:00:00.000Z" }); Object.assign(s.plan, { recommended: 1, chosenAt: "2026-12-21T00:00:00.000Z" });
-  const go = async p => { await media(p); await p.locator(".dockbar").getByRole("button", { name: "Projects" }).click(); await p.getByText("Your credit is your street rep").first().click(); await p.waitForSelector(".dd"); };
+  const go = async p => { await media(p); await dock(p, "Projects"); await p.getByText("Your credit is your street rep").first().click(); await p.waitForSelector(".dd"); };
   const x = await open(390, 844, { docs: mine, answer: s.answer }), { p } = x; await go(p); await p.locator(".next-step", { hasText: "Clean is chosen and finished" }).waitFor({ timeout: 8000 }).catch(() => {});
   const tabs = await p.locator(".cuts [role=tab]").allInnerTexts(); ok("the server's pick wins over an older one on the card", tabs[1].includes("Your choice") && !tabs[0].includes("Your choice") && (await p.locator("#choice").textContent()).includes("You chose Clean."), tabs);
   await p.waitForTimeout(400); const c = cardOf(x); ok("and the card is put right without a word, and keeps its own date", !!c?.updatedAt && c.updatedAt === mine.find(d => d.id === "video-aaaa").data.updatedAt && c?.directorPlan.recommended === 1 && c.directorPlan.chosenAt === s.plan.chosenAt && c.directorPlan.versions.length === 3 && !await p.locator(".watch-col .say").count(), [c?.updatedAt, c?.directorPlan]); await x.c.close();
@@ -144,7 +144,7 @@ async function settings() {
   await dd.getByRole("button", { name: /^Change Hook effect/ }).click(); await dd.locator("select").selectOption("bar"); await dd.getByRole("button", { name: /^Close Hook/ }).click(); await dd.getByRole("button", { name: /^Change Graphic/ }).first().click(); await dd.locator("select").selectOption("sticky"); await shot(x, "from-settings");
   await dd.getByRole("button", { name: "Review 2 changes" }).click(); await dd.getByRole("button", { name: "Apply and render again" }).click(); await dd.getByText("Applied exactly.").waitFor(); const n = x.s.plan.versions[0];
   ok("a new hook effect and graphic go in and that version renders", n.hookFx === "bar" && n.visuals.join() === "sticky" && x.s.status[0] === "queued", n); await x.c.close();
-  const bare = docs.map(d => d.id === "video-aaaa" ? { ...d, data: { ...d.data, directorPlan: undefined, directorStatus: "" } } : d), y = await open(390, 844, { docs: bare, answer: a => a.action === "saved-plan" ? { ok: true, directorPlan: null } : undefined }); await y.p.locator(".dockbar").getByRole("button", { name: "Projects" }).click(); await y.p.getByText("Your credit is your street rep").first().click();
+  const bare = docs.map(d => d.id === "video-aaaa" ? { ...d, data: { ...d.data, directorPlan: undefined, directorStatus: "" } } : d), y = await open(390, 844, { docs: bare, answer: a => a.action === "saved-plan" ? { ok: true, directorPlan: null } : undefined }); await dock(y.p, "Projects"); await y.p.getByText("Your credit is your street rep").first().click();
   await y.p.locator(".vset summary").first().click(); await y.p.getByText("Choose myself").click(); const own = await y.p.locator(".vset").textContent(); ok("a video without a plan keeps them, and says who uses them", own.includes("Hook effect, first 3 seconds") && own.includes("it makes its own choices") && own.includes("only once a keyword is marked Tested"), own.slice(0, 600)); if (out) await y.p.locator(".vset").screenshot({ path: `${out}/settings-bare.png` }); await y.c.close();
 }
 /** Old hand picks beside a plan aren't compared, a graphic he can't have yet is refused in words, and an old long graphic shows its real length. */
@@ -152,7 +152,7 @@ async function leftovers() {
   const s = server(true); s.plan.versions[0].visuals = ["statement"]; s.plan.versions[0].moments = [{ at: 4, until: 10, visual: "statement", why: "rep" }];
   const mine = docs.map(d => d.id === "video-aaaa" ? { ...d, data: { ...d.data, hookFx: "bar", visuals: ["sticky"], draft: { hookFx: "slam", visuals: [], layout: "full", skipped: [{ what: "Chat", why: "too long" }] } } } : d);
   const x = await open(390, 844, { docs: mine, answer: s.answer }), { p } = x, dd = p.locator(".dd"), no = "Nothing was changed, and nothing is rendering. Not available yet: DM arrives. Comment and delivery graphics need a keyword marked Tested under Assets, Library."; await media(p);
-  await p.locator(".dockbar").getByRole("button", { name: "Projects" }).click(); await p.getByText("Your credit is your street rep").first().click(); await p.waitForSelector(".dd"); await p.waitForFunction(() => !document.querySelector(".dd").textContent.includes("Checking the newest"));
+  await dock(p, "Projects"); await p.getByText("Your credit is your street rep").first().click(); await p.waitForSelector(".dd"); await p.waitForFunction(() => !document.querySelector(".dd").textContent.includes("Checking the newest"));
   await p.locator(".vset summary").first().click(); const t = await p.locator(".vset").textContent(); ok("old hand picks he can't see are not compared, and what was left out still shows", !/match your picks|use your picks|You changed these|every pick/.test(t) && t.includes("What the Editor left out") && t.includes("Left out: Chat. Why: too long"), t.slice(0, 700)); if (out) await p.locator(".vset").screenshot({ path: `${out}/settings-left-out.png` });
   await dd.getByRole("button", { name: "Professional" }).click(); await dd.getByRole("button", { name: /^Change Graphic/ }).first().click(); const long = dd.getByRole("textbox", { name: "Lasts (seconds)" }); const was = await long.inputValue(); await dd.getByRole("group", { name: "Lasts (seconds)" }).getByRole("button", { name: "Less" }).click();
   ok("a full-screen graphic shows the 4 seconds it gets, and Less works", was === "4" && await long.inputValue() === "3.5" && !await dd.locator(".dd-bad").count(), [was, await long.inputValue()]); await dd.getByRole("button", { name: "Reset" }).click();
@@ -160,7 +160,7 @@ async function leftovers() {
   if (!await p.locator("#change[open]").count()) await p.locator("#change summary").first().click(); await p.locator("#change textarea").fill("Add the DM arrives graphic"); await p.locator("#change").getByRole("button", { name: "Redo this version" }).click(); await p.getByText(no).first().waitFor({ timeout: 8000 }).catch(() => {});
   ok("a graphic he can't have yet is refused in plain words, his text stays, and nothing renders", await p.getByText(no).count() > 0 && await p.locator("#change textarea").inputValue() === "Add the DM arrives graphic" && s.status[0] === "completed" && !(await p.locator(".cuts [role=tab]").first().innerText()).includes("line")); await x.c.close();
 }
-const FN = "**/functions/v1/aob-ai-director", again = async (x, n = "Your credit is your street rep") => { await x.p.reload(); await x.p.waitForSelector(".dockbar"); await x.p.locator(".dockbar").getByRole("button", { name: "Projects" }).click(); await x.p.getByText(n).first().click(); await x.p.waitForSelector(".dd"); };
+const FN = "**/functions/v1/aob-ai-director", again = async (x, n = "Your credit is your street rep") => { await x.p.reload(); await x.p.waitForSelector(".review"); if (!(await x.p.locator(".review").textContent()).includes(n)) throw new Error("the address opened another project"); await x.p.waitForSelector(".dd"); }; // the address opens the same project again
 /** Lost answers, a plan that can't be checked, a plan that moves under a list, and the clip's real end. */
 async function rough() {
   const x = await project(390, 844, server(true)), { p, dd, tap } = x; let lose = true;

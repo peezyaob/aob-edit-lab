@@ -33,7 +33,7 @@ body{background:radial-gradient(90vw 60vh at 88% -8%,#FFFAEE 0,#FFFAEE00 70%),li
 .ico{display:block;flex:none}
 
 /* top bar */
-.bar{position:sticky;top:0;z-index:15;display:flex;align-items:center;gap:6px;min-height:56px;margin:calc(-1*max(8px,env(safe-area-inset-top))) -16px 12px;padding:max(8px,env(safe-area-inset-top)) 16px 8px;border-bottom:1px solid var(--line);background:var(--glass);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px)}
+.bar{position:sticky;top:0;z-index:15;display:flex;align-items:center;gap:6px;min-height:56px;margin:calc(-1*max(8px,env(safe-area-inset-top))) -16px 12px;padding:max(8px,env(safe-area-inset-top)) 16px 8px;border-bottom:1px solid var(--line);background:var(--glass)}
 /* A screen with its own bar at the top, and a sideways phone, need that room. */
 .shell:has(.in-studio)>.bar{position:relative}@media(max-height:500px){.shell>.bar{position:relative}}
 .bar .brand{margin-right:auto}

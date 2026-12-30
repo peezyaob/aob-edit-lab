@@ -23,7 +23,7 @@
 .room .r-modes b{display:block;font-size:21px}.room .r-modes span{font-size:15px}
 .room .house section>.r-modes button{flex-basis:220px;min-height:88px}.room .house section>.r-modes b{font-size:29px}
 .room .r-modes [aria-pressed=true]{background:var(--ruby);color:var(--go-ink)}
-.room .idea{display:flex;flex-direction:column;gap:8px}.room .r-line{display:flex;gap:8px}.room .r-line input{flex:1}
+.room .idea{display:flex;flex-direction:column;gap:8px}.room .r-line{display:flex;gap:8px}.room .r-line input{flex:1;min-width:0}
 .room .reel{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:22px}
 .room .reel a{display:flex;flex-direction:column;gap:10px}.room .reel b,.room .reel small{display:block}.room .reel b{font-size:22px}.room .reel small{margin-top:4px}
 .room .r-frame{display:block;height:144px;flex:none;border-radius:14px;overflow:hidden}
