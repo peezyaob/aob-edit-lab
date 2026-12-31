@@ -121,11 +121,40 @@ def check_effects():
     assert len(kicks) == 5 and all(abs((k - 0.5) / 0.6 - round((k - 0.5) / 0.6)) * 0.6 < 0.04 for k in kicks), kicks
 
 
+def check_bar_layers():
+    """Real encoded frames: film grain stays under the matte and a removed matte never returns with lyrics."""
+    with tempfile.TemporaryDirectory() as td:
+        for orientation, size in song.SIZES.items():
+            w, h = size
+            # The Reel begins partway into the song, not at the source clock's zero.
+            begin = 0.0 if orientation == "wide" else 18.0
+            for off in (False, True):
+                plan = {"size": orientation, "from": begin, "to": begin + 12, "accent": "#B89A55",
+                        "fx": [{"id": "bars", "start": begin, "end": begin + 12, "off": off}],
+                        "words": [{"start": begin + 4.5, "end": begin + 6, "text": "Test words"}]}
+                path, out = os.path.join(td, "matte.ass"), os.path.join(td, "matte.mp4")
+                song.write_words(plan, path, begin)
+                cutter = song.Cutter([], 24, size, [], path, 11, True, ["-preset", "ultrafast", "-crf", "17"])
+                # Start in a later shot while captions are active; the displayed bars
+                # must follow the final video clock, not restart at each source cut.
+                steps, code = cutter.finish(5.0, True)
+                subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", f"color=0xC06040:s={w}x{h}:r=24:d=0.5",
+                                "-vf", ",".join(steps), "-frames:v", "12", *code, out], check=True)
+                pic = frame(out, 0.25, w, h)
+                assert pic[h // 2, w // 2].max() > 100, "matte obscured the entire image"
+                edge = (int(pic[:4].max()), int(pic[-4:].max()))
+                if off:
+                    assert min(edge) > 100, ("removed cinema bars returned", orientation, edge)
+                else:
+                    assert max(edge) < 40, ("grain escaped onto the cinema bars", orientation, edge)
+
+
 def main():
     check_effects()
     keep = sys.argv[1] if len(sys.argv) > 1 else None
     if not keep or "small" in sys.argv:  # a quarter of the picture says as much about the timing, sooner
         song.SIZES = {"wide": (960, 540), "tall": (540, 960)}
+    check_bar_layers()
     with tempfile.TemporaryDirectory() as td:
         made = make_song()
         path = os.path.join(td, "song.wav")
@@ -205,7 +234,9 @@ def main():
                     subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", str(t), "-i", file, "-frames:v", "1", os.path.join(keep, f"{'tall' if way else 'wide'}-{name}.jpg")], check=True)
             made, asked_for = set().union(*(d[2] for d in drawn)), {e["id"] for e in plan["fx"]} - {"bars", "grain"}
             assert asked_for <= made and (way or asked_for == {"whip", "panels", "zoomchain", "shake"}), (asked_for, made)
-            assert frame(file, 5, *size)[:4].max() < 40 and frame(file, 5, *size)[-4:].max() < 40, "the bars stay"
+            pic = frame(file, 5, *size)
+            edge = (int(pic[:4].max()), int(pic[-4:].max()))
+            assert max(edge) < 40, ("the bars stay", plan["size"], edge)
             drawn.clear()
         song.Cutter.cut_fx = cut_fx
         # A shot that goes through the effects comes out in the same colors as one that doesn't.
