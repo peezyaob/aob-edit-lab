@@ -842,7 +842,8 @@ def render(source, output, job, tempdir):
     if room_color:
         # The LUTs produce SDR Rec.709. Cutting and compositing can drop metadata.
         # Normalize the final matrix/range and explicitly tag the delivery file below.
-        vf.extend(["scale=out_color_matrix=bt709:out_range=tv", "format=yuv420p"])
+        vf.extend(["scale=out_color_matrix=bt709:out_range=tv", "format=yuv420p",
+                   "setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv"])
 
     af = _audio_filters(plan, idx, speed, music=_is_music(job))
     # Detect only actual source-shot boundaries. Crossfades overlap adjacent source
@@ -909,7 +910,8 @@ def render(source, output, job, tempdir):
         "-r", str(output_rate(source, speed, crossfades=bool(scene_graph))),
         "-c:v", "libx264", "-threads", "4", "-preset", preset, "-crf", FINAL_CRF, *final_rate(length), "-profile:v", "high",
         "-pix_fmt", "yuv420p",
-        *(["-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv"] if room_color else []),
+        *(["-x264-params", "colorprim=bt709:transfer=bt709:colormatrix=bt709",
+           "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv"] if room_color else []),
         "-c:a", "aac", "-b:a", "160k", "-ar", "48000",  # leveling leaves the sound at 192 kHz
         # The length is stated. "-shortest" did this before, by holding up to ten seconds of full-size pictures back
         # while it compared picture and sound: 1.5 GB against 0.5 GB, which stopped the cloud worker (2026-12-25).
