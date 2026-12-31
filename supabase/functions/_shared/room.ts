@@ -30,11 +30,11 @@ export const MODES: Mode[] = [
     { id: "point", name: "Point", when: "the main idea", what: "One idea, short label" },
     { id: "proof", name: "Proof", when: "the lines that back it up", what: "Show it on screen" },
     { id: "payoff", name: "Payoff", when: "your key line", what: "Punch in, biggest words" },
-    { id: "ask", name: "Ask", when: "your last line", what: "One keyword, large" }], steps: [
-    { id: "topic", name: "Topic", kind: "idea", title: "What's it about?" },
-    { id: "hook", name: "Hook", kind: "choice", title: "Pick the hook", ask: "Write 3 different hooks as `choices`: `name` is the exact spoken line, under 20 words, and `note` stays empty. Best first." },
-    { id: "script", name: "Script", kind: "script", title: "Read it once", ask: "Write the script as `lines`, built around the chosen hook. The first part, hook, is that hook word for word." },
-    { id: "film", name: "Film", kind: "shots", title: "Film these", ask: "Read the script one thought at a time and plan the filming as `shots`, in script order, one for every beat. Mostly him talking, shot like a TV show: change the angle or spot for each new point, and add close-ups of hands, screens or objects where they prove the line. `text` is what to film in under 12 plain words, with the angle or distance." + PLAN },
+    { id: "ask", name: "Ending", when: "your last lines", what: "A joke, then a question to the viewer" }], steps: [
+    { id: "topic", name: "Topic", kind: "idea", title: "What's it about?", ask: "He needs something to yap about. Give 3 very different topics as `choices`: `name` is the topic the way he would say it, 2 to 8 words, `note` is one sentence with the angle worth arguing about, `colors` stays empty. Every topic must pass three tests: he knows it from his own life or work, he cares enough to argue about it in the comments, and it makes people curious, mad or laugh. Here `why` is one plain sentence, under 18 words, said to him as \"you\", on why people would listen to him about it, from what the Lab really knows. Build on what he typed. Best first." },
+    { id: "hook", name: "Hook", kind: "choice", title: "Pick the hook", ask: "Write 3 different hooks as `choices`: `name` is the exact spoken line, under 20 words, and `note` stays empty. Loud, funny or worth arguing with, and true. Best first." },
+    { id: "script", name: "Script", kind: "script", title: "Your outline", ask: "Write it as `lines`, built around the chosen hook. The first part, hook, is that hook word for word. He mostly freestyles from the talking points, so make each `point` a nudge that gets him going, not a sentence to read. The last part, ask, is a joke that fits the topic and then one real question to the viewer. It never asks for a comment keyword." },
+    { id: "film", name: "Film", kind: "shots", title: "Film these", ask: "Read the script one thought at a time and plan the filming as `shots`, in script order, one for every beat. Mostly him talking and moving, shot like a TV show: at a desk, walking, or in one set spot on a tripod. Change the angle or spot for each new point, give him something to do with his body, and add close-ups of hands, screens or objects where they prove the line. `text` is what to film in under 12 plain words, with the angle or distance." + PLAN },
     { id: "look", name: "Look", kind: "choice", title: "Pick the text", ask: "Give 3 text looks as `choices`: `name` is 1 to 3 words, `note` is one short sentence on the captions, the big title and the graphics, `colors` are 4 hex colors: background, text, accent, highlight. Best first." }, WATCH] },
   { id: "music", name: "Music video", note: "The full song, cut on the beat", parts: [
     { id: "title", name: "Intro and title", when: "the song's intro", what: "Details, then the title as art" },
@@ -60,7 +60,8 @@ export type Shot = { text: string; line: string; on: "camera" | "broll"; how: st
 export const CARDS = ["title", "number", "checklist", "steps", "compare", "quote"] as const;
 export type Card = { kind: typeof CARDS[number]; text: string };
 /** Everything chosen for one video in one mode. Saved on the post under `work[mode]`. */
-export type Work = { at: string; brief: string; question: string; said: string; lyrics: boolean; form: "script" | "points"; made: Record<string, Choice[]>; picks: Record<string, number>; lines: Line[]; shots: Shot[]; clips?: Clips; kit?: Kit; /** One of his own looks (a room_looks id). Missing: the Director picks the color. */ lut?: string; /** Which of the three cuts he picked (0 to 2). Missing: the first. */ cut?: number; slides?: Slide[]; results?: Result[] };
+export type Work = { at: string; brief: string; question: string; said: string; lyrics: boolean; form: "script" | "points"; made: Record<string, Choice[]>; picks: Record<string, number>; lines: Line[]; shots: Shot[]; clips?: Clips; kit?: Kit; /** One of his own looks (a room_looks id). Missing: the Director picks the color. */ lut?: string; /** Which of the three cuts he picked (0 to 2). Missing: the first. */ cut?: number; /** Yap: he just talks, with no hook, outline or shots to go through first. */ way?: "talk"; /** Yap: what happens to cussing. Missing: he hasn't said, and he is asked for every video. */ cuss?: Cuss; /** Yap: this is a Reel from another yap, and its number there. The clips are that yap's. */ from?: { post: string; cut: number }; slides?: Slide[]; results?: Result[] };
+export type Cuss = "keep" | "mute";
 /** One carousel slide. */
 export type Slide = { title: string; text: string };
 /** What a posted video did, typed in by him or left out. Never guessed. `cut`: which version it was. */
@@ -104,8 +105,11 @@ export const cleanKnown = (x: unknown): Known[] => list(x).map(k => ({ kind: ["s
 export function cleanWork(x: unknown, mode: Mode): Work {
   const w = (x && typeof x === "object" ? x : {}) as Record<string, any>, made: Work["made"] = {}, picks: Work["picks"] = {};
   for (const s of mode.steps) { const c = cleanChoices(w.made?.[s.id]); if (c.length) { made[s.id] = c; const n = Number(w.picks?.[s.id]); picks[s.id] = Number.isInteger(n) && n >= 0 && n < c.length ? n : 0; } }
-  return { at: mode.steps.some(s => s.id === w.at) ? w.at : mode.steps[0].id, brief: str(w.brief, 6000), question: str(w.question, 300), said: str(w.said, 6000), lyrics: w.lyrics === true, form: w.form === "points" ? "points" : "script", made, picks, lines: cleanLines(w.lines, mode), shots: cleanShots(w.shots), ...(typeof w.clips?.id === "string" && w.clips.id ? { clips: { id: w.clips.id.slice(0, 60), n: Number(w.clips.n) || 1, ...(w.clips.secs > 0 ? { secs: Math.round(Number(w.clips.secs)) } : {}) } } : {}), ...(w.kit ? { kit: cleanKit(w.kit)! } : {}), ...(typeof w.lut === "string" && w.lut ? { lut: w.lut.slice(0, 60) } : {}), ...([0, 1, 2].includes(w.cut) ? { cut: w.cut } : {}), ...(Array.isArray(w.slides) ? { slides: cleanSlides(w.slides) } : {}), ...(Array.isArray(w.results) ? { results: cleanResults(w.results) } : {}) };
+  return { at: mode.steps.some(s => s.id === w.at) ? w.at : mode.steps[0].id, brief: str(w.brief, 6000), question: str(w.question, 300), said: str(w.said, 6000), lyrics: w.lyrics === true, form: w.form === "points" || (mode.id === "yap" && w.form !== "script") ? "points" : "script", made, picks, lines: cleanLines(w.lines, mode), shots: cleanShots(w.shots), ...(typeof w.clips?.id === "string" && w.clips.id ? { clips: { id: w.clips.id.slice(0, 60), n: Number(w.clips.n) || 1, ...(w.clips.secs > 0 ? { secs: Math.round(Number(w.clips.secs)) } : {}) } } : {}), ...(w.kit ? { kit: cleanKit(w.kit)! } : {}), ...(typeof w.lut === "string" && w.lut ? { lut: w.lut.slice(0, 60) } : {}), ...([0, 1, 2].includes(w.cut) ? { cut: w.cut } : {}), ...(w.way === "talk" ? { way: "talk" as const } : {}), ...(w.cuss === "keep" || w.cuss === "mute" ? { cuss: w.cuss as Cuss } : {}), ...(typeof w.from?.post === "string" && w.from.post && [1, 2].includes(w.from.cut) ? { from: { post: w.from.post.slice(0, 80), cut: w.from.cut as number } } : {}), ...(Array.isArray(w.slides) ? { slides: cleanSlides(w.slides) } : {}), ...(Array.isArray(w.results) ? { results: cleanResults(w.results) } : {}) };
 }
+
+/** The steps he goes through. One who just talks needs a topic and his finished video, nothing between. */
+export const stepsOf = (mode: Mode, w: Work): Step[] => mode.id !== "yap" ? mode.steps : w.from ? mode.steps.filter(s => s.kind === "watch") : w.way === "talk" ? mode.steps.filter(s => s.kind === "idea" || s.kind === "watch") : mode.steps;
 
 const RULES = `You are the Director in this creator's private edit lab. You think like a filmmaker and a producer: strong pictures, easy to shoot, ready to post. He makes short vertical videos about credit, money and his own life, plus music videos.
 How you work:
@@ -134,7 +138,7 @@ export const systemFor = (known: Known[], mode?: ModeId) => `${RULES}\n\nWHAT TH
 /** One video as it stands. */
 export function postText(title: string, mode: Mode, w: Work, pillar = ""): string {
   const chose = mode.steps.filter(s => s.kind !== "idea").flatMap(s => { const c = w.made[s.id]?.[w.picks[s.id] ?? 0]; return c ? [`${s.name}: ${c.name}${c.note ? ". " + c.note : ""}`] : []; });
-  return [`Title: ${title}`, `Mode: ${mode.name} (${mode.note})`, pillar ? `Content pillar: ${pillar}. Stay inside it, and end the way it ends.` : "", w.brief ? `In his words: ${w.brief}` : "", w.said ? `WHAT HE SAID OUT LOUD${w.question ? `, asked "${w.question}"` : ""}: ${w.said}` : "", mode.id === "music" ? `Lyrics on screen: ${w.lyrics ? "yes" : "no"}` : "", chose.length ? "Chosen so far:\n" + chose.join("\n") : "",
+  return [`Title: ${title}`, `Mode: ${mode.name} (${mode.note})`, pillar ? `Content pillar: ${pillar}. Stay inside it, and end the way it ends.` : "", w.brief ? `In his words: ${w.brief}` : "", w.said ? `${mode.id === "yap" ? "WHAT HE SAYS IN THE FINISHED VIDEO" : "WHAT HE SAID OUT LOUD"}${w.question ? `, asked "${w.question}"` : ""}: ${w.said}` : "", mode.id === "music" ? `Lyrics on screen: ${w.lyrics ? "yes" : "no"}` : "", chose.length ? "Chosen so far:\n" + chose.join("\n") : "",
     w.lines.length ? "Script:\n" + w.lines.map(l => `[${l.part}] ${l.text}`).join("\n") : "", w.shots.length ? "Shots:\n" + w.shots.map((s, i) => `${i + 1}. ${s.text}`).join("\n") : ""].filter(Boolean).join("\n");
 }
 const partsText = (m: Mode) => m.parts.map(p => `- ${p.id}: ${p.name}, ${p.when}. ${p.what}.`).join("\n");
@@ -146,10 +150,10 @@ export function makePrompt(title: string, mode: Mode, w: Work, step: Step, swap 
 /** What to write once he approves the finished video. */
 export type KitPart = "all" | "caption" | "freebie";
 export function kitPrompt(title: string, mode: Mode, w: Work, part: KitPart, pillar = ""): string {
-  const k = w.kit, last = w.lines[w.lines.length - 1]?.text || "";
+  const k = w.kit, last = (mode.id === "yap" && w.said ? w.said.match(/[^.!?]+[.!?]*/g)?.slice(-2).join("").trim() : "") || w.lines[w.lines.length - 1]?.text || "";
   return `<data>\n${postText(title, mode, w, pillar)}${k ? `\nCaption now: ${k.caption}\nComment keyword now: ${k.keyword || "none"}${k.freebie ? `\nFreebie now: ${k.freebie.title}. ${k.freebie.items.join(" / ")}` : ""}` : ""}\n</data>
 
-The video is filmed, cut and approved. Its last spoken line is: "${last}". Write what goes out with it on Instagram.
+The video is filmed, cut and approved. Its last spoken line is: "${last}". Write what goes out with it on Instagram.${mode.id === "yap" ? " This is a yap, so the caption is as loud and funny as he is in it, and it asks the viewer the same question the video ends on." : ""}
 - \`caption\`: the first line is what somebody with this problem would type into search, said the way he talks. Then the one useful thing from the video in short lines. Under 100 words, no hashtags in it. It ends with exactly one next step, the same one the last spoken line asks for.
 - \`tags\`: 3 to 5 specific hashtags without the # sign.
 - \`cover\`: the big title on the cover, 2 to 5 words that make a stranger want to know. Not the opening line word for word, and nothing the video doesn't deliver.

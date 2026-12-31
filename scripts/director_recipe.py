@@ -28,6 +28,7 @@ CHOICES = {
     "camera": ("steady", "drift", "punch", "handheld"),
     "transition": ("cut", "fade", "flash", "whip", "black"),
 }
+LOUD = 1.6  # how much bigger a punchline's words are
 LETTERBOX = 250  # px of black at the top and the bottom of the 1080x1920 frame
 
 
@@ -270,7 +271,7 @@ def caption_file(plan, recipe, tempdir, placement=None, colors=None, title_until
             continue
         text = str(c.get("text") or "").strip()
         if text and 0 <= a < b:
-            cues.append((a, b, text[:180]))
+            cues.append((a, b, text[:180], bool(c.get("loud"))))
     pops = _spans(plan.get("animations"), {"word-pop"}, max_len=3)
     if (style == "none" or not cues) and not pops:
         return None
@@ -284,24 +285,25 @@ def caption_file(plan, recipe, tempdir, placement=None, colors=None, title_until
     events = []
     if style == "lower-clean":
         line = f"Style: Cap,DejaVu Sans,{size},{color},&H000000FF,&H00191919,&H64000000,0,0,1,2,1,2,90,90,{lift},1"
-        events = [(a, b, "Cap", "{\\fad(140,100)}" + _safe(t)) for a, b, t in cues]
+        big = "{\\b1\\bord3\\fs%d\\c%s&\\fscx118\\fscy118\\t(0,110,\\fscx100\\fscy100)}" % (round(size * LOUD), popped)  # a punchline (yaps only)
+        events = [(a, b, "Cap", big + _safe(t.upper()) if loud else "{\\fad(140,100)}" + _safe(t)) for a, b, t, loud in cues]
     elif style == "lyric-line":
         line = f"Style: Cap,DejaVu Sans,{size},&H00FFFFFF,&H000000FF,&H00000000,&H80000000,-1,0,1,5,2,2,80,80,{lift + 60},1"
-        events = [(a, b, "Cap", _safe(t.upper())) for a, b, t in cues]
+        events = [(a, b, "Cap", _safe(t.upper())) for a, b, t, _ in cues]
     elif style == "word-pop":
         line = f"Style: Cap,DejaVu Sans,{size},{color},&H000000FF,&H00000000,&H80000000,-1,0,1,6,2,2,60,60,{lift + 260},1"
-        for a, b, t in cues:
+        for a, b, t, _ in cues:
             for wa, wb, w in _words(a, b, t):
                 events.append((wa, wb, "Cap", "{\\fscx140\\fscy140\\t(0,90,\\fscx100\\fscy100)}" + _safe(w.upper())))
     elif style == "top-box":
         line = f"Style: Cap,DejaVu Sans,{size},{on_box},&H000000FF,{box},{box},-1,0,3,14,0,8,90,90,330,1"
         low = f"{{\\an2\\pos(540,{1920 - lift})}}"
-        events = [(a, b, "Cap", (low if recipe.get("low") or a < title_until else "") + "{\\fad(120,80)}" + _safe(t)) for a, b, t in cues]
+        events = [(a, b, "Cap", (low if recipe.get("low") or a < title_until else "") + "{\\fad(120,80)}" + _safe(t)) for a, b, t, _ in cues]
     elif style == "film-subtitle":
         # In the lower letterbox bar, serif italic, like a film's subtitles.
         bar = LETTERBOX // 2 - size // 2 if recipe["frame"] == "letterbox" and not recipe.get("safe") else lift
         line = f"Style: Cap,DejaVu Serif,{size},{color},&H000000FF,&H00000000,&H00000000,0,-1,1,1,0,2,90,90,{bar},1"
-        events = [(a, b, "Cap", "{\\fad(250,200)}" + _safe(t)) for a, b, t in cues]
+        events = [(a, b, "Cap", "{\\fad(250,200)}" + _safe(t)) for a, b, t, _ in cues]
     else:
         line = "Style: Cap,DejaVu Sans,48,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,0,0,1,2,0,2,90,90,200,1"
     pop = f"Style: Pop,DejaVu Sans,128,{popped},&H000000FF,&H00000000,&H80000000,-1,0,1,7,3,5,60,60,0,1"

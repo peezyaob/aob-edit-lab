@@ -28,6 +28,10 @@ rows = [{"start": 4.9, "end": 6.5, "picture": 10.0, "move": "cut"}, {"start": 0.
 cues = room.captions(words, rows)
 assert " ".join(c["text"] for c in cues) == "Then it changed. Call miss Lea." and abs(cues[0]["start"] - 0.1) < 0.01 and abs(cues[1]["start"] - 1.7) < 0.01, cues
 assert room.blurs(rows) == [1.6] and room.blurs([rows[1]]) == []
+# A yap: every word has a caption, a punchline stands alone and is marked, and a muted word shows only its first letter.
+yap = room.yap_captions(words, rows, [{"start": 5.8, "end": 6.4}])
+assert [(c["text"], bool(c.get("loud"))) for c in yap] == [("Then it", False), ("changed.", True), ("Call miss Lea.", False)], yap
+assert [x["text"] for x in room.starred(words, [{"start": 5.8, "end": 6.4}])][-1] == "c***."
 assert not room.is_room({"plan_snapshot": {"recipe": {}}}) and room.is_room({"plan_snapshot": {"room": "p1"}})
 assert rj.ROOM_CUT_API.endswith("/functions/v1/room-cut")
 
@@ -80,6 +84,20 @@ with tempfile.TemporaryDirectory() as td:
     r, _, b = pixel(done, 2.4)
     assert r > b + 30, ("then the row's own picture", r, b)
     assert [c["text"] for c in one["plan_snapshot"]["captionCues"]][-1].endswith("Leigh.")
+
+    # A yap goes through the same loop: the muted word is silent in the finished file, the words around it are not.
+    plan = {**plan, "archetype": "yap", "yap": True, "touches": None, "rows": [{"start": 0.9, "end": 2.3, "picture": -1, "move": "cut"}, {"start": 4.9, "end": 6.5, "picture": -1, "move": "cut"}],
+            "punches": [{"start": 5.0, "end": 5.4}], "hush": [{"start": 5.4, "end": 5.8}]}
+    two = job()
+    rj._render_each([two], set(), set(), {}, {}, td)
+    assert told[-1]["action"] == "complete", told[-1]
+
+    def loud(a, b):
+        said = subprocess.run(["ffmpeg", "-nostats", "-ss", str(a), "-t", str(b - a), "-i", done, "-af", "volumedetect", "-f", "null", "-"], check=True, capture_output=True, text=True).stderr
+        return float(said.split("mean_volume:")[1].split("dB")[0])
+    assert loud(1.98, 2.2) < -45 < -35 < loud(1.55, 1.8) and loud(2.4, 2.7) > -35, (loud(1.98, 2.2), loud(1.55, 1.8), loud(2.4, 2.7))
+    cues = two["plan_snapshot"]["captionCues"]
+    assert [c["text"] for c in cues if c.get("loud")] == ["Then"] and any("i***" in c["text"] for c in cues), cues
 
     # No cut from the Director: the job fails and says so. He never gets his raw clips back as a finished video.
     fail = True

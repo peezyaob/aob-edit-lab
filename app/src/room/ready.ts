@@ -5,6 +5,8 @@ import type { Kit } from "./modes.ts";
 // What still stands between a finished video and posting it. Plain rules, no network.
 export type Tab = "caption" | "cover" | "freebie" | "slides" | "trial" | "post" | "results";
 export type Need = { tab: Tab; text: string; /** Worth a look, but it can be posted as it is. */ soft?: boolean };
+/** The Lab cut this one, so its caption and cover are made here too. */
+export const prepped = (p: { mode: string; work: { yap?: unknown } }) => p.mode === "cinematic" || (p.mode === "yap" && !!(p.work.yap as { clips?: unknown } | undefined)?.clips);
 export const MOST_TEXT = 2200;
 export const fullText = (k: Kit) => [k.caption, k.tags.map(t => "#" + t).join(" ")].filter(Boolean).join("\n\n");
 /** "Your dates" is not an ask: the word counts in capitals, or right after "comment". */

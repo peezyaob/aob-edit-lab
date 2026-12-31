@@ -51,8 +51,8 @@ export function NewIdea({ lab, mode, setMode, button = "Save idea", done }: { la
   async function save(e: FormEvent) {
     e.preventDefault();
     if (busy) return;
-    // With no idea yet, a Cinematic opens on its first step, where the Director offers some.
-    const idea = text.trim() || (done && mode === "cinematic" ? NAMELESS : "");
+    // With no idea yet, a Cinematic or a Yap opens on its first step, where the Director offers some.
+    const idea = text.trim() || (done && mode !== "music" ? NAMELESS : "");
     if (!idea) return lab.tell("Type the idea first.");
     // An idea in his own words needs one tap to say what it's about. With none, it is what the week is short on.
     const about = !wants(mode) ? "" : pillar || (text.trim() ? "" : short(lab.posts, lab.pillars, lab.today));
