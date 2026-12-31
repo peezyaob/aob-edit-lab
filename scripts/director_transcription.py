@@ -429,6 +429,12 @@ def lyric_cues(words, lyrics):
     match take Whisper's timing, and words it missed are spread evenly between their neighbours.
     Returns [] when too little matches to trust the timing (then the heard words are used as before).
     """
+    return group_word_timestamps([w for w in lyric_words(words, lyrics) if w["end"] > w["start"]])
+
+
+def lyric_words(words, lyrics):
+    """Every typed word in order with its time: {start, end, text, heard}. `heard` is False for one timed only by its neighbours.
+    [] when too little matches."""
     import difflib
     tokens = [t for t in re.split(r"\s+", str(lyrics or "").replace("\r", " ").strip()) if t][:3000]
     heard = [w for w in (words or []) if isinstance(w, dict) and w.get("text")]
@@ -446,13 +452,11 @@ def lyric_cues(words, lyrics):
     if matched < max(3, 0.25 * min(len(tokens), len(heard))):
         return []
     known = [i for i, t in enumerate(times) if t]
-    out = []
+    out, sure = [], set(known)
     for i, token in enumerate(tokens):
         if times[i] is None:
             before = max((k for k in known if k < i), default=None)
             after = min((k for k in known if k > i), default=None)
-            if before is None and after is None:
-                continue
             if before is None:   # words sung before the first one heard: just ahead of it
                 b = times[after][0]
                 times[i] = (max(0.0, b - 0.3 * (after - i)), max(0.01, b - 0.3 * (after - i - 1) - 0.01))
@@ -464,9 +468,8 @@ def lyric_cues(words, lyrics):
                 span = (b - a) / (after - before)
                 times[i] = (a + span * (i - before - 1) + 0.01, a + span * (i - before))
         start, end = times[i]
-        if end > start:
-            out.append({"start": start, "end": end, "text": token})
-    return group_word_timestamps(out)
+        out.append({"start": start, "end": end, "text": token, "heard": i in sure})
+    return out
 
 
 def transcribe_caption_cues(media_path):

@@ -1,14 +1,16 @@
 import { useSyncExternalStore } from "react";
 import { keepAwake } from "../lib/awake";
-import { clipOrder, isClip, lengthOf, sendRoomClips } from "../lib/upload";
-import type { Clips } from "./modes";
+import { clipOrder, isClip, isSong, lengthOf, sendRoomClips, sendRoomSong, songSeconds } from "../lib/upload";
+import type { Clips, ModeId, Song } from "./modes";
 import { CUT_CENTS, CUTS, MOST_CLIPS, MOST_SECONDS } from "../../../supabase/functions/_shared/cut";
+import { MOST_SONG_CLIPS, MOST_SONG_FOOTAGE, SONG_CENTS, VIDEOS2 } from "../../../supabase/functions/_shared/song";
 import type { Placed } from "../../../supabase/functions/_shared/touches";
 import { call } from "./director";
 
 /** Raw clips on their way to the Director. An upload carries on while he moves to the next step or another video. */
 export type Sending = { text: string; part: number; wrong: string; /** He was adding to what the video has, so trying again adds too. */ more?: boolean };
-export const MOST = MOST_CLIPS;
+/** A music video takes far more footage: every take is the whole song. */
+export const limitsOf = (mode: ModeId) => mode === "music" ? { most: MOST_SONG_CLIPS, seconds: MOST_SONG_FOOTAGE } : { most: MOST_CLIPS, seconds: MOST_SECONDS };
 const now = new Map<string, Sending>(), heard = new Set<() => void>();
 const put = (id: string, s: Sending | null) => { if (s) now.set(id, s); else now.delete(id); heard.forEach(f => f()); };
 const listen = (f: () => void) => { heard.add(f); return () => { heard.delete(f); }; };
@@ -18,8 +20,8 @@ addEventListener("beforeunload", e => { if (busy()) e.preventDefault(); });
 
 const left = (s: number) => s < 60 ? "under a minute left" : `about ${Math.round(s / 60)} min left`;
 /** Uploads the clips, a few at a time, and puts them on the video. `have` is what the video already has when he adds more. Picking the same ones again after a lost connection carries on. */
-export async function sendClips(postId: string, title: string, picked: File[], have: Clips | undefined, done: (c: Clips) => Promise<boolean>) {
-  const last = now.get(postId); if (last && !last.wrong) return;
+export async function sendClips(postId: string, mode: ModeId, title: string, picked: File[], have: Clips | undefined, done: (c: Clips) => Promise<boolean>) {
+  const last = now.get(postId), { most: MOST, seconds: MOST_SECONDS } = limitsOf(mode); if (last && !last.wrong) return;
   const fail = (wrong: string) => put(postId, { text: "", part: 0, wrong, more: !!have }), room = MOST - (have?.n || 0);
   if (picked.some(f => !isClip(f))) return fail("One of those isn't a video.");
   if (picked.length > room) return fail(have ? `A video can have up to ${MOST} clips. You can add ${room} more.` : `Pick up to ${MOST} clips. You picked ${picked.length}.`);
@@ -41,6 +43,21 @@ export async function sendClips(postId: string, title: string, picked: File[], h
   finally { rest(); }
 }
 
+/** The finished song on its way up. `done` puts it on the video. */
+export async function sendSong(key: string, song: File, done: (s: Partial<Song>) => Promise<boolean>) {
+  const last = now.get(key); if (last && !last.wrong) return;
+  const fail = (wrong: string) => put(key, { text: "", part: 0, wrong });
+  if (!isSong(song)) return fail("Use an mp3, m4a, wav or aac file.");
+  put(key, { text: "Uploading", part: 0, wrong: "" }); const rest = keepAwake(); let part = 0;
+  try {
+    const secs = Math.round(await songSeconds(song)); if (secs > 600) return fail("That's longer than 10 minutes. Pick the finished song.");
+    const path = await sendRoomSong(song, "LAB room song " + key, (sent, total) => put(key, { text: "Uploading", part: part = sent / Math.max(1, total), wrong: "" }), () => put(key, { text: "Connection lost. It carries on by itself", part, wrong: "" }));
+    if (!await done({ path, name: song.name.slice(0, 200), secs: secs || undefined })) return fail("Your song is up, but this didn't save. Pick it again.");
+    put(key, null);
+  } catch (e) { fail(/^Sign in/.test((e as Error)?.message || "") ? "Sign in again, then pick the song." : "The upload stopped. Pick the same song again and it carries on."); }
+  finally { rest(); }
+}
+
 export type Cut = { index: number; name: string; about: string; state: "none" | "working" | "done" | "failed"; says: string; url: string; at: string; note: string; missing: string;
   /** Missing until the newer room-cut is deployed. */ checks?: Check[]; unseen?: string[]; rows?: { part: string; seconds: number; why: string }[];
   /** When the Director decided this cut. `at` is when its video was made, which is later again after he takes an effect off. */ asked?: string; touches?: Placed[];
@@ -48,13 +65,15 @@ export type Cut = { index: number; name: string; about: string; state: "none" | 
 /** A short Reel the Director found inside a yap. */
 export type Reel = { index: number; name: string; why: string; seconds: number };
 export type Check = { says: string; part: string; ask: string };
-/** Every cut of a video, always three, and the Reels found in a yap. */
-export const watchCuts = (postId: string, videoId: string) => call<{ cuts: (Cut & { name?: string })[]; reels?: Reel[] }>("room-cut", { action: "status", postId, videoId }).then(r => ({ reels: r.reels || [],
-  cuts: CUTS.map((c, i): Cut => ({ says: "", url: "", at: "", note: "", missing: "", state: "none", ...(r.cuts?.[i] ? { ...r.cuts[i], named: r.cuts[i].name } : {}), index: i, name: c.name, about: c.about })) }));
+/** Every cut of a video, and the Reels found in a yap. Three cuts, or the two videos a song gets. */
+export const watchCuts = (postId: string, videoId: string, kinds: { name: string; about: string }[] = CUTS) => call<{ cuts: (Cut & { name?: string })[]; reels?: Reel[] }>("room-cut", { action: "status", postId, videoId }).then(r => ({ reels: r.reels || [],
+  cuts: kinds.map((c, i): Cut => ({ says: "", url: "", at: "", note: "", missing: "", state: "none", ...(r.cuts?.[i] ? { ...r.cuts[i], named: r.cuts[i].name } : {}), index: i, name: c.name, about: c.about })) }));
 export const cutStatus = (postId: string, videoId: string) => watchCuts(postId, videoId).then(r => r.cuts);
 /** Paid, about `CUT_CENTS` each. Only ever from a tap, with the price beside it. No `cut`: every one that isn't made yet. */
 export const startCut = (postId: string, videoId: string, cut?: number) => call<{ ok: true }>("room-cut", { action: "start", postId, videoId, ...(cut === undefined ? {} : { cut }) });
 /** Free: the same cut again, without the sounds and effects he took off. `off` is the whole list, so leaving one out puts it back. */
 export const redoCut = (postId: string, videoId: string, cut: number, off: string[]) => call<{ ok: true }>("room-cut", { action: "touches", postId, videoId, cut, off });
 export type { Placed };
+export { VIDEOS2 };
+export const SONG_COST = `About ${SONG_CENTS} cents`;
 export const costOf = (n: number) => `About ${CUT_CENTS * n} cents`;
