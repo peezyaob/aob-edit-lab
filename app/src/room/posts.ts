@@ -1,6 +1,6 @@
 import { addDoc, changeDoc, deleteDoc, loadCollection, restoreDoc, type Doc } from "../lib/studioDocs";
 import { isDay } from "./dates";
-import { allSet } from "./ready";
+import { allSet, prepped } from "./ready";
 import { cleanWork, modeOf, type ModeId, type Work } from "./modes";
 
 // The new Lab keeps its own records. One document per video in `room_posts`: an idea is a post with no date yet.
@@ -14,7 +14,7 @@ export type Change = Partial<Pick<Post, "title" | "mode" | "stage" | "postDate" 
 
 export const STAGE_SAYS: Record<Stage, string> = { idea: "idea", script: "script ready", filmed: "filmed", cut: "cut ready", approved: "approved", posted: "posted" };
 /** What a video is waiting on, in a few words. An approved one is ready only when nothing is left to do. */
-export const stageSays = (p: Post) => p.stage === "approved" && p.mode === "cinematic" && allSet(workOf(p).kit, p.postDate) ? "ready to post" : STAGE_SAYS[p.stage];
+export const stageSays = (p: Post) => p.stage === "approved" && prepped(p) && allSet(workOf(p).kit, p.postDate) ? "ready to post" : STAGE_SAYS[p.stage];
 /** A video only moves forward by itself: going back over a step never undoes a stage. */
 export const reach = (now: Stage, to: Stage): Stage => STAGES.indexOf(to) > STAGES.indexOf(now) ? to : now;
 
@@ -32,6 +32,12 @@ export const loadPosts = async () => (await loadCollection(HOME)).map(read);
 
 export async function addPost(title: string, mode: ModeId, brief = "", pillar = "", postDate = ""): Promise<Post> {
   const at = new Date().toISOString(), data = { title: title.trim(), mode, stage: "idea", postDate, asks: [], ...(pillar ? { pillar } : {}), ...(brief ? { work: { [mode]: { brief } } } : {}), createdAt: at, updatedAt: at };
+  return read({ ...data, id: await addDoc(HOME, data) });
+}
+/** One Reel out of a yap becomes a video of its own, with its own day, caption and changes. It uses the yap's clips and answers. */
+export async function reelPost(yap: Post, reel: { index: number; name: string }): Promise<Post> {
+  const at = new Date().toISOString(), { clips, cuss, lut, made, picks } = workOf(yap);
+  const data = { title: reel.name, mode: "yap", stage: "filmed", postDate: "", asks: [], ...(yap.pillar ? { pillar: yap.pillar } : {}), work: { yap: { at: "watch", from: { post: yap.id, cut: reel.index }, cut: reel.index, clips, cuss, ...(lut ? { lut } : {}), ...(made.look ? { made: { look: made.look }, picks: { look: picks.look ?? 0 } } : {}) } }, createdAt: at, updatedAt: at };
   return read({ ...data, id: await addDoc(HOME, data) });
 }
 /** Changes only the given fields of what is saved right now, so another device's change stays. */

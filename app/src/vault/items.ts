@@ -3,7 +3,7 @@ import { phaseOf } from "../lib/phases.ts";
 import { near } from "../room/dates.ts";
 import { cleanWork, modeOf } from "../room/modes.ts";
 import type { Post } from "../room/posts.ts";
-import { allSet } from "../room/ready.ts";
+import { allSet, prepped } from "../room/ready.ts";
 
 // Every project as one list, whichever records it is kept in. Worked out from what is saved; nothing here is stored.
 export const STEPS = ["Idea", "Script", "Film", "Edit", "Test", "Post"] as const;
@@ -19,10 +19,10 @@ const old = (at: string, now: number) => { const t = Date.parse(at); return isNa
 
 export function postItem(p: Post, today: string, now = Date.now()): Item | null {
   if (p.stage === "posted") return null;
-  const w = cleanWork(p.work[p.mode], modeOf(p.mode)), due = !!p.postDate && p.postDate <= today, set = p.stage === "approved" && p.mode === "cinematic" && allSet(w.kit, p.postDate);
-  const [state, go, step, rank] = p.stage === "idea" ? w.lines.length ? ["Script started", "Keep going", 1, 3] as const : ["Idea", "Write the script", 0, 4] as const
+  const w = cleanWork(p.work[p.mode], modeOf(p.mode)), due = !!p.postDate && p.postDate <= today, set = p.stage === "approved" && prepped(p) && allSet(w.kit, p.postDate);
+  const [state, go, step, rank] = p.stage === "idea" ? w.lines.length ? ["Script started", "Keep going", 1, 3] as const : w.way === "talk" ? ["Ready to film", "Film it", 2, 3] as const : ["Idea", "Write the script", 0, 4] as const
     : p.stage === "script" ? ["Film next", "Film it", 2, 2] as const : p.stage === "filmed" ? ["Ready to cut", "Cut it", 3, 1] as const
-    : p.stage === "cut" ? ["Review the cut", "Review cut", 3, 0] as const : set || p.mode !== "cinematic" ? ["Ready to post", "Post it", 5, 1] as const : ["Approved", "Get it ready", 5, 1] as const;
+    : p.stage === "cut" ? ["Review the cut", "Review cut", 3, 0] as const : set || !prepped(p) ? ["Ready to post", "Post it", 5, 1] as const : ["Approved", "Get it ready", 5, 1] as const;
   return { key: "p" + p.id, title: p.title, state, go, step, rank: (due ? Math.min(rank, 1) : rank + old(p.updatedAt || p.createdAt, now)) - (due ? 0.5 : 0), preview: p.stage === "cut" || p.stage === "approved", date: p.postDate, at: p.updatedAt || p.createdAt, post: p };
 }
 const PHASE: Record<string, number> = { plan: 1, capture: 2, create: 3, review: 3, publish: 4, grow: 5 };

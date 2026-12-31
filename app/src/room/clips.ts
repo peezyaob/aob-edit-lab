@@ -52,10 +52,16 @@ export async function sendClips(postId: string, title: string, picked: File[], h
 
 export type Cut = { index: number; name: string; about: string; state: "none" | "working" | "done" | "failed"; says: string; url: string; at: string; note: string; missing: string;
   /** Missing until the newer room-cut is deployed. */ checks?: Check[]; unseen?: string[]; rows?: { part: string; seconds: number; why: string }[];
-  /** When the Director decided this cut. `at` is when its video was made, which is later again after he takes an effect off. */ asked?: string; touches?: Placed[] };
+  /** When the Director decided this cut. `at` is when its video was made, which is later again after he takes an effect off. */ asked?: string; touches?: Placed[];
+  /** Yap: what the Director would call it, the words said in it, and whether making it costs nothing. */ named?: string; text?: string; free?: boolean };
+/** A short Reel the Director found inside a yap. */
+export type Reel = { index: number; name: string; why: string; seconds: number };
 export type Check = { says: string; part: string; ask: string };
-/** Every cut of a video, always three. */
-export const cutStatus = (postId: string, videoId: string) => call<{ cuts: Cut[] }>("room-cut", { action: "status", postId, videoId }).then(r => CUTS.map((c, i): Cut => r.cuts?.[i] ? { ...r.cuts[i], index: i, name: c.name, about: c.about } : { index: i, name: c.name, about: c.about, state: "none", says: "", url: "", at: "", note: "", missing: "" }));
+/** Every cut of a video, always three, and the Reels found in a yap. */
+export const watchCuts = (postId: string, videoId: string) => call<{ cuts: (Cut & { name?: string })[]; reels?: Reel[] }>("room-cut", { action: "status", postId, videoId }).then(r => ({ reels: r.reels || [],
+  cuts: CUTS.map((c, i): Cut => ({ says: "", url: "", at: "", note: "", missing: "", state: "none", ...(r.cuts?.[i] ? { ...r.cuts[i], named: r.cuts[i].name } : {}), index: i, name: c.name, about: c.about })) }));
+export const cutStatus = (postId: string, videoId: string) => watchCuts(postId, videoId).then(r => r.cuts);
+
 export const footageLinks = (postId: string, videoId: string, indices: number[]) => call<{ sources: { index: number; url: string }[] }>("room-cut", { action: "grade-sources", postId, videoId, indices });
 export const inspectColor = (postId: string, videoId: string, cut: number, at: string) => call<{ report: ColorReport | null }>("room-cut", { action: "inspect-color", postId, videoId, cut, at });
 /** Paid, about `CUT_CENTS` each. Only ever from a tap, with the price beside it. No `cut`: every one that isn't made yet. */

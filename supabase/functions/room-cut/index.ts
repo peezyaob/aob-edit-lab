@@ -1,18 +1,20 @@
 // The new Lab's cuts (Peezy, 2026-12-30): raw clips in, three finished Cinematics out, each its own job and its own answer.
 // start / status: the signed-in owner, for clips the new Lab uploaded. cut: the render worker, with the pass for its one job.
 // clips: the owner again. Raw clips that are already in storage go on their video, or make it. More can be added until the first cut starts.
+// A yap is cut once, whole. The Reels in it come from the same answer, each a video of its own (`work.yap.from`), and are free to make.
 // color: the worker again, for the color tables of its job. missed: the worker says which sounds or effects it couldn't make.
 // touches: the owner takes the Director's sounds and effects off, or puts them back. The same cut is made again, with no new answer, so it's free.
 // It reads room_posts, room_brain, room_looks and room_luts and never writes them. JWT checks are off at the gateway because the worker has no sign-in.
 import Anthropic from "npm:@anthropic-ai/sdk@1.25.0";
 import { createClient } from "jsr:@supabase/supabase-js@2";
-import { checkCut, cleanHeard, CUTS, CUT_SCHEMA, cutPrompt, MOST_CLIPS, planOf, STAGE_TEXT, unseen } from "../_shared/cut.ts";
+import { checkCut, cleanHeard, colorOf, CUTS, CUT_SCHEMA, cutPrompt, MOST_CLIPS, planOf, STAGE_TEXT, unseen } from "../_shared/cut.ts";
 import { gradeSourcePaths } from "../_shared/gradeSources.ts";
 import { cleanColorReport, matchingReport } from "../_shared/colorReport.ts";
 import { clipSources, jobColor, needsConversion } from "../_shared/clipProfiles.ts";
 import { validLease } from "../_shared/lease.ts";
 import { cleanKnown, cleanWork, modeOf, systemFor } from "../_shared/room.ts";
 import { mark, placedOf } from "../_shared/touches.ts";
+import { mergeReels, MOST_REELS, planYap, spoken, YAP, YAP_SCHEMA, yapPrompt } from "../_shared/yap.ts";
 
 const URL = Deno.env.get("SUPABASE_URL")!, ANON = Deno.env.get("SUPABASE_ANON_KEY")!, SERVICE = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -78,7 +80,7 @@ Deno.serve(async (req: Request) => {
       const video = must(await admin.from("content_videos").select("director_plan").eq("id", job.content_video_id).maybeSingle()) as any, shared = video?.director_plan || {}, way = own, saved = cutOf(shared, way);
       const post = await postOf(String(job.plan_snapshot.room));
       if (!post) throw new Say("That video was deleted", 409);
-      const mode = modeOf(post.mode), w = cleanWork(post.work?.[mode.id], mode), heard = cleanHeard({ ...body, clips: body.clips?.length ? body.clips : shared.clips });
+      const mode = modeOf(post.mode), yap = mode.id === "yap", w = cleanWork(post.work?.[mode.id], mode), heard = cleanHeard({ ...body, clips: body.clips?.length ? body.clips : shared.clips });
       if (heard.seconds < 1) throw new Say("The clips could not be read", 422);
       const levels = (Array.isArray(body.loudness?.levels) ? body.loudness.levels : []).slice(0, 130).map((x: unknown) => Math.round(Number(x)) || 0);
       const pictures = (Array.isArray(body.stills) ? body.stills : []).slice(0, 60).filter((s: any) => /^[A-Za-z0-9+/=]+$/.test(String(s?.image || "")));
@@ -87,22 +89,28 @@ Deno.serve(async (req: Request) => {
       const known = cleanKnown((must(await admin.from("lab_docs").select("data").eq("collection", "room_brain").order("id").limit(400)) as any[]).map(r => r.data));
       const secret = must(await admin.from("app_secrets").select("value").eq("name", "anthropic").single()) as any;
       const client = new Anthropic({ apiKey: String(secret.value), timeout: 135_000, maxRetries: 0 });
-      const before = Array.isArray(saved.rows) ? saved.rows : [];
-      const prompt = cutPrompt(String(post.title || "").slice(0, 200), mode, w, asks, heard, levels.length > 1 ? { every: Number(body.loudness.every) || 1, levels } : null, pictures.length, before, !!color?.look, Array.isArray(saved.was) ? saved.was : [], way, saved.touches);
+      const before = Array.isArray(saved.rows) ? saved.rows : [], loud = levels.length > 1 ? { every: Number(body.loudness.every) || 1, levels } : null;
+      const prompt = yap ? yapPrompt({ title: String(post.title || "").slice(0, 200), mode, w, asks, heard, loud, pictures: pictures.length, before: saved.told || before, older: Array.isArray(saved.was) ? saved.was : [], ownLook: !!color?.look, last: saved.touches, ...(way ? { reel: String(shared.reels?.[way]?.name || post.title || "").slice(0, 200) } : {}) })
+        : cutPrompt(String(post.title || "").slice(0, 200), mode, w, asks, heard, loud, pictures.length, before, !!color?.look, Array.isArray(saved.was) ? saved.was : [], way, saved.touches);
       const r = await client.beta.messages.create({ model: "claude-opus-5-6", max_tokens: 20000, betas: ["server-side-fallback-2026-07-01"], fallbacks: "default",
-        system: [{ type: "text", text: systemFor(known, mode.id), cache_control: { type: "ephemeral" } }], output_config: { effort: "medium", format: { type: "json_schema", schema: CUT_SCHEMA } },
+        system: [{ type: "text", text: systemFor(known, mode.id), cache_control: { type: "ephemeral" } }], output_config: { effort: "medium", format: { type: "json_schema", schema: yap ? YAP_SCHEMA : CUT_SCHEMA } },
         messages: [{ role: "user", content: [{ type: "text", text: prompt }, ...pictures.flatMap((s: any) => [{ type: "text" as const, text: `${Number(s.at).toFixed(1)}s` }, { type: "image" as const, source: { type: "base64" as const, media_type: "image/jpeg" as const, data: String(s.image) } }])] }] });
       console.log("[room-cut]", JSON.stringify({ in: r.usage.input_tokens, cached: r.usage.cache_read_input_tokens, out: r.usage.output_tokens, stop: r.stop_reason }));
       if (r.stop_reason !== "end_turn") throw new Say("The Director could not finish the cut");
       let answer: unknown; try { answer = JSON.parse(r.content.flatMap(b => b.type === "text" ? [b.text] : []).join("")); } catch { throw new Say("The Director's cut could not be read"); }
-      const plan = planOf(answer, heard, mode, w, w.made.look?.[w.picks.look ?? 0]?.colors || [], !!color?.look, way);
+      const colors = w.made.look?.[w.picks.look ?? 0]?.colors || [], whole = yap ? planYap(answer, heard, mode, w, { colors, ownLook: !!color?.look, mute: w.cuss === "mute" }) : null;
+      const plan = yap ? whole?.plan : planOf(answer, heard, mode, w, colors, !!color?.look, way);
       if (!plan) throw new Say("The Director found nothing to cut");
       // What he asked for since the last cut. Anything else that moved is flagged.
       const last = String(saved.at || ""), fresh = asks.filter((a: { at: string }) => a.at > last);
       const next = { ...plan, room: job.plan_snapshot.room, ...(color ? { clipColor: color } : {}) }, at = new Date().toISOString();
       must(await admin.from("director_render_jobs").update({ plan_snapshot: { ...next, ...(job.plan_snapshot.colorReport ? { colorReport: job.plan_snapshot.colorReport } : {}) }, updated_at: at }).eq("id", jobId).eq("status", "rendering"));
-      const mine = { rows: plan.rows, ...(before.length ? { was: before } : {}), touches: plan.touches, note: plan.note, missing: plan.missing, unseen: unseen((answer as any).clips, plan.rows, w.shots, heard.clips.length), checks: checkCut(plan.rows, heard, mode, w, before, fresh), at };
-      await change(admin, job.content_video_id, old => ({ ...old, room: next.room, clips: heard.clips, cuts: { ...old.cuts, [way]: mine } }));
+      // He freestyles from an outline, so only a full script is checked word for word.
+      const script = yap && w.form === "points" ? { ...w, lines: [] } : w;
+      const mine = { rows: plan.rows, ...(whole ? { told: whole.told, name: whole.name, text: spoken(plan.rows, heard, w.cuss === "mute") } : {}), ...(before.length ? { was: saved.told || before } : {}), touches: plan.touches, note: plan.note, missing: plan.missing, unseen: unseen((answer as any).clips, plan.rows, w.shots, heard.clips.length), checks: checkCut(plan.rows, heard, mode, script, before, fresh), at };
+      const made = yap && !way ? (must(await admin.from("director_render_jobs").select("version_index").eq("content_video_id", job.content_video_id)) as any[]).map(j => Number(j.version_index)).filter(i => i > 0) : [];
+      const reels = (old: any) => yap && !way ? { reels: mergeReels(old.reels, made, whole!.reels.map(r => ({ ...r, text: spoken(r.plan.rows, heard, w.cuss === "mute") }))) } : {};
+      await change(admin, job.content_video_id, old => ({ ...old, ...(yap && way ? {} : { room: next.room }), clips: heard.clips, ...reels(old), cuts: { ...old.cuts, [way]: mine } }));
       return reply({ ok: true, plan: next });
     }
 
@@ -132,8 +140,10 @@ Deno.serve(async (req: Request) => {
       else if (!(must(await admin.from("content_videos").update(put).eq("id", videoId).eq("updated_at", old.updated_at).select("id")) as any[]).length) throw new Say("Something else was saving. Try again.", 409);
       return reply({ ok: true, n: all.length, paths: all });
     }
+    // A Reel from a yap has no clips of its own: it is one numbered cut of that yap's, and nothing else there is its to touch.
+    const own = await postOf(postId), mode = modeOf(own?.mode), from = mode.id === "yap" ? cleanWork(own.work?.yap, mode).from : undefined, only = mode.id === "yap" ? from?.cut ?? 0 : null;
     const video = must(await admin.from("content_videos").select("id,note,status,director_plan,source_parts,source_path").eq("id", videoId).maybeSingle()) as any;
-    if (!video || video.note !== `LAB room ${postId}`) throw new Say("Those clips aren't here anymore. Add them again.", 404); // never a video from the current Lab
+    if (!video || video.note !== `LAB room ${from?.post || postId}`) throw new Say("Those clips aren't here anymore. Add them again.", 404); // never a video from the current Lab
     const jobs = must(await admin.from("director_render_jobs").select("id,version_index,status,stage,output_path,completed_at,error").eq("content_video_id", videoId).order("version_index")) as any[], jobOf = (i: number) => jobs.find(j => Number(j.version_index) === i);
 
     if (action === "grade-sources") {
@@ -159,32 +169,41 @@ Deno.serve(async (req: Request) => {
     if (action === "start") {
       if (video.status === "uploading") throw new Say("Your clips are still uploading.", 409);
       // One cut he asks for by number is made again. Without a number: every cut that isn't made or on its way, so a second tap never pays twice.
-      const asked = body.cut === undefined ? null : Number(body.cut);
+      const asked = only !== null ? only : body.cut === undefined ? null : Number(body.cut);
+      if (only !== null && body.cut !== undefined && Number(body.cut) !== only) throw new Say("That cut belongs to another video.", 400);
       if (asked !== null && !CUTS[asked]) throw new Say("That cut doesn't exist.", 400);
       const todo = CUTS.map((_, i) => i).filter(i => { const s = jobOf(i)?.status; return !["queued", "rendering"].includes(s) && (asked === null ? s !== "completed" : i === asked); });
       if (!todo.length) return reply({ ok: true });
-      const post = await postOf(postId);
-      if (modeOf(post?.mode).id !== "cinematic") throw new Say("The Director cuts Cinematic only for now.", 400);
+      const post = own;
+      if (!post || mode.id === "music") throw new Say("The Director doesn't cut music videos yet.", 400);
+      const w = cleanWork(post.work?.[mode.id], mode), reel = only ? video.director_plan?.reels?.[only] : null;
+      if (mode.id === "yap" && !w.cuss) throw new Say("Say what to do with the cussing first.", 400);
+      if (only && !reel) throw new Say("That Reel isn't in the yap anymore.", 409);
       // His color goes on the raw clips, so the Director sees the real picture. `grade` names the colored copy: a new color, a new copy.
-      const w = cleanWork(post.work?.cinematic, modeOf("cinematic")), lut = w.lut || "";
-      const count = Array.isArray(video.source_parts) && video.source_parts.length ? video.source_parts.length : 1;
-      if (count > MOST_CLIPS || w.clips?.id !== videoId || w.clips.n !== count) throw new Say("The uploaded clips changed. Reopen the video or add the clips again.", 409);
-      const chosen = lut ? await doc("room_looks", lut) : null;
-      if (lut && !chosen) throw new Say("That saved look is missing. Choose another in the Look step.", 422);
-      const sources = clipSources(count, w.clips.sources), paths = video.source_parts?.length ? video.source_parts : [video.source_path];
-      if (sources.some((s, i) => s.path && s.path !== paths[i])) throw new Say("The uploaded clips changed. Reopen the video or add the clips again.", 409);
-      const color = jobColor(await doc("room_looks", "camera"), chosen, lut, sources.map(s => s.profile), sources.map(s => s.balance !== false));
-      if (needsConversion(color)) throw new Say("Add DJI's D-Log M to Rec.709 LUT in Brain → Color before cutting these clips.", 422);
-      await change(admin, videoId, ({ grade: _, ...rest }) => ({ ...rest, ...(color ? { grade: { by: "room-color", parts: [color] } } : {}) }));
-      const now = new Date().toISOString(), fresh = { status: "queued", attempts: 0, error: null, stage: null, stage_at: null, completed_at: null, updated_at: now, plan_snapshot: { room: postId, ...(color ? { clipColor: color } : {}) } };
+      const lut = w.lut || "";
+      const color = mode.id === "cinematic" ? await (async () => {
+        const count = Array.isArray(video.source_parts) && video.source_parts.length ? video.source_parts.length : 1;
+        if (count > MOST_CLIPS || w.clips?.id !== videoId || w.clips.n !== count) throw new Say("The uploaded clips changed. Reopen the video or add the clips again.", 409);
+        const chosen = lut ? await doc("room_looks", lut) : null;
+        if (lut && !chosen) throw new Say("That saved look is missing. Choose another in the Look step.", 422);
+        const sources = clipSources(count, w.clips.sources), paths = video.source_parts?.length ? video.source_parts : [video.source_path];
+        if (sources.some((s, i) => s.path && s.path !== paths[i])) throw new Say("The uploaded clips changed. Reopen the video or add the clips again.", 409);
+        const color = jobColor(await doc("room_looks", "camera"), chosen, lut, sources.map(s => s.profile), sources.map(s => s.balance !== false));
+        if (needsConversion(color)) throw new Say("Add DJI's D-Log M to Rec.709 LUT in Brain → Color before cutting these clips.", 422);
+        return color;
+      })() : colorOf(await doc("room_looks", "camera"), lut ? await doc("room_looks", lut) : null, lut);
+      // The first time a Reel is made it uses the answer the yap already paid for. Once he asks for changes it is a cut of its own.
+      const free = reel && !cutOf(video.director_plan, only!).at ? reel : null;
+      await change(admin, videoId, ({ grade: _, ...rest }) => ({ ...rest, ...(color ? { grade: { by: "room-color", parts: [color] } } : {}), ...(free ? { cuts: { ...rest.cuts, [only!]: { rows: free.plan.rows, told: free.told, touches: mark(free.plan.touches, [], "missed"), note: free.why, name: free.name, text: free.text || "" } } } : {}) }));
+      const now = new Date().toISOString(), fresh = { status: "queued", attempts: 0, error: null, stage: null, stage_at: null, completed_at: null, updated_at: now, plan_snapshot: { ...(free ? free.plan : {}), room: postId, ...(color ? { clipColor: color } : {}) } };
       for (const i of todo) {
         if (jobOf(i)) must(await admin.from("director_render_jobs").update(fresh).eq("id", jobOf(i).id).in("status", ["completed", "failed"]));
-        else must(await admin.from("director_render_jobs").insert({ content_video_id: videoId, version_index: i, version_name: CUTS[i].name, ...fresh }));
+        else must(await admin.from("director_render_jobs").insert({ content_video_id: videoId, version_index: i, version_name: only === null ? CUTS[i].name : reel ? String(reel.name).slice(0, 80) : YAP, ...fresh }));
       }
       return reply({ ok: true });
     }
     if (action === "touches") {
-      const i = Number(body.cut), job = CUTS[i] && jobOf(i), plan = cutOf(video.director_plan || {}, i), off = (Array.isArray(body.off) ? body.off : []).slice(0, 60).map(String);
+      const i = only ?? Number(body.cut), job = CUTS[i] && jobOf(i), plan = cutOf(video.director_plan || {}, i), off = (Array.isArray(body.off) ? body.off : []).slice(0, 60).map(String);
       if (job?.status !== "completed" || !plan.touches) throw new Say("That cut isn't ready yet.", 409);
       const old = must(await admin.from("director_render_jobs").select("plan_snapshot").eq("id", job.id).maybeSingle()) as any;
       if (!old?.plan_snapshot?.rows?.length || !old.plan_snapshot.touches) throw new Say("That cut can't be changed this way. Ask for a change instead.", 409);
@@ -194,6 +213,7 @@ Deno.serve(async (req: Request) => {
       return reply({ ok: true });
     }
     if (action === "inspect-color") {
+      if (mode.id !== "cinematic" || only !== null) throw new Say("Color inspection is available for Cinematic cuts.", 400);
       const i = Number(body.cut), job = Number.isInteger(i) && CUTS[i] ? jobOf(i) : null;
       if (!job || job.status !== "completed") throw new Say("This cut isn't ready yet.", 409);
       if (String(body.at || "") !== String(job.completed_at || "")) throw new Say("This cut changed. Reopen it to see the latest color.", 409);
@@ -203,11 +223,13 @@ Deno.serve(async (req: Request) => {
       return reply({ ok: true, report: matchingReport(selected.plan_snapshot, rows) });
     }
     if (action === "status") {
-      return reply({ ok: true, cuts: await Promise.all(CUTS.map(async (_, i) => {
+      const reels = only === 0 && jobOf(0)?.status === "completed" ? video.director_plan?.reels || {} : {};
+      return reply({ ok: true, reels: [1, 2].slice(0, MOST_REELS).flatMap(i => reels[i] ? [{ index: i, name: String(reels[i].name), why: String(reels[i].why || ""), seconds: Number(reels[i].seconds) || 0 }] : []), cuts: await Promise.all(CUTS.map(async (_, i) => {
         const job = jobOf(i), plan = cutOf(video.director_plan || {}, i), state = !job ? "none" : job.status === "completed" ? "done" : job.status === "failed" ? "failed" : "working", done = state === "done";
+        if (only !== null && only !== i) return { state: "none" }; // another video's
         let url = "";
         if (job?.output_path) { const { data } = await admin.storage.from("director-renders").createSignedUrl(job.output_path, 3600); url = data?.signedUrl || ""; }
-        return { state, says: state === "failed" && typeof job?.error === "string" && job.error.includes("D-Log M conversion LUT") ? "Add DJI’s D-Log M conversion LUT in Brain → Color, then retry." : state !== "working" ? "" : job.status === "queued" ? "In line" : STAGE_TEXT[job.stage] || "Working on it", url, at: job?.completed_at || "", asked: done ? String(plan.at || "") : "", touches: done ? placedOf(plan.touches) : [], note: done ? String(plan.note || "") : "", missing: done ? String(plan.missing || "") : "",
+        return { ...(only !== null ? { name: String(plan.name || ""), text: done ? String(plan.text || "") : "", free: i > 0 && !plan.at } : {}), state, says: state === "failed" && typeof job?.error === "string" && job.error.includes("D-Log M conversion LUT") ? "Add DJI’s D-Log M conversion LUT in Brain → Color, then retry." : state !== "working" ? "" : job.status === "queued" ? "In line" : STAGE_TEXT[job.stage] || "Working on it", url, at: job?.completed_at || "", asked: done ? String(plan.at || "") : "", touches: done ? placedOf(plan.touches) : [], note: done ? String(plan.note || "") : "", missing: done ? String(plan.missing || "") : "",
           checks: done && Array.isArray(plan.checks) ? plan.checks : [], unseen: done && Array.isArray(plan.unseen) ? plan.unseen : [],
           rows: done && Array.isArray(plan.rows) ? plan.rows.map((r: any) => ({ part: r.part, seconds: r.end - r.start, why: r.why || "" })) : [] };
       })) });

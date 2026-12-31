@@ -28,7 +28,7 @@ export function filesOf(videos: Video[], broll: Any[], posts: Post[], shelf: Map
     if (isCompleted(any)) out.push({ key: "f-" + v.id, title: v.title || "Untitled video", kind: "finished", guess: "", fixed: true, at, seconds: 0, words, video: v });
   }
   for (const p of posts) {
-    const clips = (p.work[p.mode] as { clips?: { id?: unknown; n?: unknown } } | undefined)?.clips, up = s(clips?.id); if (!up) continue;
+    const clips = (p.work[p.mode] as { clips?: { id?: unknown; n?: unknown } } | undefined)?.clips, up = s(clips?.id); if (!up || (p.work[p.mode] as { from?: unknown }).from) continue; // a Reel from a yap uses that yap's file
     const key = "p-" + p.id, kind = put(key), n = Number(clips?.n) || 1;
     out.push({ key, title: p.title + (n > 1 ? `, ${n} clips` : ""), kind, guess: kind ? "" : p.mode === "yap" ? "talking" : "", fixed: false, at: p.updatedAt || p.createdAt, seconds: 0, words: p.title + " " + p.mode, post: p, video: { id: key, title: p.title, upload: { id: up, done: true } } });
   }
