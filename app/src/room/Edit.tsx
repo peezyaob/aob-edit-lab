@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { isDay, near } from "./dates";
 import { VIDEOS } from "../lib/upload";
-import { costOf, cutStatus, MOST, redoCut, sendClips, startCut, useSending, watchCuts, type Check, type Cut, type Placed, type Reel } from "./clips";
+import { costOf, limitsOf, redoCut, SONG_COST, VIDEOS2, sendClips, startCut, useSending, watchCuts, type Check, type Cut, type Placed, type Reel } from "./clips";
 import { make, question } from "./director";
 import { loadLooks } from "./looks";
 import { SaveVideo } from "../screens/SaveVideo";
@@ -11,10 +11,12 @@ import { dayName } from "./ready";
 import { dayFor, pillarOf, wants } from "./pillars";
 import { Icon, ModeKeys, NAMELESS, NewIdea, PillarKeys, Stage, Still, useKept, Words } from "./parts";
 import { Ready } from "./Ready";
+import { FilmTips, SongDesk, songKey } from "./Song";
 import { Mic } from "./speech";
 import { Cussing, Reels, TalkTips, Ways } from "./Yap";
 import { Beats } from "../vault/Beats";
 import { Debrief } from "../vault/Kit";
+import { songNeeds } from "../../../supabase/functions/_shared/song";
 import { HOUSE, keepLocked, left as notFilmed } from "../vault/beats";
 import type { Lab } from "./Room";
 
@@ -62,12 +64,12 @@ function Desk({ lab, post }: { lab: Lab; post: Post }) {
     const to = steps[n + 1], stage = step.kind === "script" ? "script" as const : step.kind === "shots" && (!cuts || w.clips) ? "filmed" as const : "idea" as const;
     if (await lab.change(post.id, now => ({ ...rework(now, () => ({ at: to.id })), stage: reach(now.stage, stage) }))) go(n + 1);
   }
-  const cuts = mode.id !== "music" && !(mode.id === "yap" && !w.clips && STAGES.indexOf(post.stage) >= STAGES.indexOf("cut")), sending = useSending(post.id);
+  const cuts = !(mode.id !== "cinematic" && !w.clips && STAGES.indexOf(post.stage) >= STAGES.indexOf("cut")), sending = useSending(post.id);
   /** His clips go up and he goes on to the cut, so nothing waits on the upload. */
   function film(files: File[], more = false) {
     if (!files.length) return;
-    void sendClips(post.id, post.title, files, more ? w.clips : undefined, clips => lab.change(post.id, now => { const { work } = rework({ ...now, mode: mode.id }, () => ({ clips })); return { work, stage: reach(now.stage, "filmed") }; }));
-    if (step.kind === "shots" && !more && files.length <= MOST) go(n + 1);
+    void sendClips(post.id, mode.id, post.title, files, more ? w.clips : undefined, clips => lab.change(post.id, now => { const { work } = rework({ ...now, mode: mode.id }, () => ({ clips })); return { work, stage: reach(now.stage, "filmed") }; }));
+    if (step.kind === "shots" && !more && files.length <= limitsOf(mode.id).most) go(n + 1);
   }
   const choose = (i: number) => void set(w => ({ picks: { ...w.picks, [step.id]: i }, ...(opens(mode, step) ? { lines: opening(mode, w, w.made[step.id][i].name) } : {}) }));
   /** An idea he taps becomes what the video is about, and its name if it had none. */
@@ -78,16 +80,17 @@ function Desk({ lab, post }: { lab: Lab; post: Post }) {
   return <div className="desk">
     <div className="titles"><Title lab={lab} post={post} /><a className="line-btn" href={"#talk/" + post.id}><Icon name="mic" />Talk it out</a></div>
     {steps.length > 1 ? <ol className="steps6" data-n={steps.length} aria-label={mode.name + " steps"}>{steps.map((s, i) => <li key={s.id}><button aria-current={i === n ? "step" : undefined} aria-label={`${i + 1}. ${s.name}`} onClick={() => go(i)}><span>{i + 1}</span><b>{s.name}</b></button></li>)}</ol> : null}
-    {step.kind === "watch" && cuts ? <Screening key={w.clips?.id || ""} lab={lab} post={post} mode={mode} w={w} add={film} /> : step.kind === "watch" ? <Watch lab={lab} post={post} mode={mode} /> : <div className="bench">
+    {step.kind === "watch" && cuts ? <Screening key={w.clips?.id || ""} lab={lab} post={post} mode={mode} w={w} add={film} toSong={() => go(0)} /> : step.kind === "watch" ? <Watch lab={lab} post={post} mode={mode} /> : <div className="bench">
       <Stage className="side"><Still mode={mode.id} /></Stage>
       <section className="step" aria-busy={busy === key}>
         <h2 ref={top} tabIndex={-1}>{ask ? "Answer out loud" : step.title}</h2>
-        {cuts && step.kind === "shots" ? <Clips id={post.id} n={w.clips?.n} add={film} /> : null}
+        {cuts && step.kind === "shots" ? <Clips id={post.id} mode={mode.id} n={w.clips?.n} add={film} /> : null}
+        {mode.id === "music" && step.kind === "shots" ? <FilmTips /> : null}
         {n === 0 ? <ModeKeys value={post.mode} pick={m => { if (m !== post.mode) void lab.change(post.id, () => ({ mode: m })).then(ok => { if (ok) setAt(modeOf(m).steps[0].id); }); }} /> : null}
         {n === 0 && wants(post.mode) ? <PillarKeys lab={lab} value={post.pillar} pick={pillar => { if (pillar !== post.pillar) void lab.change(post.id, () => ({ pillar })); }} /> : null}
         {step.kind === "idea" && mode.id === "yap" ? <Ways talk={w.way === "talk"} pick={talk => void set(() => ({ way: talk ? "talk" : undefined }))} /> : null}
-        {step.kind === "idea" || step.kind === "song" ? <Words key={key} id={post.id + "." + key} saved={w.brief} name="Tell it more" hint={step.kind === "song" ? "What the song is about, or the lyrics" : w.way === "talk" ? "A topic or two, if you have them" : "Say it, or paste a script you have"} rows={5} save={brief => set(() => ({ brief }))} lab={lab} /> : null}
-        {step.kind === "song" ? <label className="tick"><input type="checkbox" checked={w.lyrics} onChange={e => { const lyrics = e.target.checked; void set(() => ({ lyrics })); }} />Lyrics on screen</label> : null}
+        {step.kind === "song" ? <SongDesk lab={lab} post={post} w={w} set={set} /> : null}
+        {step.kind === "idea" || step.kind === "song" ? <Words key={key} id={post.id + "." + key} saved={w.brief} name="Tell it more" hint={step.kind === "song" ? "What it's about, or a story for the video" : w.way === "talk" ? "A topic or two, if you have them" : "Say it, or paste a script you have"} rows={step.kind === "song" ? 2 : 5} save={brief => set(() => ({ brief }))} lab={lab} /> : null}
         {step.kind === "idea" && step.ask && w.way !== "talk" ? <div className="ideas3">{choices.map((c, i) => <button key={i} onClick={() => void useIdea(c)}><b>{c.name}</b><small>{c.note}</small>{mode.id === "yap" && c.why ? <small className="you">{c.why}</small> : null}</button>)}
           <button className="line-btn" disabled={!!busy} onClick={() => void write()}>{busy === key ? "Thinking" : choices.length ? "Three more" : "Give me ideas"}</button></div> : null}
         {step.kind === "idea" && w.way === "talk" ? <TalkTips /> : null}
@@ -160,23 +163,23 @@ function Approve({ lab, post, quiet, cut }: { lab: Lab; post: Post; quiet?: bool
 const AddClips = ({ label, className, add }: { label: string; className: string; add: (f: File[]) => void }) => <label className={className}>{label}<input type="file" accept={VIDEOS} multiple onChange={e => { const l = [...e.target.files || []]; e.target.value = ""; add(l); }} /></label>;
 type Add = (f: File[], more?: boolean) => void;
 /** How the raw clips are doing, and a way to send others. */
-function Clips({ id, n, add }: { id: string; n?: number; add: Add }) {
+function Clips({ id, mode, n, add }: { id: string; mode: ModeId; n?: number; add: Add }) {
   const s = useSending(id);
   if (s?.wrong) return <div className="paper" role="alert"><p>{s.wrong}</p><AddClips label="Pick clips" className="line-btn r-file" add={f => add(f, s.more)} /></div>;
   if (s) return <div className="sending"><p role="status">{s.text}, {Math.floor(s.part * 100)}%. Keep the Lab open.</p><progress max={1} value={s.part} aria-label="Upload" /></div>;
-  return n ? <p className="sending">{n === 1 ? "1 clip is in." : `${n} clips are in.`} {n < MOST ? <AddClips label="Add more" className="r-text r-file" add={f => add(f, true)} /> : null} <AddClips label="Start over" className="r-text r-file" add={f => add(f)} /></p> : null;
+  return n ? <p className="sending">{n === 1 ? "1 clip is in." : `${n} clips are in.`} {n < limitsOf(mode).most ? <AddClips label="Add more" className="r-text r-file" add={f => add(f, true)} /> : null} <AddClips label="Start over" className="r-text r-file" add={f => add(f)} /></p> : null;
 }
 
 const SAYS: Record<Cut["state"], string> = { none: "Not made yet", working: "Cutting", done: "Ready", failed: "Didn't finish" };
-/** Cinematic's last step: the Director makes three real cuts of the raw clips and he picks one. A cut is only ever shown as ready when its own video is done. */
-function Screening({ lab, post, mode, w, add }: { lab: Lab; post: Post; mode: Mode; w: Work; add: Add }) {
+/** The last step: the Director makes three real cuts of the raw clips and he picks one. A yap is one cut, and a song gets two videos, wide and tall. A cut is only ever shown as ready when its own video is done. */
+function Screening({ lab, post, mode, w, add, toSong }: { lab: Lab; post: Post; mode: Mode; w: Work; add: Add; toSong: () => void }) {
   const id = w.clips?.id || "", [cuts, setCuts] = useState<Cut[] | null>(null), [at, setAt] = useState<number | null>(w.cut ?? null), [wrong, setWrong] = useState(""), [busy, setBusy] = useState(false), [reels, setReels] = useState<Reel[]>([]), sending = useSending(post.id), alive = useRef(true), film = useRef<HTMLVideoElement>(null);
   // Until he picks one: the first that is ready, or the recommended one.
   // A yap has one cut here: the whole yap, or the one Reel this video is.
-  const yap = mode.id === "yap", only = yap ? w.from?.cut ?? 0 : null, i = only ?? at ?? Math.max(0, cuts?.findIndex(c => c.state === "done") ?? 0), cut = cuts?.[i], these = only === null ? cuts : cut && [cut], working = !!these?.some(c => c.state === "working"), begun = !!these?.some(c => c.state !== "none"), free = !!cut?.free;
+  const yap = mode.id === "yap", music = mode.id === "music", kinds = music ? VIDEOS2 : undefined, singing = useSending(songKey(post.id)), need = !music ? "" : singing && !singing.wrong ? "Your song is still uploading." : songNeeds(w.song), only = yap ? w.from?.cut ?? 0 : null, i = only ?? at ?? Math.max(0, cuts?.findIndex(c => c.state === "done") ?? 0), cut = cuts?.[i], these = only === null ? cuts : cut && [cut], working = !!these?.some(c => c.state === "working"), begun = !!these?.some(c => c.state !== "none"), free = !!cut?.free;
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   async function look() {
-    try { const { cuts: l, reels } = await watchCuts(post.id, id); if (!alive.current) return; setWrong(""); setReels(reels); setCuts(old => l.map((c, i) => { const o = old?.[i]; return o?.at && o.at === c.at && o.url && c.url ? { ...c, url: o.url } : c; }));
+    try { const { cuts: l, reels } = await watchCuts(post.id, id, kinds); if (!alive.current) return; setWrong(""); setReels(reels); setCuts(old => l.map((c, i) => { const o = old?.[i]; return o?.at && o.at === c.at && o.url && c.url ? { ...c, url: o.url } : c; }));
       const mine = only === null ? undefined : l[only];
       if ((mine ? mine.state === "done" : l.some(c => c.state === "done")) && (reach(post.stage, "cut") !== post.stage || (mine?.text && mine.text !== w.said))) void lab.change(post.id, now => ({ stage: reach(now.stage, "cut"), ...(mine?.named && now.title === NAMELESS ? { title: mine.named.slice(0, 200) } : {}), ...(mine?.text ? { ...rework(now, () => ({ said: mine.text })) } : {}) })); }
     catch (e) { if (alive.current) setWrong(e instanceof Error ? e.message : "Couldn't reach the Director."); }
@@ -192,35 +195,37 @@ function Screening({ lab, post, mode, w, add }: { lab: Lab; post: Post; mode: Mo
   /** One tap turns something found in the cut into a change. It still waits for his own tap to cut again. */
   const add1 = (c: Check) => lab.change(post.id, now => now.asks.some(a => a.mode === mode.id && a.part === c.part && a.text === c.ask && forCut(a, i)) ? {} : { asks: [...now.asks, { mode: mode.id, part: c.part, text: c.ask, at: new Date().toISOString(), cut: i }] }, "Added to your changes.");
   const play = (t: number) => { const v = film.current; if (v) { v.currentTime = t; v.scrollIntoView({ block: "nearest" }); } };
-  const left = w.shots.some(s => s.done || s.state) ? notFilmed(w.shots) : [], fresh = async () => (await cutStatus(post.id, id))[i].url;
+  const left = w.shots.some(s => s.done || s.state) ? notFilmed(w.shots) : [], fresh = async () => (await watchCuts(post.id, id, kinds)).cuts[i].url;
   const done = cut?.state === "done", news = done ? post.asks.filter(a => a.mode === mode.id && a.at > (cut.asked || cut.at) && forCut(a, i)) : [], wants = news.length > 0;
-  if (done && cut.url && STAGES.indexOf(post.stage) >= STAGES.indexOf("approved")) return <Ready more={yap && !w.from ? <Reels lab={lab} post={post} reels={reels} /> : null} lab={lab} post={post} w={w} cut={cut} fresh={fresh} date={<PostDate lab={lab} post={post} />} posted={<Approve lab={lab} post={post} />} />;
+  if (!music && done && cut.url && STAGES.indexOf(post.stage) >= STAGES.indexOf("approved")) return <Ready more={yap && !w.from ? <Reels lab={lab} post={post} reels={reels} /> : null} lab={lab} post={post} w={w} cut={cut} fresh={fresh} date={<PostDate lab={lab} post={post} />} posted={<Approve lab={lab} post={post} />} />;
   return <div className="bench watching">
-    <Stage className="r-cut">{cut?.url ? <video key={i} ref={film} src={cut.url} controls playsInline preload="metadata" aria-label={cut.name} /> : <div className="r-poster"><Still mode={mode.id} /></div>}</Stage>
-    <section className="step" aria-busy={working || busy}><h2>{!begun ? "Ready to cut" : yap ? cut!.state === "done" ? "Watch it" : working ? "Cutting your yap" : w.from ? "Your Reel" : "Your yap" : cuts!.every(c => c.state === "done") ? "Pick your cut" : working ? "Cutting your video" : "Your three cuts"}</h2>
+    <Stage className={music && !i ? "r-cut wide" : "r-cut"}>{cut?.url ? <video key={i} ref={film} src={cut.url} controls playsInline preload="metadata" aria-label={cut.name} /> : <div className="r-poster"><Still mode={mode.id} /></div>}</Stage>
+    <section className="step" aria-busy={working || busy}><h2>{!begun ? "Ready to cut" : music ? cuts!.every(c => c.state === "done") ? "Watch it" : working ? "Making your video" : "Your two videos" : yap ? cut!.state === "done" ? "Watch it" : working ? "Cutting your yap" : w.from ? "Your Reel" : "Your yap" : cuts!.every(c => c.state === "done") ? "Pick your cut" : working ? "Cutting your video" : "Your three cuts"}</h2>
       {w.from ? <p>From <a className="r-text r-file" href={"#edit/" + w.from.post}>{lab.posts.find(p => p.id === w.from!.post)?.title || "a longer yap"}</a></p> : null}
-      {begun && !yap ? <div className="cuts3" role="radiogroup" aria-label="Your three cuts">{cuts!.map((c, n) => <button key={n} role="radio" aria-checked={n === i} data-state={c.state} onClick={() => setAt(n)}><b>{c.name}</b>{n === 0 ? <em>Recommended</em> : null}<small>{c.about}</small><span className="is">{SAYS[c.state]}</span></button>)}</div> : null}
+      {begun && !yap ? <div className="cuts3" data-n={cuts!.length} role="radiogroup" aria-label={music ? "Your two videos" : "Your three cuts"}>{cuts!.map((c, n) => <button key={n} role="radio" aria-checked={n === i} data-state={c.state} onClick={() => setAt(n)}><b>{c.name}</b>{n === 0 && !music ? <em>Recommended</em> : null}<small>{c.about}</small><span className="is">{music && n && c.state === "none" ? "Comes next" : SAYS[c.state]}</span></button>)}</div> : null}
       {cut?.state === "working" ? <p className="r-wait" role="status">{cut.says}</p> : null}{working ? <p>You can close the Lab. It keeps going.</p> : null}
       {done && cut.note ? <p>{cut.note}</p> : null}{done && cut.missing ? <p className="miss"><b>Would make it better:</b> {cut.missing}</p> : null}
       {done ? <Found cut={cut} asks={news} add={post.stage === "posted" ? undefined : add1} /> : null}
-      {!begun && id && left.length ? <div className="left"><p>{left.length === 1 ? `One shot isn't ticked. The ${yap ? "cut works" : "cuts work"} without it.` : `${left.length} shots aren't ticked. The ${yap ? "cut works" : "cuts work"} without them.`}</p><ul>{left.map((s, i) => <li key={i}>{s.text}</li>)}</ul></div> : null}
+      {!begun && id && left.length ? <div className="left"><p>{left.length === 1 ? `One shot isn't ticked. The ${yap || music ? "cut works" : "cuts work"} without it.` : `${left.length} shots aren't ticked. The ${yap || music ? "cut works" : "cuts work"} without them.`}</p><ul>{left.map((s, i) => <li key={i}>{s.text}</li>)}</ul></div> : null}
       {cut?.state === "failed" ? <p role="alert">That cut didn't finish. Your clips are safe.</p> : null}
       {wrong ? <div className="paper" role="alert"><p>{wrong}</p><button className="line-btn" onClick={() => void look()}>Try again</button></div> : null}
       {!id && !sending ? <><p>Add the clips you filmed. The Director does the rest.</p><AddClips label="Add my clips" className="gold big r-file" add={add} /></> : null}
       {yap && !w.from && (id || sending) && (!begun || cut?.state === "failed" || wants) ? <Cussing value={w.cuss} pick={cuss => void lab.change(post.id, now => rework(now, () => ({ cuss })))} /> : null}
-      {!begun && !wrong && (sending || id) ? <div className="pay"><button className="gold big" disabled={busy || !!sending || !cuts || (yap && !w.cuss)} onClick={() => void start(only ?? undefined)}>{busy ? "Starting" : yap ? w.from ? "Make this Reel" : "Cut my yap" : "Make my three cuts"}</button><Cost n={yap ? 1 : 3} free={free} /></div> : null}
-      {begun && !wrong && (cut?.state === "failed" || cut?.state === "none") ? <div className="pay"><button className="gold big" disabled={busy} onClick={() => void start(i)}>{busy ? "Starting" : free ? "Try again" : cut.state === "failed" ? "Cut it again" : "Make this cut"}</button><Cost n={1} free={free} /></div> : null}
-      {!begun && !w.from ? <Clips id={post.id} n={w.clips?.n} add={add} /> : null}
-      {done ? <>{post.stage !== "posted" ? <Changes lab={lab} post={post} mode={mode} cut={i} /> : null}{wants ? <div className="pay"><button className="gold big" disabled={busy} onClick={() => void start(i)}>{busy ? "Starting" : "Make these changes"}</button><Cost n={1} /></div> : null}
+      {!begun && (sending || id) && need ? <div className="paper"><p>{need}</p><button className="line-btn" onClick={toSong}>Go to the song</button></div> : null}
+      {!begun && !wrong && (sending || id) ? <div className="pay"><button className="gold big" disabled={busy || !!sending || !!need || !cuts || (yap && !w.cuss)} onClick={() => void start(only ?? undefined)}>{busy ? "Starting" : yap ? w.from ? "Make this Reel" : "Cut my yap" : music ? "Make my video" : "Make my three cuts"}</button><Cost n={yap ? 1 : 3} free={free} song={music ? "both videos" : ""} /></div> : null}
+      {begun && !wrong && (cut?.state === "failed" || (cut?.state === "none" && !music)) ? <div className="pay"><button className="gold big" disabled={busy} onClick={() => void start(i)}>{busy ? "Starting" : free ? "Try again" : cut.state === "failed" ? "Cut it again" : "Make this cut"}</button><Cost n={1} free={free} song={music ? "both videos" : ""} /></div> : null}
+      {!begun && !w.from ? <Clips id={post.id} mode={mode.id} n={w.clips?.n} add={add} /> : null}
+      {done ? <>{post.stage !== "posted" ? <Changes lab={lab} post={post} mode={mode} cut={i} /> : null}{wants ? <div className="pay"><button className="gold big" disabled={busy} onClick={() => void start(i)}>{busy ? "Starting" : "Make these changes"}</button><Cost n={1} song={music ? "this one" : ""} /></div> : null}
         <SaveVideo key={i} url={cut.url} title={post.title} version={yap ? "" : cut.name} className="line-btn save" label="Save the video" fresh={fresh} />
-        {lab.edit && cut.url ? <button className="line-btn" onClick={() => lab.edit!({ id: `cut-${post.id}-${i}-${cut.at.replace(/\W/g, "")}`, name: post.title, url: cut.url })}>Add effects</button> : null}</> : null}
-      {done ? <Approve lab={lab} post={post} quiet={wants} cut={i} /> : null}
+        {lab.edit && cut.url && !(music && !i) ? <button className="line-btn" onClick={() => lab.edit!({ id: `cut-${post.id}-${i}-${cut.at.replace(/\W/g, "")}`, name: post.title, url: cut.url })}>Add effects</button> : null}</> : null}
+      {done && music && post.stage === "posted" ? <Debrief lab={lab} post={post} w={w} /> : null}
+      {done && !(music && working) ? <Approve lab={lab} post={post} quiet={wants} cut={music ? undefined : i} /> : null}
       {done && yap && !w.from && !wants ? <Reels lab={lab} post={post} reels={reels} /> : null}
       {done && cut.touches?.length ? <Added key={i + cut.at} list={cut.touches} play={play} busy={busy} redo={post.stage === "posted" ? undefined : off => void start(i, off)} /> : null}
       {done && cut.rows?.some(r => r.why) ? <Reasons rows={cut.rows} mode={mode} play={play} /> : null}
       <More lab={lab} post={post} /></section></div>;
 }
-const Cost = ({ n, free }: { n: number; free?: boolean }) => free ? <small className="cost">Free. The Director already found it.</small> : <small className="cost">{costOf(n)} for {n === 1 ? "this one cut" : "all three"}. It's an estimate: longer footage costs more.</small>;
+const Cost = ({ n, free, song }: { n: number; free?: boolean; /** Music video: what the price is for. */ song?: string }) => free ? <small className="cost">Free. The Director already found it.</small> : song ? <small className="cost">{SONG_COST} for {song}. It's an estimate: a longer song or more clips cost more.</small> : <small className="cost">{costOf(n)} for {n === 1 ? "this one cut" : "all three"}. It's an estimate: longer footage costs more.</small>;
 
 /** What the check found in the finished cut: a line missing or twice, a part he didn't ask to change, a shot no clip has. */
 function Found({ cut, asks, add }: { cut: Cut; asks: Ask[]; add?: (c: Check) => unknown }) {

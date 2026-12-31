@@ -206,7 +206,7 @@ async function sendMusic(files: File[], song: File, title: string, note: string,
   }, finishOf(files, true), onProg, onLost);
 }
 
-const songSeconds = (f: File) => new Promise<number>((resolve) => {
+export const songSeconds = (f: File) => new Promise<number>((resolve) => {
   const a = document.createElement("audio"), url = URL.createObjectURL(f);
   const end = (n: number) => { URL.revokeObjectURL(url); resolve(n); };
   a.preload = "metadata"; a.onloadedmetadata = () => end(isFinite(a.duration) ? a.duration : 0); a.onerror = () => end(0);
@@ -231,6 +231,12 @@ async function sendFiles(files: File[], title: string, note: string, onProg: OnP
 export async function sendRoomClips(picked: File[], note: string, videoId: string, onProg: OnProg, onLost: () => void, save: (up: { id: string; paths: string[] }) => Promise<unknown>): Promise<string> {
   const finish = "room_clips" + videoId, files = unfinished(picked, null, finish) || picked;
   return (await sendAll(files, files.map(videoType), note, async () => { const id = videoId || crypto.randomUUID(); return { id, paths: files.map(f => `incoming/${id}/part-${newId()}.${extOf(f)}`) }; }, finish, onProg, onLost, save)).id;
+}
+/** New Lab music videos: the finished song, in a folder of its own. `room-cut` puts it on the video when its cut starts. */
+export async function sendRoomSong(song: File, note: string, onProg: OnProg, onLost: () => void): Promise<string> {
+  let path = "";
+  await sendAll([song], [songType(song)], note, async () => { const id = crypto.randomUUID(); return { id, paths: [`incoming/${id}/song-${newId()}.${songExt(song)}`] }; }, "room_song", onProg, onLost, async up => { path = up.paths[0]; });
+  return path;
 }
 /** What a file picker asks for. With `video/*` an iPhone makes a smaller copy of every clip first, which takes minutes and flattens D-Log M. Naming the formats gives the clip as it was filmed. */
 export const VIDEOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1) ? "video/quicktime,video/mp4,video/hevc,.mov,.mp4,.m4v" : "video/*,.mov,.mp4,.m4v";

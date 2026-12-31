@@ -136,7 +136,7 @@ def output_rate(source, speed, crossfades=False):
     return rate * Fraction(str(speed)).limit_denominator(1000)
 
 
-def verify_render(path, *, expect_audio):
+def verify_render(path, *, expect_audio, size=None):
     """Validate the worker's delivery format and decode the finished edit before upload."""
     try:
         metadata = json.loads(subprocess.check_output([
@@ -147,8 +147,8 @@ def verify_render(path, *, expect_audio):
         streams = metadata.get("streams", [])
         video = next((s for s in streams if s.get("codec_type") == "video"), {})
         audio = next((s for s in streams if s.get("codec_type") == "audio"), {})
-        if video.get("codec_name") != "h264" or (video.get("width"), video.get("height")) != (W, H):
-            raise ValueError("Expected a vertical 1080 × 1920 H.264 video.")
+        if video.get("codec_name") != "h264" or (video.get("width"), video.get("height")) != (size or (W, H)):
+            raise ValueError("Expected a %d × %d H.264 video." % (size or (W, H)))
         if video.get("sample_aspect_ratio", "1:1") not in ("1:1", "0:1", "N/A"):
             raise ValueError("The pixels are not square, so iPhones may refuse the video.")
         if int(video.get("level") or 0) > MAX_LEVEL:
@@ -1157,6 +1157,19 @@ def _render_jobs(jobs, audio_refined, analyses, joined, join_dir):
 BAR_ROOM = 360  # with a story timeline on top, everything else starts under this
 
 
+def _render_song(job, folder, analyses, join_dir):
+    """A music video from the new Lab: cut and finished in one go by director_song, wide or tall."""
+    import director_song
+    out = os.path.join(folder, "render.mp4")
+    report_stage(job, "analyzing")
+    ask = lambda body: request(body, job["workerToken"], endpoint=ROOM_CUT_API, timeout=150)
+    size = director_song.make(job, out, folder, analyses, join_dir, ask, download, lambda name: report_stage(job, name))
+    print(f"Verified {verify_render(out, expect_audio=True, size=size)} decoded frames for job {job['id']}.")
+    report_stage(job, "uploading")
+    upload(job["output"]["uploadUrl"], out)
+    report_result({"action": "complete", "jobId": job["id"], "outputPath": job["output"]["path"]}, job["workerToken"])
+
+
 def _render_each(jobs, settled, audio_refined, analyses, joined, join_dir):
     import director_story
     from director_join import clips_of
@@ -1167,6 +1180,10 @@ def _render_each(jobs, settled, audio_refined, analyses, joined, join_dir):
             with tempfile.TemporaryDirectory(prefix="aob-director-") as td:
                 source = os.path.join(td, "source.mp4")
                 output = os.path.join(td, "render.mp4")
+                if _is_music(job) and (job.get("plan_snapshot") or {}).get("room"):
+                    _render_song(job, td, analyses, join_dir)
+                    settled.add(jid)
+                    continue
                 report_stage(job, "analyzing")
                 get_source(job, source, joined, join_dir)
                 video_id = str(job.get("content_video_id") or "")
