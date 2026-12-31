@@ -2,7 +2,7 @@
 import { createDoc, ticks, history, commit, undo, totalLen, validate } from '../../app/src/lib/editModel.ts';
 import { keepFile } from '../../app/src/lib/media.ts';
 import { Player, saveVideo } from '../../app/src/lib/player.ts';
-import { insertVisuals } from '../../app/src/lib/visualInsert.ts';
+import { insertVisuals, currentVisual, verifiedVisualBytes } from '../../app/src/lib/visualInsert.ts';
 import { customPrompt } from '../../supabase/functions/_shared/performer.ts';
 import { beatKey, reviewable, recommendPlacements, visualRows } from '../../supabase/functions/_shared/visualPlacement.ts';
 import { visualApprovalPatch, verifiedVisualQuote, type VisualDoc } from '../../supabase/functions/_shared/visualRunner.ts';
@@ -46,6 +46,10 @@ async function run(){
  doc={...doc,visualReview:{token:rv.token,quality:rv.quality,at:stamp()}};
  const p=recommendPlacements([reviewable(doc,'sample-post','sample-upload')!],rows,current)[0];
  assert(p.at===2&&p.seconds===5,'Exact source-clock placement at 2–7 seconds');
+ const approved = currentVisual(p,doc,rows,current);
+ assert(!!approved&&await verifiedVisualBytes(alternate,approved.sha256),'Exact downloaded video bytes match approved result');
+ assert(!await verifiedVisualBytes(excerpt,approved!.sha256),'Wrong bytes refused before local import');
+ assert(!currentVisual(p,{...doc,visualReview:null},rows,current),'Revoked review refused before placement');
  const a=await keepFile(new File([alternate],'synthetic-alt.webm',{type:'video/webm'}),'picture');
  assert(Math.abs(a.seconds-5)<.12,'Browser decodes and stores alternate clip');
  const orig=createDoc({videoId:'sample',versionIndex:0,renderId:'sample-render',base:{kind:'render',url:origin+'/verification/base.webm',duration:ticks(8),fps:30,label:'Sample data'}});

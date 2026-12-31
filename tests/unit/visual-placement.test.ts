@@ -5,8 +5,8 @@ import {roomCaptionMap} from "../../supabase/functions/_shared/roomCaptions.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {beatKey, visualRows, reviewable,recommendPlacements,type VisualPlacement} from "../../supabase/functions/_shared/visualPlacement.ts";
-import {createDoc,history,commit,undo,ticks,split,validate,totalLen,type EditDoc} from "../../app/src/lib/editModel.ts";
-import {insertVisuals,type LocalVisual} from "../../app/src/lib/visualInsert.ts";
+import {createDoc,history,commit,undo,redo,ticks,split,validate,totalLen,type EditDoc} from "../../app/src/lib/editModel.ts";
+import {insertVisuals,canPlaceVisuals,currentVisual,verifiedVisualBytes,type LocalVisual} from "../../app/src/lib/visualInsert.ts";
 const shot={text:"Room from window",line:"Make a plan",spot:"Room",on:"camera"};
 const base={id:"req",roomPostId:"sample-post",uploadId:"sample-upload",kind:"restyle",visualKind:"cleanup",status:"suggested",beatIndex:0,beatKey:beatKey(shot),startSeconds:5,duration:5,ask:customPrompt("Cosmetic edit"),aspect:"9:16",visualProtocol:1,visualAttempt:"2026-12-30T00:00:00Z",modelHint:"videoshop_edit",modelParamsHint:{resolution:"720p"}};
 const price={version:1,requestKey:visualRequestKey(base)!,model:"videoshop_edit",sourceSha256:"a".repeat(64),mediaId:"sample-media",quoteId:"sample-price",credits:5,at:"2026-12-30T00:00:00Z",expiresAt:"2026-12-30T01:00:00Z"};
@@ -76,4 +76,42 @@ test("missing, mismatched, overlapping and stale caption reports fail closed",()
  assert.ok(roomCaptionMap({...map,cues:[]}));
  assert.equal(roomCaptionMap({...map,cues:[{start:1,end:11,text:"Outside"}]}),null);
  assert.ok("doc" in insertVisuals(draft(),[asset()],{...map,cues:[]}).result);
+});
+
+test("confirmed placement is bound to latest review, URL, source and frozen cut timing",()=>{
+ const v=asset();
+ assert.equal(currentVisual(v,reviewed,rows,[shot])?.sha256,"b".repeat(64));
+ const fallback={...rows[0],at:7,sourceStart:5,seconds:2};
+ const p=recommendPlacements([reviewable(reviewed,"sample-post","sample-upload")!],[fallback],[shot])[0];
+ assert.ok(currentVisual(p,reviewed,[...rows,fallback],[shot]));
+ assert.equal(currentVisual(v,{...reviewed,visualReview:null},rows,[shot]),null);
+ assert.equal(currentVisual(v,reviewed,[{...rows[0],at:3}],[shot]),null);
+ assert.equal(currentVisual(v,reviewed,rows,[{...shot,locked:true}]),null);
+ for(const patch of [{url:"https://example.test/replaced.mp4"},{at:1},{seconds:3},{offset:0},{jobId:"another"},{token:"old"}])
+  assert.equal(currentVisual({...v,...patch},reviewed,rows,[shot]),null);
+});
+test("downloaded bytes must match exact approved receipt even at the same URL",async()=>{
+ const bytes=new TextEncoder().encode("sample video bytes");
+ const hex=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",bytes)),b=>b.toString(16).padStart(2,"0")).join("");
+ assert.equal(await verifiedVisualBytes(new Blob([bytes],{type:"video/mp4"}),hex),true);
+ assert.equal(await verifiedVisualBytes(new Blob([bytes],{type:"application/octet-stream"}),hex),true);
+ assert.equal(await verifiedVisualBytes(new Blob(["different bytes"],{type:"video/mp4"}),hex),false);
+ assert.equal(await verifiedVisualBytes(new Blob([bytes],{type:"text/html"}),hex),false);
+ assert.equal(await verifiedVisualBytes(new Blob([]),hex),false);
+ assert.equal(await verifiedVisualBytes(new Blob([bytes],{type:"video/mp4"}),"invalid"),false);
+});
+test("placement is capped at three and one Undo/Redo restores the whole batch",()=>{
+ const d=draft(),v=asset();
+ const picks=Array.from({length:4},(_,i)=>({...v,id:"candidate-"+i,media:"local-"+i,beatIndex:i,at:i*2,offset:0,seconds:2,mediaSeconds:5}));
+ const r=insertVisuals(d,picks,map);assert.ok("doc" in r.result);
+ assert.equal(r.used.length,3);assert.equal(r.result.doc.layers?.length,3);
+ const h=commit(history(d),r.result).h, previous=undo(h);
+ assert.deepEqual(previous.present,d);assert.deepEqual(redo(previous).present,r.result.doc);
+});
+test("a music-length master cannot change the original cut clock for automatic B-roll",()=>{
+ const d=draft();
+ const altered={...d,layers:[{id:"song",kind:"music" as const,media:"song-local",start:0,end:ticks(8),master:true}]};
+ assert.equal(totalLen(altered),ticks(8));
+ assert.equal(canPlaceVisuals(altered),false);
+ assert.ok("error" in insertVisuals(altered,[asset()],map).result);
 });
