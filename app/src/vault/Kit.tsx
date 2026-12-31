@@ -20,7 +20,7 @@ const setWork = (lab: Lab, post: Post) => (how: (w: Work) => Partial<Work>, done
 export function Slides({ lab, post, w }: Props) {
   const set = setWork(lab, post), l = w.slides || [], [at, setAt] = useState(0), i = Math.min(at, l.length - 1), s = l[i], [pic, setPic] = useState(""), [busy, setBusy] = useState(false), key = JSON.stringify([s, i, l.length]);
   useEffect(() => { if (!s) return; let on = true, u = ""; drawSlide(s, i + 1, l.length).then(b => { if (on) setPic(u = URL.createObjectURL(b)); }, () => { if (on) setPic(""); }); return () => { on = false; if (u) setTimeout(() => URL.revokeObjectURL(u), 1000); }; }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
-  const first = () => slidesFrom(w.kit?.cover || post.title, w.lines, w.kit?.keyword ? askLine(w.kit) : "");
+  const first = () => slidesFrom(w.kit?.cover || post.title, post.mode === "yap" && w.said ? [{ part: "point", text: w.said, point: "" }] : w.lines, w.kit?.keyword ? askLine(w.kit) : "");
   if (!s) return <><p>Turn this video into a carousel, using its own words.</p><button className="gold left" onClick={() => void set(() => ({ slides: first() }))}>Make the slides</button></>;
   const change = (p: Partial<Slide>) => set(w => ({ slides: (w.slides || []).map((x, j) => j === i ? { ...x, ...p } : x) })), blank = l.filter(x => !x.title && !x.text).length;
   async function save(all: boolean) { if (busy) return; setBusy(true); try { for (let k = all ? 0 : i; k < (all ? l.length : i + 1); k++) await handOver(await drawSlide(l[k], k + 1, l.length), fileName(post.title, `slide-${k + 1}.png`)); } catch { lab.tell("That slide didn't save. Try again."); } setBusy(false); }

@@ -35,7 +35,8 @@ export const CUT_SCHEMA = obj({
 
 const num = (v: unknown) => typeof v === "number" && isFinite(v) ? v : NaN, r2 = (n: number) => Math.round(n * 100) / 100;
 const flat = (v: unknown, n: number) => typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, n) : "";
-const plain = (v: string) => v.toLowerCase().replace(/[‘’]/g, "'").replace(/[^\p{L}\p{N}'$%]+/gu, " ").trim();
+/** Words only, lower case. */
+export const clean = (v: string) => v.toLowerCase().replace(/[‘’]/g, "'").replace(/[^\p{L}\p{N}'$%]+/gu, " ").trim();
 /** What the worker heard, tidied. */
 export function cleanHeard(b: any): Heard {
   const seconds = Math.min(3600, Math.max(0, num(b?.duration) || 0)), spans = (x: unknown, most: number) => (Array.isArray(x) ? x : []).slice(0, most).filter((s: any) => num(s?.start) >= 0 && num(s?.end) > num(s?.start));
@@ -47,9 +48,9 @@ function saidLines({ words, clips }: Heard): Word[] {
   for (const w of words) { const l = out[out.length - 1]; if (l && w.start - l.end < 0.5 && !/[.!?]$/.test(l.text) && l.text.length < 90 && clip(l.start) === clip(w.start)) { l.text += " " + w.text; l.end = w.end; } else out.push({ ...w }); }
   return out;
 }
-const stamp = (l: Word) => `[${l.start.toFixed(2)}-${l.end.toFixed(2)}] ${l.text}`;
+export const stamp = (l: Word) => `[${l.start.toFixed(2)}-${l.end.toFixed(2)}] ${l.text}`;
 export const linesOf = (h: Heard): string => saidLines(h).map(stamp).join("\n");
-const tokens = (t: string) => plain(t).split(" ").filter(Boolean);
+const tokens = (t: string) => clean(t).split(" ").filter(Boolean);
 /** How much of `want` is in `from`, counting each word once. */
 function share(want: string[], from: string[]): number { const left = new Map<string, number>(); for (const t of from) left.set(t, (left.get(t) || 0) + 1); let n = 0; for (const t of want) if (left.get(t)) { left.set(t, left.get(t)! - 1); n++; } return want.length ? n / want.length : 0; }
 /** Lines he said more than once, every try together, false starts too. Found by their words, so the Director doesn't have to spot them alone. */
@@ -63,8 +64,8 @@ export function takesOf(h: Heard): Word[][] {
   }
   return groups.filter(g => g.takes.length > 1).map(g => g.takes);
 }
-type Loud = { every: number; levels: number[] } | null;
-const level = (l: Span, loud: Loud) => { const x = loud ? loud.levels.slice(Math.floor(l.start / loud.every), Math.ceil(l.end / loud.every)) : []; return x.length ? `, ${Math.round(x.reduce((a, b) => a + b, 0) / x.length)} dB` : ""; };
+export type Loud = { every: number; levels: number[] } | null;
+export const level = (l: Span, loud: Loud) => { const x = loud ? loud.levels.slice(Math.floor(l.start / loud.every), Math.ceil(l.end / loud.every)) : []; return x.length ? `, ${Math.round(x.reduce((a, b) => a + b, 0) / x.length)} dB` : ""; };
 
 export function cutPrompt(title: string, mode: Mode, w: Work, asks: Ask[], heard: Heard, loud: Loud, pictures: number, before: Row[], ownLook = false, older: Row[] = [], way = 0, last?: Touches): string {
   const takes = takesOf(heard), ticks = w.shots.some(s => s.done);
@@ -170,19 +171,24 @@ export function checkCut(rows: Row[], h: Heard, mode: Mode, w: Work, before: Row
   }
   return out.slice(0, 8);
 }
+/** A yap's pauses come out after the Director answered: `told` is what it said to keep, `pieces` what is left of each. */
+export type Cut = { told: Row[]; pieces: Row[][]; most: { effects: number; sounds: number } };
 /** The plan the worker renders: times stay on the footage's clock, and the worker moves them with the cut. */
-export function planOf(a: any, h: Heard, mode: Mode, w: Work, colors: string[], ownLook = false, way = 0) {
-  const rows = cleanRows(a?.rows, h, mode, w.shots.length); if (!rows.length) return null;
-  const oneOf = (v: unknown, l: string[]) => l.includes(String(v)) ? String(v) : l[0], inside = (at: number, until: number) => rows.some(r => at >= r.start - 0.05 && until <= r.end + 0.05);
+export function planOf(a: any, h: Heard, mode: Mode, w: Work, colors: string[], ownLook = false, way = 0, cut?: Cut) {
+  const told = cut?.told || cleanRows(a?.rows, h, mode, w.shots.length), rows = cut ? cut.pieces.flat() : told; if (!rows.length) return null;
+  const oneOf = (v: unknown, l: string[]) => l.includes(String(v)) ? String(v) : l[0], inside = (at: number, until: number) => told.some(r => at >= r.start - 0.05 && until <= r.end + 0.05);
   const spans = (raw: unknown, long: number, most: number) => { const out: any[] = []; for (const x of Array.isArray(raw) ? raw : []) { const at = num(x?.at), until = Math.min(num(x?.until), at + long); if (out.length < most && until - at >= 1 && inside(at, until) && !out.some(o => at < o.until && until > o.at)) out.push({ ...x, at: r2(at), until: r2(until) }); } return out; };
-  const said = plain(h.words.map(x => x.text).join(" ")).split(" "), has = new Set(said), planned = w.shots.map(s => plain(s.screen)).filter(Boolean);
+  const said = clean(h.words.map(x => x.text).join(" ")).split(" "), has = new Set(said), planned = w.shots.map(s => clean(s.screen)).filter(Boolean);
   /** Words he said, or text from his shot plan. Nothing is ever made up. */
-  const may = (text: string) => !!plain(text) && (planned.includes(plain(text)) || plain(text).split(" ").every(t => has.has(t)));
+  const may = (text: string) => !!clean(text) && (planned.includes(clean(text)) || clean(text).split(" ").every(t => has.has(t)));
   const graphics = spans(a.graphics, 4, 4).map(g => ({ at: g.at, until: g.until, visual: oneOf(g.kind, GRAPHICS), text: flat(g.text, 60), why: "" }))
     .filter(g => g.visual === "spotlight" || may(g.text));
   const title = flat(a.title, 24), titleStyle = oneOf(a.titleStyle, TITLES), hex = (i: number, or: string) => /^#[0-9a-f]{6}$/i.test(colors[i] || "") ? colors[i] : or;
-  const zooms = spans(a.zooms, 6, 5), inCut = (l: any[]) => l.map(x => ({ start: placeIn(rows, x.at), end: placeIn(rows, x.at) + x.until - x.at }));
-  const touches = cleanTouches(a, rows, h.words, { way, title: titleStyle !== "none" && !!title, busy: inCut(graphics), zooms: inCut(zooms), may });
+  const zooms = spans(a.zooms, 6, 5), /** A moment in a pause that came out moves to the next word. */
+    near = (t: number) => { if (!cut || rows.some(r => t >= r.start - 0.05 && t < r.end)) return t; const i = told.findIndex(r => t >= r.start && t < r.end); return cut.pieces[i]?.find(p => p.start > t)?.start ?? t; },
+    inCut = (l: any[]) => l.map(x => ({ start: placeIn(rows, near(x.at)), end: placeIn(rows, near(x.at)) + x.until - x.at })), moved = (l: unknown) => cut && Array.isArray(l) ? l.map((x: any) => ({ ...x, at: near(num(x?.at)) })) : l;
+  let t0 = 0; const shots = cut?.pieces.map(p => { const s = t0; for (const r of p) t0 += r.end - r.start; return s; });
+  const touches = cleanTouches({ ...a, effects: moved(a.effects), sounds: moved(a.sounds) }, rows, h.words, { way, title: titleStyle !== "none" && !!title, busy: inCut(graphics), zooms: inCut(zooms), may, shots, most: cut?.most });
   // One move at a time: a transition on a cut takes the place of the blur there.
   let at = 0; for (const r of rows) { if (r.move === "blur" && touches.effects.some(e => e.start < at + 0.1 && e.end > at - 0.1)) r.move = "cut"; at += r.end - r.start; }
   return { archetype: "cinematic", renderFamily: "cinematic", color: "original", sound: "voice clarity",

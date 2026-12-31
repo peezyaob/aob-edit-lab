@@ -207,9 +207,9 @@ What your last cut had: ${had([...last.effects, ...last.sounds])}. Keep the ones
 
 /** The Director's answer, held to the rules: real ids, moments that are in the cut, room between them, a sensible number, no made-up words.
  * `busy`: seconds of the finished video that already have a graphic. `zooms`: the same for slow moves in. `may`: words that were said or planned. */
-export function cleanTouches(a: any, rows: Row[], words: Word[], o: { way?: number; title?: boolean; busy?: Span[]; zooms?: Span[]; may: (text: string) => boolean }): Touches {
-  const total = rows.reduce((n, r) => n + r.end - r.start, 0), most = mostOf(total, o.way), hits = (l: Span[], s: number, e: number, gap = 0) => l.some(x => s < x.end + gap && e > x.start - gap);
-  let at = 0; const cuts = rows.map(r => { const s = at; at += r.end - r.start; return s; });
+export function cleanTouches(a: any, rows: Row[], words: Word[], o: { way?: number; title?: boolean; busy?: Span[]; zooms?: Span[]; /** Where each shot starts, when small pauses inside it were cut out. */ shots?: number[]; most?: { effects: number; sounds: number }; may: (text: string) => boolean }): Touches {
+  const total = rows.reduce((n, r) => n + r.end - r.start, 0), most = o.most || mostOf(total, o.way), hits = (l: Span[], s: number, e: number, gap = 0) => l.some(x => s < x.end + gap && e > x.start - gap);
+  let at = 0; const cuts = o.shots || rows.map(r => { const s = at; at += r.end - r.start; return s; });
   const count = (l: { id: string }[], is: (id: string) => boolean) => l.filter(x => is(x.id)).length, group = (id: string) => FXS.get(id)?.[2];
   const effects: Effect[] = [];
   for (const x of (Array.isArray(a?.effects) ? a.effects : []).slice(0, 40)) {

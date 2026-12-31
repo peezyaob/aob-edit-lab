@@ -283,11 +283,13 @@ def caption_band(plan, rec, placement, a, b, idx=0):
     if not lines:
         return None
     if rec:
-        from director_recipe import LETTERBOX, SIZES
+        from director_recipe import LETTERBOX, LOUD, SIZES
         style = rec["captions"]
         if style == "none":
             return None
         size = SIZES[style][rec["captionSize"]]
+        if style == "lower-clean" and any(c.get("loud") and float(c["start"]) < b and float(c["end"]) > a for c in plan.get("captionCues") or [] if isinstance(c, dict)):
+            size *= LOUD
         lift = (int(placement[1]) if placement[0] == 2 else 220) if placement else 200
         if style == "word-pop":
             return (H - lift - 260 - size * 1.3, H - lift - 260 + 10)
