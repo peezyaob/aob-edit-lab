@@ -7,7 +7,7 @@ export const PARTS = {
   create: [["projects", "Projects"], ["talk", "Director"], ["scripts", "Scripts"], ["hooks", "Hook bank"], ["postkit", "Post kit"], ["carousels", "Carousels"], ["designs", "Designs"], ["templates", "Templates"]],
   calendar: [["month", "Calendar"], ["film", "Film day"], ["plan", "Posting plan"]],
   library: [["footage", "Footage"], ["effects", "Effects"], ["sounds", "Sounds"], ["favorites", "Favorites"], ["presets", "Presets"], ["fonts", "Fonts"], ["phone", "This device"]],
-  brain: [["mine", "My brain"], ["growth", "Growth"], ["works", "What works"], ["niche", "Niche research"], ["prefs", "Voice and preferences"], ["decide", "Decisions"], ["color", "Color"], ["team", "Team"], ["spend", "AI clips"], ["health", "Health"]],
+  brain: [["mine", "My brain"], ["growth", "Growth"], ["ads", "Ads"], ["works", "What works"], ["niche", "Niche research"], ["prefs", "Voice and preferences"], ["decide", "Decisions"], ["color", "Color"], ["team", "Team"], ["spend", "AI clips"], ["health", "Health"]],
 } as const;
 export type Part = typeof PARTS[keyof typeof PARTS][number][0];
 /** `id`: the video, talk or shelf that is open inside the part. */

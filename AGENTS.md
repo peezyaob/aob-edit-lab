@@ -415,3 +415,12 @@ Peezy's brief: "AOB Edit Lab, Creator Vault". Where it differs from an older sec
 
 ## The Editor's finished video on a project page (2026-12-30)
 - `finishedEdit(v)` in `lib/phases.ts` is the card's `link` when it is a video file. The project page plays it (`FinishedEdit.tsx`) above the AI Director's versions, which stay in `#watch`. A card with one never says "Didn't render" or "Waiting for footage". Reads only: no field or data changes.
+
+## Approved: Ads in Brain (2026-12-31)
+Peezy sent two pictures of an ads dashboard and a funnel dashboard and asked for them in his Lab. `#brain/ads` (`app/src/vault/Ads.tsx`, rules in `ads.ts`) shows today's one call, the last 3 days, every running ad with a suggestion, the funnel, what to fix and every campaign.
+- New collection `ads`, one document `current`: `{at (ISO time Ads Manager was read), through ("YYYY-MM-DD", the last day read), campaigns [{name, on, kind (leads|messages), started, budget, spent, shown, taps|null, results}], ads [{id, name, set, on, spent, shown, leads}], spans [{from, to, spent, leads}], sales {count, money, allTime, allTimeMoney}, fixes [{id, title, why, by, done}]}`.
+- `sales.count` and `money` are sales from the lead campaigns that are on; `allTime` covers every ad lead. Both are counted from the AOB app, never typed from memory.
+- Whoever reads Ads Manager writes everything except `fixes[].done`: that is Peezy's tap. Read the document fresh, keep every `fixes` row and its `done`, and add one `spans` row per day read (`from` and `to` the same day). A day read again replaces its own row. A number that wasn't read is `null` or left out, never 0.
+- This repo is public. His real spend, leads and sales live only in the database: never in code, a test, a picture, a commit or a pull request. No lead's name goes in this record.
+- The call and the suggestions are fixed rules on his own numbers, not AI, and use no outside benchmark. Nothing is judged before it spent about what one lead usually costs him. Change a rule with its test in `tests/unit/ads.test.ts`.
+- The page only reads, plus the tick on a fix. It never turns an ad on or off, changes a budget or calls Meta, and it says so. Past 36 hours it says the numbers are old.

@@ -51,7 +51,7 @@ const StartProject = lazy(() => import("./screens/StartProject").then(m => ({ de
 const Health = lazy(() => import("./screens/Health").then(m => ({ default: m.Health })).catch(() => ({ default: ScreenUnavailable })));
 const lazyOf = <T extends string>(get: () => Promise<Record<T, React.ComponentType<any>>>, name: T) => lazy(() => get().then(m => ({ default: m[name] })).catch(() => ({ default: ScreenUnavailable })));
 const Library = lazyOf(() => import("./vault/Library"), "Library"), Deals = lazyOf(() => import("./vault/Deals"), "Deals"), RoomCalendar = lazyOf(() => import("./vault/Calendar"), "Calendar"), RoomFilm = lazyOf(() => import("./room/Film"), "Film"), RoomEdit = lazyOf(() => import("./room/Edit"), "Edit"), RoomTalk = lazyOf(() => import("./room/Talk"), "Talk"), RoomBrain = lazyOf(() => import("./room/Brain"), "Brain");
-const Works = lazyOf(() => import("./vault/Works"), "Works"), RoomProjects = lazyOf(() => import("./vault/RoomProjects"), "RoomProjects"), Hooks = lazyOf(() => import("./vault/Hooks"), "Hooks"), Niche = lazyOf(() => import("./vault/Niche"), "Niche");
+const Works = lazyOf(() => import("./vault/Works"), "Works"), RoomProjects = lazyOf(() => import("./vault/RoomProjects"), "RoomProjects"), Hooks = lazyOf(() => import("./vault/Hooks"), "Hooks"), Niche = lazyOf(() => import("./vault/Niche"), "Niche"), Ads = lazyOf(() => import("./vault/Ads"), "Ads");
 const TellTeam = lazy(() => import("./screens/TellTeam").then(m => ({ default: m.TellTeam })).catch(() => ({ default: ScreenUnavailable })));
 
 export function App() {
@@ -215,7 +215,7 @@ function AccountWorkspace() {
           : part === "prefs" ? <><YourStudio only={["house", "rot", "guides"]} title="Your brand" note="A rule you change here applies from the next video." /><Brands /><Profile /></>
           : part === "decide" ? <><Inbox onUnread={onUnread} onOpen={d => { if (d.videoId) void openById(d.videoId); else if (d.kind === "scripts") show("scripts"); else toCarousel(d.carouselId); }} /><TellTeam /></>
           : part === "growth" || part === "works" ? resultsErr ? <section><p className="warn">Results didn't load. Check your connection.</p><button className="btn ghost" onClick={() => setTries(n => n + 1)}>Try again</button></section> : !results ? <Loading /> : part === "growth" ? <><Results videos={results} onOpen={setOpen} /><Deals lab={lab} /></> : <Works videos={results} lab={lab} onOpen={setOpen} />
-          : part === "niche" ? inRoom(<Niche lab={lab} />)
+          : part === "niche" ? inRoom(<Niche lab={lab} />) : part === "ads" ? <Ads tell={lab.tell} />
           : part === "health" ? <Health onOpen={x => void openById(x)} />
           : part === "team" ? <><Plan key="team" part="team" /><YourStudio only={["team", "learn"]} title="Your team" note="" /></>
           : <YourStudio only={["ai"]} title="" note="Nothing is made or charged until you approve its price." />}
