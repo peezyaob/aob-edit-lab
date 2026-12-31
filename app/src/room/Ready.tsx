@@ -1,3 +1,4 @@
+import { ColorInspector } from "./ColorInspector";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { grabFrames } from "../lib/upload";
 import { SaveVideo } from "../screens/SaveVideo";
@@ -38,6 +39,7 @@ export function Ready({ lab, post, w, cut, fresh, date, posted, more }: Props) {
   return <div className="bench watching ready">
     <Stage className="r-cut"><video src={cut.url} controls playsInline preload="metadata" /></Stage>
     <section className="step" aria-busy={!!busy}><h2>{out ? "It's out" : "Get it ready"}</h2>
+      {post.mode === "cinematic" && w.clips ? <ColorInspector key={cut.index+cut.at} postId={post.id} videoId={w.clips.id} cut={cut.index} at={cut.at} /> : null}
       <div className="pair r-parts" role="group" aria-label="What goes with it">{tabs.map(([id, name]) => <button key={id} aria-pressed={tab === id} onClick={() => setTab(id)}>{name}</button>)}</div>
       {wrong ? <div className="paper" role="alert"><p>{wrong}</p>{kit ? null : <div className="r-row"><button className="line-btn" onClick={() => void write("all")}>Try again</button><button className="r-text" onClick={() => { setWrong(""); void lab.change(post.id, now => rework(now, w => w.kit ? {} : { kit: blank })); }}>Write it myself</button></div>}</div> : null}
       {tab === "results" ? <Debrief lab={lab} post={post} w={w} /> : tab === "slides" ? <Slides lab={lab} post={post} w={w} /> : tab === "trial" ? <Trial lab={lab} post={post} w={w} />

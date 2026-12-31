@@ -38,7 +38,9 @@ async function room(w, h, { docs = [], brain = [], hash = "", signedIn = true, m
     if (u.pathname.includes("/functions/")) {
       const a = { fn: u.pathname.split("/").pop(), ...JSON.parse(q.postData() || "{}") }; calls.push(a);
       if (a.fn === "room-cut" && !state.off) { const none = { state: "none", says: "", url: "", at: "", note: "", missing: "" }, busy = c => ({ ...none, state: "working", says: "Watching your clips", ...(c?.url ? { url: c.url } : {}), ...(c?.touches ? { touches: c.touches, asked: c.asked } : {}) }); // state.cut is the first cut, state.others the second and third
-        if (a.action === "clips") { state.note = a.postId; state.up = [...(state.up || []).filter(x => x.startsWith("incoming/" + a.videoId)), ...a.paths]; return r.fulfill({ status: 200, headers, json: { ok: true, n: state.up.length } }); }
+        if (a.action === "grade-sources") return r.fulfill({status:200,headers,json:{ok:true,sources:(a.indices||[]).map(index=>({index,url:"https://media.test/clip.webm"}))}});
+        if (a.action === "inspect-color") return r.fulfill({ status: 200, headers, json: { ok: true, report: state.colorReport || null } });
+        if (a.action === "clips") { state.note = a.postId; state.up = [...new Set([...(state.up || []).filter(x => x.startsWith("incoming/" + a.videoId)), ...a.paths])]; return r.fulfill({ status: 200, headers, json: { ok: true, n: state.up.length, paths: state.up } }); }
         if (a.action === "touches") { state.cut = busy(state.cut); return r.fulfill({ status: 200, headers, json: { ok: true } }); }
         if (a.action === "start" && db.get(a.postId).mode === "yap") { state.yap = { ...state.yap, [a.cut]: { ...busy(state.yap?.[a.cut]), free: a.cut > 0 } }; return r.fulfill({ status: 200, headers, json: { ok: true } }); } // one cut for the yap, one for each Reel in it
         if (a.action === "start") { if (a.cut === undefined) { state.cut = busy(state.cut); state.others = [busy(), { ...busy(), says: "In line" }]; } else if (a.cut === 0) state.cut = busy(state.cut); else state.others[a.cut - 1] = busy(state.others[a.cut - 1]); return r.fulfill({ status: 200, headers, json: { ok: true } }); }
@@ -140,16 +142,48 @@ if (part("cut")) { // Cinematic: raw clips in, the finished cut out, then a chan
   await p.setInputFiles(".r-row.end input[type=file]", Array.from({ length: 31 }, (_, i) => buf(`c${i}.mp4`))); await p.waitForSelector("text=Pick up to 30 clips"); ok("nothing was sent", !state.sent);
   state.refuse = true; await p.setInputFiles(".paper input[type=file]", [buf("a.mp4"), buf("b.mp4")]); await p.waitForSelector("text=The upload stopped", { timeout: 30000 }); state.refuse = false; await shot(p, "phone-cut-stopped");
   await p.setInputFiles(".paper input[type=file]", [buf("a.mp4"), buf("b.mp4")]); await until("the clips are on the video", () => w().clips?.n === 2); ok("the video moves to filmed", now().stage === "filmed"); ok("the upload names its video", state.note === "p1", state.note); ok("what this page doesn't know stays", w().extra === "kept");
+  await p.waitForSelector("text=Make my three cuts");
+  ok("source filenames are in actual uploaded order", w().clips.sources.map(s=>s.name).join(",")==="a.mp4,b.mp4");
+  await p.locator(".r-clip-profiles summary").click();
+  await p.getByRole("button",{name:"All D-Log M",exact:true}).click(); await until("bulk profile saves without paying",()=>w().clips.sources.every(s=>s.profile==="dlogm")&&cuts("start")===0);
+  await p.getByLabel("Clip 2 color profile",{exact:true}).selectOption("rec709"); await until("mixed source profiles stay separate",()=>w().clips.sources.map(s=>s.profile).join(",")==="dlogm,rec709");
+  await p.getByLabel("Clip 2 auto balance",{exact:true}).uncheck(); await until("only selected clip bypasses balance without paying",()=>w().clips.sources[1].balance===false&&w().clips.sources[0].balance!==false&&cuts("start")===0);
+  await p.reload(); await p.click(".steps6 button >> nth=5"); await p.waitForSelector(".r-clip-profiles select"); ok("profile choices survive reload",await p.getByLabel("Clip 1 color profile",{exact:true}).inputValue()==="dlogm"&&await p.getByLabel("Clip 2 color profile",{exact:true}).inputValue()==="rec709");
+  ok("balance opt-out survives reload",!await p.getByLabel("Clip 2 auto balance",{exact:true}).isChecked());
+  await p.getByRole("button",{name:"Keep all original balance",exact:true}).click(); await until("bulk balance bypass",()=>w().clips.sources.every(s=>s.balance===false));
+  await p.getByRole("button",{name:"Balance all",exact:true}).click(); await until("bulk enable without starting render",()=>w().clips.sources.every(s=>s.balance!==false)&&cuts("start")===0);
+  await p.getByRole("button",{name:"Reset to auto",exact:true}).click(); await until("reset does not start a render",()=>w().clips.sources.every(s=>s.profile==="auto")&&cuts("start")===0);
+  await shot(p,"phone-clip-profiles");
   { const one = w().clips.id; ok("clips go up side by side, in a folder of their own", state.sent === 2 && state.up.every(x => x.startsWith(`incoming/${one}/part-`)), state.sent + " " + state.up);
-    await p.click(".steps6 button >> nth=5"); await p.setInputFiles("label:has-text('Add more') input", [buf("c.mp4"), buf("d.mp4"), buf("e.mp4"), buf("f.mp4")]); await until("four more clips join the first two", () => w().clips.n === 6 && w().clips.id === one); await p.waitForSelector("text=6 clips are in"); await shot(p, "phone-cut-more");
+    if (!await p.getByLabel("Clip 1 color profile",{exact:true}).isVisible()) await p.locator(".r-clip-profiles summary").click();
+    await p.getByLabel("Clip 1 color profile",{exact:true}).selectOption("dlogm"); await until("first clip confirmed",()=>w().clips.sources[0].profile==="dlogm");
+    await p.getByLabel("Clip 1 auto balance",{exact:true}).uncheck(); await until("first clip balance saved",()=>w().clips.sources[0].balance===false);
+    await p.setInputFiles("label:has-text('Add more') input", [buf("c.mp4"), buf("d.mp4"), buf("e.mp4"), buf("f.mp4")]); await until("four more clips join the first two", () => w().clips.n === 6 && w().clips.id === one); await p.waitForSelector("text=6 clips are in"); ok("adding clips preserves first profile and balance; new clips default to auto",w().clips.sources[0].profile==="dlogm"&&w().clips.sources[0].balance===false&&w().clips.sources.slice(2).every(s=>s.profile==="auto")); await shot(p, "phone-cut-more");
     await p.setInputFiles("label:has-text('Add more') input", Array.from({ length: 25 }, (_, i) => buf(`x${i}.mp4`))); await p.waitForSelector("text=You can add 24 more"); ok("too many more changes nothing", w().clips.n === 6);
     await p.setInputFiles("label:has-text('Pick clips') input", [buf("g.mp4")]); await until("trying again still adds", () => w().clips.n === 7 && w().clips.id === one);
-    await p.setInputFiles("label:has-text('Start over') input", [buf("a.mp4"), buf("b.mp4")]); await until("starting over leaves the old ones out", () => w().clips.n === 2 && w().clips.id !== one); }
+    await p.setInputFiles("label:has-text('Start over') input", [buf("a.mp4"), buf("b.mp4")]); await until("starting over leaves the old ones out", () => w().clips.n === 2 && w().clips.id !== one); ok("starting over resets profiles and balance",w().clips.sources.every(s=>s.profile==="auto"&&s.balance!==false)); }
   await p.waitForSelector("text=Make my three cuts"); ok("adding clips goes straight to the cut", !await p.$(".left")); await p.click(".steps6 button >> nth=4"); await p.click(".bt-tick >> nth=0"); await until("a shot ticks", () => w().shots[0].done === true); await p.click(".bt-open >> nth=0"); ok("a shot says how to film it and why", (await p.locator(".bt-edit textarea").evaluateAll(l => l.map(x => x.value).join(" "))).includes("window light") && (await p.textContent(".bt-edit .r-why")).includes("opening line")); await shot(p, "phone-shot-more");
   await p.click(".steps6 button >> nth=5"); await p.waitForSelector("text=Make my three cuts"); ok("shots he didn't tick are named before the cut", (await p.textContent(".left")).includes("2 shots aren't ticked")); await shot(p, "phone-cut-ready"); ok("no cut is paid for before he taps", cuts("start") === 0); ok("the price is there before the tap", (await p.textContent(".pay .cost")).includes("About 75 cents for all three"));
   await p.click("text=Make my three cuts"); await p.waitForSelector("text=Watching your clips"); ok("one tap, three cuts", cuts("start") === 1 && await p.locator(".cuts3 button").count() === 3 && await p.locator(".cuts3 [data-state=working]").count() === 3 && !(await p.$(".r-cut video"))); await shot(p, "phone-cut-working");
   await p.reload(); await p.click(".steps6 button >> nth=5"); await p.waitForSelector("text=Watching your clips"); ok("coming back shows it still going, without a second cut", cuts("start") === 1);
   state.cut = { state: "done", says: "", url: "https://media.test/cut.webm", at: new Date().toISOString(), note: "Opened on the card and held your face on the turn.", missing: "A wide shot of the store.", checks: [{ says: "You said this and it isn't in the cut: \"Here's the date that matters.\"", part: "turn", ask: "Put this line back in: \"Here's the date that matters.\"" }, { says: "This line wasn't heard in your clips: \"Nobody told me.\"", part: "problem", ask: "" }], unseen: ["Your hands opening the bill"], rows: [{ part: "object", seconds: 2.4, why: "The card says it before you do." }, { part: "turn", seconds: 3, why: "Your calmest take." }] }; await p.waitForSelector("video", { timeout: 15000 }); await until("a finished cut moves it along", () => now().stage === "cut"); ok("only the finished one says ready", await p.locator(".cuts3 [data-state=done]").count() === 1 && await p.locator(".cuts3 [data-state=working]").count() === 2); await p.waitForFunction(() => document.querySelector("video").readyState > 0); await shot(p, "phone-cut-done"); ok("the finished cut can be saved and approved", !!await p.$("text=Save the video") && !!await p.$("text=Approve it"));
+  ok("color report not fetched while closed",cuts("inspect-color")===0);
+  // Synthetic JPEG fixtures; no actual private source footage.
+  const ciBefore="/9j//gAQTGF2YzYxLjE5LjEwMQD/2wBDAAgKCgsKCw0NDQ0NDRAPEBAQEBAQEBAQEBASEhIVFRUSEhIQEBISFBQVFRcXFxUVFRUXFxkZGR4eHBwjIyQrKzP/xABVAAEBAQAAAAAAAAAAAAAAAAAABQcBAQEBAQEBAAAAAAAAAAAAAAAEAwIFBhABAQEAAAAAAAAAAAAAAAAAAANBEQEBAQAAAAAAAAAAAAAAAAAAAQL/wAARCAAYACADARIAAhIAAxIA/9oADAMBAAIRAxEAPwDMokXnUrHJlciRcUqvJlbiRZ0qrJlcjhHGdKryZZZEirpXz+TK5Ei4pVeTK3EizpVWTK5HCOM6VXky/9k=",ciAfter="/9j//gAQTGF2YzYxLjE5LjEwMQD/2wBDAAgKCgsKCw0NDQ0NDRAPEBAQEBAQEBAQEBASEhIVFRUSEhIQEBISFBQVFRcXFxUVFRUXFxkZGR4eHBwjIyQrKzP/xABSAAEBAQAAAAAAAAAAAAAAAAAABQcBAQEBAQAAAAAAAAAAAAAAAAADBAUQAQEAAAAAAAAAAAAAAAAAAAADEQEBAQAAAAAAAAAAAAAAAAAAAQL/wAARCAAYACADARIAAhIAAxIA/9oADAMBAAIRAxEAPwDNIEEYRnyZX4EF4RpyZXoEF4RpyZXoEF4RpyZZJAg5UI4mTK/AgvCNOTK9AgvCNOTK9AgvCNOTL//Z";
+  state.colorReport={version:1,clips:[{index:0,profile:"dlogm",reason:"manual override",conversion:"camera",look:"creative",balance:"applied",ev:.2,gains:[.98,1,1.02],at:.5,before:ciBefore,after:ciAfter},{index:1,profile:"rec709",reason:"manual override",conversion:"none",look:"none",balance:"off",ev:0,gains:[1,1,1],at:.5,before:"",after:""}]};
+  await p.locator(".r-color-inspector summary").click();
+  await p.waitForSelector(".ci-data");ok("worker report contains actual correction", (await p.textContent(".ci-correction")).includes("+0.20 EV"));
+  await p.waitForFunction(()=>[...document.querySelectorAll(".ci-pair img")].every(x=>x.naturalWidth>0));
+  ok("actual sampled scope is visible",await p.getByLabel("Luma waveform from selected still").isVisible());
+  await p.getByRole("button",{name:"Vectorscope",exact:true}).click(); await p.waitForSelector("canvas[aria-label='Vectorscope from selected still']");
+  await shot(p,"phone-color-inspector");
+  await p.getByLabel("Source clip",{exact:true}).selectOption("1");
+  ok("individual clip status visible",(await p.textContent(".ci-data")).includes("Off · original balance"));
+  await p.getByRole("button",{name:"RGB parade",exact:true}).click();
+  ok("scope mode is selectable",await p.getByRole("button",{name:"RGB parade",exact:true}).getAttribute("aria-pressed")==="true");
+  ok("inspector never starts a paid render",cuts("start")===1&&cuts("inspect-color")===1);
+  ok("inspector fits mobile",(await wide(p))<=0);
+  await p.locator(".r-color-inspector summary").click();
   ok("the check names what to look at", await p.locator(".found li").count() === 3 && await p.locator(".found button").count() === 1); await p.click("text=Why it's cut this way"); await p.click(".reasons button >> nth=1"); await until("a reason jumps the video there", () => p.evaluate(() => document.querySelector("video").currentTime > 0)); await shot(p, "phone-cut-reasons"); ok("still big enough to tap", !(await small(p)).length, await small(p));
   await p.click(".found button"); await until("one tap adds the fix to his changes, and cuts nothing", () => now().asks.some(a => a.part === "turn" && a.text.startsWith("Put this line back in")) && cuts("start") === 1); await p.waitForSelector(".found small");
   { // What the Director placed by itself: seen, why, taken off, and the same cut made again for free.
@@ -207,9 +241,112 @@ if (part("color")) { // His own color: DJI's file, a LUT he drops in, a mix, a c
   state.answer = a => a.fn === "lab-learn" ? { ok: true, needFrames: true, videoUrl: "https://media.test/a.webm", prep: {} } : null; await p.click(".known .r-open[aria-expanded=true]"); await p.fill("[aria-label='Instagram or TikTok link']", "https://www.instagram.com/reel/abc/"); await p.click("text=Copy it"); await p.waitForSelector("text=Close to that color", { timeout: 30000 }); ok("copying a look asks no AI", calls.every(x => x.fn === "lab-learn"), calls); await shot(p, "phone-color-copy"); await p.click(".paper >> text=Keep"); await until("the copy is kept", () => looks().some(l => l.from === "copy" && !l.log));
   await p.evaluate(() => { HTMLAnchorElement.prototype.click = function () { window.saved = this.download; window.file = this.href; }; navigator.canShare = () => false; }); await p.click(".known >> text=Download"); await until("it downloads as a LUT", () => p.evaluate(async () => window.saved?.endsWith("-lut.cube") && (await (await fetch(window.file)).text()).includes("LUT_3D_SIZE 33")));
   const n = looks().length; await p.click(".known .r-danger"); ok("one tap doesn't delete", looks().length === n); await p.click("text=Tap again to delete"); await until("two do", () => looks().length === n - 1); await p.click(".toast >> text=Undo"); await until("Undo brings it back", () => looks().length === n);
-  await p.setInputFiles("label:has-text('Use my own clip') input", "app/dev/clip.webm"); await p.waitForSelector("text=Change picture", { timeout: 30000 }); ok("nothing runs off the side", await wide(p) <= 0); ok("everything is big enough to tap", !(await small(p)).length, await small(p));
-  await p.goto(URL0 + "new/#edit/p1"); await p.click(".steps6 button >> nth=3"); await p.waitForSelector(".r-own"); ok("the Director's color is the pick until he taps his own", await p.getAttribute(".r-own button >> nth=0", "aria-pressed") === "true"); await shot(p, "phone-color-step"); await p.click(".r-own >> text=Red night"); await until("his look is on the video", () => db.get("p1").work.cinematic.lut === looks().find(l => l.name === "Red night").id && db.get("p1").work.cinematic.extra === "kept"); await p.click(".r-own >> text=Director's pick"); await until("and off again", () => !db.get("p1").work.cinematic.lut);
+  const count = looks().length, callsBefore = calls.length;
+  await p.getByRole("button", { name: "Create a grade", exact: true }).click(); await p.waitForSelector("text=Create your grade"); ok("the grade isn't saved yet", looks().length === count);
+  await p.getByRole("slider", { name: "Warmth" }).fill("0.9"); await until("custom grade affects the preview", async () => { const s = await seen(); return s[0] > plain[0] + 3 && s[1] < plain[1] - 3; });
+  await p.getByRole("button", { name: "Reset adjustments" }).click(); await until("reset restores the preview", async () => (await seen())[0] === plain[0]);
+  await p.getByRole("slider", { name: "Warmth" }).fill("0.8"); await p.fill("[aria-label='Name it']", "My custom warm"); await shot(p, "phone-color-manual");
+  await p.click(".paper >> text=Keep"); await until("a manual grade is kept", () => looks().some(l => l.name === "My custom warm" && l.from === "manual" && !l.log));
+  const original = looks().find(l => l.name === "My custom warm"), originalTable = of("room_luts").find(x => x.id === original.id).data.data;
+  await p.getByRole("button", { name: "Create variation" }).click(); await p.waitForSelector("text=Create your grade"); await p.getByRole("slider", {name:"Contrast"}).fill("0.6"); await p.fill("[aria-label='Name it']", "My custom contrast");
+  await p.click(".paper >> text=Keep"); await until("a variation is kept separately", () => looks().some(l => l.name === "My custom contrast" && l.from === "manual"));
+  ok("original table stays unchanged and no paid calls were made", of("room_luts").find(x => x.id === original.id).data.data === originalTable && calls.length === callsBefore);
+  await p.getByRole("button", { name: "Create a grade", exact: true }).click(); await p.getByRole("button", {name:"Cancel",exact:true}).click(); ok("cancel doesn't save", looks().length === count + 2);
+  await p.setInputFiles("label:has-text('Use my own clip') input", "app/dev/clip.webm"); await p.waitForSelector("text=Change picture", { timeout: 30000 }); await p.selectOption("[aria-label='Preview footage profile']", "normal"); ok("manual preview profile can be chosen", await p.inputValue("[aria-label='Preview footage profile']") === "normal"); ok("nothing runs off the side", await wide(p) <= 0); ok("everything is big enough to tap", !(await small(p)).length, await small(p));
+  await p.goto(URL0 + "new/#edit/p1"); await p.click(".steps6 button >> nth=3");
+  await p.waitForSelector(".grade-choices .pair"); ok("the Director's color is the pick until he taps his own", await p.getAttribute(".grade-choices button >> nth=0", "aria-pressed") === "true");
+  await p.waitForSelector(".r-grade-advice li button", {timeout:30000}); const suggested = p.locator(".r-grade-advice li button");
+  ok("at most three actual saved LUTs, never D-Log only", await suggested.count() <= 3 && !(await suggested.allTextContents()).some(x => x.includes("Cool DLog") || x.includes("My mix one")));
+  ok("recommendations didn't change the selected LUT", !db.get("p1").work.cinematic.lut);
+  await shot(p, "phone-color-step");
+  const rec = await suggested.first().getAttribute("aria-label"), recName = rec.slice(4);
+  await suggested.first().click(); await until("a recommended LUT goes into the same cut field", () => db.get("p1").work.cinematic.lut === looks().find(l => l.name === recName).id && db.get("p1").work.cinematic.extra === "kept");
+  await p.locator(".r-grade-all summary").click();
+  await p.getByRole("button", {name:"Choose Red night", exact:true}).click(); await until("manual look selection still works", () => db.get("p1").work.cinematic.lut === looks().find(l => l.name === "Red night").id);
+  await p.getByRole("button", {name:"Choose My custom warm", exact:true}).click(); await until("custom grade goes into the existing cut selection", () => db.get("p1").work.cinematic.lut === original.id);
+  await p.getByRole("button", {name:"Director's pick", exact:true}).click(); await until("and off again", () => !db.get("p1").work.cinematic.lut);
   ok("only its own records are saved", [...state.wrote].every(x => ["room_posts", "room_brain", "room_looks", "room_luts"].includes(x)), [...state.wrote]); await c.close();
+  for (const width of [320, 1440]) {
+    const { p: q, c: ctx } = await room(width, 900, { docs: FULL(), hash: "#brain/color" });
+    await q.getByRole("button", { name: "Create a grade", exact: true }).click(); await q.waitForSelector("text=Create your grade");
+    ok(`${width}: grade controls fit`, await wide(q) <= 0); await shot(q, `color-create-${width}`); await ctx.close();
+  }
+  // Three distinct compatible looks, plus duplicates and a log-only look; the selected
+  // script look already exists, so this proves the grade advisor makes no AI calls.
+  const packed = f => {
+    const n = 33, bytes = Buffer.alloc(n ** 3 * 6); let i = 0;
+    for (let b = 0; b < n; b++) for (let g = 0; g < n; g++) for (let r = 0; r < n; r++) {
+      for (const v of f(r / 32, g / 32, b / 32)) { bytes.writeUInt16LE(Math.round(Math.min(1, Math.max(0, v)) * 65535), i); i += 2; }
+    }
+    return bytes.toString("base64");
+  };
+  const library = [["room_looks","camera",{profile:"normal",lut:""}]], grade = (id,name,fn,log=false) => {
+    library.push(["room_looks",id,{name,from:"manual",log,createdAt:id.startsWith("dupe")?"2026-01-01":"2026-12-01"}],["room_luts",id,{data:packed(fn)}]);
+  };
+  grade("warm","Actual warm",(r,g,b)=>[r+.05,g,b-.05]);
+  grade("neutral","Neutral",(r,g,b)=>[r,g,b]);
+  grade("cool","Actual cool",(r,g,b)=>[r-.05,g,b+.05]);
+  grade("log","Excluded log",(r,g,b)=>[r,g,b],true);
+  for (let i=0;i<11;i++) grade("dupe"+i,"Neutral copy "+i,(r,g,b)=>[r,g,b]);
+  for (const width of [320,390,1440]) {
+    const docs = FULL(), w = docs[0][1].work.cinematic;
+    w.at = "look"; w.made.look = [{name:"Warm",note:"Warm natural color",colors:[]}]; w.picks={look:0};
+    const { p:q,c:ctx,db:mock,calls:used } = await room(width,900,{docs,more:library,hash:"#edit/p1"});
+    await q.waitForSelector(".r-grade-advice li button", {timeout:30000});
+    ok(`${width}: actual warm LUT is the best match`, await q.locator(".r-grade-advice li button").count() === 3 && (await q.locator(".r-grade-advice li button").first().textContent()).includes("Actual warm"));
+    ok("recommendation step is read only and free", !mock.get("p1").work.cinematic.lut && !used.length);
+    await q.getByRole("button",{name:"Review more saved LUTs"}).click(); await q.waitForSelector("text=14 of 14 compatible LUTs reviewed.");
+    await q.getByRole("button",{name:"Use Actual warm",exact:true}).click(); await until("recommended grade saves with no model call",()=>mock.get("p1").work.cinematic.lut==="warm"&&!used.length);
+    await q.locator(".r-grade-all summary").click(); await q.getByRole("button",{name:"Choose Excluded log",exact:true}).click(); await until("explicit log selection remains available",()=>mock.get("p1").work.cinematic.lut==="log");
+    ok(`${width}: recommendation controls fit`, await wide(q)<=0); await shot(q,`color-best-three-${width}`); await ctx.close();
+  }
+  { // Re-open an uploaded video: no download before an explicit preview read.
+    const docs=FULL(), w=docs[0][1].work.cinematic;
+    docs[0][1].stage="filmed"; w.at="watch"; w.clips={id:"vid1",n:2,sources:[{name:"normal.webm",profile:"rec709"},{name:"unknown.webm",profile:"auto"}]};
+    w.made.look=[{name:"Natural",note:"",colors:[]}];w.picks={look:0};
+    const {p:q,c:ctx,db:mock,calls:used}=await room(390,900,{docs,more:library,hash:"#edit/p1"});
+    await q.waitForSelector(".r-footage-grades");await q.getByRole("button",{name:"Read uploaded clips",exact:true}).waitFor();
+    ok("no remote preview before tap",!used.some(a=>a.action==="grade-sources"));
+    ok("unconfirmed source is not silently scored",(await q.textContent(".r-footage-grades")).includes("Auto clip(s)"));
+    await q.getByRole("button",{name:"Read uploaded clips",exact:true}).click();
+    await q.waitForSelector(".r-footage-grades li button",{timeout:60000});
+    ok("only confirmed source requested",used.find(a=>a.action==="grade-sources").indices.join(",")==="0");
+    ok("no AI call or render to recommend",used.every(a=>a.action==="status"||a.action==="grade-sources"));
+    ok("real sample coverage displayed",(await q.textContent(".r-footage-grades")).includes("1 of 2 clips sampled"));
+    ok("phone preview fits",await wide(q)<=0);await shot(q,"color-footage-phone");
+    const candidate=q.locator(".r-footage-grades li button").first();
+    await candidate.click();await until("recommendation saved only after tap",()=>!!mock.get("p1").work.cinematic.lut);
+    ok("selecting a grade starts no render",!used.some(a=>a.action==="start"));
+    await ctx.close();
+  }
+  { // The owner's saved looks may all be combined log-to-display tables.
+    const docs=FULL(), w=docs[0][1].work.cinematic;
+    docs[0][1].stage="filmed"; w.at="watch";
+    w.clips={id:"vidlog",n:2,sources:[{name:"a.webm",profile:"dlogm"},{name:"b.webm",profile:"dlogm"}]};
+    w.made.look=[{name:"Natural",note:"",colors:[]}];w.picks={look:0};
+    // An identity camera/combined table is only a deterministic fixture, not DJI calibration.
+    const identity=packed((r,g,b)=>[r,g,b]), logLibrary=[
+      ["room_looks","camera",{profile:"dlogm",lut:"camera-test"}],
+      ["room_luts","camera-test",{data:identity}],
+      ["room_looks","combined-test",{name:"Combined test",log:true,from:"file",createdAt:"2026-12-01"}],
+      ["room_luts","combined-test",{data:identity}],
+    ];
+    const {p:q,c:ctx,db:mock,calls:used}=await room(390,900,{docs,more:logLibrary,hash:"#edit/p1"});
+    await q.getByRole("button",{name:"Read uploaded clips",exact:true}).click();
+    const combined=q.getByRole("button",{name:"Use footage grade Combined test",exact:true});
+    await combined.waitFor({timeout:60000});
+    ok("combined look is compared only when all clips are confirmed and sampled",(await q.textContent(".r-footage-grades")).includes("2 of 2 clips sampled")&&(await combined.textContent()).includes("replaces conversion"));
+    await combined.click();
+    await until("combined look saves only on tap",()=>mock.get("p1").work.cinematic.lut==="combined-test");
+    ok("combined look preview uses no paid cut",used.every(a=>a.action==="status"||a.action==="grade-sources"));
+    await q.getByRole("button",{name:"All normal",exact:true}).click();
+    await until("source profile override is saved",()=>mock.get("p1").work.cinematic.clips.sources.every(s=>s.profile==="rec709"));
+    await q.waitForSelector(".r-footage-grades");
+    if(await q.locator(".r-footage-grades").getAttribute("open")===null)await q.locator(".r-footage-grades summary").click();
+    await q.waitForSelector(".r-footage-grades >> text=No compatible saved look", {timeout:30000});
+    ok("combined look no longer recommended to normal clips",!(await combined.count()));
+    await ctx.close();
+  }
 }
 if (part("calendar")) { // The computer calendar, and a second device.
   const { p, c, db } = await room(1440, 900, { docs: FULL(), hash: "#calendar" });
@@ -258,3 +395,6 @@ if (part("after")) { // The carousel, the other openings, the 48-hour numbers, a
 }
 if (part("signin")) { const { p, c } = await room(390, 844, { signedIn: false }); ok("signed out shows only sign in", !!await p.$("input[type=email]") && !await p.$("nav")); await shot(p, "phone-signin"); await c.close(); }
 await b.close(); process.exit(failed() ? 1 : 0);
+
+
+

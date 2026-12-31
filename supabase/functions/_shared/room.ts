@@ -1,3 +1,4 @@
+import { clipCount, clipSources, type ClipSource } from "./clipProfiles.ts";
 // The new Lab's modes, steps and what its Director is told. Shared by the page (app/src/room) and the room-director function.
 // A mode locks the order of a video. The script sets the length: no seconds anywhere (Peezy, 2026-12-30).
 // Part ids and step ids are saved on posts: never rename one.
@@ -68,7 +69,7 @@ export type Slide = { title: string; text: string };
 export type Result = { cut: number; trial: boolean; views: number | null; saves: number | null; shares: number | null; follows: number | null; at: string };
 /** The raw clips sent for the cut: the upload's id and how many. */
 /** `secs`: how long they are together, when the browser could tell. */
-export type Clips = { id: string; n: number; secs?: number };
+export type Clips = { id: string; n: number; secs?: number; sources?: ClipSource[] };
 /** A short checklist people get for commenting the keyword. */
 export type Freebie = { title: string; intro: string; items: string[] };
 /** What goes out with a finished video. `cover` is the cover's title and `still` which picture it sits on. `set`: he says the keyword sends the freebie. */
@@ -105,7 +106,7 @@ export const cleanKnown = (x: unknown): Known[] => list(x).map(k => ({ kind: ["s
 export function cleanWork(x: unknown, mode: Mode): Work {
   const w = (x && typeof x === "object" ? x : {}) as Record<string, any>, made: Work["made"] = {}, picks: Work["picks"] = {};
   for (const s of mode.steps) { const c = cleanChoices(w.made?.[s.id]); if (c.length) { made[s.id] = c; const n = Number(w.picks?.[s.id]); picks[s.id] = Number.isInteger(n) && n >= 0 && n < c.length ? n : 0; } }
-  return { at: mode.steps.some(s => s.id === w.at) ? w.at : mode.steps[0].id, brief: str(w.brief, 6000), question: str(w.question, 300), said: str(w.said, 6000), lyrics: w.lyrics === true, form: w.form === "points" || (mode.id === "yap" && w.form !== "script") ? "points" : "script", made, picks, lines: cleanLines(w.lines, mode), shots: cleanShots(w.shots), ...(typeof w.clips?.id === "string" && w.clips.id ? { clips: { id: w.clips.id.slice(0, 60), n: Number(w.clips.n) || 1, ...(w.clips.secs > 0 ? { secs: Math.round(Number(w.clips.secs)) } : {}) } } : {}), ...(w.kit ? { kit: cleanKit(w.kit)! } : {}), ...(typeof w.lut === "string" && w.lut ? { lut: w.lut.slice(0, 60) } : {}), ...([0, 1, 2].includes(w.cut) ? { cut: w.cut } : {}), ...(w.way === "talk" ? { way: "talk" as const } : {}), ...(w.cuss === "keep" || w.cuss === "mute" ? { cuss: w.cuss as Cuss } : {}), ...(typeof w.from?.post === "string" && w.from.post && [1, 2].includes(w.from.cut) ? { from: { post: w.from.post.slice(0, 80), cut: w.from.cut as number } } : {}), ...(Array.isArray(w.slides) ? { slides: cleanSlides(w.slides) } : {}), ...(Array.isArray(w.results) ? { results: cleanResults(w.results) } : {}) };
+  return { at: mode.steps.some(s => s.id === w.at) ? w.at : mode.steps[0].id, brief: str(w.brief, 6000), question: str(w.question, 300), said: str(w.said, 6000), lyrics: w.lyrics === true, form: w.form === "points" || (mode.id === "yap" && w.form !== "script") ? "points" : "script", made, picks, lines: cleanLines(w.lines, mode), shots: cleanShots(w.shots), ...(typeof w.clips?.id === "string" && w.clips.id ? { clips: { id: w.clips.id.slice(0, 60), n: clipCount(w.clips.n), ...(w.clips.secs > 0 ? { secs: Math.round(Number(w.clips.secs)) } : {}), ...(Array.isArray(w.clips.sources) ? { sources: clipSources(clipCount(w.clips.n), w.clips.sources) } : {}) } } : {}), ...(w.kit ? { kit: cleanKit(w.kit)! } : {}), ...(typeof w.lut === "string" && w.lut ? { lut: w.lut.slice(0, 60) } : {}), ...([0, 1, 2].includes(w.cut) ? { cut: w.cut } : {}), ...(w.way === "talk" ? { way: "talk" as const } : {}), ...(w.cuss === "keep" || w.cuss === "mute" ? { cuss: w.cuss as Cuss } : {}), ...(typeof w.from?.post === "string" && w.from.post && [1, 2].includes(w.from.cut) ? { from: { post: w.from.post.slice(0, 80), cut: w.from.cut as number } } : {}), ...(Array.isArray(w.slides) ? { slides: cleanSlides(w.slides) } : {}), ...(Array.isArray(w.results) ? { results: cleanResults(w.results) } : {}) };
 }
 
 /** The steps he goes through. One who just talks needs a topic and his finished video, nothing between. */
@@ -177,3 +178,4 @@ export const SCHEMAS = {
   learn: obj({ learned: KNOWN }),
   kit: obj({ caption: S, tags: arr(S), cover: S, keyword: S, freebie: obj({ title: S, intro: S, items: arr(S) }) }),
 };
+

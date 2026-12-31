@@ -16,7 +16,7 @@ States: **Works** (built and tested here), **Partly** (works, with the named gap
 | C. Higgsfield words | Works | Copies the words for one beat. Starts nothing | by eye | |
 | D. Filming plan and Shoot mode | Works | Shots by place, one at a time, take name, retake, skip, what is missing at the end | room `film`, `pillars` | Clips are matched to shots by the Director after upload, not by hand |
 | D. Prompter | Works | Speed, size, countdown, mirror, back and next, remembers the place on that device | room `film` | Voice-follow. Not tried on an iPhone or iPad |
-| E. Style Board | Partly | Five house looks and his own LUTs. A chosen look goes to the Director | room `steps`, `color` | A preview of a look on his own footage before the cut |
+| E. Style Board | Partly | Five house looks and his own LUTs; import, mix, create with eight creative controls, save variations, download .cube. Best three compatible saved LUTs ranked from measured test colors and planned look/mood. A chosen look goes to the Director | room `steps`, `color`; unit `gradeAdvisor` / `roomColor` | Full browser regression not yet run. Ranking is not actual footage analysis. Per-clip profile controls and render snapshots; auto metadata plus conservative DJI heuristic; HDR tone mapping for standard HLG/PQ. Synthetic tests only, actual footage and worker deployment unverified. |
 | E. Inspiration board | Partly | Niche research keeps links, source, date and his notes | a11y | Reading the editing style from a link |
 | F. B-roll matching | Partly | Suggests his own clips by name and tags, says why, he uses or skips | room `film` | Exact time ranges, looking inside clips, duplicate and quality flags |
 | G. Cut first, polish second | Partly | The Director cuts from his words and clips, checks itself, explains each piece. Three real cuts. Changes by part | room `cut`; worker tests; function tests | A change makes that whole cut again, and the screen says so by price. No stop between cut and polish |
@@ -35,3 +35,6 @@ A real Opus answer for the three cuts, his real Pocket 3 footage, DJI's own colo
 
 ## Touches from earlier versions that were dropped
 Theater curtains, seats and marquee, the League Gothic, Newsreader and Work Sans fonts. Asked for earlier and not built yet: the vault door that opens once a day, sounds the Lab makes when you tap things, and a premiere moment for a finished video.
+
+
+

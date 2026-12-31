@@ -1,3 +1,4 @@
+import { MAX_SOURCE_CLIPS } from "./clipProfiles.ts";
 // The new Lab's cut (Peezy, 2026-12-30): what the Director is asked once it can see and hear the raw clips, and how its answer
 // becomes a plan the render worker follows. Pure, tested in tests/unit/cut.test.ts. No old styles or lessons are read here.
 import type { Mode, Shot, Work } from "./room.ts";
@@ -18,7 +19,7 @@ export const CUTS: { name: string; about: string; ask: string }[] = [
   { name: "Slow burn", about: "Longer shots and more quiet.", ask: "Let shots breathe. Fewer, longer pieces, real silence around the biggest line, and hold on their face or a strong picture longer than feels safe. At most two graphics and two zooms." },
 ];
 /** The most raw clips one video can have, and how long they may be together. The render machine is small: past six minutes it runs out of room. */
-export const MOST_CLIPS = 30, MOST_SECONDS = 360;
+export const MOST_CLIPS = MAX_SOURCE_CLIPS, MOST_SECONDS = 360;
 /** A rough price in US cents for one cut, shown before he starts. An estimate: longer footage costs more. */
 export const CUT_CENTS = 25; // 20 before the Director placed its own sounds and effects
 

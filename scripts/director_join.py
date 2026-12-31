@@ -109,16 +109,17 @@ def work_rate(path: str, total: float = 0.0) -> list[str]:
 
 
 def normalize(path: str, out: str, width: int, height: int, lut: str | None = None,
-              total: float = 0.0, fps=FPS, color: str = "") -> None:
+              total: float = 0.0, fps=FPS, color: str = "", managed: bool = False) -> None:
     """`color`: filters from director_color, which also fixes the color tags. One clip at the shared size, 30 fps unless told otherwise, H.264 + stereo AAC 48 kHz (near-lossless working copy)."""
     grade = ""
     if lut:  # numpy is only needed when a match grade is applied
         from director_grade import lut_filter
         grade = lut_filter(lut)
     import director_color
-    normal = director_color.normal(path, os.path.dirname(os.path.abspath(out)), width, height)  # before his own color
+    normal = "" if managed else director_color.normal(path, os.path.dirname(os.path.abspath(out)), width, height)  # before his own color
     picture = (f"{normal}{color}{grade}scale={width}:{height}:force_original_aspect_ratio=decrease:flags=lanczos,"
-               f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1,fps={fps},format=yuv420p")
+               f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1,fps={fps},format=yuv420p"
+               + (",setparams=range=limited:color_primaries=bt709:color_trc=bt709:colorspace=bt709" if color or normal else ""))
     # Two threads each way: left alone, FFmpeg opens one 4K decoder per core of the shared machine.
     cmd = ["ffmpeg", "-v", "error", "-y", "-threads", "2",
            *(["-reconnect", "1", "-reconnect_on_network_error", "1", "-reconnect_delay_max", "30"] if web(path) else []), "-i", path]
@@ -150,21 +151,23 @@ def clips_of(joined) -> list[dict]:
 
 
 def join_clips(parts: list[str], out: str, workdir: str, luts: list[str | None] | None = None,
-               drop: bool = False, color=None, fetch=None, total: float = 0.0) -> str:
-    """Join local clip files, in order, into one MP4 at `out`. `color(path)` gives a clip's color filters. `drop` deletes each one once it is converted.
+               drop: bool = False, color=None, fetch=None, total: float = 0.0, prepare_paths=None) -> str:
+    """Join local clip files, in order, into one MP4 at `out`. `color(path, index)` gives a clip's color filters. `drop` deletes each one once it is converted.
     `fetch(index)` brings a clip here just before its turn and says where it is; `total` is then the length of all of them, read beforehand."""
     if len(parts) < 2:
         raise ValueError("Joining needs at least two clips.")
     total = total or (0.0 if fetch else sum(seconds_of(part) for part in parts))
     width = height = 0
     ready = []
+    if color and hasattr(color, "prepare"):
+        color.prepare(prepare_paths if prepare_paths is not None else parts)
     for index, part in enumerate(parts, start=1):
         part = fetch(index) if fetch else part
         if not width:
             width, height = display_size(part)
         fixed = os.path.join(workdir, f"joined-part-{index:02d}.mp4")
         normalize(part, fixed, width, height, luts[index - 1] if luts and index - 1 < len(luts) else None, total,
-                  **({"color": color(part)} if color else {}))
+                  **({"color": color(part, index - 1), **({"managed": True} if getattr(color, "managed", False) else {})} if color else {}))
         ready.append(fixed)
         if web(part) and seconds_of(fixed) < seconds_of(part) - 1:  # a lost connection can end it early without an error
             raise RuntimeError("A clip stopped arriving halfway.")
@@ -209,4 +212,4 @@ def join_from_urls(urls: list[str], workdir: str, download, grade=None, color=No
         download(url, target)
         return target
     return join_clips(local, os.path.join(workdir, "joined-source.mp4"), workdir, luts, drop=True, color=color,
-                      fetch=fetch, total=total)
+                      fetch=fetch, total=total, prepare_paths=urls)

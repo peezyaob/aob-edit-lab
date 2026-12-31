@@ -228,9 +228,9 @@ async function sendFiles(files: File[], title: string, note: string, onProg: OnP
 
 /** The new Lab's raw clips: no card in the current Lab and no old Director. `videoId` is empty for the first ones and names the video when he adds more.
  * They go straight to storage, and `save` puts them on the video once every one is up, so a stopped upload never harms what is already there. */
-export async function sendRoomClips(picked: File[], note: string, videoId: string, onProg: OnProg, onLost: () => void, save: (up: { id: string; paths: string[] }) => Promise<unknown>): Promise<string> {
+export async function sendRoomClips(picked: File[], note: string, videoId: string, onProg: OnProg, onLost: () => void, save: (up: { id: string; paths: string[] }, ordered: File[]) => Promise<unknown>): Promise<string> {
   const finish = "room_clips" + videoId, files = unfinished(picked, null, finish) || picked;
-  return (await sendAll(files, files.map(videoType), note, async () => { const id = videoId || crypto.randomUUID(); return { id, paths: files.map(f => `incoming/${id}/part-${newId()}.${extOf(f)}`) }; }, finish, onProg, onLost, save)).id;
+  return (await sendAll(files, files.map(videoType), note, async () => { const id = videoId || crypto.randomUUID(); return { id, paths: files.map(f => `incoming/${id}/part-${newId()}.${extOf(f)}`) }; }, finish, onProg, onLost, up => save(up, files))).id;
 }
 /** What a file picker asks for. With `video/*` an iPhone makes a smaller copy of every clip first, which takes minutes and flattens D-Log M. Naming the formats gives the clip as it was filmed. */
 export const VIDEOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1) ? "video/quicktime,video/mp4,video/hevc,.mov,.mp4,.m4v" : "video/*,.mov,.mp4,.m4v";

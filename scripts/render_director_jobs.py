@@ -136,12 +136,12 @@ def output_rate(source, speed, crossfades=False):
     return rate * Fraction(str(speed)).limit_denominator(1000)
 
 
-def verify_render(path, *, expect_audio):
+def verify_render(path, *, expect_audio, expect_sdr=False):
     """Validate the worker's delivery format and decode the finished edit before upload."""
     try:
         metadata = json.loads(subprocess.check_output([
             "ffprobe", "-v", "error", "-show_entries",
-            "stream=codec_type,codec_name,width,height,level,sample_aspect_ratio,duration,nb_frames",
+            "stream=codec_type,codec_name,width,height,level,sample_aspect_ratio,duration,nb_frames,color_space,color_transfer,color_primaries,color_range",
             "-of", "json", path,
         ], text=True, stderr=subprocess.PIPE, timeout=60))
         streams = metadata.get("streams", [])
@@ -149,6 +149,8 @@ def verify_render(path, *, expect_audio):
         audio = next((s for s in streams if s.get("codec_type") == "audio"), {})
         if video.get("codec_name") != "h264" or (video.get("width"), video.get("height")) != (W, H):
             raise ValueError("Expected a vertical 1080 × 1920 H.264 video.")
+        if expect_sdr and tuple(video.get(k) for k in ("color_space", "color_transfer", "color_primaries", "color_range")) != ("bt709", "bt709", "bt709", "tv"):
+            raise ValueError("Expected limited-range Rec.709 color in the color-managed export.")
         if video.get("sample_aspect_ratio", "1:1") not in ("1:1", "0:1", "N/A"):
             raise ValueError("The pixels are not square, so iPhones may refuse the video.")
         if int(video.get("level") or 0) > MAX_LEVEL:
@@ -612,6 +614,10 @@ def render(source, output, job, tempdir):
     colors = director_brand.colors_of(job)  # a client's own colors; None for AOB's videos, which stay as they are
     plan = director_brand.without_aob(dict(job.get("plan_snapshot") or {}), colors)
     analysis = job.get("_analysis")
+    # The source stage already applied the creator's chosen LUT. "natural" in
+    # the room recipe is a placeholder, not permission to grade it again.
+    own_room_look = bool(plan.get("room") and (plan.get("clipColor") or {}).get("look"))
+    room_sdr = bool(plan.get("room") and (plan.get("clipColor") or {}).get("version") == 2)
     cut = None
     if _is_music(job):
         import director_mv
@@ -692,7 +698,7 @@ def render(source, output, job, tempdir):
         zoom = max(dr.ZOOM[rec["camera"]], 1.07 if shake_spans else 1.0)
         speed = dr.speed_of(rec, music, duration)
         base = dr.frame_filters(rec["frame"])
-        look = dr.look_filters(rec["look"], graded=bool(music and (job.get("source") or {}).get("graded")))
+        look = [] if own_room_look else dr.look_filters(rec["look"], graded=bool(music and (job.get("source") or {}).get("graded")))
         if music:
             look = director_mv.look_filters(rec["look"], tempdir)
         move_x, move_y = dr.camera_offsets(rec["camera"], shake_spans)
@@ -751,7 +757,7 @@ def render(source, output, job, tempdir):
         if punch:
             vf.append(punch)
         vf.extend(director_brand.paint(dr.timed_filters(plan, rec, music, analysis, part_flashes if cut else None), colors))
-    else:
+    elif not own_room_look:
         vf.append(f"eq=contrast={contrast}:saturation={saturation}")
         if "monochrome" in direction or "black and white" in direction:
             vf.append("hue=s=0")
@@ -796,7 +802,7 @@ def render(source, output, job, tempdir):
     shown, opener = {"filters": [], "windows": [], "first": None}, None
     try:
         import director_visuals
-        spot.update(duration=duration, placement=placement, rec=rec, idx=idx, grade=look if rec else [f"eq=contrast={contrast}:saturation={saturation}"])
+        spot.update(duration=duration, placement=placement, rec=rec, idx=idx, grade=look if rec else [] if own_room_look else [f"eq=contrast={contrast}:saturation={saturation}"])
         shown = director_visuals.graphics(plan, tempdir, colors=colors, **spot)
         if shown.get("reel"):
             import director_reelfx
@@ -899,7 +905,11 @@ def render(source, output, job, tempdir):
     settings = [
         "-r", str(output_rate(source, speed, crossfades=bool(scene_graph))),
         "-c:v", "libx264", "-threads", "4", "-preset", preset, "-crf", FINAL_CRF, *final_rate(length), "-profile:v", "high",
-        "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k", "-ar", "48000",  # leveling leaves the sound at 192 kHz
+        "-pix_fmt", "yuv420p",
+        # The version-2 source stage has normalized each part to limited-range Rec.709.
+        # Carry that signal's tags through the cut and effect graphs to the saved file.
+        *(["-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv"] if room_sdr else []),
+        "-c:a", "aac", "-b:a", "160k", "-ar", "48000",  # leveling leaves the sound at 192 kHz
         # The length is stated. "-shortest" did this before, by holding up to ten seconds of full-size pictures back
         # while it compared picture and sound: 1.5 GB against 0.5 GB, which stopped the cloud worker (2026-12-25).
         "-movflags", "+faststart", "-t", f"{length:.3f}", output,
@@ -1035,37 +1045,64 @@ def get_source(job, source, joined, join_dir):
     color = None
     if (job.get("plan_snapshot") or {}).get("clipColor"):
         import director_color
-        key = json.dumps(job["plan_snapshot"]["clipColor"], sort_keys=True)
+        snap = job["plan_snapshot"]["clipColor"]
+        key = json.dumps(snap, sort_keys=True)
+        if snap.get("version") == 2 and not (info.get("graded") and not join):
+            count = len(join["parts"]) if join else 1
+            if not isinstance(snap.get("profiles"), list) or len(snap["profiles"]) != count:
+                raise ValueError("The clip color profiles do not match the uploaded parts.")
         if joined.get(video_id + ":color") != key:  # another color: nothing made with the old one is used again
-            for kept in ("", ":light", ":saved"):
+            for kept in ("", ":light", ":saved", ":report"):
                 joined.pop(video_id + kept, None)
             joined[video_id + ":color"] = key
         # `graded`: the clips already carry it. A join without a grade is the untouched original, so it never gets color.
         if not (info.get("graded") and not join) and not (join and not join.get("grade")):
             color = director_color.fetch(job, lambda body: request(body, job["workerToken"], endpoint=ROOM_CUT_API), join_dir)
     elif joined.pop(video_id + ":color", None):
-        for kept in ("", ":light", ":saved"):
+        for kept in ("", ":light", ":saved", ":report"):
             joined.pop(video_id + kept, None)
+    def record_color():
+        snap = (job.get("plan_snapshot") or {}).get("clipColor") or {}
+        if snap.get("inspector") != 1:
+            return
+        try:
+            fresh = color.report() if color else None
+            if fresh:
+                joined[video_id + ":report"] = fresh
+            report = joined.get(video_id + ":report")
+            request({"action": "color-report", "jobId": job["id"], **({"report": report} if report else {})},
+                    job["workerToken"], endpoint=ROOM_CUT_API, timeout=30)
+        except Exception:
+            # Inspection is optional; never prevent a finished video because its evidence could not be stored.
+            print("Color Inspector report unavailable; render continues.", flush=True)
+
     if not join:
         if joined.get(video_id + ":light"):
             _same_file(joined[video_id + ":light"], source)
+            record_color()
             return
         from director_join import huge, seconds_of
         if video_id and huge(info["url"]):  # too big to keep here: the working copy is made while it arrives
             import director_color
-            light = director_color.colored(info["url"], join_dir, color(info["url"]) if color else "")
+            if color and hasattr(color, "prepare"):
+                color.prepare([info["url"]])
+            light = director_color.colored(info["url"], join_dir, color(info["url"]) if color else "", managed=getattr(color, "managed", False))
             if seconds_of(light) < seconds_of(info["url"]) - 1:
                 raise RuntimeError("The clip stopped arriving halfway.")
             joined[video_id + ":light"] = light
             _same_file(light, source)
+            record_color()
             return
         download(info["url"], source)
+        if color and hasattr(color, "prepare"):
+            color.prepare([source])
         filters = color(source) if color else ""
-        light = director_color.colored(source, join_dir, filters) if filters else lighter_copy(source, join_dir) if video_id else None
+        light = director_color.colored(source, join_dir, filters, managed=getattr(color, "managed", False)) if filters else lighter_copy(source, join_dir) if video_id else None
         if light:
             joined[video_id + ":light"] = light
             os.remove(source)
             _same_file(light, source)
+        record_color()
         return
     if video_id not in joined:
         work = tempfile.mkdtemp(prefix="video-", dir=join_dir)
@@ -1098,6 +1135,7 @@ def get_source(job, source, joined, join_dir):
             path = join_from_urls(list(join["parts"]), work, download, join.get("grade"), color)
             print(f"Joined {len(join['parts'])} clips into one source for {video_id}.")
         joined[video_id] = path  # kept even if saving it fails, so the next version doesn't build it again
+    record_color()
     if not joined.get(video_id + ":saved"):
         upload(join["uploadUrl"], joined[video_id])
         joined[video_id + ":saved"] = True
@@ -1173,9 +1211,13 @@ def _render_each(jobs, settled, audio_refined, analyses, joined, join_dir):
                 analysis, footage = None, None
                 try:
                     import director_cloud
-                    if video_id not in analyses:
-                        analyses[video_id] = director_cloud.footage_analysis(source)
-                    analysis, footage = analyses[video_id]
+                    analysis_key = video_id
+                    snap = job.get("plan_snapshot") or {}
+                    if snap.get("room"):
+                        analysis_key += ":room:" + json.dumps(snap.get("clipColor"), sort_keys=True)
+                    if analysis_key not in analyses:
+                        analyses[analysis_key] = director_cloud.footage_analysis(source)
+                    analysis, footage = analyses[analysis_key]
                 except Exception as cloud_exc:
                     print(f"Cloud additions unavailable: {str(cloud_exc)[:200]}")
                 job["_analysis"] = analysis
@@ -1251,7 +1293,8 @@ def _render_each(jobs, settled, audio_refined, analyses, joined, join_dir):
                 render(render_source, output, job, td)
                 if room and job.get("_missed"):
                     director_room.tell_missed(job, ask)
-                frames = verify_render(output, expect_audio=_has_audio_stream(source))
+                expect_sdr = bool(room and (job["plan_snapshot"].get("clipColor") or {}).get("version") == 2)
+                frames = verify_render(output, expect_audio=_has_audio_stream(source), expect_sdr=expect_sdr)
                 verify_length(render_source, output)
                 print(f"Verified {frames} decoded frames for job {jid}.")
                 report_stage(job, "uploading")
@@ -1280,3 +1323,4 @@ if __name__ == "__main__":
         director_cloud.loop(lambda: main(_CARRY), request, upload)
     else:
         main()
+

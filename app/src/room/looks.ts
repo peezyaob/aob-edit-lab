@@ -4,13 +4,13 @@ import { pack, unpack, type Side, type Table } from "./color";
 // His own looks (Peezy, 2026-12-30). `room_looks` is the light list; `room_luts` holds each one's color table under the same id.
 // The document `camera` in `room_looks` says what he films in. DJI's own file stays in the database, never in this public repo.
 const HOME = "room_looks", TABLES = "room_luts", CAMERA = "camera";
-export type From = "file" | "mix" | "copy";
+export type From = "file" | "mix" | "copy" | "manual";
 export type OwnLook = { id: string; name: string; from: From; log: boolean; createdAt: string };
 /** `lut` is the id of the table that turns D-Log M into normal color, or "" while it's missing. */
 export type Camera = { profile: "dlogm" | "normal"; lut: string; name: string };
 const s = (x: unknown) => typeof x === "string" ? x : "";
 const cameraOf = (d?: Record<string, unknown> | null): Camera => ({ profile: d?.profile === "normal" ? "normal" : "dlogm", lut: s(d?.lut), name: s(d?.name) });
-const read = (d: Doc): OwnLook => ({ id: d.id, name: s(d.name) || "My look", from: ["mix", "copy"].includes(s(d.from)) ? d.from as From : "file", log: d.log === true, createdAt: s(d.createdAt) });
+const read = (d: Doc): OwnLook => ({ id: d.id, name: s(d.name) || "My look", from: ["mix", "copy", "manual"].includes(s(d.from)) ? d.from as From : "file", log: d.log === true, createdAt: s(d.createdAt) });
 
 export async function loadLooks(): Promise<{ camera: Camera; looks: OwnLook[] }> {
   const l = await loadCollection(HOME);
@@ -35,3 +35,4 @@ export async function setCamera(change: Partial<Camera>): Promise<Camera> { retu
 export async function setConversion(name: string, table: Table): Promise<Camera> {
   const id = await addDoc(TABLES, { data: pack(table), createdAt: new Date().toISOString() }); seen.set(id, table); return setCamera({ profile: "dlogm", lut: id, name: name.slice(0, 80) });
 }
+
