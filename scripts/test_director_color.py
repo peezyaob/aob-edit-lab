@@ -114,8 +114,8 @@ with tempfile.TemporaryDirectory() as td:
     for ext in ("mov", "mp4"):
         phone = p("hdr." + ext)
         subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb48le", "-s", "640x360", "-r", "30", "-i", "-", "-vf",
-                        "loop=59:1:0,scale=out_color_matrix=bt2020:out_range=tv,format=yuv420p10le", "-c:v", "libx265", "-x265-params", "log-level=none", "-crf", "8",
-                        "-colorspace", "bt2020nc", "-color_primaries", "bt2020", "-color_trc", "arib-std-b67", "-color_range", "tv", "-tag:v", "hvc1", phone], input=rows.tobytes(), check=True)
+                        "loop=59:1:0,scale=out_color_matrix=bt2020:out_range=tv,format=yuv420p10le", "-c:v", "libx265", "-x265-params", "log-level=none:colorprim=bt2020:transfer=arib-std-b67:colormatrix=bt2020nc", "-crf", "8",
+                        "-colorspace", "bt2020nc", "-color_primaries", "bt2020", "-color_trc", "arib-std-b67", "-color_range", "tv", "-tag:v", "hvc1", "-movflags", "+write_colr", phone], input=rows.tobytes(), check=True)
         assert dc.hdr(phone) and not dc.hdr(plain) and not dc.hdr(p("nothing.mov"))
     def patches(path):
         raw = subprocess.check_output(["ffmpeg", "-v", "error", "-ss", "1", "-i", path, "-frames:v", "1", "-vf", "scale=in_color_matrix=bt709,format=rgb24", "-f", "rawvideo", "-"])
@@ -130,3 +130,4 @@ with tempfile.TemporaryDirectory() as td:
     got = patches(run([phone], camera=unlog, look=swap, joined={}))
     assert not np.allclose(got[4], want[4], atol=0.1), "his own look still goes on top"
 print("director_color: all checks passed")
+
