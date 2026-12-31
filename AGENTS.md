@@ -178,7 +178,7 @@ Next part of the move: the classic card's per-video settings sit in the Studio r
 - `cuts/<video>` `{lines, updatedAt}` and `boards/<video>` `{beats, updatedAt}` are updated like the classic cut list and storyboard, one change at a time; `profile/words` `{list, updatedAt}` like the classic caption word fix.
 - Read-only: checklist, Did the Editor use your picks, safety check, covers, stories, audio check and activity.
 - "Remove from the Lab" deletes only the `videos` document (tap twice, 30-second Undo puts it back).
-- "Delete video and files" (only when the card has `engineId` or `upload.id`) calls `lab-delete` with `{cardId}` exactly like the classic `window.labDeleteVideo`: tap twice, no Undo; the function refuses while posts are waiting or scheduled and removes the clip, every version, `cuts`, `boards` and the card.
+- "Delete video and files" (only when the card has `engineId` or `upload.id`) calls `lab-delete` with `{cardId}` exactly like the classic `window.labDeleteVideo`: tap twice, no Undo; the function refuses while posts are waiting or scheduled and removes the clip, every version, `cuts`, `boards` and the card. Since 2026-12-31 it also removes the AI Director's private copies (`director-outputs/<id>` and `fx-outputs/<id>` in `director-renders`), takes waiting renders out of line as "Removed by owner.", and refuses while a version or effect is being made.
 - Stored media ids resolve through the video's own links like the classic `labBlob` (`mediaMap`), then `/_blob/<id>`.
 
 ## Approved Learn from this in the Studio (2026-12-21)
