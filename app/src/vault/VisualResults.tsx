@@ -15,14 +15,14 @@ function ReviewCard({r, result, refresh}: { r:Doc;result:ReviewableVisual;refres
   const [sourceOk,setSourceOk]=useState(false),[played,setPlayed]=useState(false),[confirmed,setConfirmed]=useState(false),[bad,setBad]=useState(""),[busy,setBusy]=useState(false);
   const active=useRef(false);
   async function save() {
-    if(active.current || !sourceOk || !played || !confirmed || result.reviewed) return;
+    if(active.current || result.angleScreen==="flat-transform" || !sourceOk || !played || !confirmed || result.reviewed) return;
     active.current=true;setBusy(true);setBad("");
     try {
       const post=await loadDoc("room_posts",String(r.roomPostId)), fresh=await loadDoc("higgsfield",r.id);
       if(!post || !fresh) throw new Error("The project or result is no longer available.");
       const current=read({...post,id:String(r.roomPostId)}), w=workOf(current), shot=w.shots[result.beatIndex];
       const now=reviewable({...fresh,id:r.id},current.id,w.clips?.id||"");
-      if(current.mode!=="cinematic" || !shot || shot.locked || beatKey(shot)!==result.beatKey || now?.token!==result.token) throw new Error("This source, beat, or result changed. Refresh and review again.");
+      if(current.mode!=="cinematic" || !shot || shot.locked || beatKey(shot)!==result.beatKey || now?.token!==result.token || now.angleScreen==="flat-transform") throw new Error("This source, beat, or result changed. Refresh and review again.");
       if(!await saveClipSnapshot({...fresh,id:r.id},{visualReview:{token:result.token,quality:result.quality,at:new Date().toISOString()}})) throw new Error("The result changed. Refresh and review again.");
       refresh();
     } catch(e) {setBad(e instanceof Error?e.message:"Review could not be saved.");}
@@ -38,9 +38,11 @@ function ReviewCard({r, result, refresh}: { r:Doc;result:ReviewableVisual;refres
     }catch(e){setBad(e instanceof Error?e.message:"Could not remove approval.");}
     finally{active.current=false;setBusy(false);}
   }
+  if(result.angleScreen==="flat-transform")return <li className="visual-result"><b>{result.title}</b><small>Beat {result.beatIndex+1} · Held for review</small><p>Looks like a flat reframe or rotation of the source. Kept out of automatic placement. This check is conservative and does not prove camera geometry.</p><WatchLink className="r-text" url={result.url}>Watch held result</WatchLink><small>No retry is started automatically.</small></li>;
   return <li className="visual-result"><b>{result.title}</b><small>Beat {result.beatIndex+1} · {result.reviewed?"Approved for editor":"Review required"}</small>
     {result.reviewed ? <><WatchLink className="r-text" url={result.url}>Open reviewed clip</WatchLink><button type="button" className="r-text" disabled={busy} onClick={()=>void revoke()}>Remove visual approval</button></> : <>
       <SourceCheck id={String(r.uploadId)} start={result.start} seconds={result.duration} checked={sourceOk} confirm={setSourceOk}/>
+      {result.quality==="real-viewpoint"?<small>{result.angleScreen==="inconclusive"?"Geometry screen inconclusive.":"Geometry screen not run."} Compare the actual videos before approving.</small>:null}
       <label>Generated view</label><video src={result.url} controls playsInline muted preload="none" onEnded={()=>setPlayed(true)} onError={()=>{setPlayed(false);setConfirmed(false);setBad("This result could not play. Refresh or ask for a new clip.");}}/>
       <small>{result.quality==="real-viewpoint"?"A real alternate view changes perspective with upright walls and a level horizon. A simple roll, tilt, zoom or crop is not a second angle.":"Only the cleanliness and appearance of the existing room should change. No replacement furniture, altered layout or fabricated details."} Check your face, movement and timing against the source. Leave a poor result unapproved.</small>
       <label className="visual-check"><input type="checkbox" disabled={!played || !sourceOk} checked={confirmed} onChange={e=>setConfirmed(e.target.checked)}/>{result.quality==="real-viewpoint"?"I confirmed a genuinely different viewpoint, not a rotated or cropped frame. The person and location still match.":"I confirmed the same room and person, with only cosmetic cleanup. The layout, furniture and timing still match."}</label>
@@ -81,7 +83,7 @@ export function VisualResults({lab,post,cut}: {lab:Lab;post:Post;cut?:Cut}) {
   }
   if(!uploadId || post.mode!=="cinematic")return null;
   const pendingCount=docs.filter(r=>["suggested","quoted","approved","making"].includes(String(r.status))).length;
-  return <details className="visual-director"><summary>AI B-roll{results.length?" · "+results.length+" ready":""}</summary>
+  return <details className="visual-director"><summary>AI B-roll{results.length?" · "+results.length+" results":""}</summary>
     <div className="r-row"><a className="line-btn" href="#brain/spend">AI clips &amp; prices</a><button type="button" className="line-btn" disabled={loading || opening} onClick={()=>void reload()}>{loading?"Checking…":"Refresh"}</button></div>
     {pendingCount?<p className="meta">{pendingCount} waiting for price, approval or generation.</p>:null}
     {!loading&&!results.length?<p className="meta">No completed source-matched visuals to review yet.</p>:null}

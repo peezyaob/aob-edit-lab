@@ -1,7 +1,7 @@
 // External scheduled runner adapter. Inject the existing private media reader, provider and
 // atomic document store. No credentials or live requests belong in this module.
 import { visualRequestKey, visualQuotePatch, visualApprovedQuote, visualClaimPatch, visualClaimToken,
-  visualResultPatch, visualFailurePatch, type VisualDoc, type QuoteReceipt } from "./visualRunner.ts";
+  visualResultPatch, visualFailurePatch, type VisualDoc, type QuoteReceipt, type AngleScreen } from "./visualRunner.ts";
 
 type Prepared = {sha256:string;mediaId:string;seconds:number;uploadId:string;startSeconds:number};
 type Quoted = {quoteId:string;credits:number;at:string;expiresAt:string;model:string;params:VisualDoc;mediaId:string;prompt:string;sourceSeconds:number};
@@ -22,7 +22,7 @@ export type VisualRunnerPorts = {
   submit(r:VisualDoc,q:QuoteReceipt,maxCredits:number):Promise<{jobId:string}>;
   poll(jobId:string):Promise<Job>;
   /** Download and verify the returned job's video, not an arbitrary URL from a request. */
-  inspect(jobId:string,url:string):Promise<{url:string;sha256:string;seconds:number;width:number;height:number}>;
+  inspect(jobId:string,url:string,source:{kind:"angle"|"cleanup";sourceSha256:string;mediaId:string;uploadId:string;startSeconds:number;duration:number}):Promise<{url:string;sha256:string;seconds:number;width:number;height:number;angleScreen?:AngleScreen}>;
   now():number;
   claimId():string;
 };
@@ -80,7 +80,8 @@ export async function runVisualRequest(id:string,p:VisualRunnerPorts):Promise<Ou
       const patch=visualFailurePatch(r,{claimToken:token,jobId:s.jobId,terminal:"provider_failed",chargedCredits:job.chargedCredits,checkedAt:iso(p)});
       return patch && await p.cas(r,patch) ? "failed":"reconcile";
     }
-    const media=await p.inspect(s.jobId,job.url),patch=visualResultPatch(r,{claimToken:token,jobId:s.jobId,chargedCredits:job.chargedCredits,...media});
+    const q=object(object(r.visualClaim).quote);
+    const media=await p.inspect(s.jobId,job.url,{kind:r.visualKind as "angle"|"cleanup",sourceSha256:String(q.sourceSha256),mediaId:String(q.mediaId),uploadId:String(r.uploadId),startSeconds:Number(r.startSeconds),duration:Number(r.duration)}),patch=visualResultPatch(r,{claimToken:token,jobId:s.jobId,chargedCredits:job.chargedCredits,...media});
     return patch && await p.cas(r,patch) ? "done":"reconcile";
   }
   return "blocked";

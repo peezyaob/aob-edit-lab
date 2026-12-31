@@ -2,7 +2,7 @@ import { verifiedVisualResult } from "./visualRunner.ts";
 // Only exact, reviewed source-based results are eligible. Pure, no requests or credit spending.
 export type VisualRow = { beatIndex: number; beatKey: string; at: number; sourceStart: number; seconds: number };
 export type VisualQuality = "real-viewpoint" | "same-room-cleanup";
-export type ReviewableVisual = { quality: VisualQuality; id: string; postId: string; uploadId: string; jobId: string; url: string; title: string; beatIndex: number; beatKey: string; start: number; duration: number; reviewed: boolean; token: string; approvedAt: string };
+export type ReviewableVisual = { quality: VisualQuality; angleScreen:"flat-transform"|"inconclusive"|"not-run"; id: string; postId: string; uploadId: string; jobId: string; url: string; title: string; beatIndex: number; beatKey: string; start: number; duration: number; reviewed: boolean; token: string; approvedAt: string };
 export type VisualPlacement = { id: string; requestId: string; postId: string; uploadId: string; cutIndex?: number; cutAt?: string; jobId: string; name: string; url: string; at: number; offset: number; seconds: number; beatIndex: number; token: string };
 export const beatKey = (s: { text: string; line: string; spot: string; on: string }) => JSON.stringify([s.text,s.line,s.spot,s.on]);
 const finite = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
@@ -31,14 +31,16 @@ export function reviewable(r: Record<string, unknown>, postId: string, uploadId:
   const quoted = Date.parse(str(r.quoteAt)), approved = Date.parse(approvedAt);
   if (!Number.isFinite(quoted) || !Number.isFinite(approved) || approved < quoted) return null;
   const token = JSON.stringify([r.id,postId,uploadId,index,key,r.visualKind,start,duration,r.ask,r.model,r.quoteAt,approvedAt,r.approvedCredits,r.credits,jobId,url,receipt]);
-  return {quality,id:str(r.id),postId,uploadId,jobId,url,title:str(r.title)||"AI visual",beatIndex:index,beatKey:key,start,duration,approvedAt,token,reviewed:checked.token===token && checked.quality===quality && !!str(checked.at)};
+  const finding=obj(obj(r.visualReceipt).angleScreen).verdict;
+  const angleScreen=finding==="flat-transform" || finding==="inconclusive"?finding:"not-run";
+  return {quality,angleScreen,id:str(r.id),postId,uploadId,jobId,url,title:str(r.title)||"AI visual",beatIndex:index,beatKey:key,start,duration,approvedAt,token,reviewed:angleScreen!=="flat-transform" && checked.token===token && checked.quality===quality && !!str(checked.at)};
 }
 /** Match exactly to the recorded picture time, choose the strongest overlap, use at most one result per beat.
  * No matching source range? Leave it out. Up to three insertions at a time to keep mobile memory bounded. */
 export function recommendPlacements(requests: ReviewableVisual[], rows: VisualRow[], current: {text:string;line:string;spot:string;on:string;locked?:boolean}[]): VisualPlacement[] {
   const possible: VisualPlacement[] = [];
   for (const r of requests) {
-    if (!r.reviewed || !current[r.beatIndex] || current[r.beatIndex].locked || beatKey(current[r.beatIndex])!==r.beatKey) continue;
+    if (r.angleScreen==="flat-transform" || !r.reviewed || !current[r.beatIndex] || current[r.beatIndex].locked || beatKey(current[r.beatIndex])!==r.beatKey) continue;
     for (const row of rows) {
       if (row.beatIndex!==r.beatIndex || row.beatKey!==r.beatKey || !finite(row.at) || row.at<0 || !finite(row.sourceStart) || row.sourceStart<0 || !finite(row.seconds) || row.seconds<=0) continue;
       const from=Math.max(r.start,row.sourceStart), end=Math.min(r.start+r.duration,row.sourceStart+row.seconds);

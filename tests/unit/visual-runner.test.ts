@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { customPrompt } from "../../supabase/functions/_shared/performer.ts";
 import { visualRequestKey, visualQuotePatch, verifiedVisualQuote, visualApprovalPatch, visualClaimPatch, visualClaimToken, visualResultPatch, verifiedVisualResult, visualRetrySafe, visualReset, visualFailurePatch, type VisualDoc } from "../../supabase/functions/_shared/visualRunner.ts";
+import { beatKey, reviewable, recommendPlacements } from "../../supabase/functions/_shared/visualPlacement.ts";
 import { runVisualRequest,type VisualRunnerPorts } from "../../supabase/functions/_shared/visualRunnerAdapter.ts";
 const t=Date.parse("2026-12-30T12:00:00Z"), stamp=(n=0)=>new Date(t+n).toISOString();
 const make=():VisualDoc=>({id:"sample",roomPostId:"post",uploadId:"upload",beatIndex:0,beatKey:"beat",kind:"restyle",visualKind:"angle",status:"suggested",visualProtocol:1,visualAttempt:stamp(),ask:customPrompt("45 degree side view"),aspect:"9:16",startSeconds:2,duration:5,modelHint:"videoshop_camera_move",modelParamsHint:{mode:"angles",render:"edit",resolution:"720p"}});
@@ -71,4 +72,38 @@ test("runner refuses mismatched provider quote and mismatched prepared interval"
  assert.equal(await runVisualRequest("sample",f.p),"changed");assert.equal(f.r.status,"suggested");assert.equal(f.submissions,0);
  const g=fake(),prep=g.p.prepare;g.p.prepare=async(r)=>({...await prep(r),startSeconds:99});
  assert.equal(await runVisualRequest("sample",g.p),"blocked");assert.equal(g.quotes,0);
+});
+
+test("geometry finding is bound to both files and blocks even an otherwise approved result",()=>{
+ const shot={text:"Sample room",line:"Sample statement",spot:"Room",on:"camera"};
+ const r={...make(),beatKey:beatKey(shot)},a=approve(quote(r)),m={...a,...visualClaimPatch(a,price(r),"claim",stamp(3000))};
+ const submitted={...m,visualSubmission:{claimToken:visualClaimToken(m),jobId:"job"}};
+ const finding={version:1,sourceSha256:"a".repeat(64),resultSha256:"b".repeat(64),verdict:"flat-transform",samples:5,matched:5};
+ const result={claimToken:visualClaimToken(m),jobId:"job",url:"https://example.test/clip.mp4",sha256:"b".repeat(64),chargedCredits:35,seconds:5,width:720,height:1280};
+ for(const patch of [{sourceSha256:"c".repeat(64)},{resultSha256:"d".repeat(64)},{matched:6},{samples:4},{verdict:"inconclusive"},{version:2}])
+  assert.equal(visualResultPatch(submitted,{...result,angleScreen:{...finding,...patch}}),null);
+ const held={...submitted,...visualResultPatch(submitted,{...result,angleScreen:finding})};
+ const v=reviewable(held,"post","upload");assert.ok(v);assert.equal(v.angleScreen,"flat-transform");
+ const checked={...held,visualReview:{token:v.token,quality:v.quality,at:stamp(4000)}};
+ assert.equal(reviewable(checked,"post","upload")?.reviewed,false);
+ const rows=[{beatIndex:0,beatKey:beatKey(shot),at:0,sourceStart:2,seconds:5}];
+ assert.deepEqual(recommendPlacements([{...v,reviewed:true}],rows,[shot]),[]);
+ const uncertain={...submitted,...visualResultPatch(submitted,{...result,angleScreen:{...finding,verdict:"inconclusive",matched:2}})};
+ const u=reviewable(uncertain,"post","upload");assert.ok(u);assert.notEqual(u.token,v.token);assert.equal(u.reviewed,false);
+ assert.equal(reviewable({...uncertain,visualReview:{token:u.token,quality:u.quality,at:stamp(4000)}},"post","upload")?.reviewed,true);
+ assert.notEqual(verifiedVisualResult(held),verifiedVisualResult(uncertain));
+ assert.equal(verifiedVisualResult({...held,visualReceipt:{...(held.visualReceipt as object),angleScreen:{...finding,resultSha256:"d".repeat(64)}}}),null);
+});
+test("existing runner adapter forwards exact excerpt identity to inspection, records hold without another paid submission",async()=>{
+ const f=fake();
+ await runVisualRequest("sample",f.p);f.tick();f.r=approve(f.r);f.tick();await runVisualRequest("sample",f.p);
+ const inspect=f.p.inspect;
+ f.p.inspect=async(job,url,source)=>{
+  assert.deepEqual(source,{kind:"angle",sourceSha256:"a".repeat(64),mediaId:"media",uploadId:"upload",startSeconds:2,duration:5});
+  return {...await inspect(job,url,source),angleScreen:{version:1,sourceSha256:source.sourceSha256,resultSha256:"b".repeat(64),verdict:"flat-transform",samples:5,matched:4}};
+ };
+ assert.equal(await runVisualRequest("sample",f.p),"done");
+ assert.equal(reviewable(f.r,"post","upload")?.angleScreen,"flat-transform");
+ assert.equal(await runVisualRequest("sample",f.p),"blocked");
+ assert.equal(f.submissions,1);
 });

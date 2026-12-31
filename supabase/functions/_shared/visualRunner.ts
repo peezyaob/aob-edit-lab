@@ -78,6 +78,16 @@ function claim(r:Doc) {
     q.sourceSha256!==a.quote.sourceSha256 || q.mediaId!==a.quote.mediaId || q.credits>a.quote.credits) return null;
   return {id:c.id, token:key([c.id,a.token,quoteKey(q),c.at]),quote:q};
 }
+export type AngleScreen = {version:1;sourceSha256:string;resultSha256:string;verdict:"flat-transform"|"inconclusive";samples:number;matched:number};
+/** A conservative local geometry finding, bound to the two exact files. Never a realism pass. */
+function verifiedAngleScreen(input:unknown,sourceSha256:string,resultSha256:unknown):AngleScreen|null {
+  const x=obj(input), samples=x.samples, matched=x.matched;
+  if(x.version!==1 || x.sourceSha256!==sourceSha256 || x.resultSha256!==resultSha256 ||
+     !hex(x.sourceSha256)||!hex(x.resultSha256)||typeof samples!=="number"||!Number.isInteger(samples)||samples<0||samples>5||
+     typeof matched!=="number"||!Number.isInteger(matched)||matched<0||matched>samples||
+     x.verdict!==(samples===5 && matched>=4?"flat-transform":"inconclusive"))return null;
+  return {version:1,sourceSha256:x.sourceSha256,resultSha256:x.resultSha256,verdict:samples===5 && matched>=4?"flat-transform":"inconclusive",samples,matched};
+}
 /** Runner completion: only the matching claim, billed credits, and downloaded/verified video.
  * Duration and portrait dimensions come from a real media probe, not the prompt. */
 export function visualResultPatch(r:Doc,input:unknown):Doc|null {
@@ -87,12 +97,17 @@ export function visualResultPatch(r:Doc,input:unknown):Doc|null {
     !Number.isInteger(p.width) || !Number.isInteger(p.height) || Number(p.width)<=0 || Number(p.height)<=0 ||
     Math.abs(Number(p.width)/Number(p.height)-9/16)>.02) return null;
   try {const u=new URL(p.url);if(u.protocol!=="https:" || u.username || u.password)return null;}catch{return null;}
-  return {status:"done",result:{url:p.url,jobId:p.jobId},visualReceipt:{version:1,claimToken:c.token,jobId:p.jobId,url:p.url,sha256:p.sha256,chargedCredits:p.chargedCredits,seconds:p.seconds,width:p.width,height:p.height}};
+  const angleScreen=p.angleScreen===undefined?undefined:verifiedAngleScreen(p.angleScreen,c.quote.sourceSha256,p.sha256);
+  if(p.angleScreen!==undefined && (r.visualKind!=="angle" || !angleScreen))return null;
+  return {status:"done",result:{url:p.url,jobId:p.jobId},visualReceipt:{version:1,claimToken:c.token,jobId:p.jobId,url:p.url,sha256:p.sha256,chargedCredits:p.chargedCredits,seconds:p.seconds,width:p.width,height:p.height,...(angleScreen?{angleScreen}:{})}};
 }
 export function verifiedVisualResult(r:Doc):string|null {
   const p=obj(r.visualReceipt), result=obj(r.result);
   if(r.status!=="done" || p.version!==1 || p.jobId!==result.jobId || p.url!==result.url || !visualResultPatch({...r,status:"making"},p))return null;
-  return key([p.claimToken,p.jobId,p.url,p.sha256,p.chargedCredits,p.seconds,p.width,p.height]);
+  const fields=[p.claimToken,p.jobId,p.url,p.sha256,p.chargedCredits,p.seconds,p.width,p.height];
+  // Keep existing receipt keys stable. A new finding changes the token and invalidates old approval.
+  if(p.angleScreen!==undefined){const q=obj(obj(r.visualClaim).quote),a=verifiedAngleScreen(p.angleScreen,String(q.sourceSha256),p.sha256);if(!a)return null;fields.push(a);}
+  return key(fields);
 }
 /** Give the runner the exact token to attach to a result after its claim CAS succeeds. */
 export function visualClaimToken(r:Doc):string|null {return r.status==="making" ? claim(r)?.token||null : null;}
