@@ -61,13 +61,13 @@ with tempfile.TemporaryDirectory() as td:
     rj.request, rj.download = request, lambda url, path, *_: shutil.copy(url, path)
     rj.upload = lambda url, path, *_: made.append(shutil.copy(path, url))
 
-    def run(files, camera=None, look=None, log=False, color=True, joined=None, info=None, key=""):
+    def run(files, camera=None, look=None, log=False, color=True, joined=None, info=None, key="", profiles=None):
         tables.clear()
         tables.update(camera=camera, look=look, log=log)
         out = p(f"out{len(os.listdir(td))}.mp4")
         source = {"url": files[0]} if len(files) == 1 else {"url": None, "graded": True, "join": {"parts": files, "uploadUrl": p("graded.mp4"), "grade": {"by": "room-color", "parts": [{}]}}}
         rj.get_source({"id": "j1", "content_video_id": "v1", "workerToken": "t", "source": info or source,
-                       "plan_snapshot": {"room": "p1", "color": "original", **({"clipColor": {"camera": "c", "look": key, "log": log}} if color else {})}}, out, {} if joined is None else joined, td)
+                       "plan_snapshot": {"room": "p1", "color": "original", **({"clipColor": {"camera": "c", "look": key, "log": log, **({"version": 2, "profiles": profiles, "cameraProfile": "dlogm"} if profiles else {})}} if color else {})}}, out, {} if joined is None else joined, td)
         return out
     plain, flat = clip(p("plain.mp4")), clip(p("flat.mp4"), log=True)
 
@@ -103,4 +103,34 @@ with tempfile.TemporaryDirectory() as td:
         raise AssertionError("a missing color must stop the job")
     except RuntimeError as exc:
         assert "missing" in str(exc)
+    rj.request = request
+    # An iPhone's own HDR: normal color comes out the same, white is white, and it ends up tagged as a normal clip.
+    want = np.array([[0.2, 0.2, 0.2], [0.42, 0.42, 0.42], [0.62, 0.45, 0.36], [0.2, 0.3, 0.55], [0.6, 0.15, 0.15], [0.3, 0.5, 0.25]])
+    wide = (want ** 2.4) @ np.array([[0.6274, 0.3293, 0.0433], [0.0691, 0.9195, 0.0114], [0.0164, 0.0880, 0.8956]]).T * 203 / 1000
+    scene = wide / (wide @ np.array([0.2627, 0.6780, 0.0593]))[:, None] ** (0.2 / 1.2)
+    signal = np.where(scene <= 1 / 12, np.sqrt(3 * scene), 0.17883277 * np.log(np.maximum(12 * scene - 0.28466892, 1e-9)) + 0.55991073)
+    signal = np.vstack([signal, [[0.75] * 3, [1.0] * 3]])  # paper white, and the brightest light there is
+    rows = np.repeat(np.repeat((signal[None] * 65535).astype("<u2"), 80, axis=1), 360, axis=0)
+    for ext in ("mov", "mp4"):
+        phone = p("hdr." + ext)
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb48le", "-s", "640x360", "-r", "30", "-i", "-", "-vf",
+                        "loop=59:1:0,scale=out_color_matrix=bt2020:out_range=tv,format=yuv420p10le", "-c:v", "libx265", "-x265-params", "log-level=none:colorprim=bt2020:transfer=arib-std-b67:colormatrix=bt2020nc", "-crf", "8",
+                        "-colorspace", "bt2020nc", "-color_primaries", "bt2020", "-color_trc", "arib-std-b67", "-color_range", "tv", "-movflags", "+write_colr", "-tag:v", "hvc1", phone], input=rows.tobytes(), check=True)
+        assert dc.hdr(phone) and not dc.hdr(plain) and not dc.hdr(p("nothing.mov"))
+    def patches(path):
+        raw = subprocess.check_output(["ffmpeg", "-v", "error", "-ss", "1", "-i", path, "-frames:v", "1", "-vf", "scale=in_color_matrix=bt709,format=rgb24", "-f", "rawvideo", "-"])
+        return np.frombuffer(raw, np.uint8).reshape(360, 640, 3)[180, 40::80] / 255
+    light = rj.lighter_copy(phone, td)
+    assert light and dc.about(light)[:2] == ("bt709", "bt709"), "a small HDR clip gets a normal copy too"
+    got = patches(light)
+    assert np.abs(got[:6] - want).max() < 0.03, got
+    assert 0.85 < got[6].min() < got[7].min() and got[7].min() > 0.97, got
+    got = patches(run([phone, phone], camera=unlog, joined={}))
+    assert np.abs(got[:6] - want).max() < 0.03, got
+    for profile in ("auto", "hlg"):
+        got = patches(run([phone], profiles=[profile], joined={}))
+        assert np.abs(got[:6] - want).max() < 0.03, got
+        assert 0.85 < got[6].min() < got[7].min() and got[7].min() > 0.97, got
+    got = patches(run([phone], camera=unlog, look=swap, joined={}))
+    assert not np.allclose(got[4], want[4], atol=0.1), "his own look still goes on top"
 print("director_color: all checks passed")

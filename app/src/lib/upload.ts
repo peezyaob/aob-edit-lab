@@ -16,7 +16,7 @@ export type Progress = (text: string) => void;
 
 const extOf = (f: File) => ((/\.([A-Za-z0-9]+)$/.exec(f.name || "") || [])[1] || (/quicktime/.test(f.type || "") ? "mov" : "mp4")).toLowerCase();
 export const isClip = (f: File) => /^video\//.test(f.type || "video/") || /\.(mov|mp4|m4v)$/i.test(f.name || "");
-export const clipOrder = (list: FileList | File[]) => sortClips<File>(list);
+export const clipOrder = (list: FileList | File[], most?: number) => sortClips<File>(list, most);
 export const clipName = (files: File[]) => files.length > 1 ? `${files.length} clips: ${files[0].name || ""}` : String(files[0]?.name || "");
 const clipSize = (files: File[]) => files.reduce((t, f) => t + (Number(f.size) || 0), 0);
 export const titleFromFile = (f: File) => String(f.name || "").replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ").slice(0, 90);
@@ -94,8 +94,12 @@ const SIGNED_OUT = "Sign in again, then retry.";
 const videoType = (f: File) => f.type || (extOf(f) === "mov" ? "video/quicktime" : "video/mp4");
 // Picks up where it stopped (Dec 2026): tus saves the upload address in this browser under the storage
 // path, and every request asks for the current sign-in, so a long upload outlives the one-hour token.
+// Supabase's own address for files is the faster way in for big ones. If this device can't reach it, the usual address does the same job.
+const USUAL = SUPABASE_URL + "/storage/v1/upload/resumable", QUICK = USUAL.replace(".supabase.co/", ".storage.supabase.co/");
+let way: Promise<string> | undefined;
+const wayIn = () => way ||= fetch(QUICK, { method: "OPTIONS", signal: AbortSignal.timeout(4000) }).then(r => r.ok ? QUICK : USUAL, () => { way = undefined; return USUAL; });
 // One go at it. A phone can leave a request hanging after the screen was locked, so 90 seconds on screen without a byte ends the go.
-function tusOnce(file: File, objectName: string, contentType: string, onBytes: (sent: number) => void, onKept: () => void) {
+function tusOnce(endpoint: string, file: File, objectName: string, contentType: string, onBytes: (sent: number) => void, onKept: () => void) {
   return new Promise<void>((resolve, reject) => {
     let moved = Date.now(), tick = moved;
     const watch = window.setInterval(() => {
@@ -105,7 +109,7 @@ function tusOnce(file: File, objectName: string, contentType: string, onBytes: (
       if (t - moved > 90000) { clearInterval(watch); void up.abort().catch(() => undefined); reject(new Stalled("The connection stopped answering.")); }
     }, 5000);
     const up = new tus.Upload(file, {
-      endpoint: SUPABASE_URL + "/storage/v1/upload/resumable",
+      endpoint,
       retryDelays: [0, 3000, 5000, 10000, 20000],
       headers: { apikey: PUBLISHABLE_KEY, "x-upsert": "false" },
       onBeforeRequest: async (req) => { req.setHeader("authorization", "Bearer " + await token()); },
@@ -134,40 +138,51 @@ function lost(e: any): boolean {
 // Carries on by itself after a lost connection or a locked phone. It gives up after four goes in a row that saved nothing.
 async function tusPut(file: File, objectName: string, contentType: string, onBytes: (sent: number) => void, onLost: () => void) {
   for (let empty = 0; ;) {
-    try { return await tusOnce(file, objectName, contentType, onBytes, () => { empty = 0; }); }
+    try { return await tusOnce(await wayIn(), file, objectName, contentType, onBytes, () => { empty = 0; }); }
     catch (e) { if (!lost(e) || ++empty >= 4) throw e; onLost(); await whenReachable(); }
   }
 }
 
 /** The same clips in the order of the unfinished upload they belong to, or null. */
-export function unfinished(files: File[], song?: File | null): File[] | null {
+export function unfinished(files: File[], song?: File | null, finish = finishOf(files, !!song)): File[] | null {
   const saved: { key: string; at: number }[] = [];
   try {
     for (let i = 0; i < localStorage.length; i++) { const key = localStorage.key(i) || ""; if (key.startsWith(PREFIX)) saved.push({ key, at: Number(JSON.parse(localStorage.getItem(key) || "null")?.at) || 0 }); }
   } catch { return null; }
-  const all = unfinishedOrder(song ? [...files, song] : files, finishOf(files, !!song), saved, Date.now());
+  const all = unfinishedOrder(song ? [...files, song] : files, finish, saved, Date.now());
   if (!all || (song && all[all.length - 1] !== song)) return null;
   return song ? all.slice(0, -1) : all;
 }
 const finishOf = (files: File[], song: boolean) => song ? "lab_finish_music_upload" : files.length === 1 ? "lab_finish_upload" : "lab_finish_upload_parts";
 
-// Sends the files in order, then runs the finish step. The upload's id, paths and how many files are
+// Sends a few files at a time, then runs the finish step. The upload's id, paths and how many files are
 // done stay in this browser, so trying again with the same files for the same card continues that upload.
 // Supabase drops an unfinished upload after 24 hours, so an older one starts over.
+const AT_ONCE = 3; // a phone sends three clips side by side sooner than one after the other
 type OnProg = (a: number, b: number, i: number, n: number) => void;
-async function sendAll(files: File[], types: string[], note: string, begin: () => Promise<{ id: string; paths: string[] }>, finish: string, onProg: OnProg, onLost: () => void) {
+async function sendAll(files: File[], types: string[], note: string, begin: () => Promise<{ id: string; paths: string[] }>, finish: string, onProg: OnProg, onLost: () => void,
+  commit?: (up: { id: string; paths: string[] }) => Promise<unknown>) {
   const key = uploadKey(finish, note, files);
-  let up: { id: string; paths: string[]; done: number; at: number } | null = null;
+  // `done` was a count while clips went up one at a time. Now it is which ones are up.
+  let up: { id: string; paths: string[]; done: number | number[]; at: number } | null = null;
   try { up = JSON.parse(localStorage.getItem(key) || "null"); } catch { /* start over */ }
-  if (!up || Date.now() - up.at > HOURS_KEPT * 3600000) up = { ...(await begin()), done: 0, at: Date.now() };
+  if (!up || Date.now() - up.at > HOURS_KEPT * 3600000) up = { ...(await begin()), done: [], at: Date.now() };
   const save = () => { try { localStorage.setItem(key, JSON.stringify(up)); } catch { /* private tab: no resume */ } };
   save();
-  const total = clipSize(files);
-  let doneBytes = clipSize(files.slice(0, up.done));
-  for (let i = up.done; i < files.length; i++) {
-    await tusPut(files[i], up.paths[i], types[i], (sent) => onProg(doneBytes + sent, total, i + 1, files.length), onLost);
-    doneBytes += files[i].size; up.done = i + 1; save();
-  }
+  const total = clipSize(files), kept = up, done = new Set(Array.isArray(up.done) ? up.done : Array.from({ length: up.done }, (_, i) => i));
+  const sent = files.map((f, i) => done.has(i) ? f.size : 0), left = files.map((_, i) => i).filter(i => !done.has(i));
+  const tell = () => onProg(sent.reduce((a, b) => a + b, 0), total, Math.min(files.length, done.size + 1), files.length);
+  let wrong: unknown;
+  await Promise.all(Array.from({ length: AT_ONCE }, async () => {
+    // One that fails stops new ones, but what is on its way still finishes, so nothing sends the same clip twice.
+    for (let i = left.shift(); i !== undefined && !wrong; i = left.shift()) {
+      const n = i;
+      try { await tusPut(files[n], kept.paths[n], types[n], b => { sent[n] = b; tell(); }, onLost); done.add(n); sent[n] = files[n].size; kept.done = [...done]; save(); tell(); }
+      catch (e) { wrong ||= e || new Error("The upload stopped."); }
+    }
+  }));
+  if (wrong) throw wrong;
+  if (commit) { await commit(up); localStorage.removeItem(key); return { id: up.id, bytes: total }; }
   const r = await sb.rpc(finish, { p_id: up.id });
   // P0001 is the database saying this upload can't be finished. Forget it so the next try starts clean.
   if (!r.error || r.error.code === "P0001") localStorage.removeItem(key);
@@ -211,8 +226,23 @@ async function sendFiles(files: File[], title: string, note: string, onProg: OnP
   }, finishOf(files, false), onProg, onLost);
 }
 
-/** The new Lab's raw clips (2026-12-30): the same upload, with no card in the current Lab and no old Director. Returns the video's id. */
-export const sendRoomClips = async (files: File[], title: string, note: string, onProg: OnProg, onLost: () => void) => (await sendFiles(files, title, note, onProg, onLost)).id;
+/** The new Lab's raw clips: no card in the current Lab and no old Director. `videoId` is empty for the first ones and names the video when he adds more.
+ * They go straight to storage, and `save` puts them on the video once every one is up, so a stopped upload never harms what is already there. */
+export async function sendRoomClips(picked: File[], note: string, videoId: string, onProg: OnProg, onLost: () => void, save: (up: { id: string; paths: string[] }, ordered: File[]) => Promise<unknown>): Promise<string> {
+  const finish = "room_clips" + videoId, files = unfinished(picked, null, finish) || picked;
+  return (await sendAll(files, files.map(videoType), note, async () => { const id = videoId || crypto.randomUUID(); return { id, paths: files.map(f => `incoming/${id}/part-${newId()}.${extOf(f)}`) }; }, finish, onProg, onLost, up => save(up, files))).id;
+}
+/** What a file picker asks for. With `video/*` an iPhone makes a smaller copy of every clip first, which takes minutes and flattens D-Log M. Naming the formats gives the clip as it was filmed. */
+export const VIDEOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1) ? "video/quicktime,video/mp4,video/hevc,.mov,.mp4,.m4v" : "video/*,.mov,.mp4,.m4v";
+/** How long the clips are together, in seconds. 0 when this browser can't tell. */
+export async function lengthOf(files: File[]): Promise<number> {
+  let all = 0;
+  for (const f of files) {
+    const n = await new Promise<number>(done => { const v = document.createElement("video"), url = URL.createObjectURL(f), end = (n: number) => { clearTimeout(t); v.removeAttribute("src"); URL.revokeObjectURL(url); done(n); }, t = setTimeout(() => end(0), 4000); v.preload = "metadata"; v.onloadedmetadata = () => end(isFinite(v.duration) ? v.duration : 0); v.onerror = () => end(0); v.src = url; });
+    if (!n) return 0; all += n;
+  }
+  return all;
+}
 
 // --- Stills for the AI Director: grabFrames / grabClipFrames ---
 /** `most` is the longest side of each picture. */

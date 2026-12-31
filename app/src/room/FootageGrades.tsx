@@ -36,7 +36,7 @@ export function FootageGrades({postId,clips,lut,look,mood,disabled,pick,onSaving
   const sources=clipSources(clips.n,clips.sources), profileKey=sources.map(s=>s.profile).join(",");
   const style=gradeStyle(look,mood);
   const eligible=sources.flatMap((s,index)=>s.profile==="rec709"||s.profile==="dlogm"&&!!all?.camera.lut?[index]:[]);
-  const local=localFootage(clips.id), hasLocal=!!local||eligible.every(i=>!!cachedFrames(clips.id,i));
+  const local=localFootage(clips.id), hasLocal=eligible.every(i=>!!local?.[i]||!!cachedFrames(clips.id,i));
   const allLog=allConfirmedLog(sources,!!all?.camera.lut);
   const totalCandidates=all?.looks.filter(l=>isAutoCandidate(l)||(allLog&&l.log)).length||0;
   const completeLog=!!samples?.reference&&usableCombined(sources,!!all?.camera.lut,samples.read);

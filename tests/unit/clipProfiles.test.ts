@@ -49,3 +49,29 @@ test("balance opt-out is saved for the same clip only and frozen in new job snap
   assert.notDeepEqual(gradeForJob({room:"p",clipColor:on},null),gradeForJob({room:"p",clipColor:off},null));
   assert.equal(jobColor({},null,"",["rec709"]).balance,undefined);
 });
+
+test("30-clip upload, retry, and replacement preserve exact part identity and previous balance", async () => {
+  const { appendedSources, MAX_SOURCE_CLIPS } = await import("../../supabase/functions/_shared/clipProfiles.ts");
+  const { MOST_CLIPS } = await import("../../supabase/functions/_shared/cut.ts");
+  const { gradeSourcePaths } = await import("../../supabase/functions/_shared/gradeSources.ts");
+  const { cleanColorReport } = await import("../../supabase/functions/_shared/colorReport.ts");
+  assert.equal(MOST_CLIPS, MAX_SOURCE_CLIPS);
+  const id = "v", paths = Array.from({length:MOST_CLIPS},(_,i)=>`incoming/v/part-${String(i).padStart(16,"0")}.mp4`);
+  const first = appendedSources(paths.slice(0,2),paths.slice(0,2),["same","same"],undefined,id).sources;
+  first[0].profile="dlogm";first[0].balance=false;first[1].profile="rec709";
+  const prior={id,n:2,sources:first};
+  const joined=appendedSources(paths,paths.slice(2),paths.slice(2).map((_,i)=>`new ${i}`),prior,id);
+  assert.equal(joined.sources.length,30); assert.deepEqual(joined.sources.slice(0,2),first);
+  assert.equal(joined.previous[0],0);assert.equal(joined.previous[2],-1);
+  assert.ok(joined.sources.slice(2).every(s=>s.profile==="auto"));
+  const saved=cleanWork({clips:{id,n:30,secs:300,sources:joined.sources}},modeOf("cinematic")).clips!;
+  assert.deepEqual(saved.sources,joined.sources);assert.equal(saved.secs,300);
+  assert.deepEqual(appendedSources(paths,paths.slice(2),paths.slice(2).map((_,i)=>`new ${i}`),saved,id).sources,joined.sources);
+  assert.ok(appendedSources(paths,paths,paths.map(()=>""),prior,"other").sources.every(s=>s.profile==="auto"&&s.balance!==false));
+  const logs=paths.map(()=> "dlogm" as const);
+  assert.equal(gradeSourcePaths(id,paths,logs,paths.map((_,i)=>i))?.length,30);
+  const snap=jobColor({lut:"cam"},null,"",logs,paths.map(()=>true));
+  const report={version:1,clips:paths.map((_,index)=>({index,profile:"dlogm",reason:"manual override",conversion:"camera",look:"none",balance:"off",ev:0,gains:[1,1,1],at:1,before:"",after:""}))};
+  assert.equal(cleanColorReport(report,snap)?.clips.length,30);
+  assert.equal(gradeSourcePaths(id,[...paths,paths[0]],logs, [0]),null);
+});

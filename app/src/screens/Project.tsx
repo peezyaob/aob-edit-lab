@@ -10,7 +10,7 @@ import {
 import { tool, isReady } from "../lib/registry";
 import { statusOf, nextOf } from "./Projects";
 import { stageOf } from "../lib/stage";
-import { RENDER_TIME, choosingNext, notInVideo, versionState, noneRendered, whyFailed } from "../lib/phases";
+import { RENDER_TIME, choosingNext, finishedEdit, notInVideo, versionState, noneRendered, whyFailed } from "../lib/phases";
 import { forget } from "../lib/cache";
 import { retryDirector } from "../lib/upload";
 import { loadVideos } from "../lib/labDocs";
@@ -33,6 +33,7 @@ import { Chosen, ReviewTheater } from "./ReviewTheater";
 import { addNote, dropNote, finished, uploadLands } from "../lib/project.ts";
 import type { EditorStart } from "../lib/editorStart";
 import { ProjectClips } from "./ProjectClips";
+import { FinishedEdit } from "./FinishedEdit";
 import { Publish } from "./Publish";
 import { VideoSettings } from "./VideoSettings";
 
@@ -304,7 +305,8 @@ function ProjectDetail({ video: initial, onBack, onScript, onUpload, onHealth, o
   const waiting = ready ? notInVideo(pending[tab]?.changes.length || 0, !!asks.length || !!note.trim()) : null;
   const toPost = () => { player.current?.pause(); window.scrollTo(0, 0); setEditing("post"); };
   const noVersions = choosing && !picked && !rErr && noneRendered(versions.length, renders);
-  const next = choosing && !canRetry && video.directorStatus === "ready" ? choosingNext(names, rErr ? null : renders, pick, personal) : "";
+  const ownEdit = finishedEdit(video);
+  const next = noVersions && ownEdit ? "Watch your finished edit. The AI Director's own versions didn't render." : choosing && !canRetry && video.directorStatus === "ready" ? choosingNext(names, rErr ? null : renders, pick, personal) : "";
   const noFootage = video.engineId ? "The Editor has your footage." : "No footage yet. " + (!lands ? "" : sid ? "Add it from Create, and pick this video's script there." : `Add it from Create under the same title, "${video.title || ""}", and it lands here.`);
   return (
     <section className="review">
@@ -317,16 +319,16 @@ function ProjectDetail({ video: initial, onBack, onScript, onUpload, onHealth, o
       <button className="link back" onClick={onBack}><Icon n="left" size={20} />All videos</button>
       <div className="review-head">
         <h2>{video.title || "Untitled video"}</h2>
-        {noVersions ? <span className={`state warn stamp st-${stageOf(s)}`}>Didn't render</span> : <span className={`state ${s.tone} stamp st-${stageOf(s)}`}>{s.label}</span>}
+        {noVersions && ownEdit ? <span className="state ok stamp st-ready">Edit finished</span> : noVersions ? <span className={`state warn stamp st-${stageOf(s)}`}>Didn't render</span> : <span className={`state ${s.tone} stamp st-${stageOf(s)}`}>{s.label}</span>}
       </div>
-      <NextStep text={next || nextOf(now)} target={canRetry ? "retry" : canPost ? "post" : next && picked ? "choice" : versions.length ? "watch" : ""} />
+      <NextStep text={next || nextOf(now)} target={canRetry ? "retry" : canPost ? "post" : ownEdit && (noVersions || !versions.length) ? "finished-edit" : next && picked ? "choice" : versions.length ? "watch" : ""} />
       <PhaseTrack video={now} onScript={onScript} acts={{
         capture: { note: video.upload?.done ? `Footage is in${video.upload.name ? ": " + video.upload.name : ""}.` : noFootage, acts: [
           { label: "Plan and checklist", go: () => jumpTo("plan") }, ...(!video.upload?.done && lands && onUpload ? [{ label: "Upload footage", go: () => onUpload(video) }] : [])] },
         create: { note: video.directorStatus === "analyzing" ? "The AI Director is planning the cuts." : versions.length ? `${versions.length} version${versions.length === 1 ? "" : "s"} planned.` : "Not edited yet.", acts: [
           ...(ready ? [{ label: "Edit timeline", go: editHere }] : []),
           ...(versions.length ? [{ label: "Request changes", go: () => jumpTo("change") }] : []), { label: "Settings", go: () => jumpTo("vset-" + video.id) }] },
-        review: { note: !versions.length ? "Nothing to watch yet." : picked ? `${names[chosen]} is your choice.` : noVersions ? "Nothing to watch: no version finished." : "Watch the versions, then choose one.", acts: [
+        review: { note: !versions.length && !ownEdit ? "Nothing to watch yet." : picked ? `${names[chosen]} is your choice.` : ownEdit && (noVersions || !versions.length) ? "Your finished edit is ready to watch." : noVersions ? "Nothing to watch: no version finished." : "Watch the versions, then choose one.", acts: [
           ...(watchable.length ? [{ label: "Full-screen review", go: openTheater }] : []),
           ...(versions.length && !noVersions ? [{ label: "Watch", go: () => jumpTo("watch") }] : []), { label: "Compare and notes", go: () => jumpTo("more") }] },
         publish: { note: video.stage === "posted" ? "Posted." : video.pickedVariant ? `Picked: ${video.pickedVariant}. It posts at the next slot.` : canPost ? "The finished versions are ready to post." : video.source === "personal" ? "Personal videos aren't posted from here." : "Not ready to post yet.", acts: [
@@ -342,7 +344,8 @@ function ProjectDetail({ video: initial, onBack, onScript, onUpload, onHealth, o
         <button className="btn primary wide" disabled={working === "retry"} onClick={() => void retry()}>{working === "retry" ? "Working… keep this screen open" : "Try the AI Director again"}</button>
       </div>}
 
-      {!versions.length ? <p className="meta">{video.upload?.done ? "The AI Director hasn't planned this video yet." : "Upload the footage and the AI Director edits it for you."}</p> : <>
+      {ownEdit ? <FinishedEdit url={ownEdit} others={versions.length > 0} /> : null}
+      {!versions.length ? ownEdit ? null : <p className="meta">{video.upload?.done ? "The AI Director hasn't planned this video yet." : "Upload the footage and the AI Director edits it for you."}</p> : <>
         <div className="watch-col">
         <div id="watch" className={expanded ? "screening expanded" : "screening"}>
         <div className="stage-player" aria-live="polite"

@@ -79,10 +79,51 @@ def main():
             director_join.join_from_urls([a, b, c], work, shutil.copyfile)
         finally:
             director_join.normalize = whole
-        assert seen == [["part-01", "part-02", "part-03"], ["part-02", "part-03"], ["part-03"]], seen
+        assert seen == [["part-01"], ["part-02"], ["part-03"]], seen  # fetched one at a time
         assert sorted(os.listdir(work)) == ["joined-parts.txt", "joined-source.mp4", "joined-source.mp4.clips.json"], os.listdir(work)
         shutil.rmtree(work)
         print("long joins: one size budget, uploads deleted as they are converted")
+
+        # A clip too big to keep here is converted straight from its address, and the others are fetched as always.
+        import http.server
+        import re
+        import threading
+
+        class Files(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                data = open(os.path.join(td, self.path[1:]), "rb").read()
+                span = re.match(r"bytes=(\d+)-(\d*)", self.headers.get("Range") or "")
+                first, last = (int(span[1]), int(span[2] or len(data) - 1)) if span else (0, len(data) - 1)
+                self.send_response(206 if span else 200)
+                self.send_header("Accept-Ranges", "bytes")
+                self.send_header("Content-Length", str(last - first + 1))
+                if span:
+                    self.send_header("Content-Range", f"bytes {first}-{last}/{len(data)}")
+                self.end_headers()
+                try:
+                    self.wfile.write(data[first:last + 1])
+                except OSError:
+                    pass
+
+            def log_message(self, *args):
+                pass
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Files)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        urls = [f"http://127.0.0.1:{server.server_port}/{name}" for name in ("a.mov", "b.mp4", "c.mov")]
+        limit, fetched, work = director_join.HUGE_MB, [], tempfile.mkdtemp(dir=td)
+        try:
+            assert not director_join.huge(urls[0]) and not director_join.huge(a)
+            director_join.HUGE_MB = (os.path.getsize(a) - 1) / 1_000_000  # only the first is too big
+            assert [director_join.huge(u) for u in urls] == [os.path.getsize(x) >= os.path.getsize(a) for x in (a, b, c)]
+            get = lambda url, target: (fetched.append(url), worker.download(url, target))
+            joined_far = director_join.join_from_urls(urls, work, get)
+        finally:
+            director_join.HUGE_MB = limit
+            server.shutdown()
+        assert urls[0] not in fetched and abs(float(probe(joined_far)["format"]["duration"]) - 4.5) < 0.35, fetched
+        assert not [f for f in os.listdir(work) if f.startswith("part-")], os.listdir(work)
+        shutil.rmtree(work)
+        print("a very large clip is converted as it arrives, never kept")
 
         assert director_join.display_size(c) == (540, 960), director_join.display_size(c)
         try:

@@ -1,3 +1,4 @@
+import { MAX_SOURCE_CLIPS } from "./clipProfiles.ts";
 // Private sampled source color evidence. Only worker-generated, bounded JPEGs; no remote URLs.
 export type BalanceResult = "off" | "combined" | "unchanged" | "uncertain" | "applied";
 export type ColorEvidence = {
@@ -17,7 +18,7 @@ const jpeg = (x: unknown): x is string => typeof x === "string" && (x === "" || 
 export function cleanColorReport(raw: unknown, color: unknown): ColorReport | null {
   const snap = object(color), r = object(raw);
   if (snap.inspector !== 1 || r.version !== 1 || !Array.isArray(snap.profiles) || !Array.isArray(r.clips) ||
-      r.clips.length !== snap.profiles.length || r.clips.length < 1 || r.clips.length > 10) return null;
+      r.clips.length !== snap.profiles.length || r.clips.length < 1 || r.clips.length > MAX_SOURCE_CLIPS) return null;
   const result: ColorEvidence[] = [];
   for (const [i, item] of r.clips.entries()) {
     const c = object(item);

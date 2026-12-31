@@ -32,6 +32,49 @@ def write_table(data, path):
     return path
 
 
+def hdr_table(transfer, path):
+    """HDR (what an iPhone films by default) to normal color, as a table: white and skin stay where they were, and only the brightest light is rolled off."""
+    steps = np.linspace(0, 1, SIZE)
+    b, g, r = np.meshgrid(steps, steps, steps, indexing="ij")  # red fastest, as write_table does
+    seen = np.stack([r, g, b], -1).reshape(-1, 3)
+    if transfer == "smpte2084":
+        root = seen ** (1 / 78.84375)
+        nits = 10000 * (np.maximum(root - 0.8359375, 0) / (18.8515625 - 18.6875 * root)) ** (1 / 0.1593017578125)
+    else:
+        scene = np.where(seen <= 0.5, seen ** 2 / 3, (np.exp((seen - 0.55991073) / 0.17883277) + 0.28466892) / 12)
+        light = scene @ np.array([0.2627, 0.6780, 0.0593])
+        nits = 1000 * scene * np.where(light > 0, light, 1)[:, None] ** 0.2
+    # 203 nits is white in both kinds of HDR (ITU-R BT.2408). Then the wide colors become the usual ones.
+    x = np.maximum(nits / 203 @ np.array([[1.6605, -0.5876, -0.0728], [-0.1246, 1.1329, -0.0083], [-0.0182, -0.1006, 1.1187]]).T, 0)
+    most, knee = np.maximum(x.max(1), 1e-6), 0.6
+    kept = np.where(most <= knee, most, knee + (1 - knee) * (1 - np.exp(-(most - knee) / (1 - knee))))
+    out = np.clip(x * (kept / most)[:, None], 0, 1) ** (1 / 2.4)
+    with open(path, "w", encoding="utf-8") as handle:
+        handle.write(f"LUT_3D_SIZE {SIZE}\n")
+        np.savetxt(handle, out, fmt="%.6f")
+    return path
+
+
+def hdr(path):
+    """Whether a clip is HDR. One that can't be read counts as no."""
+    try:
+        return about(path)[1] in HDR
+    except (subprocess.SubprocessError, OSError, ValueError):
+        return False
+
+
+def normal(path, folder, width, height):
+    """Legacy and non-room HDR normalization, before any creative grade."""
+    try:
+        meta = metadata(path)
+    except (subprocess.SubprocessError, OSError, ValueError):
+        return ""
+    if meta["transfer"] not in HDR:
+        return ""
+    print("Color: HDR clip, made normal.", flush=True)
+    return hdr_filter("hlg" if meta["transfer"] == HDR[0] else "pq", meta, folder, (width, height))
+
+
 def metadata(path):
     raw = json.loads(subprocess.check_output(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
                                               "stream=color_space,color_transfer,color_primaries,color_range:stream_tags:format_tags",
@@ -74,15 +117,28 @@ def classify(meta, chosen, configured, is_flat):
     return "rec709", "no reliable D-Log M tag; kept normal"
 
 
-def hdr_filter(profile, meta):
-    """Convert BT.2020 HLG/PQ to display SDR before a creative grade. An explicit HDR choice
-    assumes standard BT.2020 HDR; use source range when tagged, otherwise video range."""
+def hdr_filter(profile, meta, folder, size=None):
+    """Calibrated display SDR before a creative grade. Both room and older jobs use
+    the same HDR table; manual choices assume standard BT.2020 HDR. Source range is
+    respected. The constant-luminance matrix uses zscale to decode RGB correctly."""
+    from director_grade import lut_filter
     transfer = "arib-std-b67" if profile == "hlg" else "smpte2084"
-    matrix = "bt2020c" if meta["matrix"] == "bt2020c" else "bt2020nc"
-    full = "full" if meta["range"] == "pc" else "limited"
-    return (f"zscale=transferin={transfer}:primariesin=bt2020:matrixin={matrix}:rangein={full}:transfer=linear:npl=100,"
-            "format=gbrpf32le,zscale=primaries=bt709,tonemap=tonemap=hable:desat=1.5,"
-            "zscale=transfer=bt709:primaries=bt709:matrix=bt709:range=limited,format=yuv420p10le,")
+    full = meta["range"] == "pc"
+    table = os.path.join(folder, f"hdr-{transfer}.cube")
+    if not os.path.isfile(table):
+        hdr_table(transfer, table)
+    flags = "accurate_rnd+full_chroma_int"
+    fitting = f"{size[0]}:{size[1]}:force_original_aspect_ratio=decrease:" if size else ""
+    if meta["matrix"] == "bt2020c":
+        rgb = (f"zscale=matrixin=bt2020c:rangein={'full' if full else 'limited'}:"
+               f"transferin={transfer}:primariesin=bt2020:matrix=gbr:range=full,format=gbrp16le,")
+        if size:
+            rgb += f"scale={fitting}flags=lanczos+{flags},"
+    else:
+        rgb = f"scale={fitting}in_color_matrix=bt2020:in_range={'pc' if full else 'tv'}:flags=lanczos+{flags},format=gbrp16le,"
+    return (rgb + lut_filter(table) +
+            f"scale=out_color_matrix=bt709:out_range=tv:flags={flags},format=yuv420p,"
+            "setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv,")
 
 
 def flat(path, seconds):
@@ -133,7 +189,7 @@ def fetch(job, ask, folder):
             log = profile == "dlogm"
             if log and not camera and not (look and for_log):
                 raise ValueError("A D-Log M conversion LUT is missing. Add DJI's file before rendering.")
-            prefix = hdr_filter(profile, meta) if profile in ("hlg", "pq") else ""
+            prefix = hdr_filter(profile, meta, work) if profile in ("hlg", "pq") else ""
             if prefix:
                 matrix = "bt709"
             if profiles[index] == "rec709":
@@ -165,7 +221,11 @@ def fetch(job, ask, folder):
                 decisions[index] = ("off", 0., [1., 1., 1.])
                 shots.append(None)
                 continue
-            _, _, prefix, matrix, technical, _, combined = spec(path, index)
+            try:
+                _, _, prefix, matrix, technical, _, combined = spec(path, index)
+            except (subprocess.SubprocessError, OSError):
+                shots.append(None)
+                continue
             if combined:
                 decisions[index] = ("combined", 0., [1., 1., 1.])
                 shots.append(None)
@@ -236,17 +296,18 @@ def fetch(job, ask, folder):
             return {"version": 1, "clips": [evidence[i] for i in range(len(profiles))]}
         return None
 
+    filters.managed = version == 2
     filters.report = report
     filters.prepare = prepare
     return filters
 
 
-def colored(source, folder, filters):
+def colored(source, folder, filters, managed=False):
     """One clip with its color on, at the finished size and its own frame rate."""
     import director_join
     from render_director_jobs import output_rate, verify_length
     out = os.path.join(tempfile.mkdtemp(prefix="light-", dir=folder), "source.mp4")
-    director_join.normalize(source, out, *director_join.display_size(source), None, director_join.seconds_of(source), output_rate(source, 1.0), filters)
+    director_join.normalize(source, out, *director_join.display_size(source), None, director_join.seconds_of(source), output_rate(source, 1.0), filters, managed=managed)
     verify_length(source, out)
     return out
 

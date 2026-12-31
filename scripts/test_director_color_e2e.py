@@ -58,7 +58,7 @@ def fixture(path, index, combined=False):
         "-vf", f"scale=out_color_matrix={'bt2020' if hdr else 'bt709'}:out_range=tv,format={'yuv420p10le' if hdr else 'yuv420p'},setparams=range=limited:color_primaries={gamut}:color_trc={trc}:colorspace={matrix}",
         "-c:v", "libx264", "-threads", "2", "-preset", "ultrafast", "-crf", "8",
         "-colorspace", matrix, "-color_primaries", gamut, "-color_trc", trc, "-color_range", "tv",
-        "-c:a", "aac", "-t", "2", str(path)], input=frame.tobytes() * 30, check=True)
+        "-c:a", "aac", "-t", "2", "-movflags", "+faststart", str(path)], input=frame.tobytes() * 30, check=True)
 
 
 def samples(path, at):
@@ -101,7 +101,28 @@ def main(folder, combined=False):
         def do_GET(self):
             name = self.path.removeprefix("/media/")
             assert self.path == "/media/" + name and "/" not in name
-            self.send((storage / name).read_bytes(), "video/mp4")
+            data = (storage / name).read_bytes()
+            seek = self.headers.get("Range", "")
+            if seek.startswith("bytes="):
+                first, last = seek[6:].split("-", 1)
+                first, last = int(first), min(len(data)-1, int(last) if last else len(data)-1)
+                if first > last:
+                    self.send_response(416)
+                    self.send_header("Content-Range", f"bytes */{len(data)}")
+                    self.end_headers()
+                    return
+                self.send_response(206)
+                self.send_header("Content-Type", "video/mp4")
+                self.send_header("Accept-Ranges", "bytes")
+                self.send_header("Content-Length", str(last-first+1))
+                self.send_header("Content-Range", f"bytes {first}-{last}/{len(data)}")
+                self.end_headers()
+                try:
+                    self.wfile.write(data[first:last+1])
+                except OSError:
+                    pass
+            else:
+                self.send(data, "video/mp4")
 
         def do_POST(self):
             assert self.headers["Authorization"] == "Bearer test"
@@ -169,10 +190,24 @@ def main(folder, combined=False):
                 "plan_snapshot": {"room": "p1", "clipColor": snap},
                 "output": {"uploadUrl": base + f"/media/export-{jid}.mp4", "path": f"export-{jid}.mp4"}}
 
+        # Force one fixture onto the same streaming path as a >500 MB clip. The other
+        # two must be fetched one at a time, even when source-color analysis is on.
+        import director_join as dj
+        real_huge, real_download = dj.huge, rj.download
+        raw_downloads = []
+        dj.huge = lambda url: url.endswith("/raw-2.mp4") or real_huge(url)
+        def tracked_download(url, target, *args, **kwargs):
+            if "/raw-" in url:
+                assert not list(Path(target).parent.glob("part-*")), "raw clips accumulated on disk"
+                raw_downloads.append(url.rsplit("/", 1)[-1])
+            return real_download(url, target, *args, **kwargs)
+        rj.download = tracked_download
         jobs = [job(str(i)) for i in range(3)]
         settled = set()
         rj._render_each(jobs, settled, set(), {}, {}, folder)
         assert settled == {"0", "1", "2"}
+        assert raw_downloads == ["raw-0.mp4", "raw-1.mp4"], raw_downloads
+        dj.huge, rj.download = real_huge, real_download
         assert uploads.count("graded.mp4") == 1, uploads
         assert len(reports) == 3 and all(report == reports[0] for report in reports)
         clips = reports[0]["clips"]

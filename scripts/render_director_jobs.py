@@ -1081,11 +1081,23 @@ def get_source(job, source, joined, join_dir):
             _same_file(joined[video_id + ":light"], source)
             record_color()
             return
+        from director_join import huge, seconds_of
+        if video_id and huge(info["url"]):  # too big to keep here: the working copy is made while it arrives
+            import director_color
+            if color and hasattr(color, "prepare"):
+                color.prepare([info["url"]])
+            light = director_color.colored(info["url"], join_dir, color(info["url"]) if color else "", managed=getattr(color, "managed", False))
+            if seconds_of(light) < seconds_of(info["url"]) - 1:
+                raise RuntimeError("The clip stopped arriving halfway.")
+            joined[video_id + ":light"] = light
+            _same_file(light, source)
+            record_color()
+            return
         download(info["url"], source)
         if color and hasattr(color, "prepare"):
             color.prepare([source])
         filters = color(source) if color else ""
-        light = director_color.colored(source, join_dir, filters) if filters else lighter_copy(source, join_dir) if video_id else None
+        light = director_color.colored(source, join_dir, filters, managed=getattr(color, "managed", False)) if filters else lighter_copy(source, join_dir) if video_id else None
         if light:
             joined[video_id + ":light"] = light
             os.remove(source)
@@ -1138,10 +1150,12 @@ def _same_file(path, target):
 
 
 def lighter_copy(source, folder):
-    """A working copy of one very large clip (long 4K phone footage), at the finished size and its own frame rate,
+    """A working copy of one very large or HDR clip (4K phone footage), at the finished size and its own frame rate,
     made once for all three versions. None when the clip is small enough or the copy fails: the clip is used as it is."""
+    import director_color
     import director_join
-    if os.path.getsize(source) <= director_join.WORK_MB * 1_000_000:
+    bright = director_color.hdr(source)
+    if os.path.getsize(source) <= director_join.WORK_MB * 1_000_000 and not bright:
         return None
     out = os.path.join(tempfile.mkdtemp(prefix="light-", dir=folder), "source.mp4")
     try:
@@ -1149,7 +1163,7 @@ def lighter_copy(source, folder):
                                 output_rate(source, 1.0))
         verify_length(source, out)
         before, after = os.path.getsize(source), os.path.getsize(out)
-        if after < before:
+        if after < before or bright:
             print(f"Working copy of a large clip: {before // 1_000_000} MB to {after // 1_000_000} MB.")
             return out
     except (subprocess.SubprocessError, OSError, ValueError) as exc:

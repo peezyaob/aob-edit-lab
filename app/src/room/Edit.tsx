@@ -1,12 +1,13 @@
 import { ColorInspector } from "./ColorInspector";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { isDay, near } from "./dates";
+import { VIDEOS } from "../lib/upload";
 import { costOf, cutStatus, MOST, redoCut, sendClips, startCut, useSending, type Check, type Cut, type Placed } from "./clips";
 import { make, question } from "./director";
 import { GradeChoices } from "./GradeChoices";
 import { FootageGrades } from "./FootageGrades";
 import { ClipProfiles } from "./ClipProfiles";
-import { clipSources, uploadedSources } from "../../../supabase/functions/_shared/clipProfiles";
+import { clipSources } from "../../../supabase/functions/_shared/clipProfiles";
 import { SaveVideo } from "../screens/SaveVideo";
 import { modeOf, type Choice, type Mode, type ModeId, type Shot, type Step, type Work } from "./modes";
 import { comingUp, reach, rework, STAGE_SAYS, stageSays, STAGES, waiting, workOf, type Ask, type Post } from "./posts";
@@ -67,11 +68,11 @@ function Desk({ lab, post }: { lab: Lab; post: Post }) {
   }
   const cuts = mode.id === "cinematic", sending = useSending(post.id);
   /** His clips go up and he goes on to the cut, so nothing waits on the upload. */
-  function film(files: File[]) {
+  function film(files: File[], more = false) {
     if (!files.length) return;
     if (profileSaving) { lab.tell("Wait for the clip profiles to save."); return; }
-    void sendClips(post.id, post.title, files, (id, names) => lab.change(post.id, now => { const { work } = rework({ ...now, mode: mode.id }, fresh => ({ clips: { id, n: names.length, sources: uploadedSources(names, fresh.clips, id) } })); return { work, stage: reach(now.stage, "filmed") }; }));
-    if (step.kind === "shots" && files.length <= MOST) go(n + 1);
+    void sendClips(post.id, post.title, files, more ? w.clips : undefined, clips => lab.change(post.id, now => { const { work } = rework({ ...now, mode: mode.id }, () => ({ clips })); return { work, stage: reach(now.stage, "filmed") }; }));
+    if (step.kind === "shots" && !more && files.length <= MOST) go(n + 1);
   }
   const choose = (i: number) => void set(w => ({ picks: { ...w.picks, [step.id]: i }, ...(opens(mode, step) ? { lines: opening(mode, w, w.made[step.id][i].name) } : {}) }));
   /** An idea he taps becomes what the video is about, and its name if it had none. */
@@ -151,18 +152,19 @@ function Approve({ lab, post, quiet, cut }: { lab: Lab; post: Post; quiet?: bool
     void lab.change(post.id, now => ({ stage: reach(now.stage, to), ...(cut !== undefined && to === "approved" ? rework(now, () => ({ cut })) : {}), ...(day && !now.postDate ? { postDate: day } : {}) }), to === "posted" ? "Posted." : day ? `Approved. It posts ${dayName(day)}.` : "Approved."); }}>{post.stage === "approved" ? "I posted it" : "Approve it"}</button>}
     {back ? <button className="r-text" onClick={() => void lab.change(post.id, () => ({ stage: back }), `Back to ${STAGE_SAYS[back]}.`)}>Undo {STAGE_SAYS[post.stage]}</button> : null}</>;
 }
-const AddClips = ({ label, className, add }: { label: string; className: string; add: (f: File[]) => void }) => <label className={className}>{label}<input type="file" accept="video/*" multiple onChange={e => { const l = [...e.target.files || []]; e.target.value = ""; add(l); }} /></label>;
+const AddClips = ({ label, className, add }: { label: string; className: string; add: (f: File[]) => void }) => <label className={className}>{label}<input type="file" accept={VIDEOS} multiple onChange={e => { const l = [...e.target.files || []]; e.target.value = ""; add(l); }} /></label>;
+type Add = (f: File[], more?: boolean) => void;
 /** How the raw clips are doing, and a way to send others. */
-function Clips({ id, n, add }: { id: string; n?: number; add: (f: File[]) => void }) {
+function Clips({ id, n, add }: { id: string; n?: number; add: Add }) {
   const s = useSending(id);
-  if (s?.wrong) return <div className="paper" role="alert"><p>{s.wrong}</p><AddClips label="Pick clips" className="line-btn r-file" add={add} /></div>;
+  if (s?.wrong) return <div className="paper" role="alert"><p>{s.wrong}</p><AddClips label="Pick clips" className="line-btn r-file" add={f => add(f, s.more)} /></div>;
   if (s) return <div className="sending"><p role="status">{s.text}, {Math.floor(s.part * 100)}%. Keep the Lab open.</p><progress max={1} value={s.part} aria-label="Upload" /></div>;
-  return n ? <p className="sending">{n === 1 ? "1 clip is in." : `${n} clips are in.`} <AddClips label="Send others" className="r-text r-file" add={add} /></p> : null;
+  return n ? <p className="sending">{n === 1 ? "1 clip is in." : `${n} clips are in.`} {n < MOST ? <AddClips label="Add more" className="r-text r-file" add={f => add(f, true)} /> : null} <AddClips label="Start over" className="r-text r-file" add={f => add(f)} /></p> : null;
 }
 
 const SAYS: Record<Cut["state"], string> = { none: "Not made yet", working: "Cutting", done: "Ready", failed: "Didn't finish" };
 /** Cinematic's last step: the Director makes three real cuts of the raw clips and he picks one. A cut is only ever shown as ready when its own video is done. */
-function Screening({ lab, post, mode, w, add, profileSaving, setProfileSaving }: { lab: Lab; post: Post; mode: Mode; w: Work; add: (f: File[]) => void; profileSaving: boolean; setProfileSaving: (s: boolean) => void }) {
+function Screening({ lab, post, mode, w, add, profileSaving, setProfileSaving }: { lab: Lab; post: Post; mode: Mode; w: Work; add: Add; profileSaving: boolean; setProfileSaving: (s: boolean) => void }) {
   const id = w.clips?.id || "", [cuts, setCuts] = useState<Cut[] | null>(null), [at, setAt] = useState<number | null>(w.cut ?? null), [wrong, setWrong] = useState(""), [busy, setBusy] = useState(false), sending = useSending(post.id), alive = useRef(true), film = useRef<HTMLVideoElement>(null);
   // Until he picks one: the first that is ready, or the recommended one.
   const i = at ?? Math.max(0, cuts?.findIndex(c => c.state === "done") ?? 0), cut = cuts?.[i], working = !!cuts?.some(c => c.state === "working"), begun = !!cuts?.some(c => c.state !== "none");

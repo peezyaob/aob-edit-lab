@@ -2,8 +2,8 @@ import type { SampleFrame } from "./footageAdvisor";
 import { paint, type Table } from "./color";
 // Device files are never copied into storage here. Keep only the two most recent upload
 // references and small decoded samples in memory; replacement upload IDs cannot inherit them.
-const locals=new Map<string,File[]>(), cache=new Map<string,Map<number,SampleFrame[]>>();
-export function rememberFootage(id:string, files:File[]){
+const locals=new Map<string,(File|undefined)[]>(), cache=new Map<string,Map<number,SampleFrame[]>>();
+export function rememberFootage(id:string, files:(File|undefined)[]){
   cache.delete(id);locals.delete(id);locals.set(id,files.slice());
   while(locals.size>2)locals.delete(locals.keys().next().value!);
 }

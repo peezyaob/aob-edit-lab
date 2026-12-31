@@ -33,7 +33,7 @@ if (process.env.SHOT) await p.locator(".upload").screenshot({ path: process.env.
 await p.getByRole("button", { name: /song/i }).first().click(); ok("a music video follows its song, so the choices are gone", !await p.locator(".edit-wants").count()); await p.reload();
 await pick([A, B]); await len("60 sec").click(); await p.getByLabel(/What's it about/).fill("Birthday vlog"); cut = 1; await go();
 ok("a dropped connection is said, not given up on", await say("carries on by itself")); ok("the screen is kept on", await p.evaluate(() => window.locks) === 1);
-const kept = [...store.values()][0].got.reduce((n, x) => n + x.length, 0); ok("12 MB had arrived", kept === 12 * MB, kept);
+const kept = [...store.values()].flatMap(s => s.got).reduce((n, x) => n + x.length, 0); ok("part of both clips had arrived, side by side", store.size === 2 && kept >= 12 * MB && kept < 22 * MB, kept);
 down = false; hang = true; await c.setOffline(false); ok("it asks where it stopped, with no tap", await until(() => asked > 0) && await p.getByRole("button", { name: /Working/ }).isVisible());
 
 // The page is lost here. The phone hands the clips over the other way round.
