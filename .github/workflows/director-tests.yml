@@ -45,6 +45,7 @@ jobs:
           DIRECTOR_WHISPER_MODEL=tiny /tmp/aob-director-speech-test/bin/python scripts/test_director_transcription_model.py
           python3 scripts/test_director_scenes.py
           python3 scripts/test_director_caption_map.py
+          python3 scripts/test_director_visual_e2e.py
           python3 scripts/test_director_subject_framing.py
           python3 scripts/test_director_cloud.py
           python3 scripts/test_director_renderer.py
