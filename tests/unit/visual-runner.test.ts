@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { customPrompt } from "../../supabase/functions/_shared/performer.ts";
-import { visualRequestKey, visualQuotePatch, verifiedVisualQuote, visualApprovalPatch, visualClaimPatch, visualClaimToken, visualResultPatch, verifiedVisualResult, visualRetrySafe, visualReset, visualFailurePatch, type VisualDoc } from "../../supabase/functions/_shared/visualRunner.ts";
+import { sourceVisualReady, visualRequestKey, visualQuotePatch, verifiedVisualQuote, visualApprovalPatch, visualClaimPatch, visualClaimToken, visualResultPatch, verifiedVisualResult, visualRetrySafe, visualReset, visualFailurePatch, type VisualDoc } from "../../supabase/functions/_shared/visualRunner.ts";
 import { beatKey, reviewable, recommendPlacements } from "../../supabase/functions/_shared/visualPlacement.ts";
 import { runVisualRequest,type VisualRunnerPorts } from "../../supabase/functions/_shared/visualRunnerAdapter.ts";
 const t=Date.parse("2026-12-30T12:00:00Z"), stamp=(n=0)=>new Date(t+n).toISOString();
@@ -9,6 +9,13 @@ const make=():VisualDoc=>({id:"sample",roomPostId:"post",uploadId:"upload",beatI
 const price=(r:VisualDoc)=>({version:1,requestKey:visualRequestKey(r),model:r.modelHint,sourceSha256:"a".repeat(64),mediaId:"media",quoteId:"quote",credits:35,at:stamp(1000),expiresAt:stamp(3600000)});
 const quote=(r:VisualDoc)=>({...r,...visualQuotePatch(r,price(r),t+1000)});
 const approve=(r:VisualDoc)=>({...r,...visualApprovalPatch(r,verifiedVisualQuote(r)!.token,stamp(2000))});
+test("only a fresh explicit source-edit capability unlocks requests, not a heartbeat",()=>{
+ const ready={ok:true,at:stamp(),sourceVisual:{protocol:1,ready:true,checkedAt:stamp()}};
+ assert.equal(sourceVisualReady(ready,t),true);
+ for(const h of [null,{ok:true,at:stamp()},{...ready,ok:false},{...ready,sourceVisual:{...ready.sourceVisual,protocol:2}},{...ready,sourceVisual:{...ready.sourceVisual,ready:false}},{...ready,sourceVisual:{...ready.sourceVisual,checkedAt:"unreadable"}}])assert.equal(sourceVisualReady(h,t),false);
+ assert.equal(sourceVisualReady(ready,t-1),false);
+ assert.equal(sourceVisualReady(ready,t+24*3600_000+1),false);
+});
 test("reject generic model, reference mode, changed upload, prompt or quality",()=>{
  const r=make(),q=price(r),quoted=quote(r);
  assert.ok(verifiedVisualQuote(quoted,t+1000));

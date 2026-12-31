@@ -9,6 +9,13 @@ const money = (v:unknown):v is number => typeof v==="number" && Number.isFinite(
 const time = (v:unknown) => typeof v==="string" ? Date.parse(v) : NaN;
 const hex = (v:unknown):v is string => typeof v==="string" && /^[a-f0-9]{64}$/.test(v);
 const key = (v:unknown[]) => JSON.stringify(v);
+/** Optional capability reported by the EXISTING runner, not a generic heartbeat.
+ * Unknown/old/malformed reports leave new paid source edits unavailable. No UI writes this marker. */
+export function sourceVisualReady(health:unknown, now=Date.now()):boolean {
+  const h=obj(health), capability=obj(h.sourceVisual), checked=time(capability.checkedAt), age=now-checked;
+  return h.ok===true && capability.protocol===1 && capability.ready===true &&
+    Number.isFinite(age) && age>=0 && age<=24*3600_000;
+}
 export type VisualResolution = "720p" | "1080p";
 export function visualModel(kind:unknown, resolution:unknown) {
   if (resolution!=="720p" && resolution!=="1080p") return null;

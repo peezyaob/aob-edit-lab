@@ -1,4 +1,4 @@
-import type { VisualResolution } from "../../../supabase/functions/_shared/visualRunner";
+import { sourceVisualReady, type VisualResolution } from "../../../supabase/functions/_shared/visualRunner";
 import { useRef, useState } from "react";
 import { addDoc, loadDoc } from "../lib/studioDocs";
 import { loadSourceUrl } from "../lib/labDocs";
@@ -14,10 +14,15 @@ export function VisualDirector({ post, beat, index, clips = [], pick, locked = f
   const uploadId = workOf(post).clips?.id || "";
   const options = visualChoices(beat, clips, !!uploadId);
   const [mode, setMode] = useState<VisualEdit | null>(null), [prompt, setPrompt] = useState(""), [source, setSource] = useState(""), [total, setTotal] = useState(0), [start, setStart] = useState<number | null>(null), [duration, setDuration] = useState(5), [checked, setChecked] = useState(false), [busy, setBusy] = useState(false), [message, setMessage] = useState(""), [saved, setSaved] = useState(false);
-  const [resolution,setResolution]=useState<VisualResolution>("720p");
+  const [resolution,setResolution]=useState<VisualResolution>("720p"), [connected,setConnected]=useState<boolean|null>(null);
+  async function checkConnection() {
+    setConnected(null);
+    const ready=sourceVisualReady(await loadDoc("health","higgsfield").catch(()=>null));
+    setConnected(ready); return ready;
+  }
   const video = useRef<HTMLVideoElement>(null), pending = useRef(false);
   function open(kind: VisualEdit, angle = "") {
-    setMode(kind); setPrompt(visualDirection(kind, angle)); setChecked(false); setSaved(false); setMessage("");
+    setMode(kind); setPrompt(visualDirection(kind, angle)); setChecked(false); setSaved(false); setMessage(""); void checkConnection();
   }
   async function sourcePreview() {
     if (pending.current || !uploadId) return;
@@ -32,6 +37,7 @@ export function VisualDirector({ post, beat, index, clips = [], pick, locked = f
     if (!request) { setMessage("Choose a valid source range and direction."); return; }
     pending.current = true; setBusy(true); setMessage("");
     try {
+      if (!await checkConnection()) throw new Error("Source editing is not connected. Your real-shot ideas are still available.");
       const fresh = await loadDoc("room_posts", post.id);
       if (!fresh) throw new Error("Project changed or was deleted.");
       const current = read({ ...fresh, id: post.id }), work = workOf(current);
@@ -51,6 +57,7 @@ export function VisualDirector({ post, beat, index, clips = [], pick, locked = f
       {mode && uploadId ? <section className="visual-form" aria-label={mode === "cleanup" ? "Room cleanup" : "Different angle"}>
         <b>{mode === "cleanup" ? "Clean up the existing room" : "Alternate view of your footage"}</b>
         <p className="meta">An AI-generated alternate, not a second recorded camera. Keep the original and review the result.</p>
+        {connected !== true ? <div className="meta" role="status">{connected === null ? "Checking source-edit connection…" : "AI source editing is not verified yet. Your real-shot plans still work."}{connected === false ? <button type="button" className="line-btn" disabled={busy} onClick={()=>void checkConnection()}>Check connection</button> : null}</div> : null}
         {source ? <><video ref={video} src={source} controls playsInline preload="metadata" onLoadedMetadata={e => setTotal(e.currentTarget.duration)} onError={() => { setSource(""); setStart(null); setTotal(0); setChecked(false); setMessage("Preview failed. Try again."); }} />
           <button type="button" className="line-btn" disabled={!total || busy || saved} onClick={() => { const v = video.current; if (v) { v.pause(); setStart(Math.floor(v.currentTime * 10) / 10); setChecked(false); } }}>Use this moment</button>
           {start !== null ? <small>Start: {start.toFixed(1)} s · original source time</small> : null}
@@ -60,7 +67,7 @@ export function VisualDirector({ post, beat, index, clips = [], pick, locked = f
         <label>Editable direction<textarea rows={4} maxLength={600} disabled={busy || saved} value={prompt} onChange={e => { setPrompt(e.target.value); setChecked(false); }} /></label>
         {start !== null && !validRange(start,duration,total) ? <small role="alert">Selection is longer than the footage remaining. Choose an earlier moment or shorter clip.</small> : null}
         {start !== null && validRange(start,duration,total) ? <label className="visual-check"><input type="checkbox" checked={checked} disabled={busy || saved} onChange={e => setChecked(e.target.checked)} />I checked this moment. Send only this excerpt to Higgsfield for a price, not generation.</label> : null}
-        <button type="button" className="gold" disabled={busy || saved || !checked || start === null || !validRange(start,duration,total) || !prompt.trim()} onClick={() => void quote()}>{saved ? "Quote requested" : busy ? "Saving…" : "Ask for a price"}</button>
+        <button type="button" className="gold" disabled={connected !== true || busy || saved || !checked || start === null || !validRange(start,duration,total) || !prompt.trim()} onClick={() => void quote()}>{saved ? "Quote requested" : busy ? "Saving…" : "Ask for a price"}</button>
         <button type="button" className="r-text" disabled={busy} onClick={() => setMode(null)}>Close</button>
       </section> : null}</>}
     {message ? <p role="status">{message}</p> : null}{saved ? <a className="line-btn" href="#brain/spend">Open AI clips</a> : null}

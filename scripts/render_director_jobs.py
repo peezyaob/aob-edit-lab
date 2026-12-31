@@ -695,6 +695,10 @@ def render(source, output, job, tempdir):
         look = dr.look_filters(rec["look"], graded=bool(music and (job.get("source") or {}).get("graded")))
         if music:
             look = director_mv.look_filters(rec["look"], tempdir)
+        elif plan.get("room") and (plan.get("clipColor") or {}).get("look"):
+            # The user's LUT was already applied to the raw clips. Even "natural" adds
+            # contrast and saturation; a stale recipe must not change their chosen colors.
+            look = []
         move_x, move_y = dr.camera_offsets(rec["camera"], shake_spans)
         print(f"Recipe: {role} {rec}")
     import director_check
@@ -834,6 +838,12 @@ def render(source, output, job, tempdir):
     vf.extend(placed["over"])
     title_window = list(opener.windows) if opener else []
     director_check.fix_words(tempdir, vf, duration, title_window + shown["windows"])
+    room_color = bool(plan.get("room") and plan.get("clipColor"))
+    if room_color:
+        # The LUTs produce SDR Rec.709. Cutting and compositing can drop metadata.
+        # Normalize the final matrix/range and explicitly tag the delivery file below.
+        vf.extend(["scale=out_color_matrix=bt709:out_range=tv", "format=yuv420p",
+                   "setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv"])
 
     af = _audio_filters(plan, idx, speed, music=_is_music(job))
     # Detect only actual source-shot boundaries. Crossfades overlap adjacent source
@@ -899,10 +909,13 @@ def render(source, output, job, tempdir):
     settings = [
         "-r", str(output_rate(source, speed, crossfades=bool(scene_graph))),
         "-c:v", "libx264", "-threads", "4", "-preset", preset, "-crf", FINAL_CRF, *final_rate(length), "-profile:v", "high",
-        "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k", "-ar", "48000",  # leveling leaves the sound at 192 kHz
+        "-pix_fmt", "yuv420p",
+        *(["-x264-params", "colorprim=bt709:transfer=bt709:colormatrix=bt709",
+           "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv"] if room_color else []),
+        "-c:a", "aac", "-b:a", "160k", "-ar", "48000",  # leveling leaves the sound at 192 kHz
         # The length is stated. "-shortest" did this before, by holding up to ten seconds of full-size pictures back
         # while it compared picture and sound: 1.5 GB against 0.5 GB, which stopped the cloud worker (2026-12-25).
-        "-movflags", "+faststart", "-t", f"{length:.3f}", output,
+        "-movflags", "+faststart+write_colr" if room_color else "+faststart", "-t", f"{length:.3f}", output,
     ]
     def encode(sound_from):
         # The sound is finished first, on its own. Leveling holds back three seconds of it, and in one go FFmpeg
@@ -1293,3 +1306,4 @@ if __name__ == "__main__":
         director_cloud.loop(lambda: main(_CARRY), request, upload)
     else:
         main()
+

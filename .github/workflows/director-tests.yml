@@ -61,3 +61,17 @@ jobs:
           /tmp/aob-director-speech-test/bin/pip install --disable-pip-version-check opencv-python-headless==4.11.0.86 pillow
           /tmp/aob-director-speech-test/bin/python scripts/test_director_reelfx.py
           /tmp/aob-director-speech-test/bin/python scripts/test_director_angle_screen.py
+
+  color-export:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install grading test tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg fonts-dejavu-core python3-numpy
+      - name: Check D-Log M, HDR and custom LUT processing
+        run: /usr/bin/python3 scripts/test_director_color.py
+      - name: Check custom LUT survives the final MP4
+        run: /usr/bin/python3 scripts/test_director_color_export.py
