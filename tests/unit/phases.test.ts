@@ -1,7 +1,7 @@
 // The six project phases and the pipeline. Run with: npm test
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { PHASES, choosingNext, nextActions, noneRendered, notInVideo, phaseOf, phaseMarks, pipeline, versionState, whyFailed } from "../../app/src/lib/phases.ts";
+import { PHASES, choosingNext, finishedEdit, nextActions, noneRendered, notInVideo, phaseOf, phaseMarks, pipeline, versionState, whyFailed } from "../../app/src/lib/phases.ts";
 const v = (x: object) => ({ id: "v", ...x }) as never;
 
 test("a video's phase comes from its real status", () => {
@@ -68,4 +68,15 @@ test("when every version failed there is nothing to watch, and it says why in pl
   assert.equal(noneRendered(3, bad), true); assert.equal(noneRendered(3, bad.slice(1)), false); assert.equal(noneRendered(3, null), false); assert.equal(noneRendered(0, []), false);
   assert.equal(noneRendered(3, [row(0, "completed"), ...bad.slice(1)]), false);
   assert.match(whyFailed("Worker lease expired after the retry limit."), /machine stopped/); assert.equal(whyFailed("ffmpeg timed out"), "ffmpeg timed out"); assert.equal(whyFailed(null), "no reason was saved.");
+});
+
+test("the Editor's finished video counts, also with no upload record", () => {
+  const link = "https://x.test/reels/personal/a/edit.mp4";
+  assert.equal(finishedEdit(v({ link, stage: "review" })), link);
+  assert.equal(finishedEdit(v({ link: "https://x.test/content/review.html?g=1" })), "");
+  assert.equal(finishedEdit(v({ link, stage: "dropped" })), "");
+  assert.equal(finishedEdit(v({ link: "javascript:a.mp4" })), "");
+  assert.equal(finishedEdit(v({})), "");
+  assert.equal(phaseOf(v({ link, stage: "review", turn: "editor", engineId: "e1", source: "personal" })), "review");
+  assert.equal(phaseOf(v({ link, stage: "review", upload: { done: true }, directorStatus: "needs_retry" })), "create");
 });

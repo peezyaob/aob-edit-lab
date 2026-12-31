@@ -21,7 +21,7 @@ States: **Works** (built and tested here), **Partly** (works, with the named gap
 | F. B-roll matching | Partly | Suggests his own clips by name and tags, says why, he uses or skips | room `film` | Exact time ranges, looking inside clips, duplicate and quality flags |
 | G. Cut first, polish second | Partly | The Director cuts from his words and clips, checks itself, explains each piece. Three real cuts. Changes by part | room `cut`; worker tests; function tests | A change makes that whole cut again, and the screen says so by price. No stop between cut and polish |
 | G. Effects and sounds placed by the Director | Works | Each cut gets its own from the 100 effects and 50 sounds, with a time and a reason. He takes any off and makes the same cut again for free | room `cut`; unit `touches`; worker tests | Never tried with a real answer or real footage. Moving one to another moment is done in the editor. Skipped on wide footage when it needs a spot on the picture |
-| H. Ready-to-post kit | Works | Caption, cover, freebie, day, what is left, copy and save | room `ready` | Alt text. Cinematic only: Yap and Music video keep the older Post kit |
+| H. Ready-to-post kit | Works | Caption, cover, freebie, day, what is left, copy and save | room `ready` | Alt text. Cinematic, and a Yap the Lab cut. Music video keeps the older Post kit |
 | H. Trial Reels | Works | The two openings he didn't pick, steps to post them by hand, numbers kept apart | room `after` | Instagram's own trial posting |
 | H. Carousel builder | Works | 4 to 10 slides, 1080 wide, saved as pictures | room `after` | His photos on slides (Design Studio does that) |
 | I. Freebie | Works | One-page checklist as a PDF | room `ready` | Guides and workbooks |

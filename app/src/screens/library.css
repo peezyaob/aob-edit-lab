@@ -23,3 +23,8 @@
 .video-library .library-heading{gap:20px}
 .list.files{grid-template-columns:minmax(0,1fr)}.files .file{min-width:0;gap:8px}.files .file .icon-btn,.files .file .btn{flex:none}
 @media(max-width:480px){.files .can-edit{flex-wrap:wrap}.files .can-edit>span{flex:1 1 calc(100% - 40px)}.files .can-edit .btn{margin:0 auto 0 32px}}
+
+/* The Editor's finished video on a project's page. */
+.finished-edit{margin:14px 0}
+.finished-edit h3{margin:0 0 8px}
+.finished-edit video{display:block;width:100%;max-height:60dvh;background:#0E0E0E;border-radius:22px;object-fit:contain}

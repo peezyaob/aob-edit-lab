@@ -40,6 +40,50 @@ def fixed(words, fixes):
     return words
 
 
+def _over(word, spans):
+    """This word is inside one of the spans."""
+    return any(float(s["start"]) - 0.03 <= (word["start"] + word["end"]) / 2 <= float(s["end"]) + 0.03 for s in spans or [])
+
+
+def starred(words, hush):
+    """The words that are muted, with only their first letter left."""
+    return [{**w, "text": re.sub(r"(\w)[\w'\u2019]*", lambda m: m.group(1) + "***", w["text"], count=1)} if _over(w, hush) else w for w in words]
+
+
+def yap_captions(words, rows, punches):
+    """A yap's captions: a few words at a time, every word, and the punchlines marked `loud` so they come up bigger."""
+    out, at = [], 0.0
+    from director_transcription import group_word_timestamps
+    for row in rows:
+        a, b = row["start"], row["end"]
+        inside, runs = [w for w in words if a - 0.02 <= (w["start"] + w["end"]) / 2 <= b + 0.02], []
+        for w in inside:  # a punchline never shares a line with the words around it
+            loud = _over(w, punches)
+            if not runs or runs[-1][0] != loud:
+                runs.append((loud, []))
+            runs[-1][1].append({**w, "start": max(0.0, w["start"] - a) + at, "end": min(b, w["end"]) - a + at})
+        for loud, run in runs:
+            out += [{**c, **({"loud": True} if loud else {})} for c in group_word_timestamps(run, max_words=3, max_chars=18 if loud else 22)]
+        at += b - a
+    return out
+
+
+def hushed(source, spans, keep, tempdir):
+    """The same video with these spoken words silent. The picture isn't touched."""
+    import os
+    import subprocess
+    out, at, quiet = os.path.join(tempdir, "hushed.mp4"), 0.0, []
+    for a, b in keep:
+        quiet += [(max(a, float(s["start"]) - 0.03) - a + at, min(b, float(s["end"]) + 0.03) - a + at) for s in spans if float(s["start"]) < b and float(s["end"]) > a]
+        at += b - a
+    if not quiet:
+        return source
+    when = "+".join(f"between(t,{a:.3f},{b:.3f})" for a, b in quiet)
+    subprocess.run(["ffmpeg", "-nostdin", "-y", "-v", "error", "-i", source, "-map", "0:v:0", "-map", "0:a:0", "-c:v", "copy", "-af", f"volume=0:enable='{when}'", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", out],
+                   check=True, timeout=600, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+    return out
+
+
 def captions(words, rows):
     """Caption lines in the finished video's own time: only words that are heard, never one line across two pieces."""
     from director_transcription import group_word_timestamps
@@ -97,8 +141,11 @@ def cut(job, source, tempdir, words, analysis):
         out = director_story.lay_cutaways(source, keep, sorted(show), tempdir, "room.mp4")
     else:
         out = director_cloud._keep_only(source, keep, tempdir, "room.mp4", soft=True)
+    if plan.get("hush") and _has_audio_stream(out):
+        out = hushed(out, plan["hush"], keep, tempdir)  # a cuss word he wants muted. If this fails the render fails: it never goes out loud
     moved = director_cloud._remap_plan({**plan, "captionCues": []}, keep)
-    moved["captionCues"] = captions(fixed(words, plan.get("fixes")), rows)
+    heard = starred(fixed(words, plan.get("fixes")), plan.get("hush"))
+    moved["captionCues"] = yap_captions(heard, rows, plan.get("punches")) if plan.get("yap") else captions(heard, rows)
     if not moved["captionCues"]:
         moved["captionStyle"] = "none"  # nobody speaks: don't listen a second time for words
     moved["blurs"] = blurs(rows)

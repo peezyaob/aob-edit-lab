@@ -14,11 +14,12 @@ import { VisualResults } from "../vault/VisualResults";
 import { Debrief, Slides, Trial } from "../vault/Kit";
 
 const TABS: [Tab, string][] = [["caption", "Caption"], ["cover", "Cover"], ["freebie", "Freebie"], ["slides", "Carousel"], ["trial", "Test"], ["post", "Post it"]];
-type Props = { lab: Lab; post: Post; w: Work; cut: Cut; fresh: () => Promise<string>; date: ReactNode; posted: ReactNode };
+type Props = { lab: Lab; post: Post; w: Work; cut: Cut; fresh: () => Promise<string>; date: ReactNode; posted: ReactNode; /** The Reels still waiting in a yap. */ more?: ReactNode };
 
 /** After he approves a cut: the caption, the cover and the freebie, then what is left before it goes out. The Lab never posts it. */
-export function Ready({ lab, post, w, cut, fresh, date, posted }: Props) {
-  const out = post.stage === "posted", tabs: [Tab, string][] = out ? [["results", "Results"], ...TABS.filter(t => t[0] !== "post"), ["post", "Posted"]] : TABS, kit = w.kit, [tab, setTab] = useState<Tab>(out ? "results" : "caption"), [busy, setBusy] = useState<KitPart | "">(""), [wrong, setWrong] = useState(""), working = useRef(false), [stills, setStills] = useState<Blob[] | null>(null), n = tabs.findIndex(t => t[0] === tab);
+export function Ready({ lab, post, w, cut, fresh, date, posted, more }: Props) {
+  // A yap has one cut, so there is no other opening to test against it.
+  const out = post.stage === "posted", mine = post.mode === "yap" ? TABS.filter(t => t[0] !== "trial") : TABS, tabs: [Tab, string][] = out ? [["results", "Results"], ...mine.filter(t => t[0] !== "post"), ["post", "Posted"]] : mine, kit = w.kit, [tab, setTab] = useState<Tab>(out ? "results" : "caption"), [busy, setBusy] = useState<KitPart | "">(""), [wrong, setWrong] = useState(""), working = useRef(false), [stills, setStills] = useState<Blob[] | null>(null), n = tabs.findIndex(t => t[0] === tab);
   /** Changes only what is given, on the newest saved copy. */
   const set = (how: (k: Kit) => Partial<Kit>, done?: string) => lab.change(post.id, now => { const k = now.mode === post.mode && workOf(now).kit; return k ? rework(now, () => ({ kit: { ...k, ...how(k) } })) : {}; }, done);
   async function write(part: KitPart) {
@@ -38,7 +39,7 @@ export function Ready({ lab, post, w, cut, fresh, date, posted }: Props) {
   return <div className="bench watching ready">
     <Stage className="r-cut"><video src={cut.url} controls playsInline preload="metadata" /></Stage>
     <section className="step" aria-busy={!!busy}><h2>{out ? "It's out" : "Get it ready"}</h2>
-      {!out ? <VisualResults key={cut.at} lab={lab} post={post} cut={cut}/> : null}
+      {!out && post.mode === "cinematic" ? <VisualResults key={cut.at} lab={lab} post={post} cut={cut}/> : null}
       <div className="pair r-parts" role="group" aria-label="What goes with it">{tabs.map(([id, name]) => <button key={id} aria-pressed={tab === id} onClick={() => setTab(id)}>{name}</button>)}</div>
       {wrong ? <div className="paper" role="alert"><p>{wrong}</p>{kit ? null : <div className="r-row"><button className="line-btn" onClick={() => void write("all")}>Try again</button><button className="r-text" onClick={() => { setWrong(""); void lab.change(post.id, now => rework(now, w => w.kit ? {} : { kit: blank })); }}>Write it myself</button></div>}</div> : null}
       {tab === "results" ? <Debrief lab={lab} post={post} w={w} /> : tab === "slides" ? <Slides lab={lab} post={post} w={w} /> : tab === "trial" ? <Trial lab={lab} post={post} w={w} />
@@ -53,7 +54,7 @@ export function Ready({ lab, post, w, cut, fresh, date, posted }: Props) {
         : <><p>No freebie on this one. It has one ask already.</p><button className="line-btn left" disabled={!!busy} onClick={() => void write("freebie")}>{busy ? "Writing it" : "Make one"}</button></>
       : <><div className="needs" role="status">{left.length ? <ul>{left.map(x => <li key={x.text}><span>{x.text}</span>{x.tab !== "post" ? <button className="r-text" onClick={() => setTab(x.tab)}>{x.soft ? "Look" : "Fix"}</button> : <button className="line-btn" onClick={() => void lab.change(post.id, () => ({ postDate: free }), `It posts ${dayName(free)}.`)}>{dayName(free)}</button>}</li>)}</ul> : <p className="r-now">Ready to post.</p>}</div>
         <div className="r-row"><SaveVideo url={cut.url} title={post.title} version="" className="line-btn save" label="Save the video" fresh={fresh} /><button className="line-btn" onClick={() => setTab("cover")}>Get the cover</button><button className="line-btn" onClick={() => copy(fullText(kit))}>Copy the caption</button></div>
-        <p>The Lab doesn't post for you yet.</p>{date}{posted}</>}
+        <p>The Lab doesn't post for you yet.</p>{date}{posted}{more}</>}
       {kit && !out && tab !== "post" ? <div className="r-row end"><button className="gold" onClick={() => setTab(tabs[n + 1][0])}>Next</button></div> : null}
     </section></div>;
 }

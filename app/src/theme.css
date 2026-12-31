@@ -159,7 +159,7 @@ body{background:radial-gradient(90vw 60vh at 88% -8%,#FFFAEE 0,#FFFAEE00 70%),li
 .skel{display:grid;gap:11px;padding-top:14px}.skel i{height:86px;border-radius:20px}.skel i:first-child{height:230px}
 .top h1:before,.top:before{display:none!important}
 .shell :focus-visible,.make-sheet :focus-visible{outline:2px solid var(--champ);outline-offset:2px}
-.gate{max-width:440px}.gate>.brand{font-size:2.3rem}.gate h1{font-size:2.6rem;margin:.1em 0}
+.shell.gate{max-width:440px}.gate>.brand{font-size:2.3rem}.gate h1{font-size:2.6rem;margin:.1em 0}
 
 .lead,.poster,.make-main{font-family:var(--body);font-size:1rem}
 .shell .st-grp{padding:6px 16px 12px;margin-top:9px}.shell details.st-grp:not([open]){padding-bottom:6px}

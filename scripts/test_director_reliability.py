@@ -19,6 +19,7 @@ with patch.dict(os.environ, {
 }):
     import render_director_jobs as worker
 import director_cloud
+import director_color  # noqa: F401  numpy can't be loaded twice, and run_batch forgets what was first loaded inside it
 
 
 def make(path, seconds, audio):

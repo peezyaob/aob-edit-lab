@@ -6,10 +6,10 @@ export const MAX_CLIPS = 10;
 
 type ClipLike = { name?: string; lastModified?: number };
 
-export function clipOrder<T extends ClipLike>(list: ArrayLike<T> | Iterable<T>): T[] {
+export function clipOrder<T extends ClipLike>(list: ArrayLike<T> | Iterable<T>, most = MAX_CLIPS): T[] {
   return Array.from(list as ArrayLike<T>).sort((a, b) =>
     (a.lastModified || 0) - (b.lastModified || 0) ||
-    String(a.name || "").localeCompare(String(b.name || ""), undefined, { numeric: true })).slice(0, MAX_CLIPS);
+    String(a.name || "").localeCompare(String(b.name || ""), undefined, { numeric: true })).slice(0, most);
 }
 
 export function uploadOrder<T extends ClipLike>(files: T[], opts: { manualOrder?: boolean; song?: unknown }): T[] {

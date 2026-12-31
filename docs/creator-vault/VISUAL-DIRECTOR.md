@@ -18,3 +18,6 @@ Automatic placement requires a new completed room render with a worker-supplied 
 
 ### Verified source-edit runner handoff
 The runner adapter and UI approval contract are in `supabase/functions/_shared/visualRunner.ts` and `visualRunnerAdapter.ts`. See [HIGGSFIELD-RUNNER.md](HIGGSFIELD-RUNNER.md) for rollout and integration. PR #139 must not be enabled live until the existing scheduled runner adopts the contract and its source transport, provider quote and result checks are verified. Requests using old/unverified receipts remain manual; do not auto-place or auto-approve them.
+
+### Compatibility with the current Lab
+Cinematic source recommendations and verified caption reports are scoped to Cinematic projects. The newer Yap flow still makes one full cut and offers its own short Reels; it keeps its existing price, mute/keep-cussing choices and cut ownership. A Reel cannot inherit a sibling's visual placement report. The existing upload, D-Log M conversion, color look and finished-edit paths remain in place. The geometry check rejects identifiable flat transformations, not all possible unrealistic outputs: a clear result still needs visual review. The standalone browser regression remains available for local/preview testing; geometry and caption regression checks belong to the existing Director backend workflow, not a new Lab-page workflow.

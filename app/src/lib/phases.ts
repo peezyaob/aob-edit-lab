@@ -10,6 +10,12 @@ type Linked = Video & { scriptId?: unknown };
 type Doc = { id: string; [k: string]: unknown };
 
 export const footageIn = (v: Video) => !!v.upload?.done || !!v.engineId;
+/** The Editor's own finished video on the card (`link`), when it is a file that plays. The AI Director's versions are kept
+ *  apart from it, so a video can have this and no version, or versions that failed. "" when there is none. */
+export function finishedEdit(v: Video): string {
+  if (v.stage === "dropped" || typeof v.link !== "string") return "";
+  try { const u = new URL(v.link); return u.protocol === "https:" && /\.(mp4|mov|m4v)$/i.test(u.pathname) ? v.link : ""; } catch { return ""; }
+}
 export function phaseOf(v: Video): Phase {
   if (v.stage === "posted") return "grow";
   if (v.source !== "personal" && v.stage === "variants") return "publish";
@@ -17,6 +23,7 @@ export function phaseOf(v: Video): Phase {
   // Drop Box videos have no upload record: the team marks them received (engineId) and hands the cut over for review.
   if (!v.upload?.done && v.turn === "you" && (v.stage === "review" || v.stage === "cut")) return "review";
   if (!footageIn(v)) return "capture";
+  if (!v.directorStatus && finishedEdit(v)) return "review";
   return v.directorStatus === "ready" ? "review" : "create";
 }
 /** How each phase is drawn. A phase that was passed without its work is "skipped", never "done". */
