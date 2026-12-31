@@ -3,6 +3,24 @@
 ## Status and rollout gate
 The existing lab uses `lab_docs(collection='higgsfield')`, not the separate USD-priced director_fx_jobs queue. A read-only audit on 2026-12-30 found its health report at 19:31 UTC, ok, no clips waiting; the provider status was checked that day. This verifies a heartbeat, not the ability to quote or generate a room edit. The initial audit did not submit media or jobs. Subsequent isolated provider tests are documented below. No migration, schedule update, deployment or replacement runner was performed. Do not publish the new source-edit approval UI until the existing scheduled runner adopts this contract. Do not create a second scheduled consumer.
 
+## The runner, and how it is connected (2026-12-31)
+The existing runner is a Claude scheduled task on the owner's Claude account: **"AI team Higgsfield runner: price and make approved AI clips"**, 11:29 AM, 3:29 PM and 7:29 PM Pacific. It is not a server, a Netlify function, a Supabase cron job or a GitHub workflow. Its configuration is that task's saved instructions, on the account's Scheduled page. It reaches the database and Higgsfield through connector tools, so there is no key to deploy. Don't create a second one.
+
+`scripts/visual_runner.ts` is its bridge to this contract. It runs `runVisualRequest` unchanged and stops each time a connector tool is needed, printing the exact call and the file to save the answer in; the same command then carries on. The task never decides a price, a claim or a retry itself.
+
+    node --experimental-strip-types --no-warnings scripts/visual_runner.ts <request id> <new private folder>
+
+- The task runs this from one pinned commit. After changing the bridge or anything it imports, update the commit in the task.
+- Every document read is checked against the database's own md5, and every save carries its own md5 and the md5 of the whole document it replaces. A miscopied or outdated save changes nothing.
+- The prompt reaches Higgsfield as a checksummed file, and generation uses that quote's reference, so nothing is retyped.
+- A later run cuts the excerpt again from the current original and compares SHA-256 with the approved quote. No private receipt has to survive between runs.
+- Flat D-Log footage, HDR, 10-bit, sideways or non-9:16 clips are refused with a plain note on the request.
+- Without `--allow-submit` an approved request is left untouched. The task does not pass that flag and reports `sourceVisual.ready: false`, so the Lab keeps source edits closed.
+
+Checked without spending: the bridge's unit tests with every tool faked; a live run with a synthetic clip through upload, confirm, exact quote (38 credits, angle and cleanup, 720p) and the save, inside a database transaction that was rolled back; a second identical save refused; excerpts from two of the owner's own uploads cut on the runner only, not sent to Higgsfield, one cut twice with identical bytes; the 2026-12-30 paid result read back, matched to its 38-credit charge, decoded and measured.
+
+Not checked: a generation through the bridge, and the shape of the submit answer. Higgsfield's quote reference fixes the request, but nothing it returns says it also fixes the price, so the credit ceiling is checked by the fresh quote just before submitting, not enforced by the provider. The owner has to accept that, or it has to be confirmed, before `--allow-submit` and `ready: true`.
+
 ## Integrate into the existing task
 For docs with `visualProtocol:1` and `roomPostId`, route exclusively through `runVisualRequest(id, ports)` in `supabase/functions/_shared/visualRunnerAdapter.ts`. Leave all other requests and their flows unchanged. Remove these v1 records from the legacy generic-model branch. The adapter is a tested transport-independent state machine; connect the existing runner's real private storage, Higgsfield session and safe CAS methods. It is not a deployed provider client and has no secrets. Run one source job at a time per account, enforce existing spending limits and read the current provider balance. Report health separately from provider connection.
 
