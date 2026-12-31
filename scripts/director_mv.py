@@ -97,16 +97,17 @@ def _frames(path: str, every: int, width: int):
         proc.wait()
 
 
-def look_at(path: str, seconds: float, width: int = 640) -> dict:
-    """The colours for the balance, and where the performer is for the crop, all through one clip."""
+def look_at(path: str, seconds: float, width: int = 640, frames=None, rate: int = LOOKS_PER_SECOND) -> dict:
+    """The colours for the balance, and where the performer is for the crop, all through one clip.
+    `frames`: upright BGR pictures already on their way, `rate` a second, so a clip isn't read twice."""
     colours, skin, faces = [], [], []
     try:
         import cv2
         face_in, body_in, close = _finders()
         size = 0.18
-        for k, frame in enumerate(_frames(path, LOOKS_PER_SECOND, width)):
+        for k, frame in enumerate(frames if frames is not None else _frames(path, rate, width)):
             h, w = frame.shape[:2]
-            if k % LOOKS_PER_SECOND == 0:
+            if k % rate == 0:
                 small = cv2.resize(frame, (64, max(2, 64 * h // w)), interpolation=cv2.INTER_AREA)[:, :, ::-1]
                 colours.append(small.reshape(-1, 3) / 255.0)
             # Shadows and rivets on a wall can pass for a face, so a face has to sit on the performer's body.
@@ -116,14 +117,14 @@ def look_at(path: str, seconds: float, width: int = 640) -> dict:
             found = max(seen)[1] if seen else None
             if found:
                 x, y, size = found
-                faces.append((k / LOOKS_PER_SECOND, *found))
+                faces.append((k / rate, *found))
                 half_w, half_h = max(2, int(size * h * 0.22)), max(2, int(size * h * 0.25))
                 cx, cy = int(x * w), int(y * h)
                 patch = frame[max(0, cy - half_h): cy + half_h, max(0, cx - half_w): cx + half_w, ::-1].reshape(-1, 3) / 255.0
                 if len(patch):
                     skin.append(np.median(patch, axis=0))
             elif body:  # turned away or in shadow: the body still says where to look
-                faces.append((k / LOOKS_PER_SECOND, body[0], min(1.0, body[1] + size * 0.6), size))
+                faces.append((k / rate, body[0], min(1.0, body[1] + size * 0.6), size))
         close()
     except Exception as exc:  # no picture facts: the clip is used as it is, in a centred crop
         print(f"Clip look unavailable: {str(exc)[:200]}")

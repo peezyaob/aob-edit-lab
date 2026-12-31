@@ -76,3 +76,25 @@ jobs:
         run: /usr/bin/python3 scripts/test_director_color.py
       - name: Check custom LUT survives the final MP4
         run: /usr/bin/python3 scripts/test_director_color_export.py
+
+  # The room-cut and worker files are shared by Cinematic, Yap and Music.
+  # Exercise the real synthetic exports on the worker's supported tools.
+  room-export:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install pinned worker Canvas and render test tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg fonts-dejavu-core
+          npm ci --prefix worker/fx --omit=dev
+          python3 -m venv /tmp/aob-room-export-test
+          /tmp/aob-room-export-test/bin/pip install --disable-pip-version-check numpy opencv-python-headless==4.11.0.86 pillow
+      - name: Check shared Cinematic and Yap exports
+        run: /tmp/aob-room-export-test/bin/python scripts/test_director_room.py
+      - name: Check full and portrait music video exports
+        run: /tmp/aob-room-export-test/bin/python scripts/test_director_song.py

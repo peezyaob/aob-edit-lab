@@ -12,7 +12,7 @@ RUN npm ci --omit=dev
 
 FROM python:3.12-slim
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      ffmpeg blender curl fonts-dejavu-core fonts-inter libgl1 libegl1 libglib2.0-0 \
+      ffmpeg blender curl fonts-dejavu-core fonts-inter libgl1 libegl1 libgles2 libglib2.0-0 \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY worker/requirements.txt worker/requirements.txt
@@ -20,7 +20,7 @@ RUN pip install --no-cache-dir -r worker/requirements.txt
 COPY worker/ worker/
 COPY scripts/render_director_jobs.py scripts/director_cloud.py scripts/director_scenes.py \
      scripts/director_subject_framing.py scripts/director_transcription.py \
-     scripts/director_join.py scripts/director_music.py scripts/director_mv.py scripts/director_recipe.py scripts/director_grade.py \
+     scripts/director_join.py scripts/director_music.py scripts/director_mv.py scripts/director_song.py scripts/director_songfx.py scripts/director_recipe.py scripts/director_grade.py \
      scripts/director_brand.py scripts/director_visuals.py scripts/director_reelfx.py scripts/director_story.py scripts/director_check.py scripts/director_room.py scripts/director_color.py scripts/director_touches.py scripts/director_caption_map.py scripts/
 COPY scripts/fonts/ scripts/fonts/
 COPY --from=fx /usr/local/bin/node /usr/local/bin/node

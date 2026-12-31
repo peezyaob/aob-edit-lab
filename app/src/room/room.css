@@ -43,7 +43,7 @@
 .room .titles h1::after,.room .titles h1 textarea{grid-area:1/1;min-width:0;padding:6px;border:1px solid transparent;border-radius:14px;font:inherit;letter-spacing:inherit;overflow-wrap:anywhere;white-space:pre-wrap}
 .room .titles h1::after{content:attr(data-title) " ";visibility:hidden}.room .titles h1 textarea{width:100%;margin:0;background:none;color:inherit;resize:none;overflow:hidden}.room .titles h1 textarea:hover,.room .titles h1 textarea:focus{border-color:var(--line2)}
 .room .steps6{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px}
-.room .steps6[data-n="2"]{grid-template-columns:repeat(2,minmax(0,1fr))}.room .steps6 button{display:flex;align-items:center;gap:8px;width:100%;min-height:56px;padding:4px 12px;border:1px solid var(--line);border-radius:14px;background:var(--card);color:var(--ink);text-align:left}
+.room .steps6[data-n="5"]{grid-template-columns:repeat(5,minmax(0,1fr))}.room .steps6[data-n="2"]{grid-template-columns:repeat(2,minmax(0,1fr))}.room .steps6 button{display:flex;align-items:center;gap:8px;width:100%;min-height:56px;padding:4px 12px;border:1px solid var(--line);border-radius:14px;background:var(--card);color:var(--ink);text-align:left}
 .room .steps6 b{font-family:var(--display);font-weight:800;font-size:20px;line-height:1}.room .steps6 span{font-size:15px}.room .steps6 li button[aria-current]{background:var(--ruby);color:var(--go-ink)}
 .room .bench{display:grid;grid-template-columns:minmax(240px,3fr) minmax(0,5fr);gap:34px;align-items:start}.room .side{height:min(560px,64vh)}
 .room .step{display:flex;flex-direction:column;gap:16px;min-width:0}.room .step h2{font-size:34px;line-height:1;outline:0}
@@ -116,3 +116,6 @@
 /* Yap: two ways in, and the Reels found in the long one. */
 .room .ways button{flex:1}.room .tips{color:var(--silver)}.room .ideas3 .you{display:block;margin-top:4px;color:var(--ruby)}
 .room .reels li{align-items:flex-start;padding:12px 0}.room .reels li span{flex:1}.room .reels li b{display:block;font-weight:600}.room .found.reels small{white-space:normal;color:var(--silver)}.room .reels .line-btn{flex:none}
+/* Music video: whose song it is, and a wide player for the full video. */
+.room .whose{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.room .cuts3[data-n="2"]{grid-template-columns:repeat(2,minmax(0,1fr))}
+.room .r-cut.wide{height:auto;aspect-ratio:16/9}.room .r-cut.wide .r-poster{aspect-ratio:auto;width:100%}
