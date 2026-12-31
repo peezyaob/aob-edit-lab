@@ -17,7 +17,7 @@ function table(name: string) {
 }
 (globalThis as any).__room = () => ({ from: table, rpc: async () => ({ data: true, error: null }), auth: { getUser: async () => ({ data: { user: { id: "u" } }, error: null }) },
   storage: { from: () => ({ createSignedUrl: async (p: string) => ({ data: { signedUrl: "https://x.test/" + p } }), list: async (dir: string) => ({ data: db.files.filter(f => f.startsWith(dir + "/")).map(f => ({ name: f.slice(dir.length + 1), metadata: { size: 9 } })), error: null }) }) } });
-const ANSWER = { drop: 8, sections: [{ bar: 1, part: "title", pace: "steady", takes: [], away: "lots", why: "" }, { bar: 5, part: "verse1", pace: "steady", takes: [1, 2], away: "some", why: "" }, { bar: 13, part: "hook", pace: "fast", takes: [2, 1], away: "some", why: "" }], rolls: [], hard: [1], reel: { bar: 13, until: 18, why: "It hits." }, look: "punchy", note: "Made.", missing: "" };
+const ANSWER = { drop: 8, sections: [{ bar: 1, part: "title", pace: "steady", takes: [], away: "lots", why: "" }, { bar: 5, part: "verse1", pace: "steady", takes: [1, 2], away: "some", why: "" }, { bar: 13, part: "hook", pace: "fast", takes: [2, 1], away: "some", why: "" }], rolls: [], hard: [1], reel: { bar: 13, until: 18, why: "It hits." }, look: "dark", effects: [{ effect: "whip", at: 16, word: "", why: "The hook lands." }, { effect: "grain", at: 0, word: "", why: "" }], note: "Made.", missing: "" };
 (globalThis as any).__ask = async (r: Row) => { asked.push(r); return { stop_reason: "end_turn", usage: {}, content: [{ type: "text", text: JSON.stringify(ANSWER) }] }; };
 let handler: (r: Request) => Promise<Response>;
 (globalThis as any).Deno = { env: { get: () => "x" }, serve: (h: typeof handler) => { handler = h; } };
@@ -66,4 +66,9 @@ test("a video that fails after its answer was paid for is made again free, unles
   await ready(); await mine("start"); await cut(0); job(0).status = "failed"; assert.equal((await mine("status")).cuts[0].free, true);
   await mine("start", { cut: 0 }); assert.equal(job(0).status, "queued"); await cut(0); assert.equal(asked.length, 1);
   job(0).status = "failed"; const other = SONG.replace("song-a", "song-b"); db.files.push(other); song({ path: other }); assert.equal((await mine("status")).cuts[0].free, false); await mine("start", { cut: 0 }); await cut(0); assert.equal(asked.length, 2);
+});
+test("an effect he takes off is made again free, on that video only, and can come back", async () => {
+  await ready(); await mine("start"); await cut(0); job(0).status = job(1).status = "completed"; const list = (await mine("status")).cuts[0].touches; assert.deepEqual(list.map((t: Row) => [t.name, t.off]).sort(), [["Film grain", false], ["Whip", false]]); assert.equal(list.find((t: Row) => t.name === "Whip").why, "The hook lands.");
+  const key = list.find((t: Row) => t.name === "Whip").key, rows = structuredClone(job(0).plan_snapshot.rows), reel = structuredClone(job(1)); assert.equal((await mine("touches", { cut: 0, off: [key] })).ok, true); assert.equal(job(0).status, "queued"); assert.deepEqual(job(0).plan_snapshot.rows, rows); assert.deepEqual(job(0).plan_snapshot.fx.filter((e: Row) => e.off).map((e: Row) => e.id), ["whip"]); assert.deepEqual(job(1), reel);
+  await cut(0); assert.equal(asked.length, 1, "nothing is paid"); job(0).status = "completed"; assert.equal((await mine("status")).cuts[0].touches.find((t: Row) => t.key === key).off, true); await mine("touches", { cut: 0, off: [] }); assert.ok(job(0).plan_snapshot.fx.every((e: Row) => !e.off));
 });

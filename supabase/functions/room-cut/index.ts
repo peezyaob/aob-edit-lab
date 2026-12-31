@@ -12,6 +12,7 @@ import { checkCut, cleanHeard, colorOf, CUTS, CUT_SCHEMA, cutPrompt, MOST_CLIPS,
 import { validLease } from "../_shared/lease.ts";
 import { cleanKnown, cleanWork, modeOf, systemFor } from "../_shared/room.ts";
 import { checkSong, cleanSongHeard, cleanTold, MOST_SONG_CLIPS, planSong, rollsIn, SONG_SCHEMA, songNeeds, songPrompt, takesIn, VIDEOS2 } from "../_shared/song.ts";
+import { songOff, songPlaced } from "../_shared/songEffects.ts";
 import { mark, placedOf } from "../_shared/touches.ts";
 import { mergeReels, MOST_REELS, planYap, spoken, YAP, YAP_SCHEMA, yapPrompt } from "../_shared/yap.ts";
 
@@ -90,7 +91,7 @@ Deno.serve(async (req: Request) => {
       const colors = w.made.look?.[w.picks.look ?? 0]?.colors || [];
       if (tune) {
         const told = cleanTold(answer, tune, w), at = new Date().toISOString(), extra = { room: job.plan_snapshot.room, ...(job.plan_snapshot.lyrics ? { lyrics: job.plan_snapshot.lyrics } : {}), ...(color ? { clipColor: color } : {}) };
-        const make = (i: number) => { const { laid, plan } = planSong(told, tune, w, colors, !!color?.look, i); return { next: { ...plan, ...extra }, cut: { rows: laid.rows, told, note: i === way ? told.note : told.reel.why, missing: i === way ? told.missing : "", checks: checkSong(told, laid, tune, w.song, i), unseen: [] as string[] } }; };
+        const make = (i: number) => { const { laid, plan } = planSong(told, tune, w, colors, !!color?.look, i); return { next: { ...plan, ...extra }, cut: { rows: laid.rows, fx: plan.fx, told, note: i === way ? told.note : told.reel.why, missing: i === way ? told.missing : "", checks: checkSong(told, laid, tune, w.song, i), unseen: [] as string[] } }; };
         const mine = make(way), reel = way ? null : make(1);
         if (!mine.next.rows.length) throw new Say("The Director found nothing to cut");
         must(await admin.from("director_render_jobs").update({ plan_snapshot: mine.next, updated_at: at }).eq("id", jobId).eq("status", "rendering"));
@@ -189,12 +190,12 @@ Deno.serve(async (req: Request) => {
     }
     if (action === "touches") {
       const i = only ?? Number(body.cut), job = CUTS[i] && jobOf(i), plan = cutOf(video.director_plan || {}, i), off = (Array.isArray(body.off) ? body.off : []).slice(0, 60).map(String);
-      if (job?.status !== "completed" || !plan.touches) throw new Say("That cut isn't ready yet.", 409);
+      if (job?.status !== "completed" || !(music ? plan.fx : plan.touches)) throw new Say("That cut isn't ready yet.", 409);
       const old = must(await admin.from("director_render_jobs").select("plan_snapshot").eq("id", job.id).maybeSingle()) as any;
-      if (!old?.plan_snapshot?.rows?.length || !old.plan_snapshot.touches) throw new Say("That cut can't be changed this way. Ask for a change instead.", 409);
+      if (!old?.plan_snapshot?.rows?.length || !(music ? old.plan_snapshot.fx : old.plan_snapshot.touches)) throw new Say("That cut can't be changed this way. Ask for a change instead.", 409);
       // The saved cut goes back in line with its rows in it, so the worker is handed the same cut and nothing is asked or paid again.
-      must(await admin.from("director_render_jobs").update({ status: "queued", attempts: 0, error: null, stage: null, stage_at: null, completed_at: null, updated_at: new Date().toISOString(), plan_snapshot: { ...old.plan_snapshot, touches: mark(old.plan_snapshot.touches, off, "off") } }).eq("id", job.id).eq("status", "completed"));
-      await change(admin, videoId, now => ({ ...now, cuts: { ...now.cuts, [i]: { ...cutOf(now, i), touches: mark(mark(cutOf(now, i).touches || plan.touches, off, "off"), [], "missed") } } }));
+      must(await admin.from("director_render_jobs").update({ status: "queued", attempts: 0, error: null, stage: null, stage_at: null, completed_at: null, updated_at: new Date().toISOString(), plan_snapshot: { ...old.plan_snapshot, ...(music ? { fx: songOff(old.plan_snapshot.fx, off) } : { touches: mark(old.plan_snapshot.touches, off, "off") }) } }).eq("id", job.id).eq("status", "completed"));
+      await change(admin, videoId, now => ({ ...now, cuts: { ...now.cuts, [i]: { ...cutOf(now, i), ...(music ? { fx: songOff(cutOf(now, i).fx || plan.fx, off) } : { touches: mark(mark(cutOf(now, i).touches || plan.touches, off, "off"), [], "missed") }) } } }));
       return reply({ ok: true });
     }
     if (action === "status") {
@@ -206,7 +207,7 @@ Deno.serve(async (req: Request) => {
         if (only !== null && only !== i) return { state: "none" }; // another video's
         // Dozens of shots say little: a music video is told by the parts of the song.
         const rows = done && Array.isArray(plan.rows) ? plan.rows as any[] : [], told = music ? rows.reduce((l: any[], r) => { const x = l[l.length - 1]; if (x?.part === r.part && !r.why) x.seconds += r.end - r.start; else l.push({ part: r.part, seconds: r.end - r.start, why: r.why || "" }); return l; }, []) : rows.map(r => ({ part: r.part, seconds: r.end - r.start, why: r.why || "" }));
-        return { ...(music ? { free: (i > 0 && !plan.at) || !!await paid(i) } : {}), ...(only !== null ? { name: String(plan.name || ""), text: done ? String(plan.text || "") : "", free: i > 0 && !plan.at } : {}), state, says: state !== "working" ? "" : job.status === "queued" ? "In line" : STAGE_TEXT[job.stage] || "Working on it", url, at: job?.completed_at || "", asked: done ? String(plan.at || "") : "", touches: done ? placedOf(plan.touches) : [], note: done ? String(plan.note || "") : "", missing: done ? String(plan.missing || "") : "",
+        return { ...(music ? { free: (i > 0 && !plan.at) || !!await paid(i) } : {}), ...(only !== null ? { name: String(plan.name || ""), text: done ? String(plan.text || "") : "", free: i > 0 && !plan.at } : {}), state, says: state !== "working" ? "" : job.status === "queued" ? "In line" : STAGE_TEXT[job.stage] || "Working on it", url, at: job?.completed_at || "", asked: done ? String(plan.at || "") : "", touches: !done ? [] : music ? songPlaced(plan.fx, Number(plan.rows?.[0]?.start) || 0) : placedOf(plan.touches), note: done ? String(plan.note || "") : "", missing: done ? String(plan.missing || "") : "",
           checks: done && Array.isArray(plan.checks) ? plan.checks : [], unseen: done && Array.isArray(plan.unseen) ? plan.unseen : [],
           rows: told };
       })) });

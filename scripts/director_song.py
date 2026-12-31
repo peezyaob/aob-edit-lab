@@ -17,6 +17,7 @@ import subprocess
 import numpy as np
 
 import director_mv
+import director_songfx as songfx
 from director_music import HOP, MAX_SONG_SECONDS, SR, _audio, _envelope, duration_of, match_offset, picture_seconds, refine_offset
 
 FONTS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fonts")
@@ -25,9 +26,8 @@ WINDOW, STEP = 24, 12   # seconds of a clip matched at a time
 SURE = 0.17             # how much a few seconds of a clip must sound like that place in the song. Without the song it's about 0.05
 LEAST = 4.0             # a shorter take is no use
 LEAD = 0.02             # the picture a hair ahead of the sound reads as tight; behind it reads as wrong
+GRAIN = 11              # film grain, when the video has it
 PICTURES = 90           # the most small pictures the Director is sent
-#: Effects for one shot, by the ids in supabase/functions/_shared/songEffects.ts: a function (frames a second) -> FFmpeg filters. None picked yet.
-FX: dict = {}
 
 
 # ---- Where the song is in a clip ----
@@ -246,7 +246,11 @@ def write_words(plan, path, zero):
     wide, high = SIZES[plan["size"]]
     tall, card = plan["size"] == "tall", plan.get("card") or {}
     line, loud = (54, 132) if tall else (50, 128)
+    bars = next((e for e in plan.get("fx") or [] if e["id"] == "bars"), None)
+    bar = int(high * (0.11 if tall else 0.125))
     low, up = (int(high * 0.25), int(high * 0.27)) if tall else (int(high * 0.085), int(high * 0.10))  # a Reel's own buttons cover its bottom
+    if bars and not tall:  # the lyrics sit in the bar, as in a film, and the hardest ones stand on it
+        low, up = int((bar - line) / 2), bar + 18
     shade = "&H64000000"
     style = lambda name, font, size, color, align, bottom, bold=0, space=0: f"Style: {name},{font},{size},{color},{color},&H28000000,{shade},{bold},0,0,0,100,100,{space},0,1,1.6,2.4,{align},70,70,{bottom},1"
     head = ["[Script Info]", "ScriptType: v4.00+", f"PlayResX: {wide}", f"PlayResY: {high}", "WrapStyle: 0", "ScaledBorderAndShadow: yes", "", "[V4+ Styles]",
@@ -255,6 +259,12 @@ def write_words(plan, path, zero):
             style("Name", "DM Sans", 46, "&H00FFFFFF", 5, 0, bold=1, space=9), style("Title", "Barlow Condensed ExtraBold", 250, "&H00FFFFFF", 5, 0, space=2),
             "", "[Events]", "Format: Layer,Start,End,Style,Name,MarginL,MarginR,MarginV,Effect,Text"]
     say = lambda name, a, b, text, layer=0: head.append(f"Dialogue: {layer},{_clock(a - zero)},{_clock(b - zero)},{name},,0,0,0,,{text}")
+    if bars:  # close in once, then stay
+        begin, still = float(plan["from"]), float(plan["from"]) + 0.7
+        for y, away in ((0, -bar), (high - bar, high)):
+            shape = f"{{\\an7\\bord0\\shad0\\1c&H000000&\\1a&H00&\\p1%s}}m 0 0 l {wide} 0 {wide} {bar} 0 {bar}"
+            say("Line", begin, still, shape % f"\\move(0,{away},0,{y})", 0)
+            say("Line", still, float(plan["to"]) + 1, shape % f"\\pos(0,{y})", 0)
     if card.get("end", 0) > card.get("start", 0) and (card.get("title") or card.get("artist")):
         title, name = _safe(card.get("title", "")).upper(), _safe(card.get("artist", "")).upper()
         room, middle = wide * 0.86, int(high * (0.27 if tall else 0.5))
@@ -264,8 +274,8 @@ def write_words(plan, path, zero):
             cut = min((i for i, c in enumerate(title) if c == " "), key=lambda i: abs(i - len(title) / 2))
             rows = [title[:cut], title[cut + 1:]]
             size = _fit(max(rows, key=len), 230, room)
-        say("Title", card["start"], card["end"], f"{{\\pos({wide // 2},{middle})\\fs{size}\\fad(260,220)\\fscx106\\fscy106\\t(0,2400,\\fscx100\\fscy100)}}" + "\\N".join(rows), 2)
-        say("Name", card["start"], card["end"], f"{{\\pos({wide // 2},{middle - int(size * 0.5 * len(rows)) - 34})\\fs{_fit(name, 46, room, 0.85)}\\fad(260,220)}}{name}", 2)
+        say("Title", card["start"], card["end"], f"{{\\pos({wide // 2},{middle})\\fs{size}\\fad(260,220)\\fscx106\\fscy106\\t(0,2400,\\fscx100\\fscy100)}}" + "\\N".join(rows), 3)
+        say("Name", card["start"], card["end"], f"{{\\pos({wide // 2},{middle - int(size * 0.5 * len(rows)) - 34})\\fs{_fit(name, 46, room, 0.85)}\\fad(260,220)}}{name}", 3)
     words = sorted(plan.get("words") or [], key=lambda c: c["start"])
     for cue, after in zip(words, [*words[1:], None]):
         end = max(cue["end"], min(cue["end"] + 0.35, after["start"] if after else plan["to"]))  # stays until the next one, so nothing blinks
@@ -274,9 +284,9 @@ def write_words(plan, path, zero):
         text = _safe(cue["text"])
         if cue.get("hard"):
             text = text.upper()
-            say("Loud", cue["start"], end, f"{{\\fs{_fit(text, loud, (wide - 140) * (1.9 if tall else 1.0))}\\fscx112\\fscy112\\t(0,110,\\fscx100\\fscy100)}}{text}", 1)
+            say("Loud", cue["start"], end, f"{{\\fs{_fit(text, loud, (wide - 140) * (1.9 if tall else 1.0))}\\fscx112\\fscy112\\t(0,110,\\fscx100\\fscy100)}}{text}", 2)
         else:
-            say("Line", cue["start"], end, f"{{\\fad(60,40)}}{text}")
+            say("Line", cue["start"], end, f"{{\\fad(60,40)}}{text}", 1)
     with open(path, "w", encoding="utf-8") as handle:
         handle.write("\n".join(head) + "\n")
     return path
@@ -292,11 +302,11 @@ def rate_of(clips):
     return max(time, key=time.get)
 
 
-def frame_for(row, clip, size, seconds):
+def frame_for(row, clip, size, seconds, loose=1.0):
     """(scaled size, crop x, crop y): the picture filled edge to edge with the face where it belongs. Inside a shot it only eases along."""
     wide, high = size
     cw, ch = clip["size"]
-    fill = max(wide / cw, high / ch) * float(row.get("zoom") or 1)
+    fill = max(wide / cw, high / ch) * float(row.get("zoom") or 1) * loose
     sw, sh = int(np.ceil(cw * fill / 2)) * 2, int(np.ceil(ch * fill / 2)) * 2
     length = seconds * float(row.get("speed") or 1)
     a, b = (director_mv.face_at(clip["look"], row["from"] + length * p) for p in (0.15, 0.85))
@@ -310,28 +320,110 @@ def frame_for(row, clip, size, seconds):
     return (sw, sh), f"{x0:.1f}+{x1 - x0:.1f}*min(1\\,t/{max(0.1, seconds):.3f})" if abs(x1 - x0) > 6 else f"{x0:.0f}", f"{y:.0f}"
 
 
-def cut_shot(row, clip, out, frames, fps, size, start, look, words, rate, preset):
-    """One shot, finished: exactly `frames` frames. `start` is its second in the video, for the words on it."""
-    from director_grade import lut_filter
-    seconds, speed = frames / fps, float(row.get("speed") or 1)
-    (sw, sh), x, y = frame_for(row, clip, size, seconds)
-    begin = min(max(0.0, row["from"] + (LEAD if row.get("sync") else 0)), max(0.0, clip["seconds"] - 0.1))
-    steps = [clip["color"].replace("{w}", str(sw)).replace("{h}", str(sh)).rstrip(","), f"scale={sw}:{sh}:flags=lanczos", clip["own"].rstrip(","), lut_filter(clip["lut"]).rstrip(","),
-             f"setpts=(PTS-STARTPTS)/{speed}", f"fps={fps}:start_time=0", f"crop={size[0]}:{size[1]}:x='{x}':y='{y}'", *look, *(FX[row["fx"]](fps) if row.get("fx") in FX else []),
-             "tpad=stop=-1:stop_mode=clone"]  # a clip that runs out holds its last picture, so every later cut stays on the beat
-    if words:
-        steps += [f"setpts=PTS+{start:.4f}/TB", f"subtitles=filename='{words}':fontsdir='{FONTS}'", "setpts=PTS-STARTPTS"]
-    steps += ["setsar=1", "format=yuv420p", "setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv"]
-    cmd = ["ffmpeg", "-v", "error", "-nostdin", "-y", "-threads", "2", *_reading(clip["url"]), "-ss", f"{begin:.3f}", "-t", f"{seconds * speed + 0.5:.3f}", "-i", clip["url"], "-map", "0:v:0",
-           "-vf", ",".join(s for s in steps if s), "-frames:v", str(frames), "-an", "-c:v", "libx264", "-preset", preset, "-crf", os.getenv("DIRECTOR_FINAL_CRF", "17"), *rate, "-threads", "2",
-           "-pix_fmt", "yuv420p", "-video_track_timescale", "90000", out]
+def _run(cmd):
     for turn in range(3):  # the clip comes over the network, so one bad read isn't the end of the video
         try:
-            subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=900)
-            return out
+            return subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=900)
         except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
             if turn == 2:
                 raise
+
+
+class Cutter:
+    """Cuts the shots of one video, each to its own file at the final size and quality."""
+    def __init__(self, clips, fps, size, look, words, grain, weave, code):
+        self.clips, self.fps, self.size, self.look, self.words, self.grain, self.weave, self.code = clips, fps, size, look, words, grain, weave, code
+
+    def reading(self, row, frames, size=None, rate=None):
+        """(FFmpeg's input, its filters): one shot in its final color and frame. With `rate`, its pictures as filmed, for a speed ramp."""
+        from director_grade import lut_filter
+        clip, size, seconds, speed = self.clips[row["clip"]], size or self.size, frames / self.fps, float(row.get("speed") or 1)
+        (sw, sh), x, y = frame_for(row, clip, size, seconds, 1.012 if self.weave else 1.0)
+        if self.weave:  # film moves a hair in the gate
+            hair = min(size) / 576
+            x, y = (f"max(0\\,min({room}\\,{v}+{far * hair:.2f}*sin(n*{turn})))" for v, room, far, turn in ((x, sw - size[0], 0.7, 1.7), (y, sh - size[1], 1.1, 2.3)))
+        begin = min(max(0.0, row["from"] + (LEAD if row.get("sync") else 0)), max(0.0, clip["seconds"] - 0.1))
+        steps = [clip["color"].replace("{w}", str(sw)).replace("{h}", str(sh)).rstrip(","), f"scale={sw}:{sh}:flags=lanczos", clip["own"].rstrip(","), lut_filter(clip["lut"]).rstrip(","),
+                 "setpts=PTS-STARTPTS" if rate else f"setpts=(PTS-STARTPTS)/{speed}", f"fps={rate or self.fps}:start_time=0", f"crop={size[0]}:{size[1]}:x='{x}':y='{y}'", *self.look,
+                 "tpad=stop=-1:stop_mode=clone"]  # a clip that runs out holds its last picture, so every later cut stays on the beat
+        return [*_reading(clip["url"]), "-ss", f"{begin:.3f}", "-t", f"{seconds * speed + 0.5:.3f}", "-i", clip["url"], "-map", "0:v:0"], [s for s in steps if s]
+
+    def finish(self, start, words):
+        """What goes on top of the finished picture, and how it is saved."""
+        steps = [f"setpts=PTS+{start:.4f}/TB", f"subtitles=filename='{self.words}':fontsdir='{FONTS}'", "setpts=PTS-STARTPTS"] if words else []
+        steps += ["setsar=1", "format=yuv420p", *([f"noise=c0s={self.grain}:c0f=t"] if self.grain else []), "setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv"]
+        return steps, ["-an", "-c:v", "libx264", *self.code, "-threads", "2", "-pix_fmt", "yuv420p", "-video_track_timescale", "90000"]
+
+    def cut(self, row, out, frames, start, words):
+        """A shot without effects: FFmpeg alone. Exactly `frames` frames. `start` is its second in the video, for the words on it."""
+        source, steps = self.reading(row, frames)
+        top, save = self.finish(start, words)
+        _run(["ffmpeg", "-v", "error", "-nostdin", "-y", "-threads", "2", *source, "-vf", ",".join(steps + top), "-frames:v", str(frames), *save, out])
+        return out
+
+    def frames(self, row, count, size=None, rate=None, first=False):
+        """The shot's pictures, one at a time, or only its first."""
+        (w, h), (source, steps) = size or self.size, self.reading(row, count, size, rate)
+        want = 1 if first else count if not rate else int(count / self.fps * float(row.get("speed") or 1) * rate) + 2
+        proc = subprocess.Popen(["ffmpeg", "-v", "error", "-nostdin", "-threads", "2", *source, "-vf", ",".join([*steps, "format=bgr24"]), "-frames:v", str(want), "-an", "-f", "rawvideo", "-"], stdout=subprocess.PIPE)
+        try:
+            for _ in range(want):
+                data = proc.stdout.read(w * h * 3)
+                if len(data) < w * h * 3:
+                    raise RuntimeError("A clip could not be read.")
+                yield np.frombuffer(bytearray(data), np.uint8).reshape(h, w, 3)
+        finally:
+            proc.stdout.close()
+            proc.kill()
+            proc.wait()
+
+    def shot(self, row, count, begin, n, events, after, behind):
+        """The shot's finished pictures, effects and all. `after`: the next shot and its frames, for what crosses the cut. `self.tail` keeps the
+        last picture without its effects, which a whip on the next shot starts from."""
+        shot = songfx.Shot(self.size, self.fps, begin, begin + count / self.fps, n, (lambda: next(self.frames(*after, first=True), None)) if after else None, behind)
+        if row.get("panels"):
+            size = songfx.panel_size(self.size)
+            three = zip(*(self.frames({**row, **p, "zoom": 1}, count, size) for p in row["panels"]))
+            source = (songfx.panels(p, begin + k / self.fps, begin, count / self.fps / 4, self.size) for k, p in enumerate(three))
+        elif any(e["id"] == "ramp" for e in events):
+            rate = int(min(60, round(self.clips[row["clip"]]["fps"])))
+            source = songfx.ramped(self.frames(row, count, rate=rate), rate, count / self.fps * float(row["speed"]), count, self.fps)
+        else:
+            source = self.frames(row, count)
+        for k, im in enumerate(source):
+            self.tail = im
+            yield songfx.draw(im, begin + k / self.fps, events, shot)
+
+    def cut_fx(self, row, out, count, start, words, begin, n, events, after, behind):
+        """A shot with effects, drawn picture by picture between two FFmpegs."""
+        top, save = self.finish(start, words)
+        (w, h), done = self.size, 0
+        proc = subprocess.Popen(["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{w}x{h}", "-r", str(self.fps), "-i", "-", "-vf", ",".join(top), "-frames:v", str(count), *save, out], stdin=subprocess.PIPE)
+        try:
+            for im in self.shot(row, count, begin, n, events, after, behind):
+                proc.stdin.write(np.ascontiguousarray(im).tobytes())
+                done += 1
+        finally:
+            proc.stdin.close()
+            code = proc.wait()
+        if code or done != count:
+            raise RuntimeError(f"A shot with effects came out wrong ({done} of {count} frames).")
+        return self.tail
+
+
+def on_frames(plan, fps, song):
+    """The effects with their times on whole frames, so nothing spills over a cut. The bass shake gets its kicks from the song."""
+    begin = float(plan["from"])
+    whole = lambda t: begin + round((float(t) - begin) * fps) / fps
+    out = []
+    for e in plan.get("fx") or []:
+        if e.get("off"):  # he took it off after watching
+            continue
+        e = {**e, **{k: whole(e[k]) for k in ("start", "end", "at") if e.get(k) is not None}, "hits": [whole(t) for t in e.get("hits") or []]}
+        if e["id"] == "shake":
+            e["hits"] = songfx.kicks_in(song(), SR, e["start"], e["end"]) or [e["start"]]
+        out.append(e)
+    return out
 
 
 def build(plan, clips, song, out, folder, stage=lambda _name: None):
@@ -340,19 +432,42 @@ def build(plan, clips, song, out, folder, stage=lambda _name: None):
     begin, end, size, fps = float(plan["from"]), float(plan["to"]), SIZES[plan["size"]], rate_of(clips)
     at = lambda t: int(round((t - begin) * fps))
     stage("cutting")
+    plan = {**plan, "rows": [dict(r) for r in plan["rows"]]}
+    events = on_frames(plan, fps, lambda: _audio(song, min(duration_of(song), MAX_SONG_SECONDS)))
+    covers, events = {e["id"] for e in events if e["id"] in ("grain", "bars")}, [e for e in events if e["id"] not in ("grain", "bars")]
     words = write_words(plan, os.path.join(folder, "words.ass"), begin)
-    busy = [(c["start"], c["end"] + 0.4) for c in [plan.get("card") or {"start": 0, "end": 0}, *(plan.get("words") or [])]]
-    look = director_mv.look_filters(plan.get("look") or "natural", folder)
+    busy = [(c["start"], c["end"] + 0.4) for c in [plan.get("card") or {"start": 0, "end": 0}, *(plan.get("words") or [])]] + ([(begin, end)] if "bars" in covers else [])
+    look, grain = songfx.look_filters(plan.get("look") or "natural", folder)
     preset = os.getenv("DIRECTOR_FINAL_PRESET") or ("veryfast" if end - begin > 60 else "medium")
-    names = []
-    for n, row in enumerate(plan["rows"]):
-        frames = at(row["end"]) - at(row["start"])
-        if frames < 1:
-            continue
-        if n == len(plan["rows"]) // 2:
+    cutter = Cutter(clips, fps, size, look, words, GRAIN if "grain" in covers else grain, "grain" in covers, ["-preset", preset, "-crf", os.getenv("DIRECTOR_FINAL_CRF", "17"), *final_rate(end - begin)])
+    gone = {(round(float(e["start"]), 2), e["id"]) for e in plan.get("fx") or [] if e.get("off")}
+    for row in plan["rows"]:  # an effect he took off leaves the shot as it would have been
+        if (round(float(row["start"]), 2), "panels") in gone:
+            row.pop("panels", None)
+        if (round(float(row["start"]), 2), "slow") in gone:
+            row["speed"] = 0.5
+    rows = [r for r in plan["rows"] if at(r["end"]) - at(r["start"]) >= 1]
+    names, behind, lost = [], None, 0
+    for n, row in enumerate(rows):
+        frames, start = at(row["end"]) - at(row["start"]), at(row["start"]) / fps
+        if n == len(rows) // 2:
             stage("rendering")
-        shown = words if any(a < row["end"] and b > row["start"] for a, b in busy) else None
-        names.append(cut_shot(row, clips[row["clip"]], os.path.join(folder, f"shot-{n:04d}.mp4"), frames, fps, size, at(row["start"]) / fps, look, shown, final_rate(end - begin), preset))
+        name, shown = os.path.join(folder, f"shot-{n:04d}.mp4"), any(a < row["end"] and b > row["start"] for a, b in busy)
+        a, b = begin + start, begin + start + frames / fps
+        mine = [e for e in events if e["start"] < b - 1e-4 and e["end"] > a + 1e-4 and e["id"] != "slow"]
+        try:
+            if mine or row.get("panels"):
+                behind = cutter.cut_fx(row, name, frames, start, shown, a, n, mine, (rows[n + 1], at(rows[n + 1]["end"]) - at(rows[n + 1]["start"])) if n + 1 < len(rows) else None, behind)
+            else:
+                cutter.cut(row, name, frames, start, shown)
+                behind = None
+        except Exception as exc:  # an effect is a bonus: the shot goes in without it
+            if not mine and not row.get("panels"):
+                raise
+            print(f"Effects {[e['id'] for e in mine]} on shot {n + 1} failed, cut without them: {type(exc).__name__}: {str(exc)[:200]}")
+            cutter.cut({**row, "speed": min(1.0, float(row.get("speed") or 1))}, name, frames, start, shown)
+            behind, lost = None, lost + 1
+        names.append(name)
     listing = os.path.join(folder, "shots.txt")
     with open(listing, "w", encoding="utf-8") as handle:
         handle.writelines(f"file '{name}'\n" for name in names)
@@ -363,7 +478,7 @@ def build(plan, clips, song, out, folder, stage=lambda _name: None):
                    check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=900)
     for name in names:
         os.remove(name)
-    print(f"Music video: {len(names)} shots, {length:.1f} s, {size[0]}x{size[1]} at {fps}.")
+    print(f"Music video: {len(names)} shots, {length:.1f} s, {size[0]}x{size[1]} at {fps}, {len(events)} effects" + (f", {lost} shots without theirs." if lost else "."))
     return size
 
 

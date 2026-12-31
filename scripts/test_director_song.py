@@ -18,6 +18,7 @@ os.environ.setdefault("DIRECTOR_FINAL_PRESET", "ultrafast")
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import director_song as song  # noqa: E402
+import director_songfx as songfx  # noqa: E402
 import director_transcription  # noqa: E402
 from render_director_jobs import verify_render  # noqa: E402
 
@@ -87,7 +88,41 @@ console.log(JSON.stringify({ told, plan, checks: checkSong(told, laid, h, w.song
 """
 
 
+def check_effects():
+    """Every effect he picked changes the picture, keeps its size, never fails and always draws the same thing."""
+    y, x = np.mgrid[0:270, 0:480]
+    scene = np.stack([x % 256, y % 256, (x + y) % 256], -1).astype(np.uint8)
+    real, songfx.person = songfx.person, lambda im, _b=None: ((((np.mgrid[0:im.shape[0], 0:im.shape[1]][1] / im.shape[1] - 0.5) ** 2) < 0.02).astype(np.float32)[..., None], None)
+    try:
+        for pic in (scene, scene.transpose(1, 0, 2).copy()):
+            size = pic.shape[1::-1]
+            for name, draw in songfx.FX.items():
+                e = {"id": name, "start": 10.0, "end": 11.0, "at": 10.5, "hits": [10.0, 10.5], "word": "BLOCK"}
+                runs = []
+                for _ in range(2):
+                    shot = songfx.Shot(size, 24, 10.0, 11.0, 1, lambda: np.roll(pic, 40, 1), np.roll(pic, 90, 1))
+                    runs.append([draw(np.roll(pic, k * 3, 1).copy(), 10 + k / 24, e, shot) for k in range(24)])
+                assert all(f.shape == pic.shape and f.dtype == np.uint8 for f in runs[0]), name
+                assert any(np.abs(f.astype(int) - np.roll(pic, k * 3, 1)).mean() > 2 for k, f in enumerate(runs[0])), f"{name} does nothing"
+                assert all((a == b).all() for a, b in zip(*runs)), f"{name} isn't the same twice"
+            assert songfx.panels([np.full((h, w, 3), 200, np.uint8) for w, h in [songfx.panel_size(size)] * 3], 11, 10, 0.5, size).mean() > 190
+        plain = songfx.Shot((480, 270), 24, 10.0, 11.0)
+        assert all((songfx.whip(scene, t, {"at": 10.0}, plain) == scene).all() for t in (9.9, 10.1)), "a whip with no neighbour leaves the shot alone"
+        ramp = [int(f[0, 0, 0]) for f in songfx.ramped((np.full((4, 4, 3), k, np.uint8) for k in range(200)), 60, 2.0, 48, 24)]
+        steps = np.diff(ramp)
+        assert len(ramp) == 48 and steps.min() >= 0 and steps[2:10].mean() > 3 * steps[20:32].mean() and steps[-6:].mean() > 3 * steps[20:32].mean(), ramp
+    finally:
+        songfx.person = real
+    beat = np.zeros(11025 * 6, np.float32)
+    n = np.arange(2200) / 11025
+    for k in range(8):
+        beat[int((0.5 + k * 0.6) * 11025):][:2200] += (np.sin(2 * np.pi * 55 * n) * np.exp(-n * 14)).astype(np.float32)
+    kicks = songfx.kicks_in(beat, 11025, 1.0, 4.0)
+    assert len(kicks) == 5 and all(abs((k - 0.5) / 0.6 - round((k - 0.5) / 0.6)) * 0.6 < 0.04 for k in kicks), kicks
+
+
 def main():
+    check_effects()
     keep = sys.argv[1] if len(sys.argv) > 1 else None
     if not keep or "small" in sys.argv:  # a quarter of the picture says as much about the timing, sooner
         song.SIZES = {"wide": (960, 540), "tall": (540, 960)}
@@ -111,12 +146,19 @@ def main():
         def ask(body):
             asked.append(body)
             answer = {"drop": 9.5, "sections": [{"bar": 1, "part": "title", "pace": "steady", "takes": [], "away": "lots", "why": ""}, {"bar": 5, "part": "verse1", "pace": "steady", "takes": [1, 3], "away": "some", "why": ""},
-                                                {"bar": 9, "part": "hook", "pace": "fast", "takes": [2, 1, 3], "away": "some", "why": ""}], "rolls": [], "hard": [2], "reel": {"bar": 9, "until": 14, "why": ""}, "look": "natural", "note": "", "missing": ""}
+                                                {"bar": 9, "part": "hook", "pace": "fast", "takes": [2, 1, 3], "away": "some", "why": ""}], "rolls": [], "hard": [2], "reel": {"bar": 9, "until": 14, "why": ""}, "look": "film", "effects": [{"effect": e, "at": t, "word": "", "why": ""} for e, t in (("whip", 14.4), ("panels", 24), ("zoomchain", 29.5), ("shake", 33.7), ("bars", 0), ("grain", 0))], "note": "", "missing": ""}
             told = json.loads(subprocess.run(["node", "--experimental-strip-types", "--no-warnings", "--input-type=module", "-e", PLANNER], cwd=os.path.dirname(HERE), text=True, check=True, stdout=subprocess.PIPE,
                                              input=json.dumps({"body": body, "answer": answer, "way": body["way"], "song": {"artist": "Test Artist", "title": "Made up song", "words": lyrics, "show": "all"}})).stdout)
             asked.append(told)
             return {"plan": told["plan"]}
 
+        drawn, cut_fx = [], song.Cutter.cut_fx
+
+        def watched(self, row, name, frames, start, shown, begin, n, events, *rest):
+            tail = cut_fx(self, row, name, frames, start, shown, begin, n, events, *rest)
+            drawn.append((row, frames, {e["id"] for e in events} | ({"panels"} if row.get("panels") else set())))
+            return tail
+        song.Cutter.cut_fx = watched
         kept, copy = {}, lambda a, b: __import__("shutil").copyfile(a, b)
         for way, size in enumerate(song.SIZES.values()):
             file, work = out(f"out{way}.mp4"), tempfile.mkdtemp(dir=td)
@@ -140,11 +182,16 @@ def main():
                 copy(file, os.path.join(keep, f"song-{'tall' if way else 'wide'}.mp4"))
             seen = 0
             for row in plan["rows"]:
-                if not row["sync"] or row["clip"] != 0 or row["zoom"] != 1 or way:
+                if not row["sync"] or row["clip"] != 0 or row["zoom"] != 1 or way or row.get("panels") or any(e["start"] < row["end"] and e["end"] > row["start"] for e in plan["fx"] if e["id"] not in ("bars", "grain")):
                     continue
-                t = (row["start"] + row["end"]) / 2
-                bright = np.flatnonzero(frame(file, t, *size)[size[1] // 2].min(axis=1) > 200)
+                t = round((row["start"] + row["end"]) * 12) / 24  # a whole frame
+                bright = np.flatnonzero(frame(file, t - 0.01, *size)[size[1] // 2].min(axis=1) > 140)
                 want = ((t + (33 if row["from"] > 56 else 0)) % 8) / 8 * (640 - 24) * size[0] / 640 + 12 * size[0] / 640
+                want = size[0] / 2 + (want - size[0] / 2) * 1.012  # film grain moves the picture a hair, so it is a hair bigger
+                if not 0.05 < want / size[0] < 0.95:  # half out of the picture
+                    continue
+                if keep:
+                    print(f"lips {(bright.mean() - want) / size[0] * 8:+.3f} s", end=" ")
                 assert len(bright) and abs(bright.mean() - want) < size[0] / 8 * 0.07, (row, bright.mean() if len(bright) else None, want)
                 seen += 1
             assert way or seen >= 3, "no synced shot was checked"
@@ -156,6 +203,20 @@ def main():
             if keep:
                 for name, t in (("title", 1.2), ("words", 11 if not way else 1.5), ("hard", 13 if not way else 5)):
                     subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", str(t), "-i", file, "-frames:v", "1", os.path.join(keep, f"{'tall' if way else 'wide'}-{name}.jpg")], check=True)
+            made, asked_for = set().union(*(d[2] for d in drawn)), {e["id"] for e in plan["fx"]} - {"bars", "grain"}
+            assert asked_for <= made and (way or asked_for == {"whip", "panels", "zoomchain", "shake"}), (asked_for, made)
+            assert frame(file, 5, *size)[:4].max() < 40 and frame(file, 5, *size)[-4:].max() < 40, "the bars stay"
+            drawn.clear()
+        song.Cutter.cut_fx = cut_fx
+        # A shot that goes through the effects comes out in the same colors as one that doesn't.
+        look, _grain = songfx.look_filters("dark", td)
+        color = [{"url": clip(out("color.mp4"), None, 2, "0xB07040"), "seconds": 2.0, "size": (640, 360), "fps": 24.0, "color": "", "own": "", "lut": None, "look": {"faces": []}}]
+        cutter = song.Cutter(color, 24, (640, 360), look, None, 0, False, ["-preset", "ultrafast", "-crf", "12"])
+        row = {"clip": 0, "from": 0.2, "speed": 1, "sync": False, "start": 0, "end": 1}
+        cutter.cut(row, out("p.mp4"), 24, 0, False)
+        cutter.cut_fx(row, out("q.mp4"), 24, 0, False, 0, 0, [], None, None)
+        a, b = (frame(out(n), 0.5, 640, 360) for n in ("p.mp4", "q.mp4"))
+        assert np.abs(a - b).mean() < 1.5, (a[180, 320], b[180, 320])
         assert len(kept) == 1, "the clips were looked at twice"
     print("Music video test passed.")
 
