@@ -109,8 +109,9 @@ def blurs(rows):
 
 def move_filters(plan):
     """A short sideways smear over the cut, strongest on the cut itself."""
-    return [f"avgblur=sizeX={size}:sizeY=1:enable='between(t,{at - long:.3f},{at + long:.3f})'"
-            for at in plan.get("blurs") or [] for size, long in ((24, 0.14), (70, 0.07))]
+    # One blur of each size for the whole video: one per cut held its own pictures, and sixteen cuts took 400 MB (2027-01-01).
+    at = plan.get("blurs") or []
+    return [f"avgblur=sizeX={size}:sizeY=1:enable='" + "+".join(f"between(t,{t - long:.3f},{t + long:.3f})" for t in at) + "'" for size, long in ((24, 0.14), (70, 0.07))] if at else []
 
 
 def direct(job, source, audio, clips, ask):
