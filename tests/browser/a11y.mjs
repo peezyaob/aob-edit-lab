@@ -112,6 +112,19 @@ if (run("screens")) {
       if (await p.locator(".ask-lab").count()) await p.getByRole("button", { name: "Search your Lab" }).click();
     } catch (e) { put("unnamed", w, n, ["did not run: " + e.message.slice(0, 160)]); } } await c.close(); };
   const half = SCREENS.length / 2; await Promise.all([lane(320, 568, SCREENS.slice(0, half)), lane(320, 568, SCREENS.slice(half)), lane(390, 844, SCREENS.slice(0, half)), lane(390, 844, SCREENS.slice(half))]);
+  // These screens previously widened the page at larger text sizes. Check the narrower and wider phone widths too.
+  const reflow = SCREENS.filter(([n]) => ["Home", "Color", "Ask"].includes(n));
+  const widths = [[320, 568], [375, 667], [430, 932]];
+  await Promise.all(widths.map(async ([w, h]) => {
+    const { p, c } = await fresh(w, h, {});
+    try {
+      for (const [n, go] of reflow) {
+        await go(p); await settle(p); await p.evaluate(() => scrollTo(0, 0));
+        const t = await p.evaluate(doubled, "body"); put("big", w, n, [...t.cut, ...t.over]);
+        if (await p.locator(".ask-lab").count()) await p.getByRole("button", { name: "Search your Lab" }).click();
+      }
+    } finally { await c.close(); }
+  }));
   say("text contrast is 4.5 to 1, or 3 to 1 for large text", found.contrast); say("no text under 12px", found.small); say("everything to tap is 44px and shows its whole name", found.targets); say("every control has a name, and messages are announced", found.unnamed); say("headings go in order, with one h1", found.heads); say("200% text: nothing is cut off or too wide", found.big); say("keyboard: every stop shows a ring, uncovered, in order", found.ring);
 }
 if (run("dialogs")) {
