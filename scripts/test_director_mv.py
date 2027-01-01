@@ -109,7 +109,40 @@ def check_words():
     assert mv.own_words({**reel, "revisions": [{"at": "now"}]}, "", "x")["edits"], "a change he asked for stays"
 
 
+def check_styles():
+    """Three styles of one shot list are three different edits, and no cut between clips moves (the mouths stay on the song)."""
+    beat = 0.5
+    shots = [[k * 1.0, k * 1.0 + 1.0, k // 6, 0.4, 0.5, 0.4, 0.2] for k in range(24)]
+    cut = {"shots": shots, "loud": [12.0, 14.0], "parts": [0.0, 12.0], "beat": beat}
+    made = {role: mv.recut(cut, role)["cuts"] for role in ("cinematic", "hype", "clean")}
+    counts = {role: len(c) for role, c in made.items()}
+    assert counts["cinematic"] * 1.5 <= counts["clean"] and counts["clean"] * 2 <= counts["hype"], counts
+    for role, cuts in made.items():
+        assert cuts[0]["a"] == 0 and cuts[-1]["b"] == 24 and all(abs(a["b"] - b["a"]) < 1e-6 for a, b in zip(cuts, cuts[1:])), role
+        for s in cuts:  # every moment still shows the clip the song was lined up with
+            inside = [x for x in shots if x[0] < s["b"] - 0.01 and x[1] > s["a"] + 0.01]
+            assert {x[2] for x in inside} == {s["clip"]}, (role, s)
+            assert s["zoom"] * s["size"] <= 0.47, "never closer than the whole face"
+    assert {s["zoom"] for s in made["cinematic"]} == {1.0} and len({s["zoom"] for s in made["hype"]}) >= 3
+    assert len({mv.DRESS[r]["look"] for r in made}) == len({mv.DRESS[r]["captions"] for r in made}) == len({mv.DRESS[r]["frame"] for r in made}) == 3
+    kept = {"look": "warm", "captions": "none"}
+    assert mv.dress(kept, "hype", True) == kept and mv.dress(kept, "hype", False)["look"] == "dark"
+    with tempfile.TemporaryDirectory() as td:
+        path = os.path.join(td, "yellow.mp4")
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "color=0xC8B478:s=320x180:r=5:d=24", path], check=True)
+        cast = mv.neutral(path, {"cuts": made["clean"]})
+        assert len(cast) == 1 and float(cast[0].split("bl=")[1].split(":")[0]) > 0, cast  # blue against the yellow
+        assert mv.uncast(-0.4, 0.4) == (0.06, -0.06) and mv.uncast_filter(0.0, 0.0) == [], "never more than a small move"
+        for role in made:
+            x, y = mv.framing(mv.recut(cut, role), 1920, 1080, 1.0, 1920)
+            vf = ",".join([f"scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920:{x}:{y}", mv.moves(mv.recut(cut, role), role),
+                           *mv.beat_filters(cut, role), *(cast if role == "clean" else [])])
+            size = subprocess.run(["ffmpeg", "-v", "error", "-i", path, "-vf", vf + ",showinfo", "-frames:v", "20", "-f", "null", "-"], capture_output=True, text=True)
+            assert size.returncode == 0, size.stderr[-400:]
+
+
 if __name__ == "__main__":
+    check_styles()
     check_balance()
     check_looks()
     check_file(*check_shots())

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { cleanChoices, cleanWork, makePrompt, modeOf, stepsOf } from "../../supabase/functions/_shared/room.ts";
-import { SONG_EFFECTS, SONG_LOOKS } from "../../supabase/functions/_shared/songEffects.ts";
+import { SONG_EFFECTS, SONG_LOOKS, SONG_STYLES, styleOf } from "../../supabase/functions/_shared/songEffects.ts";
 import { checkSong, cleanSongHeard, cleanTold, lay, planSong, rollsIn, songNeeds, songPrompt, takesIn } from "../../supabase/functions/_shared/song.ts";
 
 const mode = modeOf("music"), seconds = 80, bars = Array.from({ length: 40 }, (_, i) => i * 2), PATH = "incoming/11111111-2222-3333-4444-555555555555/song-abcdefghijklmnop.mp3";
@@ -103,4 +103,22 @@ test("a rapping shot never changes speed, whatever effect is on it", () => {
 });
 test("the big word is from the song, and stands behind a take", () => {
   const p = fx([{ effect: "wordbehind", at: 48, word: "secret" }, { effect: "wordbehind", at: 44, word: "line" }]); assert.deepEqual(p.fx.map(e => e.word), ["LINE"]); assert.ok(p.rows.find(r => r.start <= p.fx[0].start && r.end >= p.fx[0].end)!.sync);
+});
+
+// 2027-01-01: "all the styles for music video look the same".
+const styled = SONG_STYLES.map(s => planSong(told, h, work({}), [], false, 0, s.id).plan), [cinematic, hype, clean] = styled;
+test("three styles of one song are three different edits, from one answer", () => {
+  const n = styled.map(p => p.rows.length); assert.ok(n[0] * 1.5 < n[1] && n[2] * 1.5 < n[1], n.join()); assert.ok(n[0] < n[2], n.join());
+  assert.equal(new Set(styled.map(p => p.look)).size, 3); assert.deepEqual(styled.map(p => p.style), ["cinematic", "hype", "clean"]);
+  const close = styled.map(p => new Set(p.rows.filter((r: any) => r.sync).map((r: any) => r.zoom)).size); assert.ok(close[1] >= 3 && close[1] > close[0], close.join());
+  assert.ok(cinematic.fx.some((e: any) => e.id === "bars") && !hype.fx.some((e: any) => e.id === "bars") && !clean.fx.some((e: any) => e.id === "bars"));
+  assert.ok(hype.fx.length > clean.fx.length * 2 && clean.fx.length <= 6, styled.map(p => p.fx.length).join());
+});
+test("whatever the style, mouths stay on the song and nothing is missing", () => {
+  for (const p of styled) { assert.equal(p.rows[0].start, 0); assert.ok(Math.abs(p.rows.at(-1).end - 80) < 0.1); p.rows.forEach((r: any, i: number) => { if (i) assert.ok(Math.abs(r.start - p.rows[i - 1].end) < 0.002); if (r.sync) assert.ok((r.speed ?? 1) === 1); });
+    const on = p.rows.find((r: any) => r.sync); assert.ok(Math.abs(on.start - 8) < 0.02, `${p.style} opens on the drop`); }
+});
+test("a style nobody asked for leaves his look and effects alone, and a made-up one is ignored", () => {
+  assert.equal(styleOf("vhs"), undefined); assert.equal(cleanTold({ ...answer, style: "hype" }, h, work()).style, "hype"); assert.equal(told.style, undefined);
+  const p = planSong({ ...told, style: "hype" }, h, work(), [], false, 0).plan; assert.equal(p.look, "cool"); assert.equal(p.style, "hype"); assert.equal(full.plan.style, undefined);
 });

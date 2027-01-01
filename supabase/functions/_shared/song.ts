@@ -3,7 +3,7 @@
 // shots on the beat. A shot of the artist rapping is always at its own place in the song, so lips never slip. Pure, tested in tests/unit/musicVideo.test.ts.
 import type { Ask, Check } from "./cut.ts";
 import type { Mode, Song, Work } from "./room.ts";
-import { builtFx, cleanWanted, placeFx, SONG_EFFECTS, SONG_LOOKS, type Built, type SongFx, type Wanted } from "./songEffects.ts";
+import { builtFx, cleanWanted, placeFx, SONG_EFFECTS, SONG_LOOKS, SONG_STYLES, styleFx, styleOf, type Built, type SongFx, type SongStyle, type Wanted } from "./songEffects.ts";
 
 /** Both videos come from one answer. The order is saved (`version_index`): never reorder. */
 export const VIDEOS2: { name: string; about: string }[] = [{ name: "Full video", about: "The whole song, wide, for YouTube." }, { name: "Reel", about: "The hardest part, tall." }];
@@ -22,11 +22,16 @@ type Roll = { clip: number; start: number; end: number; fps: number };
 const PACES = ["calm", "steady", "fast"] as const, AWAY = ["none", "some", "lots"] as const, LOOKS = SONG_LOOKS.map(l => l.id);
 /** How long shots are held, in beats, round and round through a part. A run of quick ones, then one that is held. */
 const HOLD: Record<typeof PACES[number], number[]> = { calm: [8, 4, 4], steady: [4, 4, 2, 2, 4], fast: [2, 2, 2, 1, 1, 4] };
-export type Told = { drop: number; sections: { bar: number; part: string; pace: typeof PACES[number]; takes: number[]; away: typeof AWAY[number]; why: string }[]; rolls: { roll: number; from: number; at: number; why: string }[]; hard: number[]; reel: { bar: number; until: number; why: string }; look: string; effects: Wanted[]; note: string; missing: string };
+/** The same for each style. Cinematic breathes, hype never sits still, clean keeps one steady beat. */
+/** Beats, or half beats where the grid is that fine (`lay` doubles them). */
+const HOLDS: Record<SongStyle, typeof HOLD> = { cinematic: { calm: [16, 8], steady: [8, 8, 12], fast: [8, 4, 8] }, hype: { calm: [4, 2, 2], steady: [2, 2, 1, 1, 2], fast: [1, 1, 2, 1, 1, 1, 1, 2] }, clean: { calm: [8], steady: [4], fast: [4, 4, 2, 2] } };
+/** How close each shot of the artist is, round and round. */
+const CLOSE: Record<SongStyle, number[]> = { cinematic: [1], hype: [1.3, 1, 1.55, 1.15], clean: [1, 1.18] };
+export type Told = { /** The Director's own choice of style, when he didn't ask for one. */ style?: SongStyle; drop: number; sections: { bar: number; part: string; pace: typeof PACES[number]; takes: number[]; away: typeof AWAY[number]; why: string }[]; rolls: { roll: number; from: number; at: number; why: string }[]; hard: number[]; reel: { bar: number; until: number; why: string }; look: string; effects: Wanted[]; note: string; missing: string };
 
 const S = { type: "string" }, N = { type: "number" }, one = (l: readonly string[]) => ({ type: "string", enum: l }), arr = (items: unknown) => ({ type: "array", items });
 const obj = (properties: Record<string, unknown>) => ({ type: "object", properties, required: Object.keys(properties), additionalProperties: false });
-export const SONG_SCHEMA = obj({ drop: N, sections: arr(obj({ bar: N, part: one(["title", "verse1", "hook", "verse2", "outro"]), pace: one(PACES), takes: arr(N), away: one(AWAY), why: S })),
+export const SONG_SCHEMA = obj({ style: one(SONG_STYLES.map(s => s.id)), drop: N, sections: arr(obj({ bar: N, part: one(["title", "verse1", "hook", "verse2", "outro"]), pace: one(PACES), takes: arr(N), away: one(AWAY), why: S })),
   rolls: arr(obj({ roll: N, from: N, at: N, why: S })), hard: arr(N), reel: obj({ bar: N, until: N, why: S }), look: one(LOOKS), effects: arr(obj({ effect: one(SONG_EFFECTS.map(e => e.id)), at: N, word: S, why: S })), note: S, missing: S });
 
 const num = (v: unknown) => typeof v === "number" && isFinite(v) ? v : NaN, r3 = (n: number) => Math.round(n * 1000) / 1000, text = (v: unknown, n: number) => typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, n) : "";
@@ -85,6 +90,7 @@ ${asks.map(a => `- ${mode.parts.find(p => p.id === a.part)?.name || "Whole video
 </data>
 ` : ""}
 HOW TO DECIDE
+- \`style\` is how the whole video is cut. ${SONG_STYLES.map(s => `${s.id}: ${s.about}.`).join(" ")} Take the one this song and the picked concept, look and effects ask for.
 - \`drop\` is the second the beat really drops and the song takes off. Before it there is only B-roll, switching between scenes and setting the place. The artist rapping to the camera is first seen exactly on the drop. If the song starts at full force, the drop is 0.
 - \`sections\` split the whole song into its real parts, in order. \`bar\` is the bar a part starts on, and the first is 1. Start a new one when the song changes: a new verse, a hook, a beat switch, a break. Long verses work better as two or three. \`part\` is title for the intro, verse1 for the first verse, hook for every hook, verse2 for all that comes after, outro for the end.
 - \`pace\`: calm holds shots, steady cuts about once a bar, fast is for the parts that hit hardest. Follow the song. Hooks move more than verses, and each hook is a little bigger than the one before.
@@ -117,7 +123,8 @@ export function cleanTold(a: any, h: SongHeard, w: Work): Told {
   if (!(num(a?.reel?.bar) >= 1) || until <= from) { const sum = (i: number) => h.energy.slice(i, i + 8).reduce((x, y) => x + y, 0); let best = Math.max(0, h.bars.findIndex(b => b >= drop - 0.1)); for (let i = best; i + 8 <= h.bars.length; i++) if (sum(i) > sum(best)) best = i; from = best + 1; until = Math.min(h.bars.length, from + 7); }
   if (until - from < 3) until = Math.min(h.bars.length, from + 3); if (until - from < 3) from = Math.max(1, until - 3);
   until = Math.min(until, from + Math.max(4, Math.floor(h.bars.length * 0.6)) - 1);
-  return { drop: r3(drop), sections, rolls: list(a?.rolls, 120).map(r => ({ roll: num(r?.roll), from: Math.max(0, num(r?.from) || 0), at: num(r?.at) >= 0 ? num(r.at) : -1, why: text(r?.why, 160) })).filter(r => Number.isInteger(r.roll) && r.roll >= 1 && r.roll <= nr),
+  const style = styleOf(a?.style);
+  return { ...(style ? { style } : {}), drop: r3(drop), sections, rolls: list(a?.rolls, 120).map(r => ({ roll: num(r?.roll), from: Math.max(0, num(r?.from) || 0), at: num(r?.at) >= 0 ? num(r.at) : -1, why: text(r?.why, 160) })).filter(r => Number.isInteger(r.roll) && r.roll >= 1 && r.roll <= nr),
     hard: [...new Set(list(a?.hard, 40).map(num))].filter(n => Number.isInteger(n) && n >= 1 && n <= h.lines.length).slice(0, 16), reel: { bar: from, until, why: text(a?.reel?.why, 160) }, look: oneOf(a?.look, LOOKS, "dark"), note: text(a?.note, 240), effects: cleanWanted(a?.effects, h.seconds, [...h.lines.map(l => l.text), w.song?.title, w.song?.artist].join(" ")), missing: text(a?.missing, 160) };
 }
 
@@ -130,13 +137,13 @@ function gridOf(h: SongHeard): number[] {
 }
 export type Laid = { rows: SongRow[]; /** Seconds after the drop with nobody rapping to use, B-roll shown twice, and pictures off the song. */ bare: number; again: number; loose: number; /** Effects that have their own shots. */ built: SongFx[] };
 /** The shots of one stretch of the song. The artist rapping starts at `drop`. */
-export function lay(told: Told, h: SongHeard, from: number, to: number, drop: number, wanted: Built[] = []): Laid {
-  const takes = takesIn(h), rolls = rollsIn(h), grid = gridOf(h), starts = told.sections.map(s => s.bar <= 1 ? 0 : h.bars[s.bar - 1]), used: [number, number][][] = rolls.map(() => []);
+export function lay(told: Told, h: SongHeard, from: number, to: number, drop: number, wanted: Built[] = [], style?: SongStyle): Laid {
+  const takes = takesIn(h), rolls = rollsIn(h), grid = gridOf(h), starts = told.sections.map(s => s.bar <= 1 ? 0 : h.bars[s.bar - 1]), fine = grid.length > 1 && (grid[grid.length - 1] - grid[0]) / (grid.length - 1) < 0.42 ? 2 : 1, used: [number, number][][] = rolls.map(() => []);
   type Slot = { a: number; b: number; s: number; n: number; /** Belongs to an effect. */ fx?: "calm" | "beat" | "chain" | "panels" }; let slots: Slot[] = []; const built: SongFx[] = [], edge = [...new Set([from, ...starts.filter(t => t > from + 0.2 && t < to - 0.2), ...(drop > from + 0.2 && drop < to - 0.2 ? [drop] : [])])].sort((a, b) => a - b).filter((t, i, l) => !i || t - l[i - 1] > 0.2);
   edge.forEach((a, i) => {
-    const end = edge[i + 1] ?? to, s = starts.filter(t => t <= a + 0.05).length - 1, pace = told.sections[s].pace, hold = HOLD[a < drop - 0.05 && pace === "calm" ? "steady" : pace], inside = grid.filter(g => g > a + 0.2 && g < end - 0.2), marks = [a];
+    const end = edge[i + 1] ?? to, s = starts.filter(t => t <= a + 0.05).length - 1, pace = told.sections[s].pace, hold = style ? HOLDS[style][pace].map(n => n * fine) : HOLD[a < drop - 0.05 && pace === "calm" ? "steady" : pace], inside = grid.filter(g => g > a + 0.2 && g < end - 0.2), marks = [a];
     // Quicker cuts lead into the next part.
-    const burst = i + 1 < edge.length && pace !== "calm" && inside.length >= 12 ? inside.length - 4 : Infinity;
+    const burst = i + 1 < edge.length && style !== "cinematic" && style !== "clean" && pace !== "calm" && inside.length >= 12 ? inside.length - 4 : Infinity;
     for (let g = -1, k = 0; ; k++) { g += g >= burst ? 1 : Math.min(hold[k % hold.length], g < burst && burst < Infinity ? Math.max(1, burst - g) : 99); if (g >= inside.length) break; marks.push(inside[g]); }
     marks.forEach((m, n) => slots.push({ a: m, b: marks[n + 1] ?? end, s, n }));
   });
@@ -152,7 +159,7 @@ export function lay(told: Told, h: SongHeard, from: number, to: number, drop: nu
   /** A free stretch of a roll, at or after the wanted second, else anywhere in it. */
   const room = (i: number, need: number, want: number) => { const r = rolls[i], ends = [r.start, ...used[i].map(u => u[1])].filter(t => t + need <= r.end + 1e-3), ok = (t: number) => t >= r.start && t + need <= r.end + 1e-3 && !used[i].some(u => t < u[1] - 1e-3 && t + need > u[0] + 1e-3);
     if (want >= 0 && ok(want)) return want; if (want > 0 && ok(r.end - need) && want > r.end - need && want < r.end) return r.end - need; const free = ends.filter(ok).sort((a, b) => a - b); return free.find(t => t >= want) ?? free[0] ?? -1; };
-  const queue = told.rolls.filter(r => r.at < 0), pins = told.rolls.filter(r => r.at >= from && r.at < to), out: SongRow[] = []; let bare = 0, again = 0, loose = 0, turn = 0;
+  const queue = told.rolls.filter(r => r.at < 0), pins = told.rolls.filter(r => r.at >= from && r.at < to), out: SongRow[] = []; let bare = 0, again = 0, loose = 0, turn = 0, shown = 0;
   const last = () => out[out.length - 1], speedOf = (r: Roll, s: number) => r.fps >= 48 && told.sections[s].pace !== "fast" ? 0.5 : 1;
   /** `any`: the seconds around a take may do too, when the Director didn't name them. They are often somebody walking to the camera. */
   function roll(x: Slot, pin?: Told["rolls"][number], any = false): boolean {
@@ -167,7 +174,8 @@ export function lay(told: Told, h: SongHeard, from: number, to: number, drop: nu
     const mine = told.sections[x.s].takes.flatMap(n => covers.filter(c => c.i === n)), l = last(), other = (c: typeof covers[number]) => !(l?.sync && l.clip === c.t.clip && Math.abs(l.from + (x.a - l.start) - (c.t.start + x.a - c.t.at)) < 0.2);
     const ring = mine.map((_, k) => mine[(turn + k) % mine.length]), got = (opens ? mine.find(other) || mine[0] : ring.find(other)) || covers.find(other) || mine[0] || covers[0]; if (mine.includes(got)) turn = mine.indexOf(got) + 1;
     // The same take again only reads as a cut when the picture is closer.
-    out.push({ start: r3(x.a), end: r3(x.b), clip: got.t.clip, from: r3(got.t.start + x.a - got.t.at), speed: 1, sync: true, zoom: !other(got) && l.zoom === 1 ? 1.25 : 1, part: told.sections[x.s].part }); return true;
+    const near = style ? CLOSE[style][shown++ % CLOSE[style].length] : 1, was = l?.zoom || 1, zoom = other(got) ? near : Math.abs(near - was) >= 0.14 ? near : was > 1.1 ? 1 : 1.25;
+    out.push({ start: r3(x.a), end: r3(x.b), clip: got.t.clip, from: r3(got.t.start + x.a - got.t.at), speed: 1, sync: true, zoom, part: told.sections[x.s].part }); return true;
   }
   /** Three angles at once: other takes at the same second of the song first, so every mouth is right, then B-roll. */
   function panels(x: Slot): boolean {
@@ -199,13 +207,15 @@ export function lay(told: Told, h: SongHeard, from: number, to: number, drop: nu
 const nearestTo = (l: number[], t: number) => l.reduce((x, y) => Math.abs(y - t) < Math.abs(x - t) ? y : x, l[0]);
 /** The look he tapped, by its name. */
 const pickedLook = (w: Work) => { const name = w.made.look?.[w.picks.look ?? 0]?.name.trim().toLowerCase(); return SONG_LOOKS.find(l => l.name.toLowerCase() === name)?.id; };
-/** Everything the worker needs for one of the two videos. Song seconds everywhere. */
-export function planSong(told: Told, h: SongHeard, w: Work, colors: string[], ownLook: boolean, way: number) {
+/** Everything the worker needs for one of the two videos. Song seconds everywhere. `asked`: a style he asked for by name, which brings its own color and effects.
+ *  Without one the Director's style sets the cut and the lyrics, and the look and effects he picked stay. */
+export function planSong(told: Told, h: SongHeard, w: Work, colors: string[], ownLook: boolean, way: number, asked?: SongStyle) {
+  const style = asked || told.style, wanted = (from: number, drop: number) => asked ? styleFx(asked, told.effects || [], h, drop, told.sections.map(s => ({ at: s.bar <= 1 ? 0 : h.bars[s.bar - 1], pace: s.pace }))) : told.effects || [];
   const tall = way === 1, end = h.bars[told.reel.until] ?? h.seconds, from = tall ? (told.reel.bar <= 1 ? 0 : h.bars[told.reel.bar - 1]) : 0, to = tall ? end : h.seconds, drop = tall ? from : told.drop, song = w.song, show = song?.show || "none";
   const words = show === "none" ? [] : h.lines.flatMap((l, i) => { const hard = told.hard.includes(i + 1); return show === "all" || hard ? l.cues.filter(c => c.end > from && c.start < to).map(c => ({ start: r3(Math.max(from, c.start)), end: r3(Math.min(to, c.end)), text: c.text, hard })) : []; });
-  const until = Math.min(to, tall ? from + 2.6 : told.drop > 2.5 ? Math.min(told.drop, 7) : 3.6), laid = lay(told, h, from, to, drop, builtFx(told.effects || [], h, from, to, drop, until)), fx = placeFx(told.effects || [], laid.rows, laid.built, h, from, to, until);
-  return { laid, plan: { archetype: "cinematic", music: true, size: tall ? "tall" as const : "wide" as const, from: r3(from), to: r3(to), rows: laid.rows, fx, words, card: { start: r3(from + (tall ? 0 : 0.4)), end: r3(until), artist: song?.artist || "", title: song?.title || "" },
-    look: ownLook ? "natural" : pickedLook(w) || told.look, accent: /^#[0-9a-f]{6}$/i.test(colors[3] || "") ? colors[3] : "#E3C37E", palette: { main: colors[0] || "#191919", text: "#FFFFFF", accent: colors[3] || "#E3C37E" } } };
+  const until = Math.min(to, tall ? from + 2.6 : told.drop > 2.5 ? Math.min(told.drop, 7) : 3.6), want = wanted(from, drop), laid = lay(told, h, from, to, drop, builtFx(want, h, from, to, drop, until), style), fx = placeFx(want, laid.rows, laid.built, h, from, to, until, style);
+  return { laid, plan: { archetype: style || "cinematic", ...(style ? { style } : {}), music: true, size: tall ? "tall" as const : "wide" as const, from: r3(from), to: r3(to), rows: laid.rows, fx, words, card: { start: r3(from + (tall ? 0 : 0.4)), end: r3(until), artist: song?.artist || "", title: song?.title || "" },
+    look: ownLook ? "natural" : asked ? SONG_STYLES.find(s => s.id === asked)!.look : pickedLook(w) || told.look, accent: /^#[0-9a-f]{6}$/i.test(colors[3] || "") ? colors[3] : "#E3C37E", palette: { main: colors[0] || "#191919", text: "#FFFFFF", accent: colors[3] || "#E3C37E" } } };
 }
 /** Things in the finished video worth a look. Free, and nothing is changed. */
 export function checkSong(told: Told, laid: Laid, h: SongHeard, song: Song | undefined, way: number): Check[] {

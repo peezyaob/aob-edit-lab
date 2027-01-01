@@ -636,6 +636,9 @@ def render(source, output, job, tempdir):
     try:
         import director_recipe as dr
         role, rec = dr.recipe_of(plan, idx)
+        if rec and cut:
+            rec = director_mv.dress(rec, role, bool(plan.get("revisions")))
+            cut = director_mv.recut(cut, role)
     except Exception as exc:
         print(f"Recipe unavailable; using the style family: {str(exc)[:200]}")
 
@@ -692,10 +695,15 @@ def render(source, output, job, tempdir):
     if rec:
         zoom = max(dr.ZOOM[rec["camera"]], 1.07 if shake_spans else 1.0)
         speed = dr.speed_of(rec, music, duration)
-        base = dr.frame_filters(rec["frame"])
+        base = dr.frame_filters(rec["frame"], rec.get("bars") or dr.LETTERBOX)
         look = dr.look_filters(rec["look"], graded=bool(music and (job.get("source") or {}).get("graded")))
         if music:
             look = director_mv.look_filters(rec["look"], tempdir)
+            if cut and not plan.get("revisions"):  # a style's own look, one of the four picked for music videos
+                import director_songfx
+                look = director_songfx.look_filters(rec["look"], tempdir)[0]
+            if cut and role == "clean" and not plan.get("revisions") and not (job.get("source") or {}).get("graded"):
+                look = [*director_mv.neutral(source, cut), *look]
         elif plan.get("room") and (plan.get("clipColor") or {}).get("look"):
             # The user's LUT was already applied to the raw clips. Even "natural" adds
             # contrast and saturation; a stale recipe must not change their chosen colors.
@@ -711,7 +719,8 @@ def render(source, output, job, tempdir):
     if rec:
         crop_x, crop_y = "(in_w-out_w)/2", "(in_h-out_h)/2"
     subject_crop = None
-    tall = 1920 - 2 * dr.LETTERBOX if rec and cut and rec["frame"] == "letterbox" else 1920
+    bars = (rec or {}).get("bars") or dr.LETTERBOX
+    tall = 1920 - 2 * bars if rec and cut and rec["frame"] == "letterbox" else 1920
     if cut:
         from director_join import display_size
         crop_x, crop_y = director_mv.framing(cut, *display_size(source), zoom, tall)
@@ -745,16 +754,21 @@ def render(source, output, job, tempdir):
         *_upscale_sharpen(source, zoom * tall / 1920),
     ]
     if tall < 1920:  # the letterbox shows more of a wide shot instead of covering its top and bottom
-        vf.append(f"pad=1080:1920:0:{dr.LETTERBOX}:color=black")
+        vf.append(f"pad=1080:1920:0:{bars}:color=black")
     if rec:
         face = ((analysis or {}).get("face") or {}).get("median") or {}
         center = (face.get("centerX") or 0.5, face.get("centerY") or 0.4)
         vf.extend(look)
         if cut:
             center = (0.5, 0.36)
-        punch = None if box else dr.punch_graph(dr.edit_punches(plan) + (director_mv.punches(cut, role) if cut else dr.auto_punches(role, rec, plan, analysis, music)), center)
+        if rec and cut and not dr.edit_punches(plan):
+            punch = director_mv.moves(cut, role)
+        else:
+            punch = None if box else dr.punch_graph(dr.edit_punches(plan) + (director_mv.punches(cut, role) if cut else dr.auto_punches(role, rec, plan, analysis, music)), center)
         if punch:
             vf.append(punch)
+        if rec and cut:
+            vf.extend(director_mv.beat_filters(cut, role))
         vf.extend(director_brand.paint(dr.timed_filters(plan, rec, music, analysis, part_flashes if cut else None), colors))
     else:
         vf.append(f"eq=contrast={contrast}:saturation={saturation}")
@@ -824,7 +838,7 @@ def render(source, output, job, tempdir):
         vf[under:under] = placed["under"]
         shown["windows"] = sorted(shown["windows"] + placed["windows"], key=lambda w: w[1])
         shown.setdefault("head", None)
-    if not (effect == "behind" and burned):  # else the word is already behind the head in the source copy
+    if hook and not (effect == "behind" and burned):  # without a word there is no title, and its dark box stood there empty. Else the word is already behind the head in the source copy
         vf.extend(opener or director_brand.paint(_shorter_hook(_hook_filters(effect, hook_file, idx), shown["first"]), colors))
     vf.extend(shown["filters"])
     title_until = min(3.2, shown["first"] or 3.2) if hook else 0
