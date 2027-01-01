@@ -28,7 +28,7 @@ States: **Works** (built and tested here), **Partly** (works, with the named gap
 | I. Keyword and DM | Needs a yes | The word is checked against the caption. He marks it set up himself | room `ready` | Sending. Nothing is connected or activated |
 | I. Brand deals | Works | Stage, pay, due date, notes, delete with Undo | room `after` | Files and reminders |
 | J. 48-hour debrief | Partly | He types the numbers, an empty box stays not recorded, one lesson kept on a tap | room `after` | Reading Instagram by itself: the connection is off. No 7 and 30 day reads for these projects |
-| Ads and funnel | Partly | Today's call, each running ad, the funnel and what to fix, from the last read of Ads Manager | unit `ads`; `shell`; a11y | Reading Ads Manager by itself. Nothing in the Lab changes an ad |
+| Ads and funnel | Partly | Today's call, each running ad, the funnel and what to fix, from the last read of Ads Manager | unit `ads`; `ads.mjs`; `shell`; a11y | Reading Ads Manager by itself. Nothing in the Lab changes an ad |
 | J. Learning | Works | Every rule can be read, changed, turned off or deleted | room `brain`, `after` | |
 
 ## Never tried anywhere
