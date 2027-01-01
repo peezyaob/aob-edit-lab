@@ -390,6 +390,20 @@ def framing(cut: dict, wide: int, tall: int, zoom: float, height: int = H) -> tu
     sw = max(W * zoom, height * zoom * wide / tall)
     sh = max(height * zoom, W * zoom * tall / wide)
     xs, ys = [], []
+    for s in cut.get("cuts") or []:  # cut again for a style: the frame follows the face from one point to the next
+        place = lambda c: min(sw - W, max(0.0, c * sw - W / 2))
+        points = s["track"] or [(s["a"], None, None)]
+        ys.append((s["a"] - 0.5 / 30, f"{min(sh - height, max(0.0, float(np.mean([p[2] for p in points])) * sh - height * 0.36)):.1f}" if s["track"] else f"{(sh - height) * 0.4:.1f}"))
+        if not s["track"]:
+            xs.append((s["a"] - 0.5 / 30, f"{(sw - W) / 2:.1f}"))
+            continue
+        for k, ((t0, c0, _), (t1, c1, _)) in enumerate(zip(points, points[1:])):
+            if t1 - t0 < 0.02:
+                continue
+            x0, x1, a = place(c0), place(c1), t0 - 0.5 / 30
+            xs.append((a, f"({x0:.1f}+{x1 - x0:.1f}*(t-{a:.3f})/{t1 - t0:.3f})" if abs(x1 - x0) > 6 else f"{x0:.1f}"))
+    if xs:
+        return _steps(xs), _steps(ys)
     for a, b, _clip, *spot in cut["shots"]:
         a -= 0.5 / 30  # frame times are rounded: switch with the cut, never a frame after it
         if not spot:
@@ -402,6 +416,107 @@ def framing(cut: dict, wide: int, tall: int, zoom: float, height: int = H) -> tu
         xs.append((a, f"({x0:.1f}+{x1 - x0:.1f}*(t-{a:.3f})/{max(0.1, b - a):.3f})" if abs(x1 - x0) > 6 else f"{x0:.1f}"))
         ys.append((a, f"{min(sh - height, max(0.0, spot[2] * sh - height * 0.36)):.1f}"))
     return _steps(xs), _steps(ys)
+
+
+# The same song and takes, edited three ways (2027-01-01: "all the styles for music video look the same"). They used to share one list of
+# cuts, one framing and nearly one grade. The grade is one of the four looks picked for music videos; the sizes of the lyrics follow.
+DRESS = {
+    "cinematic": {"look": "cool", "frame": "letterbox", "bars": 400, "camera": "steady", "captions": "film-subtitle", "captionSize": "large", "captionColor": "cream", "transition": "cut"},
+    "hype": {"look": "dark", "frame": "full", "camera": "steady", "captions": "lyric-line", "captionSize": "huge", "captionColor": "gold", "transition": "flash"},
+    "clean": {"look": "bright", "frame": "border", "camera": "steady", "captions": "lower-clean", "strong": True, "captionSize": "medium", "captionColor": "white", "transition": "cut"},
+}
+CLOSER = {"hype": (1.0, 1.38, 1.14, 1.5), "clean": (1.0, 1.16)}
+
+
+def recut(cut: dict, role: str) -> dict:
+    """The shared shot list cut again for one style: cinematic holds two bars, clean one bar, hype a beat or two. A cut where the clip
+    changes stays where it is, so every mouth stays on the song. `track` is where the face is through a shot that was several."""
+    beat, out = float(cut.get("beat") or 0.5), []
+    least = {"cinematic": 7.5, "clean": 3.5}.get(role, 0) * beat
+    for a, b, clip, *spot in cut["shots"]:
+        points = [(a, spot[0], spot[2]), (b, spot[1], spot[2])] if spot else []
+        old = out[-1] if out else None
+        if least and old and old["clip"] == clip and bool(old["track"]) == bool(points) and old["b"] - old["a"] < least:
+            old["b"], old["size"] = b, max(old["size"], spot[3] if spot else 0)
+            old["track"] += points
+        else:
+            out.append({"a": a, "b": b, "clip": clip, "track": points, "size": spot[3] if spot else 0})
+    if role == "hype":
+        loud, whole = cut.get("loud") or [], out
+        out = []
+        for s in whole:
+            hard = any(s["a"] - 0.05 <= t < s["b"] or t <= s["a"] < t + 2 * beat for t in loud)
+            n = max(1, round((s["b"] - s["a"]) / (beat if hard else 2 * beat)))
+            edges = [s["a"] + (s["b"] - s["a"]) * k / n for k in range(n + 1)]
+            at = lambda t, k: float(np.interp(t, [p[0] for p in s["track"]], [p[k] for p in s["track"]]))
+            out += [{**s, "a": x, "b": y, "track": [(x, at(x, 1), at(x, 2)), (y, at(y, 1), at(y, 2))] if s["track"] else []} for x, y in zip(edges, edges[1:])]
+    for k, s in enumerate(out):
+        levels = CLOSER.get(role, (1.0,))
+        zoom = levels[k % len(levels)]
+        s["zoom"] = max(1.0, min(zoom, 0.46 / s["size"])) if s["size"] else zoom  # never closer than the whole face
+    return {**cut, "cuts": out}
+
+
+def moves(cut: dict, role: str) -> str:
+    """How close each shot is, as one scale and crop. Cinematic creeps in through every shot, the others jump on the cut."""
+    rows = []
+    for s in cut["cuts"]:
+        a = s["a"] - 0.5 / 30
+        rows.append((a, f"(1+{0.10:.2f}*(t-{a:.3f})/{max(0.5, s['b'] - s['a']):.3f})" if role == "cinematic" else f"{s['zoom']:.3f}"))
+    z = _steps(rows)
+    w, h = f"2*trunc(540*{z})", f"2*trunc(960*{z})"
+    return f"scale=w={w}:h={h}:eval=frame:flags=bicubic,crop=1080:1920:({w}-1080)*0.5:({h}-1920)*{0.5 if role == 'cinematic' else 0.34}"
+
+
+def dress(rec: dict, role: str, revised: bool) -> dict:
+    """The style's own look, frame and lyrics, unless he already asked for changes to this version."""
+    return rec if revised else {**rec, **DRESS[role]}
+
+
+def cast_of(rgb: np.ndarray) -> tuple[float, float]:
+    """How far the bright parts of a picture (walls, sky, a white shirt) are from gray: (blue, red), in parts of 1. `rgb`: n x 3, 0 to 1."""
+    light = rgb @ np.array([0.2126, 0.7152, 0.0722])
+    some = (light >= max(0.35, float(np.percentile(light, 55)))) & (light < 0.97)
+    if some.mean() < 0.05:
+        return 0.0, 0.0
+    r, _g, b = rgb[some].mean(axis=0)
+    y = float(light[some].mean())
+    return float(b - y) / 1.8556, float(r - y) / 1.5748
+
+
+def uncast(blue: float, red: float) -> tuple[float, float]:
+    """Most of a color cast, to take out. A small move at most: a scene lit red on purpose stays red. In steps, so equal shots share a filter."""
+    return tuple(round(float(np.clip(-0.5 * v, -0.06, 0.06)) * 100) / 100 for v in (blue, red))
+
+
+def uncast_filter(blue: float, red: float) -> list[str]:
+    return [f"colorcorrect=rl={red:.2f}:rh={red:.2f}:bl={blue:.2f}:bh={blue:.2f}"] if blue or red else []
+
+
+def neutral(path: str, cut: dict) -> list[str]:
+    """The room's color cast (yellow bulbs, LED strips, a phone that keeps changing its mind) taken out shot by shot, so clean looks clean."""
+    raw = subprocess.run(["ffmpeg", "-v", "error", "-nostdin", "-i", path, "-an", "-vf", "fps=2:start_time=0,scale=48:48:flags=area,format=rgb24", "-f", "rawvideo", "-"],
+                         capture_output=True, timeout=900).stdout
+    seen = [cast_of(f) for f in np.frombuffer(raw[:len(raw) // 6912 * 6912], np.uint8).reshape(-1, 48 * 48, 3) / 255.0]
+    spans: dict = {}
+    for s in cut["cuts"] if seen else []:
+        part = seen[int(s["a"] * 2 + 0.5): int(s["b"] * 2 + 0.5)] or [seen[min(len(seen) - 1, int(s["a"] + s["b"]))]]
+        spans.setdefault(uncast(*np.median(part, axis=0)), []).append(f"gte(t,{s['a'] - 0.5 / 30:.3f})*lt(t,{s['b'] - 0.5 / 30:.3f})")
+    return [f"{uncast_filter(*move)[0]}:enable='{'+'.join(when)}'" for move, when in spans.items() if any(move)]
+
+
+def beat_filters(cut: dict, role: str) -> list[str]:
+    """Hype: a beat of hard black and white every four bars. Cinematic: a blink of black into each new part of the song."""
+    beat, out = float(cut.get("beat") or 0.5), []
+    if role == "hype":
+        hits = [t for p, q in zip(cut.get("parts") or [], [*(cut.get("parts") or [])[1:], 1e9]) for t in (p + 14 * beat, p + 30 * beat) if t < q]
+        if hits:
+            out.append("hue=s=0:enable='" + "+".join(f"between(t,{t:.3f},{t + beat:.3f})" for t in hits[:60]) + "'")
+    if role == "cinematic":
+        parts = [p for p in cut.get("parts") or [] if p > 1]
+        if parts:
+            out.append("drawbox=x=0:y=0:w=iw:h=ih:color=black:t=fill:enable='" + "+".join(f"between(t,{p - 0.14:.3f},{p - 0.01:.3f})" for p in parts[:60]) + "'")
+    return out
 
 
 def punches(cut: dict, role: str) -> list[tuple[float, float, float]]:
@@ -419,7 +534,7 @@ def punches(cut: dict, role: str) -> list[tuple[float, float, float]]:
 
 def hits(cut: dict, role: str) -> tuple[list[tuple[float, float]], list[tuple[float, float]]]:
     """(shakes, flashes): a flash only where a new part of the song starts, a shake on the loud bars after it."""
-    flashes = [(p, p + 0.07) for p in cut.get("parts", []) if p > 1] if role != "cinematic" else []
+    flashes = [(p, p + 0.07) for p in cut.get("parts", []) if p > 1] if role == "hype" else []
     shakes = [(p, p + 0.28) for p in cut.get("loud", [])[::2]][:60] if role == "hype" else []
     return shakes, flashes
 

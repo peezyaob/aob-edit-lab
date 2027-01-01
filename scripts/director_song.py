@@ -170,7 +170,7 @@ def look_through(url, folder, color, own_look=False):
     """The clip's sound, pictures and faces from one pass over it, reading only the frames a player could jump to."""
     import cv2
     from director_color import normal
-    from director_grade import write_cube
+    from director_grade import apply as grade, write_cube
     from director_join import display_size, has_audio
     from render_director_jobs import output_rate
     wide, high = display_size(url)
@@ -181,12 +181,13 @@ def look_through(url, folder, color, own_look=False):
     cmd = ["ffmpeg", "-v", "error", "-nostdin", "-y", "-threads", "2", "-skip_frame", "nokey", *_reading(url), "-i", url, "-map", "0:v:0", "-vf",
            f"fps={rate}:start_time=0,{hdr.replace('{w}', str(w)).replace('{h}', str(h))}scale={w}:{h}:flags=area,{own}format=bgr24", "-f", "rawvideo", "-",
            *(["-map", "0:a:0", "-ac", "1", "-ar", str(SR), "-f", "s16le", sound] if sound else [])]
-    proc, small = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL), []
+    proc, small, casts = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL), [], []
 
     def frames():
         while len(data := proc.stdout.read(w * h * 3)) == w * h * 3:
             frame = np.frombuffer(data, np.uint8).reshape(h, w, 3)
             small.append(cv2.imencode(".jpg", cv2.resize(frame, (w // 2, h // 2), interpolation=cv2.INTER_AREA), [cv2.IMWRITE_JPEG_QUALITY, 72])[1].tobytes())
+            casts.append(frame[::12, ::12, ::-1].reshape(-1, 3).copy())
             yield frame
 
     look = director_mv.look_at(url, seconds, frames=(source := frames()), rate=rate)
@@ -197,11 +198,12 @@ def look_through(url, folder, color, own_look=False):
         raise RuntimeError("A clip could not be read.")
     level = None if own_look else director_mv.balance(look)
     lut = write_cube(level, os.path.join(folder, f"clip-{abs(hash(url))}.cube")) if level else None
+    casts = [director_mv.cast_of(np.clip(grade(f / 255.0, level), 0, 1) if level else f / 255.0) for f in casts]  # as it looks once the clips match
     heard = np.fromfile(sound, dtype="<i2").astype(np.float32) / 32768 if sound else np.zeros(0, dtype=np.float32)
     if sound:
         os.remove(sound)
     return {"url": url, "seconds": seconds, "size": (wide, high), "fps": float(output_rate(url, 1.0)), "color": hdr, "own": own, "lut": lut, "look": {"faces": look["faces"]}, "sound": heard,
-            "small": small, "rate": rate}
+            "small": small, "rate": rate, "casts": casts}
 
 
 def pictures(clips, most=PICTURES):
@@ -246,16 +248,31 @@ def write_words(plan, path, zero):
     wide, high = SIZES[plan["size"]]
     tall, card = plan["size"] == "tall", plan.get("card") or {}
     line, loud = (54, 132) if tall else (50, 128)
-    bars = next((e for e in plan.get("fx") or [] if e["id"] == "bars"), None)
+    way = plan.get("style")
+    bars = next((e for e in plan.get("fx") or [] if e["id"] == "bars" and not e.get("off")), None)
     bar = int(high * (0.11 if tall else 0.125))
     low, up = (int(high * 0.25), int(high * 0.27)) if tall else (int(high * 0.085), int(high * 0.10))  # a Reel's own buttons cover its bottom
     if bars and not tall:  # the lyrics sit in the bar, as in a film, and the hardest ones stand on it
         low, up = int((bar - line) / 2), bar + 18
     shade = "&H64000000"
+    # Each style has its own lettering: small film subtitles, huge capitals, or small and neat.
+    face, tone, hard_face, hard_tone = "DM Sans", "&H00FFFFFF", "Barlow Condensed ExtraBold", _bgr(plan["accent"])
+    if way == "cinematic":
+        line, loud = (62, 72) if tall else (38, 46)
+        face = hard_face = "DejaVu Serif"
+        tone = "&H00DDEBF3"
+        up = low
+    elif way == "hype":
+        line, loud = (132, 190) if tall else (92, 176)
+        face = "Barlow Condensed ExtraBold"
+        low = up = int(high * (0.25 if tall else 0.09))
+    elif way == "clean":
+        line, loud = (62, 72) if tall else (36, 44)
+        hard_face, up = "DM Sans", low
     style = lambda name, font, size, color, align, bottom, bold=0, space=0: f"Style: {name},{font},{size},{color},{color},&H28000000,{shade},{bold},0,0,0,100,100,{space},0,1,1.6,2.4,{align},70,70,{bottom},1"
     head = ["[Script Info]", "ScriptType: v4.00+", f"PlayResX: {wide}", f"PlayResY: {high}", "WrapStyle: 0", "ScaledBorderAndShadow: yes", "", "[V4+ Styles]",
             "Format: Name,Fontname,Fontsize,PrimaryColour,SecondaryColour,OutlineColour,BackColour,Bold,Italic,Underline,StrikeOut,ScaleX,ScaleY,Spacing,Angle,BorderStyle,Outline,Shadow,Alignment,MarginL,MarginR,MarginV,Encoding",
-            style("Line", "DM Sans", line, "&H00FFFFFF", 2, low, bold=1), style("Loud", "Barlow Condensed ExtraBold", loud, _bgr(plan["accent"]), 2, up),
+            style("Line", face, line, tone, 2, low, bold=int(way is None), space=1 if way == "clean" else 0), style("Loud", hard_face, loud, hard_tone, 2, up, bold=int(way == "clean")),
             style("Name", "DM Sans", 46, "&H00FFFFFF", 5, 0, bold=1, space=9), style("Title", "Barlow Condensed ExtraBold", 250, "&H00FFFFFF", 5, 0, space=2),
             "", "[Events]", "Format: Layer,Start,End,Style,Name,MarginL,MarginR,MarginV,Effect,Text"]
     say = lambda name, a, b, text, layer=0: head.append(f"Dialogue: {layer},{_clock(a - zero)},{_clock(b - zero)},{name},,0,0,0,,{text}")
@@ -274,7 +291,10 @@ def write_words(plan, path, zero):
             cut = min((i for i, c in enumerate(title) if c == " "), key=lambda i: abs(i - len(title) / 2))
             rows = [title[:cut], title[cut + 1:]]
             size = _fit(max(rows, key=len), 230, room)
-        say("Title", card["start"], card["end"], f"{{\\pos({wide // 2},{middle})\\fs{size}\\fad(260,220)\\fscx106\\fscy106\\t(0,2400,\\fscx100\\fscy100)}}" + "\\N".join(rows), 3)
+        quiet = {"cinematic": "\\fnDejaVu Serif\\fsp10", "clean": "\\fnDM Sans\\b1\\fsp6"}.get(way, "")
+        if quiet:
+            size = _fit(max(rows, key=len), 110, room, 0.95)
+        say("Title", card["start"], card["end"], f"{{{quiet}\\pos({wide // 2},{middle})\\fs{size}\\fad(260,220)\\fscx106\\fscy106\\t(0,2400,\\fscx100\\fscy100)}}" + "\\N".join(rows), 3)
         say("Name", card["start"], card["end"], f"{{\\pos({wide // 2},{middle - int(size * 0.5 * len(rows)) - 34})\\fs{_fit(name, 46, room, 0.85)}\\fad(260,220)}}{name}", 3)
     words = sorted(plan.get("words") or [], key=lambda c: c["start"])
     for cue, after in zip(words, [*words[1:], None]):
@@ -282,7 +302,12 @@ def write_words(plan, path, zero):
         if after:
             end = min(end, max(after["start"], cue["start"] + 0.1))
         text = _safe(cue["text"])
-        if cue.get("hard"):
+        if way in ("cinematic", "clean"):
+            say("Loud" if cue.get("hard") else "Line", cue["start"], end, ("{\\i1\\fad(200,160)}" if way == "cinematic" else "{\\fad(120,90)}") + text, 1)
+        elif way == "hype" and not cue.get("hard"):
+            text = text.upper()
+            say("Line", cue["start"], end, f"{{\\fs{_fit(text, line, (wide - 140) * (1.9 if tall else 1.0))}\\fscx118\\fscy118\\t(0,90,\\fscx100\\fscy100)}}{text}", 1)
+        elif cue.get("hard"):
             text = text.upper()
             say("Loud", cue["start"], end, f"{{\\fs{_fit(text, loud, (wide - 140) * (1.9 if tall else 1.0))}\\fscx112\\fscy112\\t(0,110,\\fscx100\\fscy100)}}{text}", 2)
         else:
@@ -331,8 +356,15 @@ def _run(cmd):
 
 class Cutter:
     """Cuts the shots of one video, each to its own file at the final size and quality."""
+    clean = False  # the clean style takes the room's color cast out of each shot
+
     def __init__(self, clips, fps, size, look, words, grain, weave, code):
         self.clips, self.fps, self.size, self.look, self.words, self.grain, self.weave, self.code = clips, fps, size, look, words, grain, weave, code
+
+    def uncast(self, clip, begin, seconds):
+        seen, rate = clip.get("casts") or [], clip.get("rate") or 1
+        part = seen[int(begin * rate): int((begin + seconds) * rate) + 1] or seen[-1:]
+        return director_mv.uncast_filter(*director_mv.uncast(*np.median(part, axis=0))) if part else []
 
     def reading(self, row, frames, size=None, rate=None):
         """(FFmpeg's input, its filters): one shot in its final color and frame. With `rate`, its pictures as filmed, for a speed ramp."""
@@ -343,7 +375,7 @@ class Cutter:
             hair = min(size) / 576
             x, y = (f"max(0\\,min({room}\\,{v}+{far * hair:.2f}*sin(n*{turn})))" for v, room, far, turn in ((x, sw - size[0], 0.7, 1.7), (y, sh - size[1], 1.1, 2.3)))
         begin = min(max(0.0, row["from"] + (LEAD if row.get("sync") else 0)), max(0.0, clip["seconds"] - 0.1))
-        steps = [clip["color"].replace("{w}", str(sw)).replace("{h}", str(sh)).rstrip(","), f"scale={sw}:{sh}:flags=lanczos", clip["own"].rstrip(","), lut_filter(clip["lut"]).rstrip(","),
+        steps = [clip["color"].replace("{w}", str(sw)).replace("{h}", str(sh)).rstrip(","), f"scale={sw}:{sh}:flags=lanczos", clip["own"].rstrip(","), lut_filter(clip["lut"]).rstrip(","), *(self.uncast(clip, begin, seconds * speed) if self.clean else []),
                  "setpts=PTS-STARTPTS" if rate else f"setpts=(PTS-STARTPTS)/{speed}", f"fps={rate or self.fps}:start_time=0", f"crop={size[0]}:{size[1]}:x='{x}':y='{y}'", *self.look,
                  "tpad=stop=-1:stop_mode=clone"]  # a clip that runs out holds its last picture, so every later cut stays on the beat
         return [*_reading(clip["url"]), "-ss", f"{begin:.3f}", "-t", f"{seconds * speed + 0.5:.3f}", "-i", clip["url"], "-map", "0:v:0"], [s for s in steps if s]
@@ -440,6 +472,7 @@ def build(plan, clips, song, out, folder, stage=lambda _name: None):
     look, grain = songfx.look_filters(plan.get("look") or "natural", folder)
     preset = os.getenv("DIRECTOR_FINAL_PRESET") or ("veryfast" if end - begin > 60 else "medium")
     cutter = Cutter(clips, fps, size, look, words, GRAIN if "grain" in covers else grain, "grain" in covers, ["-preset", preset, "-crf", os.getenv("DIRECTOR_FINAL_CRF", "17"), *final_rate(end - begin)])
+    cutter.clean = plan.get("style") == "clean" and plan.get("look") == "bright"
     gone = {(round(float(e["start"]), 2), e["id"]) for e in plan.get("fx") or [] if e.get("off")}
     for row in plan["rows"]:  # an effect he took off leaves the shot as it would have been
         if (round(float(row["start"]), 2), "panels") in gone:

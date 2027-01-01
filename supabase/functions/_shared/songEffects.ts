@@ -41,6 +41,16 @@ export const SONG_LOOKS: { id: string; name: string; about: string }[] = [
   { id: "film", name: "Faded film", about: "soft and old, with a little grain. For stories and throwbacks" },
 ];
 
+/** Three ways to edit the same song (2027-01-01: "all the styles for music video look the same"). A style is a different cut, not a color: how long shots
+ *  are held, how close the artist is, which effects and how many, how the lyrics look, and the grade. Ids are saved and match `archetype` in the older uploads. */
+export type SongStyle = "cinematic" | "hype" | "clean";
+export const SONG_STYLES: { id: SongStyle; name: string; about: string; look: string; /** The Director's own effects that suit it. */ suits: string[]; all: string[]; kinds: number; /** Bars for each effect, at least. */ every: number }[] = [
+  { id: "cinematic", name: "Cinematic", about: "long held shots, slow camera, cinema bars, small film subtitles. For stories, pain and slow songs", look: "cool", suits: ["leak", "push", "slow", "shutter", "hold", "wordbehind", "tape"], all: ["bars", "grain"], kinds: 5, every: 4 },
+  { id: "hype", name: "Hype", about: "a cut every beat or two, jumps between wide and close, hits on the drums, huge lyrics. For hard, loud songs", look: "dark", suits: ["flash", "buildflash", "flicker", "slam", "whip", "zoomthru", "cutin", "glitch", "punch", "bwhit", "shake", "split", "freeze", "bgspin", "zoomchain", "panels", "ramp", "wordbehind"], all: [], kinds: 7, every: 2 },
+  { id: "clean", name: "Clean & premium", about: "one steady cut a bar, still framing, bright picture, small neat lyrics, almost no effects. For smooth songs and flexing", look: "bright", suits: ["push", "panels", "slow"], all: [], kinds: 2, every: 8 },
+];
+export const styleOf = (v: unknown): SongStyle | undefined => SONG_STYLES.find(s => s.id === v)?.id;
+
 export type Wanted = { effect: string; at: number; word: string; why: string };
 /** One effect in the finished video, in seconds of the song. `at`: the cut it sits on. `hits`: the beats it strikes. */
 export type SongFx = { id: string; start: number; end: number; at?: number; hits?: number[]; word?: string; why?: string; key?: string; /** He took it off after watching. */ off?: true };
@@ -64,6 +74,20 @@ export function cleanWanted(v: unknown, seconds: number, said: string): Wanted[]
     return [{ effect: id, at, word: id === "wordbehind" ? word : "", why: typeof x.why === "string" ? x.why.replace(/\s+/g, " ").trim().slice(0, 160) : "" }];
   });
 }
+/** The effects of a style he asked for by name: the Director's that suit it, then its own on the parts of the song. `parts`: where each one starts, and how it moves. */
+export function styleFx(id: SongStyle, told: Wanted[], h: SongHeard, drop: number, parts: { at: number; pace: string }[]): Wanted[] {
+  const s = SONG_STYLES.find(x => x.id === id)!, out: Wanted[] = [], add = (effect: string, at: number | undefined, why: string) => { if (at !== undefined && at < h.seconds) out.push({ effect, at, word: "", why }); };
+  for (const e of s.all) add(e, 0, "");
+  const starts = [...new Set([drop, ...parts.map(p => p.at)])].filter(t => t >= drop - 0.05 && t > 0.5).sort((a, b) => a - b), bar = (t: number, n: number) => h.bars[h.bars.filter(b => b <= t + 0.3).length - 1 + n], fast = (t: number) => [...parts].reverse().find(p => p.at <= t + 0.05)?.pace === "fast";
+  if (id === "cinematic") { add("hold", drop, "Goes quiet before the drop."); for (const t of starts) { add("leak", t, "A new part of the song."); add("push", bar(t, 2), "Moves in on the words."); } for (const t of h.bars.filter((_, i) => i % 8 === 4)) { add("push", t, "Moves in on the words."); add("slow", t, "Lets the moment breathe."); } }
+  if (id === "hype") {
+    starts.forEach((t, i) => { add(["slam", "whip", "flash"][i % 3], t, "A new part of the song."); if (fast(t)) { add("shake", bar(t, 1), "Shakes on the kicks."); add("zoomchain", bar(t, 5), "Rushes into the next bar."); } });
+    h.bars.forEach((t, i) => { if (t > drop + 1) add(["punch", "bwhit", "punch", "split"][i % 4], i % 2 ? t : undefined, "Lands on the snare."); });
+  }
+  if (id === "clean") for (const t of h.bars.filter((_, i) => i % 8 === 2)) if (t > drop) add("push", t, "A slow move in.");
+  const mine = told.filter(w => s.suits.includes(w.effect) || s.all.includes(w.effect));
+  return [...mine, ...out.filter(o => !mine.some(m => Math.abs(m.at - o.at) < 1 && !s.all.includes(o.effect)))];
+}
 /** The bar a second is in, or starts within half a beat of: [its start, its middle, its end]. */
 function barAt(h: SongHeard, t: number): [number, number, number] | null {
   const i = h.bars.filter(b => b <= t + 0.25).length - 1, a = h.bars[i], b = h.bars[i + 1]; if (a === undefined || b === undefined || b - a < 0.8) return null;
@@ -84,13 +108,13 @@ export function builtFx(told: Wanted[], h: SongHeard, from: number, to: number, 
   return out;
 }
 /** Every effect of one video, placed on its shots. Slow motion and speed ramps change how their shot plays; no other row is touched, and never one with the song in it. */
-export function placeFx(told: Wanted[], rows: SongRow[], built: SongFx[], h: SongHeard, from: number, to: number, quiet: number): SongFx[] {
-  const all: SongFx[] = [], shots: SongFx[] = built.filter(b => b.id === "hold"), hits: SongFx[] = built.filter(b => b.id !== "hold"), most = Math.max(4, Math.round(h.bars.filter(b => b >= from && b < to).length / 5));
+export function placeFx(told: Wanted[], rows: SongRow[], built: SongFx[], h: SongHeard, from: number, to: number, quiet: number, style?: SongStyle): SongFx[] {
+  const all: SongFx[] = [], shots: SongFx[] = built.filter(b => b.id === "hold"), hits: SongFx[] = built.filter(b => b.id !== "hold"), set = SONG_STYLES.find(s => s.id === style), most = Math.max(style === "clean" ? 2 : 4, Math.round(h.bars.filter(b => b >= from && b < to).length / (set?.every || 5))), kindsMost = set?.kinds || MOST_KINDS, ofOne = style === "hype" ? 10 : MOST_OF_ONE;
   const fast = (r: SongRow) => !r.sync && h.clips[r.clip].fps >= 48, over = (r: SongRow, l: SongFx[], room = 0) => l.some(e => e.start < r.end + room && e.end > r.start - room);
   for (const w of told) {
     const id = w.effect, place = placeOf(id), so = [...shots, ...hits], kinds = new Set(so.map(e => e.id)), why = w.why ? { why: w.why } : {};
     if (place === "all") { if (!all.some(e => e.id === id)) all.push({ id, start: from, end: to, ...why }); continue; }
-    if (place === "built" || w.at < from - 0.5 || w.at > to || so.length >= most || !kinds.has(id) && kinds.size >= MOST_KINDS || so.filter(e => e.id === id).length >= MOST_OF_ONE) continue;
+    if (place === "built" || w.at < from - 0.5 || w.at > to || so.length >= most || !kinds.has(id) && kinds.size >= kindsMost || so.filter(e => e.id === id).length >= ofOne) continue;
     let e: SongFx | null = null; const bar = barAt(h, w.at), on = rows.find(r => r.start <= w.at + 0.05 && r.end > w.at + 0.05);
     if (place === "cut") {
       const [before, after] = REACH[id], cuts = rows.flatMap((r, i) => i && !r.panels && !rows[i - 1].panels && r.end - r.start > after + 0.05 && rows[i - 1].end - rows[i - 1].start > before + 0.05 && (id !== "cutin" || r.sync) ? [r.start] : []), at = nearest(cuts, x => x, w.at);
