@@ -15,6 +15,11 @@ import { FilmTips, SongDesk, songKey } from "./Song";
 import { Mic } from "./speech";
 import { Cussing, Reels, TalkTips, Ways } from "./Yap";
 import { Beats } from "../vault/Beats";
+import { VisualResults } from "../vault/VisualResults";
+import { VisualDirector } from "../vault/VisualDirector";
+import { chooseVisual } from "../vault/visualDirector";
+import { find, type Clip } from "../vault/beats";
+import { loadCollection } from "../lib/studioDocs";
 import { Debrief } from "../vault/Kit";
 import { songNeeds } from "../../../supabase/functions/_shared/song";
 import { HOUSE, keepLocked, left as notFilmed } from "../vault/beats";
@@ -137,9 +142,11 @@ function Own({ id, hint, add, lab }: { id: string; hint: string; add: (s: string
 }
 function Script({ lab, post, mode, w, set, skip }: { lab: Lab; post: Post; mode: Mode; w: Work; set: (how: (w: Work) => Partial<Work>) => Promise<boolean>; skip: boolean }) {
   const field = w.form === "points" ? "point" as const : "text" as const;
+  const [clips, setClips] = useState<Clip[]>([]);
+  useEffect(() => { if (mode.id === "cinematic") void loadCollection("broll").then(l => setClips(l.map(d => ({ id:d.id, name:String(d.desc || "Clip"), words:Array.isArray(d.tags) ? d.tags.join(" ") : "", seconds:Number(d.lengthSec) || 0 }))), () => undefined); }, [mode.id]);
   return <>{mode.id === "yap" ? <div className="pair" role="group" aria-label="How to read it">{(["script", "points"] as const).map(f => <button key={f} aria-pressed={w.form === f} onClick={() => void set(() => ({ form: f }))}>{f === "script" ? "Full script" : "Talking points"}</button>)}</div> : null}
     <div className="lines">{w.lines.filter(l => !(skip && l.part === mode.parts[0].id)).map(l => <div key={l.part + field}><Words id={`${post.id}.${mode.id}.${l.part}.${field}`} saved={l[field]} name={mode.parts.find(p => p.id === l.part)!.name} rows={Math.min(9, Math.ceil(l[field].length / 42) || 1)} lab={lab} mic={false}
-      save={s => set(w => ({ lines: w.lines.map(x => x.part === l.part ? { ...x, [field]: s || x[field] } : x) }))} />{field === "text" && l.added?.length ? <small className="r-new"><b>New, not your words:</b> {l.added.join(" ")}</small> : null}</div>)}</div></>;
+      save={s => set(w => ({ lines: w.lines.map(x => x.part === l.part ? { ...x, [field]: s || x[field] } : x) }))} />{field === "text" && l.added?.length ? <small className="r-new"><b>New, not your words:</b> {l.added.join(" ")}</small> : null}{mode.id === "cinematic" && l.text.trim() ? <VisualDirector preview post={post} beat={{text:l.text, line:l.text, spot:"", on:"camera"}} index={w.lines.indexOf(l)} clips={clips} /> : null}</div>)}</div></>;
 }
 
 /** Changes he wants, by part of the video. Tap a part, say it, Add. */
@@ -215,6 +222,8 @@ function Screening({ lab, post, mode, w, add, toSong }: { lab: Lab; post: Post; 
       {!begun && !wrong && (sending || id) ? <div className="pay"><button className="gold big" disabled={busy || !!sending || !!need || !cuts || (yap && !w.cuss)} onClick={() => void start(only ?? undefined)}>{busy ? "Starting" : yap ? w.from ? "Make this Reel" : "Cut my yap" : music ? "Make my video" : "Make my three cuts"}</button><Cost n={yap ? 1 : 3} free={free} song={music ? "both videos" : ""} /></div> : null}
       {begun && !wrong && (cut?.state === "failed" || (cut?.state === "none" && !music)) ? <div className="pay"><button className="gold big" disabled={busy} onClick={() => void start(i)}>{busy ? "Starting" : free ? "Try again" : cut.state === "failed" ? "Cut it again" : "Make this cut"}</button><Cost n={1} free={free} song={music ? "both videos" : ""} /></div> : null}
       {!begun && !w.from ? <Clips id={post.id} mode={mode.id} n={w.clips?.n} add={add} /> : null}
+      {mode.id === "cinematic" && id && post.stage !== "posted" ? <VisualResults key={id+"."+i+"."+cut?.at} lab={lab} post={post} cut={cut}/> : null}
+      {mode.id === "cinematic" && id && w.shots.length && post.stage !== "posted" ? <ScreeningVisuals key={id} lab={lab} post={post} w={w} /> : null}
       {done ? <>{post.stage !== "posted" ? <Changes lab={lab} post={post} mode={mode} cut={i} /> : null}{wants ? <div className="pay"><button className="gold big" disabled={busy} onClick={() => void start(i)}>{busy ? "Starting" : "Make these changes"}</button><Cost n={1} song={music ? "this one" : ""} /></div> : null}
         <SaveVideo key={i} url={cut.url} title={post.title} version={yap ? "" : cut.name} className="line-btn save" label="Save the video" fresh={fresh} />
         {lab.edit && cut.url && !(music && !i) ? <button className="line-btn" onClick={() => lab.edit!({ id: `cut-${post.id}-${i}-${cut.at.replace(/\W/g, "")}`, name: post.title, url: cut.url })}>Add effects</button> : null}</> : null}
@@ -225,6 +234,16 @@ function Screening({ lab, post, mode, w, add, toSong }: { lab: Lab; post: Post; 
       {done && cut.rows?.some(r => r.why) ? <Reasons rows={cut.rows} mode={mode} play={play} /> : null}
       <More lab={lab} post={post} /></section></div>;
 }
+/** Missing shots can still get a source-based quote after filming, without leaving the screening step. */
+function ScreeningVisuals({lab, post, w}: {lab: Lab; post: Post; w: Work}) {
+  const [at,setAt] = useState(() => Math.max(0,w.shots.findIndex(s=>!s.done && s.state !== "skip"))), [clips,setClips] = useState<Clip[]>([]);
+  useEffect(() => { void loadCollection("broll").then(l => setClips(l.map(d => ({ id:d.id, name:String(d.desc || "Clip"), words:Array.isArray(d.tags) ? d.tags.join(" ") : "", seconds:Number(d.lengthSec) || 0 }))), () => undefined); }, []);
+  const s = w.shots[at];
+  return <details className="visual-director"><summary>Need another angle or B-roll?</summary><label>Beat<select value={at} onChange={e=>setAt(Number(e.target.value))}>{w.shots.map((shot,i)=><option key={i} value={i}>{i+1}. {shot.text.slice(0,70)}{shot.done ? " · filmed" : ""}</option>)}</select></label>
+    {s ? <VisualDirector key={at+"."+s.text+"."+s.line} post={post} beat={s} index={at} clips={clips} locked={!!s.locked} pick={o => lab.change(post.id, now => rework(now, fresh => { const i=find(fresh.shots, at,s); return i<0 ? {} : { shots:fresh.shots.map((x,j)=>j===i ? chooseVisual(x,o) : x) }; }))} /> : null}
+  </details>;
+}
+
 const Cost = ({ n, free, song }: { n: number; free?: boolean; /** Music video: what the price is for. */ song?: string }) => free ? <small className="cost">Free. The Director already found it.</small> : song ? <small className="cost">{SONG_COST} for {song}. It's an estimate: a longer song or more clips cost more.</small> : <small className="cost">{costOf(n)} for {n === 1 ? "this one cut" : "all three"}. It's an estimate: longer footage costs more.</small>;
 
 /** What the check found in the finished cut: a line missing or twice, a part he didn't ask to change, a shot no clip has. */
@@ -278,3 +297,4 @@ function PostDate({ lab, post }: { lab: Lab; post: Post }) {
   }
   return <label className="date">Post date<input type="date" value={date} onChange={e => change(e.target.value)} onBlur={() => { clearTimeout(wait.current); save.current?.(); if (date && !isDay(date)) setDate(post.postDate); }} /></label>;
 }
+

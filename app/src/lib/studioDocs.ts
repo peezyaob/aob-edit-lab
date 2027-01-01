@@ -106,3 +106,12 @@ export async function saveClipSnapshot(snapshot: Doc, patch: Record<string, unkn
   if (error) throw error;
   return !!data;
 }
+
+
+/** A stale delete must not erase a newly approved or claimed source-edit job. */
+export async function deleteVisualSnapshot(snapshot:Doc):Promise<Record<string,unknown>|null> {
+  if(snapshot.status==="approved"||snapshot.status==="making")return null;
+  const {id,...before}=snapshot;
+  const {data,error}=await sb.from("lab_docs").delete().eq("collection","higgsfield").eq("id",id).eq("data",JSON.stringify(before)).select("data").maybeSingle();
+  forget();if(error)throw error;return data?.data||null;
+}

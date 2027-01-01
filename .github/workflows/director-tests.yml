@@ -7,7 +7,11 @@ on:
     paths:
       - "supabase/functions/aob-ai-director/**"
       - "supabase/functions/aob-director-render/**"
+      - "supabase/functions/room-cut/**"
+      - "supabase/functions/_shared/**"
       - "scripts/*director*.py"
+      - "scripts/visual_runner.ts"
+      - "tests/unit/visual-runner*.test.ts"
       - "scripts/fonts/**"
       - "worker/**"
       - ".github/workflows/director-tests.yml"
@@ -30,7 +34,7 @@ jobs:
           deno-version: v2.x
       - name: Type check the Director functions
         run: |
-          deno check --node-modules-dir=auto supabase/functions/aob-ai-director/index.ts supabase/functions/aob-director-render/index.ts
+          deno check --node-modules-dir=auto supabase/functions/aob-ai-director/index.ts supabase/functions/aob-director-render/index.ts supabase/functions/room-cut/index.ts
           deno test --node-modules-dir=auto supabase/functions/aob-ai-director/revise_test.ts
       - name: Synthetic AI Director render regression
         run: |
@@ -42,6 +46,9 @@ jobs:
           /tmp/aob-director-speech-test/bin/pip install --disable-pip-version-check faster-whisper==1.2.1 av==18.1.1
           DIRECTOR_WHISPER_MODEL=tiny /tmp/aob-director-speech-test/bin/python scripts/test_director_transcription_model.py
           python3 scripts/test_director_scenes.py
+          python3 scripts/test_director_caption_map.py
+          python3 scripts/test_director_visual_e2e.py
+          /usr/bin/python3 scripts/test_director_visual_source.py
           python3 scripts/test_director_subject_framing.py
           python3 scripts/test_director_cloud.py
           python3 scripts/test_director_renderer.py
@@ -56,6 +63,7 @@ jobs:
           /tmp/aob-director-speech-test/bin/python scripts/test_director_grade.py
           /tmp/aob-director-speech-test/bin/pip install --disable-pip-version-check opencv-python-headless==4.11.0.86 pillow
           /tmp/aob-director-speech-test/bin/python scripts/test_director_reelfx.py
+          /tmp/aob-director-speech-test/bin/python scripts/test_director_angle_screen.py
 
   color-export:
     runs-on: ubuntu-latest
@@ -70,3 +78,28 @@ jobs:
         run: /usr/bin/python3 scripts/test_director_color.py
       - name: Check custom LUT survives the final MP4
         run: /usr/bin/python3 scripts/test_director_color_export.py
+
+  # The room-cut and worker files are shared by Cinematic, Yap and Music.
+  # Exercise the real synthetic exports on the worker's supported tools.
+  room-export:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify source-edit billing lock and simulated runner
+        run: node --experimental-strip-types --no-warnings --test tests/unit/visual-runner*.test.ts
+      - name: Install pinned worker Canvas and render test tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg fonts-dejavu-core
+          npm ci --prefix worker/fx --omit=dev
+          python3 -m venv /tmp/aob-room-export-test
+          /tmp/aob-room-export-test/bin/pip install --disable-pip-version-check numpy opencv-python-headless==4.11.0.86 pillow
+      - name: Check shared Cinematic and Yap exports
+        run: /tmp/aob-room-export-test/bin/python scripts/test_director_room.py
+      - name: Check full and portrait music video exports
+        run: /tmp/aob-room-export-test/bin/python scripts/test_director_song.py
+

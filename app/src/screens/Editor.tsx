@@ -17,6 +17,8 @@ import { ControlSheet, RevisionPanel, type Tab } from "./Controls";
 import { AudioSheet, CanvasSheet, CueSheet, EffectSheet, GraphicSheet, LayerSheet, Sheet, TextSheet } from "./LayerSheets";
 import { MusicSheet, useAddClips } from "./MusicSheet";
 import { AutoSheet } from "./AutoSheet";
+import { VisualInsert } from "./VisualInsert";
+import type { VisualPlacement } from "../../../supabase/functions/_shared/visualPlacement";
 import { ClipSheet, givenClip } from "./ClipSheet";
 import { songGap } from "../lib/song";
 import type { Eye } from "./ColorLab";
@@ -40,6 +42,7 @@ type Props = {
   at?: number; // open at this second of the version, before any edits
   range?: { start: number; end: number }; // mark this stretch, in the same seconds
   original?: string; // a link to the original footage: open on that instead, read `at` and `range` as its seconds, and Back leaves
+  visuals?: VisualPlacement[]; // exact reviewed room placements, in the finished cut clock
   clip?: { name: string; blob?: Blob; url?: string }; // an approved AI clip to offer as B-roll
 };
 type Space = Props & { kind: "render" | "source"; onUsed?: () => void; toSource?: () => Promise<void>; toRender?: () => void;
@@ -416,6 +419,7 @@ function Workspace(p: Space) {
     </div>
 
     <div className="ws-lower">
+      {p.visuals?.length && real && !trial && !saving ? <VisualInsert visuals={p.visuals} latest={edit.latest} apply={apply}/> : null}
       {given && !trial ? <div className="ws-stretch"><span>AI clip ready: {given.name}</span><button className="chip" onClick={() => setPanel("clip")}>Add it</button><button className="ed-icon" aria-label="Don't add the AI clip" onClick={() => { drop(); if (panel === "clip") setPanel(""); }}><Icon n="close" size={18} /></button></div> : null}
       {mark && real && !trial ? <div className="ws-stretch" role="group" aria-label="Marked stretch">{stretch ? <><span>Marked <b>{clock(stretch[0])}</b> to <b>{clock(stretch[1])}</b></span>
         <button className="chip" onClick={() => { const r = cutOut(real, ...stretch); apply(r, "That stretch is cut out. Undo brings it back."); if ("doc" in r) seek(Math.min(stretch[0], totalLen(r.doc))); }}>Cut it out</button>

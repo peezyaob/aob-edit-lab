@@ -246,7 +246,7 @@ def write_words(plan, path, zero):
     wide, high = SIZES[plan["size"]]
     tall, card = plan["size"] == "tall", plan.get("card") or {}
     line, loud = (54, 132) if tall else (50, 128)
-    bars = next((e for e in plan.get("fx") or [] if e["id"] == "bars"), None)
+    bars = next((e for e in plan.get("fx") or [] if e["id"] == "bars" and not e.get("off")), None)
     bar = int(high * (0.11 if tall else 0.125))
     low, up = (int(high * 0.25), int(high * 0.27)) if tall else (int(high * 0.085), int(high * 0.10))  # a Reel's own buttons cover its bottom
     if bars and not tall:  # the lyrics sit in the bar, as in a film, and the hardest ones stand on it
@@ -350,8 +350,13 @@ class Cutter:
 
     def finish(self, start, words):
         """What goes on top of the finished picture, and how it is saved."""
-        steps = [f"setpts=PTS+{start:.4f}/TB", f"subtitles=filename='{self.words}':fontsdir='{FONTS}'", "setpts=PTS-STARTPTS"] if words else []
-        steps += ["setsar=1", "format=yuv420p", *([f"noise=c0s={self.grain}:c0f=t"] if self.grain else []), "setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv"]
+        # Grain belongs to the photographed picture, not the matte or typography.
+        # Apply it before ASS; noisy black bars can exceed the black threshold
+        # after compression, and noisy lettering is harder to read.
+        steps = ["setsar=1", "format=yuv420p", *([f"noise=c0s={self.grain}:c0f=t"] if self.grain else [])]
+        if words:
+            steps += [f"setpts=PTS+{start:.4f}/TB", f"subtitles=filename='{self.words}':fontsdir='{FONTS}'", "setpts=PTS-STARTPTS"]
+        steps += ["format=yuv420p", "setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv"]
         return steps, ["-an", "-c:v", "libx264", *self.code, "-threads", "2", "-pix_fmt", "yuv420p", "-video_track_timescale", "90000"]
 
     def cut(self, row, out, frames, start, words):

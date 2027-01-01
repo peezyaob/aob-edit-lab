@@ -9,6 +9,8 @@ import { Icon } from "../screens/icons";
 import { about, CARD_NAMES, find, left, MARKS, mark, matches, moved, picturePrompt, respoken, seconds, whole, type Clip } from "./beats";
 import { drawCard } from "./cards";
 import { Shoot } from "./Shoot";
+import { VisualDirector } from "./VisualDirector";
+import { chooseVisual } from "./visualDirector";
 
 type Props = { lab: Lab; post: Post; w: Work; busy: boolean; set: (how: (w: Work) => Partial<Work>, done?: string) => Promise<boolean>; swap: (i: number) => void };
 const tag = (s: Shot) => s.on === "camera" ? "You talking" : "B-roll";
@@ -33,7 +35,7 @@ export function Beats({ lab, post, w, busy, set, swap }: Props) {
         <button className="bt-open" aria-expanded={open === i} onClick={() => setOpen(open === i ? -1 : i)}><span className="bt-tags"><em>{tag(s)}</em>{time ? <small>{about(time)}</small> : null}{s.locked ? <small><Glyph name="lock" />Locked</small> : null}{state(s) && !s.done ? <small>{state(s)}</small> : null}</span>
           {s.line ? <b className="bt-say">{s.line}</b> : null}<span className="bt-what">{s.text}</span>{s.screen ? <span className="bt-screen">{s.screen}</span> : null}</button></div>
       {open === i ? <Beat lab={lab} post={post} s={s} i={i} last={w.shots.length - 1} busy={busy} clips={clips} change={(how, done) => change(i, s, how, done)} speak={l => speak(i, s, l)} swap={() => swap(i)} drop={() => drop(i, s)} move={by => move(i, s, by)} /> : null}</li>; })}</ol>
-      : <Board lab={lab} post={post} w={w} change={change} />}
+      : <Board lab={lab} post={post} w={w} clips={clips} busy={busy} change={change} />}
     {film ? <Shoot lab={lab} title={post.title} todos={w.shots.map((shot, i) => ({ post, i, shot }))} script={w.lines.map(l => w.form === "points" && l.point ? l.point : l.text)} onClose={() => setFilm(false)} /> : null}
   </div>;
 }
@@ -48,6 +50,7 @@ function Beat({ lab, post, s, i, last, busy, clips, change, speak, swap, drop, m
       {MARKS.filter(m => shown.includes(m[0])).map(field)}{MARKS.length > shown.length ? <details><summary>Add more</summary>{MARKS.filter(m => !shown.includes(m[0])).map(field)}</details> : null}
       <div className="pair" role="group" aria-label="Who is on screen">{(["camera", "broll"] as const).map(on => <button key={on} aria-pressed={s.on === on} onClick={() => void change(x => ({ ...x, on }))}>{on === "camera" ? "You talking" : "B-roll"}</button>)}</div></>}
     {s.why ? <p className="r-why"><b>Why:</b> {s.why}</p> : null}
+    {post.mode === "cinematic" ? <VisualDirector key={`${post.id}.${i}.${s.text}.${s.line}.${(post.work.cinematic as Work)?.clips?.id || ""}`} post={post} beat={s} index={i} clips={clips} locked={!!s.locked || busy} pick={o => change(x => chooseVisual(x,o))} /> : null}
     {s.clip ? <p className="bt-clip"><span><b>From your library:</b> {s.clip.name}. Send it with your clips.</span><button className="r-text" onClick={() => void change(({ clip: _, ...x }) => x)}>Remove</button></p>
       : fit.length ? <ul className="bt-fit" aria-label="Clips you have that may fit">{fit.map(m => <li key={m.clip.id}><span><b>{m.clip.name}</b><small>{m.sure}: {m.on.join(", ")}{m.clip.seconds ? `. ${about(Math.round(m.clip.seconds))}, whole clip` : ""}</small></span><button className="line-btn" onClick={() => void change(x => ({ ...x, clip: { id: m.clip.id, name: m.clip.name } }))}>Use</button><button className="r-text" onClick={() => setNo(l => [...l, m.clip.id])}>Skip</button></li>)}</ul> : null}
     <div className="r-row"><button className="line-btn" aria-pressed={!!s.locked} onClick={() => void change(({ locked, ...x }) => locked ? x : { ...x, locked: true })}><Icon n={s.locked ? "unlock" : "lock"} size={18} />{s.locked ? "Unlock" : "Lock it"}</button>
@@ -56,12 +59,13 @@ function Beat({ lab, post, s, i, last, busy, clips, change, speak, swap, drop, m
 }
 
 /** Each beat as an upright frame with the parts Instagram covers marked. Drawn from the plan: no picture is made or bought. */
-function Board({ lab, post, w, change }: { lab: Lab; post: Post; w: Work; change: (i: number, was: Shot, how: (s: Shot) => Shot, done?: string) => Promise<boolean> }) {
+function Board({ lab, post, w, clips, busy, change }: { lab: Lab; post: Post; w: Work; clips: Clip[]; busy: boolean; change: (i: number, was: Shot, how: (s: Shot) => Shot, done?: string) => Promise<boolean> }) {
   const [at, setAt] = useState(-1), s = w.shots[at], look = w.made.look?.[w.picks.look ?? 0], card = s?.card, kind = card?.kind || "title";
   const copy = (t: string) => void navigator.clipboard.writeText(t).then(() => lab.tell("Copied. Paste it into Higgsfield. Nothing was made or charged."), () => lab.tell("This browser wouldn't copy it."));
   const put = (c: Card | undefined) => change(at, s, ({ card: _, ...x }) => c ? { ...x, card: c, screen: x.screen || c.text.split("\n")[0].slice(0, 120) } : x);
   return <><ol className="bd">{w.shots.map((x, i) => <li key={i + x.text}><button aria-pressed={at === i} aria-label={`Beat ${i + 1}: ${x.text}`} onClick={() => setAt(at === i ? -1 : i)}><Frame s={x} n={i + 1} /></button></li>)}</ol>
     {s ? <section className="bd-edit" aria-label={`Beat ${at + 1}`}><h3>{at + 1}. {s.text}</h3>
+      {post.mode === "cinematic" ? <VisualDirector key={`${post.id}.${at}.${s.text}.${s.line}.${w.clips?.id || ""}`} post={post} beat={s} index={at} clips={clips} locked={!!s.locked || busy} pick={o => change(at,s,x => chooseVisual(x,o))} /> : null}
       <div className="pair" role="group" aria-label="Card">{CARDS.map(k => <button key={k} aria-pressed={!!card && kind === k} onClick={() => void put({ kind: k, text: card?.text || s.screen || s.line || s.text })}>{CARD_NAMES[k][0]}</button>)}{card ? <button onClick={() => void put(undefined)}>No card</button> : null}</div>
       {card ? <><Words key={at + kind} id={`${post.id}.card.${at}`} saved={card.text} name="Words on the card" hint={CARD_NAMES[kind][1]} rows={3} save={t => t ? put({ kind, text: t.slice(0, 600) }) : Promise.resolve(false)} lab={lab} mic={false} />
         <div className="r-row"><button className="line-btn" onClick={() => void drawCard(card).then(b => handOver(b, fileName(post.title, `card-${at + 1}.png`)), () => lab.tell("That card didn't draw. Try again."))}>Save as a picture</button></div></> : null}

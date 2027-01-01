@@ -1,3 +1,5 @@
+import { roomCaptionMap } from "../_shared/roomCaptions.ts";
+import { visualRows } from "../_shared/visualPlacement.ts";
 // The new Lab's cuts (Peezy, 2026-12-30): raw clips in, three finished Cinematics out, each its own job and its own answer.
 // start / status: the signed-in owner, for clips the new Lab uploaded. cut: the render worker, with the pass for its one job.
 // clips: the owner again. Raw clips that are already in storage go on their video, or make it. More can be added until the first cut starts.
@@ -106,11 +108,12 @@ Deno.serve(async (req: Request) => {
       if (!plan) throw new Say("The Director found nothing to cut");
       // What he asked for since the last cut. Anything else that moved is flagged.
       const last = String(saved.at || ""), fresh = asks.filter((a: { at: string }) => a.at > last);
-      const next = { ...plan, room: job.plan_snapshot.room, ...(color ? { clipColor: color } : {}) }, at = new Date().toISOString();
+      const pictureRows = yap ? [] : visualRows(plan.rows,w.shots);
+      const next = { ...plan, ...(!yap ? { visualRows: pictureRows } : {}), room: job.plan_snapshot.room, ...(color ? { clipColor: color } : {}) }, at = new Date().toISOString();
       must(await admin.from("director_render_jobs").update({ plan_snapshot: next, updated_at: at }).eq("id", jobId).eq("status", "rendering"));
       // He freestyles from an outline, so only a full script is checked word for word.
       const script = yap && w.form === "points" ? { ...w, lines: [] } : w;
-      const mine = { rows: plan.rows, ...(whole ? { told: whole.told, name: whole.name, text: spoken(plan.rows, heard, w.cuss === "mute") } : {}), ...(before.length ? { was: saved.told || before } : {}), touches: plan.touches, note: plan.note, missing: plan.missing, unseen: unseen((answer as any).clips, plan.rows, w.shots, heard.clips.length), checks: checkCut(plan.rows, heard, mode, script, before, fresh), at };
+      const mine = { rows: plan.rows, ...(!yap ? { visualRows: pictureRows } : {}), ...(whole ? { told: whole.told, name: whole.name, text: spoken(plan.rows, heard, w.cuss === "mute") } : {}), ...(before.length ? { was: saved.told || before } : {}), touches: plan.touches, note: plan.note, missing: plan.missing, unseen: unseen((answer as any).clips, plan.rows, w.shots, heard.clips.length), checks: checkCut(plan.rows, heard, mode, script, before, fresh), at };
       const made = yap && !way ? (must(await admin.from("director_render_jobs").select("version_index").eq("content_video_id", job.content_video_id)) as any[]).map(j => Number(j.version_index)).filter(i => i > 0) : [];
       const reels = (old: any) => yap && !way ? { reels: mergeReels(old.reels, made, whole!.reels.map(r => ({ ...r, text: spoken(r.plan.rows, heard, w.cuss === "mute") }))) } : {};
       await change(admin, job.content_video_id, old => ({ ...old, ...(yap && way ? {} : { room: next.room }), clips: heard.clips, ...reels(old), cuts: { ...old.cuts, [way]: mine } }));
@@ -145,10 +148,10 @@ Deno.serve(async (req: Request) => {
       return reply({ ok: true, n: all.length });
     }
     // A Reel from a yap has no clips of its own: it is one numbered cut of that yap's, and nothing else there is its to touch.
-    const own = await postOf(postId), mode = modeOf(own?.mode), from = mode.id === "yap" ? cleanWork(own.work?.yap, mode).from : undefined, only = mode.id === "yap" ? from?.cut ?? 0 : null;
+    const own = await postOf(postId), mode = modeOf(own?.mode), from = mode.id === "yap" ? cleanWork(own?.work?.yap, mode).from : undefined, only = mode.id === "yap" ? from?.cut ?? 0 : null;
     const video = must(await admin.from("content_videos").select("id,note,status,director_plan,song_path,source_path,source_parts").eq("id", videoId).maybeSingle()) as any;
     if (!video || video.note !== `LAB room ${from?.post || postId}`) throw new Say("Those clips aren't here anymore. Add them again.", 404); // never a video from the current Lab
-    const jobs = must(await admin.from("director_render_jobs").select("id,version_index,status,stage,output_path,completed_at").eq("content_video_id", videoId).order("version_index")) as any[], jobOf = (i: number) => jobs.find(j => Number(j.version_index) === i);
+    const jobs = must(await admin.from("director_render_jobs").select("id,version_index,status,stage,output_path,completed_at,plan_snapshot").eq("content_video_id", videoId).order("version_index")) as any[], jobOf = (i: number) => jobs.find(j => Number(j.version_index) === i);
 
     const music = mode.id === "music", kinds: { name: string }[] = music ? VIDEOS2 : CUTS;
     /** A music video that failed after its answer was paid for is made again from that answer, unless he changed the song. */
@@ -202,12 +205,14 @@ Deno.serve(async (req: Request) => {
       const reels = only === 0 && jobOf(0)?.status === "completed" ? video.director_plan?.reels || {} : {};
       return reply({ ok: true, reels: [1, 2].slice(0, MOST_REELS).flatMap(i => reels[i] ? [{ index: i, name: String(reels[i].name), why: String(reels[i].why || ""), seconds: Number(reels[i].seconds) || 0 }] : []), cuts: await Promise.all(kinds.map(async (_, i) => {
         const job = jobOf(i), plan = cutOf(video.director_plan || {}, i), state = !job ? "none" : job.status === "completed" ? "done" : job.status === "failed" ? "failed" : "working", done = state === "done";
+        if (only !== null && only !== i) return { state: "none" }; // another video's
         let url = "";
         if (job?.output_path) { const { data } = await admin.storage.from("director-renders").createSignedUrl(job.output_path, 3600); url = data?.signedUrl || ""; }
-        if (only !== null && only !== i) return { state: "none" }; // another video's
         // Dozens of shots say little: a music video is told by the parts of the song.
         const rows = done && Array.isArray(plan.rows) ? plan.rows as any[] : [], told = music ? rows.reduce((l: any[], r) => { const x = l[l.length - 1]; if (x?.part === r.part && !r.why) x.seconds += r.end - r.start; else l.push({ part: r.part, seconds: r.end - r.start, why: r.why || "" }); return l; }, []) : rows.map(r => ({ part: r.part, seconds: r.end - r.start, why: r.why || "" }));
         return { ...(music ? { free: (i > 0 && !plan.at) || !!await paid(i) } : {}), ...(only !== null ? { name: String(plan.name || ""), text: done ? String(plan.text || "") : "", free: i > 0 && !plan.at } : {}), state, says: state !== "working" ? "" : job.status === "queued" ? "In line" : STAGE_TEXT[job.stage] || "Working on it", url, at: job?.completed_at || "", asked: done ? String(plan.at || "") : "", touches: !done ? [] : music ? songPlaced(plan.fx, Number(plan.rows?.[0]?.start) || 0) : placedOf(plan.touches), note: done ? String(plan.note || "") : "", missing: done ? String(plan.missing || "") : "",
+          captionMap: mode.id === "cinematic" && done && Array.isArray(job?.plan_snapshot?.visualRows) && Date.parse(job?.plan_snapshot?.roomCaptionMap?.at || "") === Date.parse(job?.completed_at || "") ? roomCaptionMap(job.plan_snapshot.roomCaptionMap.map) : null,
+          visualRows: mode.id === "cinematic" && done ? (Array.isArray(job?.plan_snapshot?.visualRows) ? job.plan_snapshot.visualRows : Array.isArray(plan.visualRows) ? plan.visualRows : []) : [],
           checks: done && Array.isArray(plan.checks) ? plan.checks : [], unseen: done && Array.isArray(plan.unseen) ? plan.unseen : [],
           rows: told };
       })) });

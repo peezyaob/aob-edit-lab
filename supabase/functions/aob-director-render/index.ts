@@ -1,3 +1,4 @@
+import { roomCaptionMap } from "../_shared/roomCaptions.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import { createRemoteJWKSet, jwtVerify } from "npm:jose@5.9.6";
 import { retryVerdict, wentQuiet } from "./retry.ts";
@@ -450,7 +451,7 @@ Deno.serve(async (req) => {
       if (!/^[0-9a-f-]{36}$/i.test(id)) return json({ error: "valid jobId required" }, 400);
       const { data: job, error: readError } = await admin
         .from("director_render_jobs")
-        .select("id,content_video_id,status,attempts")
+        .select("id,content_video_id,status,attempts,plan_snapshot")
         .eq("id", id)
         .maybeSingle();
       if (readError) throw readError;
@@ -471,10 +472,16 @@ Deno.serve(async (req) => {
         .list(`director-outputs/${job.content_video_id}`, { search: `${job.id}.mp4`, limit: 5 });
       if (listError) throw listError;
       if (!(files || []).some((f) => f.name === `${job.id}.mp4`)) return json({ error: "render output is not present in storage" }, 409);
+      // Store the caption report only with this successful room render. An old worker or
+      // an unsafe clock clears a previous report, rather than inheriting stale captions.
+      const snapshot = job.plan_snapshot || {}, now = new Date().toISOString();
+      const { roomCaptionMap: _oldMap, ...plan } = snapshot;
+      const captionMap = plan.room ? roomCaptionMap(body.captionMap) : null;
       const { error } = await admin.from("director_render_jobs").update({
+        ...(plan.room ? { plan_snapshot: { ...plan, ...(captionMap ? { roomCaptionMap: { at: now, map: captionMap } } : {}) } } : {}),
         status: "completed", output_path: expectedPath, output_url: null,
-        error: null, completed_at: new Date().toISOString(), updated_at: new Date().toISOString(), stage: null, stage_at: null,
-      }).eq("id", id).eq("status", "rendering");
+        error: null, completed_at: now, updated_at: now, stage: null, stage_at: null,
+      }).eq("id", id).eq("status", "rendering").eq("attempts", job.attempts);
       if (error) throw error;
       return json({ ok: true, outputPath: expectedPath });
     }

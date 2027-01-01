@@ -1,7 +1,8 @@
+import { captionAt } from "./captionProtection.ts";
 // One picture for one moment of the edit. The viewer and the export both call `compose`, so what
 // he sees while editing is what lands in the file.
 import {
-  CANVASES, CAP_DEFAULT, COLOR_KEYS, DIP, clipLen, crossing, locate, mapCues, srcAt, srcFree,
+  CANVASES, COLOR_KEYS, DIP, clipLen, crossing, locate, srcAt, srcFree,
   type Clip, type ClipFx, type ColorSet, type EditDoc, type Layer, type SeqCue, type Ticks,
 } from "./editModel.ts";
 import { dipLevel, frameAt, wrapLines } from "./renderDraft.ts";
@@ -172,13 +173,21 @@ export function compose(ctx: CanvasRenderingContext2D, doc: EditDoc, t: Ticks, s
   }
   if (sc.original) return { boxes, graded };
   const live = (d.layers || []).filter(l => !l.hidden && t >= l.start && t < l.end);
-  for (const l of live) if (l.kind === "broll") { const b = drawPicture(ctx, l, t, sc.media(l), true); if (b) boxes.push(b); }
+  let covered = false;
+  for (const l of live) if (l.kind === "broll") {
+    const b = drawPicture(ctx, l, t, sc.media(l), true);
+    if (b) {
+      boxes.push(b);
+      const p = placeAt(l,t), e = entrance(l,t), scale=p.s*e.s;
+      if (!(l.rot || 0) && p.o*e.o >= 1 && scale/2 >= Math.max(p.x,1-p.x,p.y+e.dy,1-p.y-e.dy)) covered=true;
+    }
+  }
   drawMix(ctx, m, t);
   // The Reel effects (reelfx.ts): camera, cuts, light and frames change the picture; words and graphics go over the captions.
   const reel = (over: boolean) => { for (const l of live) if (l.kind === "effect" && reelFx(l.effect) && overCaptions(l.effect) === over) { const b = drawReelFx(ctx, l, t, d, placed(l.effect) ? placeAt(l, t) : undefined); if (b) boxes.push({ id: l.id, ...b }); } };
   reel(false);
   for (const l of live) if (l.kind === "graphic") { const b = drawGraphic(ctx, l, t, sc); if (b) boxes.push(b); }
-  drawCaption(ctx, d, t);
+  drawCaption(ctx, d, t, covered);
   reel(true);
   for (const l of live) if (l.kind === "text") { const b = drawText(ctx, l, t); if (b) boxes.push(b); }
   return { boxes, graded };
@@ -299,21 +308,26 @@ export function saidAt(d: EditDoc, q: SeqCue, t: Ticks): number {
   const l = locate(d, t), cue = l?.clip.ramp && !l.clip.media ? d.captions.find(c => c.id === q.id) : undefined;
   return cue ? Math.max(q.p0, Math.min(q.p1, (srcAt(l!.clip, l!.offset) - cue.start) / (cue.end - cue.start))) : q.p0 + ((q.p1 - q.p0) * (t - q.start)) / (q.end - q.start);
 }
-/** Styled captions are drawn only once he styles them: a finished render already has its own. */
-function drawCaption(ctx: CanvasRenderingContext2D, d: EditDoc, t: Ticks) {
-  if (!d.capStyle) return;
-  const st = { ...CAP_DEFAULT, ...d.capStyle }, q = mapCues(d).find(c => t >= c.start && t < c.end);
+/** Draw creator-styled captions, or restore render captions when fully covered by B-roll. */
+function drawCaption(ctx: CanvasRenderingContext2D, d: EditDoc, t: Ticks, covered: boolean) {
+  const q=captionAt(d,t,covered);
   if (!q) return;
+  const st=q.style;
   const W = ctx.canvas.width, H = ctx.canvas.height, size = Math.round(W * 0.058 * st.size);
   ctx.save();
   ctx.font = FONT.body.replace("$", String(size)); ctx.textBaseline = "middle";
-  const lines = wrapLines(ctx, q.text, W * 0.82, st.lines), lh = size * 1.2, top = H * st.anchor - (lines.length * lh) / 2;
+  const lines = wrapLines(ctx, q.text, W * 0.82, q.cue ? st.lines : 4), lh = size * 1.2, top = H * st.anchor - (lines.length * lh) / 2;
+  // Scale a restored long line to the safe width without dropping spoken words.
+  if(!q.cue){
+    const widest=Math.max(...lines.map(l=>ctx.measureText(l).width));
+    if(widest>W*.82){const k=W*.82/widest;ctx.translate(W/2,0);ctx.scale(k,1);ctx.translate(-W/2,0);}
+  }
   if (st.bg) {
     const w = Math.max(...lines.map(l => ctx.measureText(l).width)) + size;
     ctx.fillStyle = "rgba(14,14,14,.78)"; ctx.fillRect(W / 2 - w / 2, top - size * 0.3, w, lines.length * lh + size * 0.6);
     if (!st.words) { ctx.fillStyle = st.emphasis; ctx.fillRect(W / 2 - w / 2, top - size * 0.3, size * 0.18, lines.length * lh + size * 0.6); }
   }
-  const hot = st.words ? wordAt(q.text, saidAt(d, q, t)) : -1;
+  const hot = st.words && q.cue ? wordAt(q.text, saidAt(d, q.cue, t)) : -1;
   let n = 0;
   lines.forEach((l, i) => {
     const y = top + lh * (i + 0.5); let x = (W - ctx.measureText(l).width) / 2;

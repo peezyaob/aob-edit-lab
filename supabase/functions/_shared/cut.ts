@@ -83,7 +83,7 @@ Look: ${pick("look")}
 THE SCRIPT, in order:
 ${w.lines.map(l => `[${l.part}] ${l.text}`).join("\n") || "None was written. Find the story in what is said."}
 THE SHOT PLAN:
-${w.shots.map((s, i) => `${i + 1}. ${s.text}${s.line ? `. ${s.on === "camera" ? "On camera" : "Picture over"}: "${s.line}"` : ""}${s.screen ? `. Text on screen: "${s.screen}"` : ""}${s.sound ? `. Sound or transition: ${s.sound}` : ""}${s.state === "skip" ? " (he chose not to film this one)" : ticks ? s.done ? " (he ticked it as filmed)" : " (not ticked, maybe never filmed)" : ""}`).join("\n") || "None."}
+${w.shots.map((s, i) => `${i + 1}. ${s.text}${s.line ? `. ${s.on === "camera" ? "On camera" : "Picture over"}: "${s.line}"` : ""}${s.shoot ? `. Preferred real camera angle or reframe: "${s.shoot}"` : ""}${s.clip ? `. Library reminder (not an upload): "${s.clip.name}"` : ""}${s.screen ? `. Text on screen: "${s.screen}"` : ""}${s.sound ? `. Sound or transition: ${s.sound}` : ""}${s.state === "skip" ? " (he chose not to film this one)" : ticks ? s.done ? " (he ticked it as filmed)" : " (not ticked, maybe never filmed)" : ""}`).join("\n") || "None."}
 WORDS HEARD, with their seconds:
 ${linesOf(heard) || "Nobody speaks."}
 ${takes.length ? `LINES THAT LOOK LIKE THE SAME LINE SAID AGAIN, every try with its seconds. Compare them by the words, the loudness and his face:
@@ -103,6 +103,7 @@ HOW TO CUT
 - First match the clips to the shot plan. \`clips\` lists every clip by its number with the numbers of the planned shots it holds, or an empty list. A clip can hold several shots, and a shot he didn't film belongs to none: never guess one in. \`shot\` on each row is the number of the planned shot on screen, or 0. Use a shot over the line it was planned for unless something else clearly works better.
 - \`why\` on each row: one plain sentence, under 14 words, on why this take or picture is here.
 - Never cut inside a word or join halves of two sentences into something they didn't say. The meaning stays theirs.
+- For each beat prefer a suitable real recorded shot, then an actual uploaded cutaway that fits, then a subtle punch-in within the existing zoom allowance if the detail is clear. Respect the preferred angle only if the pictures support it. If a view was not filmed, use the real shot or report it missing; never imply a crop is a different camera, invent coverage, or assume a library reminder or requested AI clip is present. Don't alter the original audio or depict fabricated proof.
 - Cover the voice with pictures. A covering picture comes from a clip without talking, fits the words over it, and needs enough footage after \`picture\` inside the same clip to last the whole row. Split a long spoken line into several rows to change the picture on a new thought. Don't show the same moment twice.
 - To camera at the turn and the main point. Hold those longer.
 - Silence is a tool: leave a real pause before or after the biggest line, or on a stare into the camera. Take out dead air everywhere else.
@@ -206,3 +207,4 @@ export function colorOf(camera: any, look: any, lut = ""): Color | null {
 }
 /** What the page shows while the worker works. */
 export const STAGE_TEXT: Record<string, string> = { waiting: "Getting your clips", analyzing: "Watching your clips", transcribing: "Listening to what you said", directing: "Deciding the cut", cutting: "Cutting it", effects: "Adding the title", rendering: "Finishing the color and words", uploading: "Almost there" };
+

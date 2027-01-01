@@ -1,8 +1,10 @@
+import type { RoomCaptionMap } from "../../../supabase/functions/_shared/roomCaptions";
 import { useSyncExternalStore } from "react";
 import { keepAwake } from "../lib/awake";
 import { clipOrder, isClip, isSong, lengthOf, sendRoomClips, sendRoomSong, songSeconds } from "../lib/upload";
 import type { Clips, ModeId, Song } from "./modes";
 import { CUT_CENTS, CUTS, MOST_CLIPS, MOST_SECONDS } from "../../../supabase/functions/_shared/cut";
+import type { VisualRow } from "../../../supabase/functions/_shared/visualPlacement";
 import { MOST_SONG_CLIPS, MOST_SONG_FOOTAGE, SONG_CENTS, VIDEOS2 } from "../../../supabase/functions/_shared/song";
 import type { Placed } from "../../../supabase/functions/_shared/touches";
 import { call } from "./director";
@@ -60,7 +62,7 @@ export async function sendSong(key: string, song: File, done: (s: Partial<Song>)
 
 export type Cut = { index: number; name: string; about: string; state: "none" | "working" | "done" | "failed"; says: string; url: string; at: string; note: string; missing: string;
   /** Missing until the newer room-cut is deployed. */ checks?: Check[]; unseen?: string[]; rows?: { part: string; seconds: number; why: string }[];
-  /** When the Director decided this cut. `at` is when its video was made, which is later again after he takes an effect off. */ asked?: string; touches?: Placed[];
+  /** When the Director decided this cut. `at` is when its video was made, which is later again after he takes an effect off. */ asked?: string; touches?: Placed[]; visualRows?: VisualRow[]; captionMap?: RoomCaptionMap | null;
   /** Yap: what the Director would call it, the words said in it, and whether making it costs nothing. */ named?: string; text?: string; free?: boolean };
 /** A short Reel the Director found inside a yap. */
 export type Reel = { index: number; name: string; why: string; seconds: number };

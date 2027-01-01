@@ -3,6 +3,7 @@ import { forget } from "../lib/cache";
 import { changePost, loadPosts, putBack, removePost, type Change, type Post } from "./posts";
 import { ymd } from "./dates";
 import { loadBrain, pillarsIn } from "./brain";
+import type { VisualPlacement } from "../../../supabase/functions/_shared/visualPlacement";
 import type { Pillar } from "./pillars";
 
 export type Lab = {
@@ -15,7 +16,7 @@ export type Lab = {
   remove: (p: Post) => Promise<void>;
   tell: (text: string, undo?: () => void) => void;
   /** Opens a finished cut in the editor. The edited copy saves to this device; the cut itself never changes. */
-  edit?: (c: { id: string; name: string; url: string }) => void;
+  edit?: (c: { id: string; name: string; url: string; visuals?: VisualPlacement[] }) => void;
 };
 /** The Cinematic, Yap and Music video records, shared by every place in the app. */
 export function useRoom() {
