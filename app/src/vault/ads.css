@@ -41,3 +41,8 @@
 .ad.roomy{gap:24px;max-width:1240px}.screen:has(>.ad.roomy) .page-h{font-size:2.625rem}.ad.roomy .ad-top,.ad-cols{display:grid;grid-template-columns:minmax(0,53fr) minmax(0,47fr);gap:20px}.ad-cols{align-items:start}.ad-cols>div{display:grid;grid-template-columns:minmax(0,1fr);gap:22px}
 .ad.roomy :is(.ad-call,.ad-perf){min-height:205px;padding:16px 22px 20px}.ad.roomy .ad-call::before{inset-inline:17px}.shell .ad.roomy .ad-call h2{font-size:2.75rem}.ad.roomy .ad-next{font-size:1rem}.ad.roomy .ad-perf .ad-cost dd{font-size:4rem}.ad.roomy .ad-perf dd{font-size:1.9rem}.shell .ad.roomy header h2{font-size:1.625rem}
 .ad.roomy .ad-list li{grid-template-columns:minmax(0,1fr) 5.25rem 3.25rem 5.25rem;align-items:start;gap:14px;min-height:76px;padding:10px 14px}.ad.roomy .ad-list .ad-who{grid-column:1;padding:2px 0 0}.ad.roomy .ad-say{grid-column:2;margin-top:3px}.ad.roomy .ad-n{display:grid;justify-items:end;align-self:start;gap:3px;text-align:right}.ad.roomy .ad-fun li{min-height:47px}
+/* Old or incomplete reads keep history available without presenting it as a current task. */
+.ad-say.is-paused{background:#EAE8EB;color:#4D4B51}
+.ad .ad-saved summary{min-height:44px;padding:12px 14px;cursor:pointer;font-size:.875rem;font-weight:700;overflow-wrap:anywhere}
+.ad .ad-saved>p{padding:0 14px 10px;color:var(--soft-ink);font-size:.8125rem}
+.ad .ad-saved .ad-fix{border-radius:0 0 14px 14px;border-inline:0;border-bottom:0}
