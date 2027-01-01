@@ -1,6 +1,6 @@
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import { createRemoteJWKSet, jwtVerify } from "npm:jose@5.9.6";
-import { retryVerdict, wentQuiet } from "./retry.ts";
+import { quietAgain, retryVerdict, STOPPED_TWICE, wentQuiet } from "./retry.ts";
 import { clientColors } from "../_shared/brands.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
@@ -253,10 +253,10 @@ Deno.serve(async (req) => {
         .select("id,status,attempts,stage_at,updated_at").eq("status", "rendering");
       if (heldError) throw heldError;
       for (const row of (held || []).filter((r: any) => wentQuiet(r, Date.now()))) {
-        const again = Number(row.attempts || 0) < 3;
+        const again = quietAgain(row.attempts);
         const { error: quietError } = await admin.from("director_render_jobs").update({
           status: again ? "queued" : "failed", updated_at: new Date().toISOString(), stage: null, stage_at: null,
-          error: again ? "Previous worker lease expired; retrying." : "Worker lease expired after the retry limit.",
+          error: again ? "Previous worker lease expired; retrying." : STOPPED_TWICE,
         }).eq("id", row.id).eq("status", "rendering").eq("updated_at", row.updated_at); // a check-in just now wins
         if (quietError) throw quietError;
       }
@@ -459,7 +459,8 @@ Deno.serve(async (req) => {
       if (action === "fail") {
         const message = String(body.error || "Render failed").slice(0, 500);
         const { error } = await admin.from("director_render_jobs")
-          .update({ status: Number(job.attempts || 0) < 3 ? "queued" : "failed", error: message, updated_at: new Date().toISOString(), stage: null, stage_at: null })
+          // `final`: the worker knows another try ends the same way.
+          .update({ status: Number(job.attempts || 0) < 3 && body.final !== true ? "queued" : "failed", error: message, updated_at: new Date().toISOString(), stage: null, stage_at: null })
           .eq("id", id).eq("status", "rendering");
         if (error) throw error;
         return json({ ok: true });

@@ -14,6 +14,7 @@ import tempfile
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from fractions import Fraction
 
@@ -985,7 +986,7 @@ BEAT_SECONDS = 60
 @contextlib.contextmanager
 def heartbeat(jobs, settled, every=None):
     """Tell the queue once a minute that these renders are alive. If this worker is killed the messages stop,
-    and the queue takes the renders back after 15 minutes instead of three hours. Never fails a render."""
+    and the queue takes the renders back after 5 minutes instead of three hours. Never fails a render."""
     done = threading.Event()
 
     def beat():
@@ -1008,6 +1009,65 @@ def heartbeat(jobs, settled, every=None):
 
 CLAIM_LIMIT = max(1, min(3, int(os.getenv("DIRECTOR_CLAIM_LIMIT", "3") or 3)))
 _CARRY = {}  # loop mode: per-video work kept between one-job batches (see main)
+
+
+LOW_MB = int(os.getenv("DIRECTOR_LOW_MEMORY_MB", "160"))
+
+
+class OutOfRoom(RuntimeError):
+    """The step was stopped because the machine was about to run out of memory. Trying again would end the same way."""
+
+
+def _helpers():
+    """Every program this worker has running, newest first."""
+    above = {}
+    for entry in os.listdir("/proc") if os.path.isdir("/proc") else []:
+        try:
+            if entry.isdigit():
+                above[int(entry)] = int(open(f"/proc/{entry}/stat").read().rsplit(")", 1)[1].split()[1])
+        except (OSError, ValueError, IndexError):
+            pass
+    ours, grew = {os.getpid()}, True
+    while grew:
+        more = {p for p, parent in above.items() if parent in ours} - ours
+        ours |= more
+        grew = bool(more)
+    return sorted(ours - {os.getpid()}, reverse=True)
+
+
+@contextlib.contextmanager
+def memory_guard(free=None, every=0.5):
+    """Stop the running step just before the machine is out of memory (owner, 2027-01-01). Left alone, the host ends the whole
+    worker: nothing is reported, and the video starts again from zero. Stopped here, the version fails with the reason."""
+    from director_transcription import _free_mb
+    free, done, state = free or _free_mb, threading.Event(), {"low": None}
+
+    def watch():
+        low = 0
+        if free() < LOW_MB * 2:  # not a number to trust: this machine says it is full before any work
+            return
+        while not done.wait(every):
+            left = free()
+            low = low + 1 if left < LOW_MB else 0
+            if low >= 2:
+                low, state["low"] = 0, int(left)
+                print(f"Only {left:.0f} MB of memory left: stopping this step.", flush=True)
+                for pid in _helpers():
+                    try:
+                        os.kill(pid, 9)
+                    except OSError:
+                        pass
+    thread = threading.Thread(target=watch, daemon=True)
+    thread.start()
+    try:
+        yield state
+    except Exception as exc:
+        if state["low"] is None or isinstance(exc, OutOfRoom):
+            raise
+        raise OutOfRoom("Out of memory: this footage needs more than the video maker has. It was stopped before the machine went down.") from exc
+    finally:
+        done.set()
+        thread.join(5)
 
 
 def main(carry=None):
@@ -1038,6 +1098,10 @@ def main(carry=None):
     finally:
         if carry is None:
             shutil.rmtree(state["join_dir"], ignore_errors=True)
+    return len(jobs)
+
+
+MUSIC_KEEP_MB = 150  # the most of a music video's clips kept on the machine at once
 
 
 def get_source(job, source, joined, join_dir):
@@ -1063,6 +1127,10 @@ def get_source(job, source, joined, join_dir):
         if joined.get(video_id + ":light"):
             _same_file(joined[video_id + ":light"], source)
             return
+        # The worker made this file for an earlier version and still has it: fetching it again kept two copies here.
+        if not color and joined.get(video_id + ":saved") and joined[video_id + ":saved"] == _stored_as(info["url"]) and os.path.exists(joined.get(video_id) or ""):
+            _same_file(joined[video_id], source)
+            return
         from director_join import huge, seconds_of
         if video_id and huge(info["url"]):  # too big to keep here: the working copy is made while it arrives
             import director_color
@@ -1087,8 +1155,15 @@ def get_source(job, source, joined, join_dir):
             # with the song as the sound.
             from director_music import build_music_video
             from director_transcription import isolate_steps, run_isolated
-            local = []
+            from director_join import fits
+            local, room = [], MUSIC_KEEP_MB * 1_000_000
             for index, url in enumerate(join["parts"], start=1):
+                # Files count toward the worker's memory. Clips past the limit are read over the network instead.
+                size = fits(url, room)
+                if size is None:
+                    local.append(url)
+                    continue
+                room -= size
                 local.append(os.path.join(work, f"part-{index:02d}"))
                 download(url, local[-1])
             song = os.path.join(work, "song")
@@ -1099,9 +1174,8 @@ def get_source(job, source, joined, join_dir):
             luts = part_luts(join.get("grade"), len(local), work) if join.get("grade") else None
             if luts and any(luts):
                 print(f"Match grade on {sum(1 for l in luts if l)} of {len(luts)} clip(s).")
-            args = (local, song, path, work, luts)
-            report = run_isolated(build_music_video, *args) if isolate_steps() else build_music_video(*args)
-            for done in local + [song]:
+            report = build_music_video(local, song, path, work, luts, run_isolated if isolate_steps() else None)
+            for done in [clip for clip in local if clip not in join["parts"]] + [song]:
                 os.remove(done)
             takes = sum(1 for c in report["clips"] if c["kind"] == "take")
             print(f"Music video for {video_id}: {takes} synced take(s), {len(report['clips']) - takes} B-roll, "
@@ -1113,8 +1187,13 @@ def get_source(job, source, joined, join_dir):
         joined[video_id] = path  # kept even if saving it fails, so the next version doesn't build it again
     if not joined.get(video_id + ":saved"):
         upload(join["uploadUrl"], joined[video_id])
-        joined[video_id + ":saved"] = True
+        joined[video_id + ":saved"] = _stored_as(join["uploadUrl"])
     _same_file(joined[video_id], source)
+
+
+def _stored_as(url):
+    """The file behind a signed address. A graded copy has a name of its own."""
+    return urllib.parse.urlsplit(str(url)).path.rsplit("/", 1)[-1] or "?"
 
 
 def _same_file(path, target):
@@ -1130,7 +1209,8 @@ def lighter_copy(source, folder):
     import director_color
     import director_join
     bright = director_color.hdr(source)
-    if os.path.getsize(source) <= director_join.WORK_MB * 1_000_000 and not bright:
+    # A joined video lands a little over WORK_MB now and then: that is no reason to make it again.
+    if os.path.getsize(source) <= director_join.WORK_MB * 1_250_000 and not bright:
         return None
     out = os.path.join(tempfile.mkdtemp(prefix="light-", dir=folder), "source.mp4")
     try:
@@ -1190,7 +1270,7 @@ def _render_each(jobs, settled, audio_refined, analyses, joined, join_dir):
     for job in jobs:
         jid = job["id"]
         try:
-            with tempfile.TemporaryDirectory(prefix="aob-director-") as td:
+            with memory_guard(), tempfile.TemporaryDirectory(prefix="aob-director-") as td:
                 source = os.path.join(td, "source.mp4")
                 output = os.path.join(td, "render.mp4")
                 if _is_music(job) and (job.get("plan_snapshot") or {}).get("room"):
@@ -1293,7 +1373,8 @@ def _render_each(jobs, settled, audio_refined, analyses, joined, join_dir):
         except Exception as exc:
             message = failure_reason(exc)
             try:
-                report_result({"action": "fail", "jobId": jid, "error": message}, job["workerToken"])
+                # Out of memory ends the same way every time, so it is not put back in line.
+                report_result({"action": "fail", "jobId": jid, "error": message, **({"final": True} if isinstance(exc, OutOfRoom) else {})}, job["workerToken"])
             except Exception as report_exc:
                 print(f"Could not report failure for {jid}: {report_exc}")
             print(f"Treatment {jid} failed: {message}")

@@ -72,6 +72,7 @@ export const noneRendered = (count: number, renders: Render[] | null) => !!rende
 export function whyFailed(error?: string | null): string {
   const e = String(error || "").trim();
   if (/lease expired/i.test(e)) return "the editing machine stopped before it was finished, on every try. Your clips are safe.";
+  if (/out of memory|SIGKILL/i.test(e)) return "this footage needs more memory than the editing machine has. Your clips are safe.";
   return e || "no reason was saved.";
 }
 /** The project page's next step while versions are being watched and chosen. "" when the video's own status says it better. */

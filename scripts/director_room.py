@@ -109,8 +109,9 @@ def blurs(rows):
 
 def move_filters(plan):
     """A short sideways smear over the cut, strongest on the cut itself."""
-    return [f"avgblur=sizeX={size}:sizeY=1:enable='between(t,{at - long:.3f},{at + long:.3f})'"
-            for at in plan.get("blurs") or [] for size, long in ((24, 0.14), (70, 0.07))]
+    # One blur of each size for the whole video: one per cut held its own pictures, and sixteen cuts took 400 MB (2027-01-01).
+    at = plan.get("blurs") or []
+    return [f"avgblur=sizeX={size}:sizeY=1:enable='" + "+".join(f"between(t,{t - long:.3f},{t + long:.3f})" for t in at) + "'" for size, long in ((24, 0.14), (70, 0.07))] if at else []
 
 
 def direct(job, source, audio, clips, ask):
@@ -142,7 +143,10 @@ def cut(job, source, tempdir, words, analysis):
     else:
         out = director_cloud._keep_only(source, keep, tempdir, "room.mp4", soft=True)
     if plan.get("hush") and _has_audio_stream(out):
-        out = hushed(out, plan["hush"], keep, tempdir)  # a cuss word he wants muted. If this fails the render fails: it never goes out loud
+        loud, out = out, hushed(out, plan["hush"], keep, tempdir)  # a cuss word he wants muted. If this fails the render fails: it never goes out loud
+        if out != loud:
+            import os
+            os.remove(loud)  # files count toward the worker's memory: two copies of a six-minute yap filled it (2027-01-01)
     moved = director_cloud._remap_plan({**plan, "captionCues": []}, keep)
     heard = starred(fixed(words, plan.get("fixes")), plan.get("hush"))
     moved["captionCues"] = yap_captions(heard, rows, plan.get("punches")) if plan.get("yap") else captions(heard, rows)

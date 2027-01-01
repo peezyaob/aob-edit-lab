@@ -30,16 +30,32 @@ def web(path) -> bool:
     return str(path).startswith(("http://", "https://"))
 
 
-def huge(url: str) -> bool:
-    """Whether the clip behind this address is too big to keep on the machine. Unknown counts as no."""
+def net(path) -> list[str]:
+    """What FFmpeg needs before a clip it reads over the network: carry on after a dropped connection."""
+    return ["-reconnect", "1", "-reconnect_on_network_error", "1", "-reconnect_delay_max", "30"] if web(path) else []
+
+
+def size_of(url: str) -> int | None:
+    """How big the clip behind this address is, in bytes. None when it can't be told."""
     if not web(url):
-        return False
+        return None
     try:
         ask = urllib.request.Request(url, headers={"Range": "bytes=0-0", "User-Agent": "AOB-Director-Renderer/2.0"})
         with urllib.request.urlopen(ask, timeout=60) as r:
-            return r.status == 206 and int(r.headers.get("Content-Range", "/0").rsplit("/", 1)[1]) > HUGE_MB * 1_000_000
+            return int(r.headers.get("Content-Range", "/0").rsplit("/", 1)[1]) if r.status == 206 else None
     except (OSError, ValueError):
-        return False
+        return None
+
+
+def huge(url: str) -> bool:
+    """Whether the clip behind this address is too big to keep on the machine. Unknown counts as no."""
+    return (size_of(url) or 0) > HUGE_MB * 1_000_000
+
+
+def fits(url: str, room: int) -> int | None:
+    """The clip's size when it fits in `room` bytes, None when it doesn't. An unknown size counts as fitting, with nothing taken."""
+    size = size_of(url) or 0
+    return size if size <= room else None
 
 
 def _even(value: float) -> int:
@@ -108,6 +124,12 @@ def work_rate(path: str, total: float = 0.0) -> list[str]:
     return ["-maxrate", f"{rate}M", "-bufsize", f"{rate * 2}M"]
 
 
+def cut_rate(total: float) -> list[str]:
+    """The same ceiling for a copy with only the chosen parts, `total` seconds long: grain can't make it fill the machine."""
+    rate = int(max(8, min(50, WORK_MB * 8 / max(1.0, total))))
+    return ["-maxrate", f"{rate}M", "-bufsize", f"{rate * 2}M"]
+
+
 def normalize(path: str, out: str, width: int, height: int, lut: str | None = None,
               total: float = 0.0, fps=FPS, color: str = "") -> None:
     """`color`: filters from director_color, which also fixes the color tags. One clip at the shared size, 30 fps unless told otherwise, H.264 + stereo AAC 48 kHz (near-lossless working copy)."""
@@ -117,11 +139,13 @@ def normalize(path: str, out: str, width: int, height: int, lut: str | None = No
         grade = lut_filter(lut)
     import director_color
     normal = director_color.normal(path, os.path.dirname(os.path.abspath(out)), width, height)  # before his own color
-    picture = (f"{normal}{color}{grade}scale={width}:{height}:force_original_aspect_ratio=decrease:flags=lanczos,"
+    # Made smaller before the color goes on: on 4K footage coloring every pixel first was most of the work (2027-01-01).
+    small = f"scale={width}:{height}:force_original_aspect_ratio=decrease:flags=lanczos," if (color or grade) and not normal else ""
+    picture = (f"{normal}{small}{color}{grade}scale={width}:{height}:force_original_aspect_ratio=decrease:flags=lanczos,"
                f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1,fps={fps},format=yuv420p")
     # Two threads each way: left alone, FFmpeg opens one 4K decoder per core of the shared machine.
     cmd = ["ffmpeg", "-v", "error", "-y", "-threads", "2",
-           *(["-reconnect", "1", "-reconnect_on_network_error", "1", "-reconnect_delay_max", "30"] if web(path) else []), "-i", path]
+           *net(path), "-i", path]
     if has_audio(path):
         cmd += ["-map", "0:v:0", "-map", "0:a:0"]
     else:
