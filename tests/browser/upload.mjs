@@ -27,11 +27,13 @@ await p.goto("about:blank"); await p.goto(`http://localhost:${process.env.LAB_PO
 
 // What the edit should be like: whole clips unless told otherwise, and a length brings the story timeline with it.
 await p.waitForSelector(".edit-wants"); const len = n => p.getByRole("button", { name: n, exact: true }), bar = p.getByLabel("Story timeline with chapter names");
+const mine = p.getByLabel("Play my clips in this order"); ok("one clip or none has no order to choose", !await mine.count());
 ok("full length and whole clips to start with", await len("Full").getAttribute("aria-pressed") === "true" && await p.getByLabel("Keep my framing, no zoom").isChecked() && !await bar.isChecked());
 await len("60 sec").click(); ok("a length turns the timeline on", await bar.isChecked() && await len("60 sec").getAttribute("aria-pressed") === "true");
 if (process.env.SHOT) await p.locator(".upload").screenshot({ path: process.env.SHOT });
 await p.getByRole("button", { name: /song/i }).first().click(); ok("a music video follows its song, so the choices are gone", !await p.locator(".edit-wants").count()); await p.reload();
-await pick([A, B]); await len("60 sec").click(); await p.getByLabel(/What's it about/).fill("Birthday vlog"); cut = 1; await go();
+await pick([A, B]); ok("the AI places the clips unless told otherwise", !await mine.isChecked() && await p.getByText("The AI places each clip where it fits best.").count() === 1);
+await len("60 sec").click(); await p.getByLabel(/What's it about/).fill("Birthday vlog"); cut = 1; await go();
 ok("a dropped connection is said, not given up on", await say("carries on by itself")); ok("the screen is kept on", await p.evaluate(() => window.locks) === 1);
 const kept = [...store.values()].flatMap(s => s.got).reduce((n, x) => n + x.length, 0); ok("part of both clips had arrived, side by side", store.size === 2 && kept >= 12 * MB && kept < 22 * MB, kept);
 down = false; hang = true; await c.setOffline(false); ok("it asks where it stopped, with no tap", await until(() => asked > 0) && await p.getByRole("button", { name: /Working/ }).isVisible());
@@ -47,6 +49,7 @@ ok("the receipt shows", await p.getByText("Upload saved").waitFor({ timeout: 400
 
 // Moving clips by hand is a new edit, so it starts its own upload.
 await p.evaluate(() => localStorage.setItem("labup::" + JSON.stringify(["lab_finish_upload_parts", "LAB AB12", [["IMG_A.MOV", 14 * 1048576], ["IMG_B.MOV", 8 * 1048576]]]), JSON.stringify({ id: "old", paths: ["old/1", "old/2"], done: 0, at: Date.now() })));
-await p.getByRole("button", { name: "Start another edit" }).click(); await pick([B, A]); await p.getByRole("button", { name: "Move clip 2 earlier" }).click(); await p.getByLabel(/What's it about/).fill("Birthday vlog"); await go();
+await p.getByRole("button", { name: "Start another edit" }).click(); await pick([B, A]); await p.getByRole("button", { name: "Move clip 2 earlier" }).click(); ok("moving a clip ticks the box", await mine.isChecked() && await p.getByText("They’ll play in the order below.").count() === 1); await p.getByLabel(/What's it about/).fill("Birthday vlog"); await go();
 ok("a hand-made order wins", await until(() => finished.length === 2) && begun.length === 2 && finished[1][1].p_id === "up1", finished);
+ok("and that order is saved on the card", await until(() => writes.some(w => w?.includes('"order":"mine"'))), writes.slice(-3).map(w => w?.slice(0, 300)));
 await b.close(); process.exit(failed() ? 1 : 0);
