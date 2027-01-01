@@ -124,6 +124,12 @@ def work_rate(path: str, total: float = 0.0) -> list[str]:
     return ["-maxrate", f"{rate}M", "-bufsize", f"{rate * 2}M"]
 
 
+def cut_rate(total: float) -> list[str]:
+    """The same ceiling for a copy with only the chosen parts, `total` seconds long: grain can't make it fill the machine."""
+    rate = int(max(8, min(50, WORK_MB * 8 / max(1.0, total))))
+    return ["-maxrate", f"{rate}M", "-bufsize", f"{rate * 2}M"]
+
+
 def normalize(path: str, out: str, width: int, height: int, lut: str | None = None,
               total: float = 0.0, fps=FPS, color: str = "") -> None:
     """`color`: filters from director_color, which also fixes the color tags. One clip at the shared size, 30 fps unless told otherwise, H.264 + stereo AAC 48 kHz (near-lossless working copy)."""
