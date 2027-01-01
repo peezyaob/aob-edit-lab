@@ -5,7 +5,7 @@ import { candidates, checkIns, readClip, readPlan, readRender, type Row } from "
 
 type Card = Parameters<typeof readPlan>[0];
 type AnyDoc = Record<string, any> & { id: string };
-export type Where = "home" | "videos" | "scripts" | "postkit" | "carousels" | "designs" | "calendar" | "brand" | "library" | "effects" | "sounds" | "favorites" | "templates" | "presets" | "fonts" | "phone" | "decide" | "results" | "team" | "spend" | "health"
+export type Where = "home" | "videos" | "scripts" | "postkit" | "carousels" | "designs" | "calendar" | "brand" | "library" | "effects" | "sounds" | "favorites" | "templates" | "presets" | "fonts" | "phone" | "decide" | "results" | "ads" | "team" | "spend" | "health"
   | "upload" | "music" | "script" | "design" | "start" | "scenes" | "thumbnail" | "create";
 export type Act = { go: "place"; to: Where } | { go: "video"; id: string } | { go: "change"; id: string; words: string } | { go: "script"; id: string; filmed: boolean }
   | { go: "carousel"; id: string } | { go: "design"; id: string } | { go: "idea"; text: string } | { go: "note"; to: string; text: string };
@@ -65,7 +65,7 @@ const PLACES: [Where, string, string, string[]][] = [
   ["carousels", "Carousels", "carousel", ["carousels"]], ["calendar", "Calendar", "calendar", ["calendar", "content calendar", "posting calendar", "schedule"]],
   ["brand", "Voice and preferences", "assets", ["voice and preferences", "brand", "brands", "brand profile", "brand profiles", "brand color", "brand colors", "brand colours", "logo", "house style", "style rotation", "creator profile", "story bank", "playbook", "guides"]], ["library", "Footage", "assets", ["library", "b-roll", "broll", "b roll", "keywords", "freebies", "vault", "old videos"]],
   ["effects", "Effects", "effects", ["effects"]], ["phone", "This device", "video", ["this device", "this phone", "phone videos"]], ["decide", "Decisions", "check", ["decisions", "decide", "inbox", "messages", "intelligence"]],
-  ["results", "Growth", "chart", ["growth", "results", "scoreboard", "analytics", "stats", "numbers"]], ["team", "Team", "team", ["team", "check-ins", "weekly report", "learn from this"]], ["spend", "AI clips", "video", ["ai clips", "ai clip"]],
+  ["results", "Growth", "chart", ["growth", "results", "scoreboard", "analytics", "stats", "numbers"]], ["ads", "Ads", "chart", ["ads", "my ads", "facebook ads", "meta ads", "ad spend", "ads dashboard", "funnel"]], ["team", "Team", "team", ["team", "check-ins", "weekly report", "learn from this"]], ["spend", "AI clips", "video", ["ai clips", "ai clip"]],
   ["health", "Health", "chart", ["health", "render health"]], ["design", "Design studio", "image", ["design studio"]], ["designs", "Designs", "image", ["designs", "my designs", "saved designs"]],
   ["favorites", "Favorites", "marker", ["favorites", "favourites", "saved"]], ["templates", "Templates", "effects", ["templates", "video styles"]], ["presets", "Presets", "effects", ["presets", "looks"]], ["fonts", "Fonts", "assets", ["fonts", "type"]],
 ];
