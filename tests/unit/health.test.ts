@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { candidates, checkIns, plainWhy, readClip, readPlan, readRender, span, type Row } from "../../app/src/lib/health.ts";
-import { wentQuiet } from "../../supabase/functions/aob-director-render/retry.ts";
+import { quietAgain, STOPPED_TWICE, wentQuiet } from "../../supabase/functions/aob-director-render/retry.ts";
 
 const now = Date.parse("2026-12-23T12:00:00Z"), ago = (min: number) => new Date(now - min * 60000).toISOString();
 const row = (x: Partial<Row>): Row => ({ id: "r", version_index: 0, status: "rendering", stage: "rendering", stage_at: ago(5), attempts: 1, ...x });
@@ -77,4 +77,9 @@ test("a killed worker's render is taken back once its check-ins stop, and never 
   assert.equal(r(60, 60), false); // an older worker never reports in: the three-hour rule stands
   assert.equal(r(16, 40, "completed"), false);
   assert.equal(wentQuiet({ status: "rendering", stage_at: null, updated_at: ago(60) }, now), false);
+});
+
+test("a video that stops the worker twice is not tried a third time, and says why", () => {
+  assert.deepEqual([0, 1, 2, 3].map(quietAgain), [true, true, false, false]);
+  assert.match(plainWhy(STOPPED_TWICE), /ran out of memory/);
 });

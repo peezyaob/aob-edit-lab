@@ -1010,6 +1010,65 @@ CLAIM_LIMIT = max(1, min(3, int(os.getenv("DIRECTOR_CLAIM_LIMIT", "3") or 3)))
 _CARRY = {}  # loop mode: per-video work kept between one-job batches (see main)
 
 
+LOW_MB = int(os.getenv("DIRECTOR_LOW_MEMORY_MB", "160"))
+
+
+class OutOfRoom(RuntimeError):
+    """The step was stopped because the machine was about to run out of memory. Trying again would end the same way."""
+
+
+def _helpers():
+    """Every program this worker has running, newest first."""
+    above = {}
+    for entry in os.listdir("/proc") if os.path.isdir("/proc") else []:
+        try:
+            if entry.isdigit():
+                above[int(entry)] = int(open(f"/proc/{entry}/stat").read().rsplit(")", 1)[1].split()[1])
+        except (OSError, ValueError, IndexError):
+            pass
+    ours, grew = {os.getpid()}, True
+    while grew:
+        more = {p for p, parent in above.items() if parent in ours} - ours
+        ours |= more
+        grew = bool(more)
+    return sorted(ours - {os.getpid()}, reverse=True)
+
+
+@contextlib.contextmanager
+def memory_guard(free=None, every=0.5):
+    """Stop the running step just before the machine is out of memory (owner, 2027-01-01). Left alone, the host ends the whole
+    worker: nothing is reported, and the video starts again from zero. Stopped here, the version fails with the reason."""
+    from director_transcription import _free_mb
+    free, done, state = free or _free_mb, threading.Event(), {"low": None}
+
+    def watch():
+        low = 0
+        if free() < LOW_MB * 2:  # not a number to trust: this machine says it is full before any work
+            return
+        while not done.wait(every):
+            left = free()
+            low = low + 1 if left < LOW_MB else 0
+            if low >= 2:
+                low, state["low"] = 0, int(left)
+                print(f"Only {left:.0f} MB of memory left: stopping this step.", flush=True)
+                for pid in _helpers():
+                    try:
+                        os.kill(pid, 9)
+                    except OSError:
+                        pass
+    thread = threading.Thread(target=watch, daemon=True)
+    thread.start()
+    try:
+        yield state
+    except Exception as exc:
+        if state["low"] is None or isinstance(exc, OutOfRoom):
+            raise
+        raise OutOfRoom("Out of memory: this footage needs more than the video maker has. It was stopped before the machine went down.") from exc
+    finally:
+        done.set()
+        thread.join(5)
+
+
 def main(carry=None):
     """Claim and render a batch. A job's lease and upload link last two hours from its claim, so
     the cloud worker claims one job at a time (DIRECTOR_CLAIM_LIMIT=1, owner, 2026-12-22): a slow
@@ -1200,7 +1259,7 @@ def _render_each(jobs, settled, audio_refined, analyses, joined, join_dir):
     for job in jobs:
         jid = job["id"]
         try:
-            with tempfile.TemporaryDirectory(prefix="aob-director-") as td:
+            with memory_guard(), tempfile.TemporaryDirectory(prefix="aob-director-") as td:
                 source = os.path.join(td, "source.mp4")
                 output = os.path.join(td, "render.mp4")
                 if _is_music(job) and (job.get("plan_snapshot") or {}).get("room"):
@@ -1303,7 +1362,8 @@ def _render_each(jobs, settled, audio_refined, analyses, joined, join_dir):
         except Exception as exc:
             message = failure_reason(exc)
             try:
-                report_result({"action": "fail", "jobId": jid, "error": message}, job["workerToken"])
+                # Out of memory ends the same way every time, so it is not put back in line.
+                report_result({"action": "fail", "jobId": jid, "error": message, **({"final": True} if isinstance(exc, OutOfRoom) else {})}, job["workerToken"])
             except Exception as report_exc:
                 print(f"Could not report failure for {jid}: {report_exc}")
             print(f"Treatment {jid} failed: {message}")
