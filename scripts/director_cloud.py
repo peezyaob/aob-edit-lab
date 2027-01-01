@@ -416,7 +416,7 @@ def _stop(*_args) -> None:
     sys.exit(143)
 
 
-SWEEP_SECONDS = 600
+SWEEP_SECONDS = 120
 
 
 def loop(render_batch, request_fn, upload_fn) -> None:
@@ -426,6 +426,7 @@ def loop(render_batch, request_fn, upload_fn) -> None:
     swept = None
     print(f"AOB render worker running; checking the queue every {poll}s.")
     while True:
+        worked = False
         try:
             q = request_fn({"action": "preflight"}).get("queue", {})
             # This worker is idle here, so a job still marked rendering may have been lost with an earlier
@@ -435,7 +436,7 @@ def loop(render_batch, request_fn, upload_fn) -> None:
             if int(q.get("queued", 0)) > 0 or lost:
                 swept = time.monotonic()
                 try:
-                    render_batch()
+                    worked = bool(render_batch())
                 except Exception as exc:
                     print(f"Render batch finished with errors: {str(exc)[:300]}")
             if int(q.get("fxConfirmed", 0)) > 0:
@@ -450,4 +451,6 @@ def loop(render_batch, request_fn, upload_fn) -> None:
                         _stop()
         except Exception as exc:
             print(f"Queue check failed; retrying: {str(exc)[:200]}")
-        time.sleep(poll)
+        # One video done: look for the next right away (owner, 2027-01-01). Only an empty line or a failure waits.
+        if not worked:
+            time.sleep(poll)

@@ -76,7 +76,7 @@ def check_cuts():
             assert (width, height) == (72, 128), (width, height)
             assert abs(music.picture_seconds(clip) - 8) < 0.05, music.picture_seconds(clip)
             for start, frames, loop in ((0.0, 45, False), (2.417, 61, False), (5.033, 33, False), (7.5, 60, False), (6.0, 120, True)):
-                music._cut(clip, start, frames, out, loop, music._picture(width, height, None), music.work_rate(clip))
+                music.film([{"clip": 0, "from": start, "frames": frames, "loop": loop}], [clip], [music._picture(width, height, None)], (width, height), out, music.work_rate(clip))
                 raw = subprocess.run(["ffmpeg", "-v", "error", "-i", out, "-f", "rawvideo", "-pix_fmt", "gray", "-"], capture_output=True, check=True).stdout
                 shown = np.frombuffer(raw, np.uint8).reshape(-1, height, width).astype(float)
                 assert len(shown) == frames, (fps, start, len(shown), frames)
@@ -84,6 +84,15 @@ def check_cuts():
                 seconds = (np.round((whole - 20) / 25) + (part - 20) / 200)[: int(min(frames, (7.9 - start) * 30))]
                 late = seconds - (start + np.arange(len(seconds)) / 30)
                 assert np.abs(late).max() < 0.034, (fps, start, late.mean(), np.abs(late).max())
+            # Shots that carry on in the same clip are read in one go, and come out the same as one shot after the other.
+            shots = [{"clip": 0, "start": a, "end": b, "from": a + 1} for a, b in ((0, 1.1), (1.1, 2.03), (2.03, 3))]
+            runs = music._runs([*shots, {"clip": 0, "start": 3, "end": 4, "from": 0.5}, {"clip": 0, "start": 4, "end": 4.01, "from": 1.5}])
+            assert [(r["from"], r["frames"]) for r in runs] == [(1, 90), (0.5, 30)], runs
+            try:  # a clip that stops early must never end in a video that is off the beat
+                music.film([{"clip": 0, "from": 20, "frames": 30, "loop": False}], [clip], [music._picture(width, height, None)], (width, height), out, music.work_rate(clip))
+                raise AssertionError("a missing stretch went unnoticed")
+            except RuntimeError as exc:
+                assert "stopped early" in str(exc), exc
     print("cuts from the upload OK: frame, count and rotation")
 
 
@@ -109,6 +118,7 @@ def main():
             assert kinds[clip]["kind"] == "take", report
             assert abs(kinds[clip]["at"] - truth[name]) < 1 / 30, (name, kinds[clip], truth[name])
         assert abs(music.duration_of(out) - len(song) / SR) < 0.1, music.duration_of(out)
+        assert not [f for f in os.listdir(td) if f.startswith("music-cut")], "nothing is kept beside the finished file"
         assert report["timeline"][0]["clip"] == 1 and not report["timeline"][0]["synced"], report["timeline"][:2]
         assert any(c["clip"] == 2 for c in report["timeline"]) and any(c["clip"] == 3 for c in report["timeline"])
         heard = music._audio(out)

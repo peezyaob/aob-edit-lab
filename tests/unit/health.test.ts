@@ -71,8 +71,8 @@ test("spans", () => assert.deepEqual([0, 5, 60, 130, 3000].map(m => span(m * 600
 
 test("a killed worker's render is taken back once its check-ins stop, and never while they continue", () => {
   const r = (heard: number, step: number, status = "rendering") => wentQuiet({ status, stage_at: ago(step), updated_at: ago(heard) }, now);
-  assert.equal(r(16, 40), true);
-  assert.equal(r(14, 40), false);
+  assert.equal(r(6, 40), true);
+  assert.equal(r(4, 40), false);
   assert.equal(r(1, 100), false); // a long export that still reports in
   assert.equal(r(60, 60), false); // an older worker never reports in: the three-hour rule stands
   assert.equal(r(16, 40, "completed"), false);

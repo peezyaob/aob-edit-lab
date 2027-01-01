@@ -985,7 +985,7 @@ BEAT_SECONDS = 60
 @contextlib.contextmanager
 def heartbeat(jobs, settled, every=None):
     """Tell the queue once a minute that these renders are alive. If this worker is killed the messages stop,
-    and the queue takes the renders back after 15 minutes instead of three hours. Never fails a render."""
+    and the queue takes the renders back after 5 minutes instead of three hours. Never fails a render."""
     done = threading.Event()
 
     def beat():
@@ -1038,6 +1038,10 @@ def main(carry=None):
     finally:
         if carry is None:
             shutil.rmtree(state["join_dir"], ignore_errors=True)
+    return len(jobs)
+
+
+MUSIC_KEEP_MB = 150  # the most of a music video's clips kept on the machine at once
 
 
 def get_source(job, source, joined, join_dir):
@@ -1087,8 +1091,15 @@ def get_source(job, source, joined, join_dir):
             # with the song as the sound.
             from director_music import build_music_video
             from director_transcription import isolate_steps, run_isolated
-            local = []
+            from director_join import fits
+            local, room = [], MUSIC_KEEP_MB * 1_000_000
             for index, url in enumerate(join["parts"], start=1):
+                # Files count toward the worker's memory. Clips past the limit are read over the network instead.
+                size = fits(url, room)
+                if size is None:
+                    local.append(url)
+                    continue
+                room -= size
                 local.append(os.path.join(work, f"part-{index:02d}"))
                 download(url, local[-1])
             song = os.path.join(work, "song")
@@ -1099,9 +1110,8 @@ def get_source(job, source, joined, join_dir):
             luts = part_luts(join.get("grade"), len(local), work) if join.get("grade") else None
             if luts and any(luts):
                 print(f"Match grade on {sum(1 for l in luts if l)} of {len(luts)} clip(s).")
-            args = (local, song, path, work, luts)
-            report = run_isolated(build_music_video, *args) if isolate_steps() else build_music_video(*args)
-            for done in local + [song]:
+            report = build_music_video(local, song, path, work, luts, run_isolated if isolate_steps() else None)
+            for done in [clip for clip in local if clip not in join["parts"]] + [song]:
                 os.remove(done)
             takes = sum(1 for c in report["clips"] if c["kind"] == "take")
             print(f"Music video for {video_id}: {takes} synced take(s), {len(report['clips']) - takes} B-roll, "
