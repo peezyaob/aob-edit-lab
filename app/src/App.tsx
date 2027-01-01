@@ -51,7 +51,7 @@ const StartProject = lazy(() => import("./screens/StartProject").then(m => ({ de
 const Health = lazy(() => import("./screens/Health").then(m => ({ default: m.Health })).catch(() => ({ default: ScreenUnavailable })));
 const lazyOf = <T extends string>(get: () => Promise<Record<T, React.ComponentType<any>>>, name: T) => lazy(() => get().then(m => ({ default: m[name] })).catch(() => ({ default: ScreenUnavailable })));
 const Library = lazyOf(() => import("./vault/Library"), "Library"), Deals = lazyOf(() => import("./vault/Deals"), "Deals"), RoomCalendar = lazyOf(() => import("./vault/Calendar"), "Calendar"), RoomFilm = lazyOf(() => import("./room/Film"), "Film"), RoomEdit = lazyOf(() => import("./room/Edit"), "Edit"), RoomTalk = lazyOf(() => import("./room/Talk"), "Talk"), RoomBrain = lazyOf(() => import("./room/Brain"), "Brain");
-const Works = lazyOf(() => import("./vault/Works"), "Works"), RoomProjects = lazyOf(() => import("./vault/RoomProjects"), "RoomProjects"), Hooks = lazyOf(() => import("./vault/Hooks"), "Hooks"), Niche = lazyOf(() => import("./vault/Niche"), "Niche"), Ads = lazyOf(() => import("./vault/Ads"), "Ads");
+const Works = lazyOf(() => import("./vault/Works"), "Works"), RoomProjects = lazyOf(() => import("./vault/RoomProjects"), "RoomProjects"), NewVideo = lazyOf(() => import("./vault/NewVideo"), "NewVideo"), Hooks = lazyOf(() => import("./vault/Hooks"), "Hooks"), Niche = lazyOf(() => import("./vault/Niche"), "Niche"), Ads = lazyOf(() => import("./vault/Ads"), "Ads");
 const TellTeam = lazy(() => import("./screens/TellTeam").then(m => ({ default: m.TellTeam })).catch(() => ({ default: ScreenUnavailable })));
 
 export function App() {
@@ -154,6 +154,7 @@ function AccountWorkspace() {
   const toCarousel = (id?: string) => { show("carousels"); if (id) setCarFocus(f => ({ id, n: (f?.n || 0) + 1 })); };
   const toScript = (id: string, filmed = false, part?: Part) => { setWrite(0); show("scripts"); setFocus(f => ({ id, filmed, part, n: (f?.n || 0) + 1 })); };
   const toScenes = (id: string, filmed: boolean) => { setOpenRaw(null); toScript(id, filmed, "scenes"); };
+  /** A new video always starts on the New video screen. `to`: a card already waiting for its footage keeps the older upload. */
   const upload = (kind: "clip" | "music", to?: Video) => { window.scrollTo(0, 0); setInto(to || null); setOpenRaw(null); setUploading(kind); };
   const under = useRef(0), endDesign = () => { setDesigning(null); requestAnimationFrame(() => requestAnimationFrame(() => window.scrollTo(0, under.current))); };
   const design = (ask?: DesignAsk, start?: DesignStart) => { under.current = window.scrollY; window.scrollTo(0, 0); setWish(""); setUploading(""); setDesigning({ ask, start }); }, designAt = (start?: DesignStart) => design(undefined, start);
@@ -196,12 +197,13 @@ function AccountWorkspace() {
       <Suspense fallback={<Loading />}>
         <div className="screen" key={here} ref={screen} tabIndex={-1}>
         {titled ? <div className="page-top"><h1 className="page-h">{titled}</h1>{place === "create" ? <button ref={makeBtn} className="make" aria-haspopup="dialog" onClick={() => setCreating(true)}><Icon n="plus" size={22} />New</button> : null}</div>
-          : shell && place !== "home" ? null : <h1 className="sr-only">{uploading ? "Upload" : designing ? "Design" : open ? open.title || "Project" : "Home"}</h1>}
-        {uploading ? <Upload music={uploading === "music"} into={into} onBack={() => { setUploading(""); if (into) setOpen(into); }} onDone={openById} />
+          : shell && place !== "home" ? null : <h1 className="sr-only">{uploading ? into ? "Upload" : "New video" : designing ? "Design" : open ? open.title || "Project" : "Home"}</h1>}
+        {uploading && !into ? inRoom(<NewVideo lab={lab} kind={uploading === "music" ? "music" : "cinematic"} onBack={() => setUploading("")} onOpen={(x: string) => { setUploading(""); show("projects", x); }} />)
+          : uploading ? <Upload music={uploading === "music"} into={into} onBack={() => { setUploading(""); if (into) setOpen(into); }} onDone={openById} />
           : designing ? <Design ask={designing.ask} start={designing.start} onBack={endDesign} />
           : open ? <Project key={again} video={open} words={wish} campaign={campaign} onBack={() => setOpen(null)} onUpload={v => upload("clip", v)} onHealth={() => show("health")} onDesign={(ask, now) => { setOpenRaw(now); setCampaign(true); if (ask.open) designAt({ open: ask.open }); else design(ask); }} onCarousel={id => { setOpenRaw(null); toCarousel(id); }} onScript={(id, filmed) => { setOpenRaw(null); toScript(id, filmed); }} />
           : place === "home" ? <Home room={room} go={go} onUpload={() => upload("clip")} onNew={() => setCreating(true)} onRoom={x => show("projects", x)} onTalk={() => show("talk")} onGrowth={() => show("growth")} onMonth={() => show("month")} />
-          : part === "projects" ? id ? <><button className="back" onClick={() => show("projects")}><Icon n="left" size={20} />All projects</button>{inRoom(<RoomEdit key={id} lab={lab} id={id} />)}</> : <>{inRoom(<RoomProjects lab={lab} onOpen={(x: string) => show("projects", x)} />)}<h2 className="rp-h">Uploaded videos</h2><Projects onScript={x => x ? toScript(x) : show("scripts")} onOpen={setOpen} onUpload={() => upload("clip")} filter={filter} onFilter={setFilter} onResults={() => show("growth")} /></>
+          : part === "projects" ? id ? <><button className="back" onClick={() => show("projects")}><Icon n="left" size={20} />All projects</button>{inRoom(<RoomEdit key={id} lab={lab} id={id} />)}</> : <>{inRoom(<RoomProjects lab={lab} onOpen={(x: string) => show("projects", x)} />)}<h2 className="rp-h">Earlier uploads</h2><Projects onScript={x => x ? toScript(x) : show("scripts")} onOpen={setOpen} onUpload={() => upload("clip")} filter={filter} onFilter={setFilter} onResults={() => show("growth")} /></>
           : part === "talk" ? inRoom(<RoomTalk key={id} lab={lab} id={id} />)
           : part === "scripts" ? <><Scripts focus={focus} write={write} onWritten={() => setWrite(0)} /><Ideas /></>
           : part === "hooks" ? inRoom(<Hooks lab={lab} onOpen={(x: string) => show("projects", x)} />)

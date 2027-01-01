@@ -155,11 +155,12 @@ Deno.serve(async (req: Request) => {
     const paid = async (i: number) => { const j = jobOf(i); if (!music || j?.status !== "failed" || video.song_path !== cleanWork(own.work?.music, mode).song?.path) return null; const old = (must(await admin.from("director_render_jobs").select("plan_snapshot").eq("id", j.id).maybeSingle()) as any)?.plan_snapshot; return old?.rows?.length ? old : null; };
     if (action === "start") {
       if (video.status === "uploading") throw new Say("Your clips are still uploading.", 409);
-      // One cut he asks for by number is made again. Without a number: every cut that isn't made or on its way, so a second tap never pays twice.
+      // One cut he asks for by number is made again. Without a number: a Cinematic's first cut
+      // (owner, 2027-01-01: one finished video, other styles only when he asks) or a song's videos, unless made or on their way, so a second tap never pays twice.
       const asked = only !== null ? only : body.cut === undefined ? null : Number(body.cut);
       if (only !== null && body.cut !== undefined && Number(body.cut) !== only) throw new Say("That cut belongs to another video.", 400);
       if (asked !== null && !kinds[asked]) throw new Say("That cut doesn't exist.", 400);
-      const todo = kinds.map((_, i) => i).filter(i => { const s = jobOf(i)?.status; return !["queued", "rendering"].includes(s) && !(music && i && !jobOf(i)) && (asked === null ? s !== "completed" : i === asked); });
+      const todo = kinds.map((_, i) => i).filter(i => { const s = jobOf(i)?.status; return !["queued", "rendering"].includes(s) && !(music && i && !jobOf(i)) && (asked === null ? s !== "completed" && (music || !i) : i === asked); });
       if (!todo.length) return reply({ ok: true });
       const post = own;
       if (!post) throw new Say("That video was deleted.", 404);

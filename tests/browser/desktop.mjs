@@ -1,6 +1,6 @@
 // The computer layout: side menu, width, the project page, drag and drop, and the editor's keyboard. Pretend Lab from lab.mjs.
 // Usage: node tests/browser/desktop.mjs   (needs `npx vite --port 5199`, or LAB_PORT)
-import { b, DOCS, dock, failed, make, ok, open, part, toUpload, URL0 } from "./lab.mjs";
+import { b, DOCS, dock, failed, make, ok, open, part, toUpload, URL0, WAITS } from "./lab.mjs";
 
 const box = l => l.boundingBox(), over = (a, c) => a.x < c.x + c.width - 1 && c.x < a.x + a.width - 1 && a.y < c.y + c.height - 1 && c.y < a.y + a.height - 1;
 const project = async p => { await dock(p, "Projects"); await part(p, "Videos"); await p.locator(".poster").first().waitFor(); await p.locator(".poster").first().click(); await p.locator(".stage-player video").waitFor(); await p.waitForTimeout(200); };
@@ -18,7 +18,7 @@ async function layout(w, h) {
   await project(p); const v = await box(p.locator(".stage-player")), head = await box(p.locator(".review-head"));
   if (w >= 1100) {
     ok(`${at} the video sits beside the work, on the first screen`, v.x > head.x + head.width && v.y < 60 && v.y + v.height < h, { v, head });
-    const use = await box(p.locator(".watch-col .cuts")); ok(`${at} the versions are on the first screen too`, use.y + use.height < h, use);
+    const use = await box(p.locator(".watch-col .next-acts .btn").first()); ok(`${at} the next step is on the first screen too`, use.y + use.height < h, use);
     await p.evaluate(() => scrollTo(0, 900)); await p.waitForTimeout(150); const v2 = await box(p.locator(".stage-player")); ok(`${at} and it stays there while the page scrolls`, Math.abs(v2.y - 16) < 6, v2);
   }
   await p.getByRole("button", { name: "Full screen", exact: true }).click(); await p.waitForTimeout(150); const f = await box(p.locator(".screening")), seen = await p.evaluate(([x, y]) => !!document.elementFromPoint(x, y)?.closest(".screening"), [w / 2, h / 2]);
@@ -34,7 +34,7 @@ async function search() {
   ok("/ opens the search", await p.locator("#lab-q").count() === 1); await p.locator("#lab-q").fill("a/b"); ok("and / can still be typed", await p.locator("#lab-q").inputValue() === "a/b"); await c.close();
 }
 async function dropping() {
-  const { p, c, writes, calls } = await open(1440, 900); await toUpload(p);
+  const { p, c, writes, calls } = await open(1440, 900, { docs: WAITS }); await toUpload(p);
   const throwIn = (names, type) => p.evaluate(([l, t]) => { const d = new DataTransfer(); l.forEach((n, i) => d.items.add(new File(["x"], n, { type: t, lastModified: 1000 + i }))); const e = k => new DragEvent(k, { dataTransfer: d, bubbles: true, cancelable: true }); document.body.dispatchEvent(e("dragover")); const hint = document.querySelector(".upload").classList.contains("over"), x = e("drop"); document.body.dispatchEvent(x); return { hint, stopped: x.defaultPrevented }; }, [names, type]);
   const r = await throwIn(["one.mp4"], "video/mp4"); await p.locator(".clipQueue").waitFor({ timeout: 2000 }).catch(() => 0);
   ok("a clip dropped on the page is added", r.stopped && await p.locator(".clipQueue").getByText("one.mp4").count() === 1, r);
@@ -71,7 +71,7 @@ async function held() {
   const line = await p.evaluate(() => { const s = document.querySelector(".tl-strip"), h = document.querySelector(".tl-head"); return Math.abs(h.getBoundingClientRect().x + 1 - s.getBoundingClientRect().x - s.clientWidth / 2); }); ok("the playhead line sits where time is measured", line <= 1, line); await c.close();
 }
 async function inside() {
-  const docs = JSON.parse(JSON.stringify(DOCS)), { p, c } = await open(1440, 900, { docs }); await project(p); await p.getByRole("button", { name: "Edit timeline" }).first().click(); await p.waitForSelector(".ws"); await p.waitForTimeout(500);
+  const docs = JSON.parse(JSON.stringify(DOCS)), { p, c } = await open(1440, 900, { docs }); await project(p); await p.getByRole("button", { name: /^Edit it myself/ }).first().click(); await p.waitForSelector(".ws"); await p.waitForTimeout(500);
   let hit = 0; for (let i = 0; i < 40; i++) { await p.keyboard.press("Tab"); hit += await p.evaluate(() => +!!document.activeElement.closest(".dockbar")); } ok("Tab never lands on the menu behind the editor", !hit, hit); await p.getByRole("button", { name: "Back", exact: true }).click(); await p.locator(".review").waitFor();
   await make(p); await p.locator(".make-sheet").getByRole("button", { name: /^Start a project/ }).click(); await p.locator(".sp").getByRole("button", { name: /^Reference/ }).click(); await p.getByLabel("Link").fill("https://example.test/ref"); await p.getByLabel("What you like about it").fill("ZEBRA NOTE"); await p.waitForTimeout(300); await p.getByLabel(/^Script, if/).selectOption("script-0");
   docs.find(x => x.id === "video-aaaa").data.references = [{ url: "https://example.test/ref", link: "https://example.test/ref", note: "ZEBRA NOTE", at: new Date().toISOString() }]; await p.locator(".sp-form button.btn").click(); await p.waitForTimeout(1200);

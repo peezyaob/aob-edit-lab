@@ -23,11 +23,11 @@ export type TheaterProps = {
   chosen: boolean; personal: boolean; onNext: (id: "post" | "edit", at: number) => void;
   asks: string[]; onAsk: (id: string) => void; change: string; onChange: (t: string) => void; onRedo: () => void;
 };
-/** The real next steps once a version is chosen, the same on the project page and in the review. */
+/** The real next steps for the finished video, the same on the project page and in the review. */
 export function Chosen({ name, title, url, fresh, personal, onAct }: { name: string; title: string; url: string; fresh?: () => Promise<string>; personal: boolean; onAct: (id: Exclude<NextAction["id"], "save">) => void }) {
   const acts = nextActions(personal);
   return <div className="chosen">
-    <p><b>You chose {name}.</b> This is the finished video, so it looks the same as what you just watched.</p>
+    <p><b>This is your finished video.</b> It's the {name} style, and it looks the same as what you just watched.</p>
     <ul className="next-acts">{acts.map((a, i) => { const look = "btn" + (i ? " ghost" : " primary"), id = a.id; return <li key={id}>
       {id === "save" ? <SaveVideo key={url.split("?")[0]} className={look} url={url} title={title} version={name} label={a.label} hint={a.hint} fresh={fresh} />
         : <button className={look} onClick={() => onAct(id)}><b>{a.label}</b><small>{a.hint}</small></button>}</li>; })}</ul>
@@ -128,7 +128,7 @@ export function ReviewTheater(x: TheaterProps) {
           : <p className="rt-none">{row?.status === "failed" ? `${name} didn't render: ${whyFailed(row.error)}` : row ? `${name} isn't finished: ${renderLine(row as RenderRow).toLowerCase()}.` : `${name} hasn't been rendered yet.`}</p>}
       </div>
       <div className="rt-panel">
-        <div className="rt-tabs" role="group" aria-label="Versions">{names.map((n, i) => { const no = notReady(rows[i]); return <button key={i} aria-pressed={i === tab} disabled={locked || (!!no && i !== tab)} onClick={() => show(i)}>{n}{no ? <small>{no}</small> : null}</button>; })}</div>
+        {rows.filter(Boolean).length < 2 ? null : <div className="rt-tabs" role="group" aria-label="Styles">{names.map((n, i) => { if (!rows[i]) return null; const no = notReady(rows[i]); return <button key={i} aria-pressed={i === tab} disabled={locked || (!!no && i !== tab)} onClick={() => show(i)}>{n}{no ? <small>{no}</small> : null}</button>; })}</div>}
         {ready ? <>
           <div className="rt-time">
             <button className="icon-btn rt-play" aria-label={playing ? "Pause" : "Play"} onClick={() => playing ? pause() : play()}>{playing ? <i className="rt-pause" aria-hidden="true" /> : <Icon n="play" />}</button>
@@ -154,7 +154,7 @@ export function ReviewTheater(x: TheaterProps) {
           <button className="btn ghost" disabled={busy} onClick={leaveNote}>Note at {stamp(time)}</button>
           {x.chosen ? null : <button className="btn ghost" disabled={locked} onClick={() => { pause(); setPanel("change"); }}>Request changes</button>}
           {wide && done > 1 ? <button className="btn ghost" aria-pressed={both} disabled={locked} onClick={compare}>{both ? "Show one" : "Side by side"}</button> : null}
-          {x.onUse ? <button className="btn" disabled={locked} onClick={x.onUse}>{x.working === "choose" ? "Saving…" : `Choose ${name}`}</button> : null}
+          {x.onUse ? <button className="btn" disabled={locked} onClick={x.onUse}>{x.working === "choose" ? "Saving…" : `Use ${name} instead`}</button> : null}
         </div></> : null}
         {!x.onUse && x.picked && ready && !x.say ? <p className="meta">{x.picked}</p> : null}
         {mine.length || general.length ? <details className="rt-notes"><summary>Notes ({mine.length + general.length})</summary>

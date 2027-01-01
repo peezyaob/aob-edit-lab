@@ -3,13 +3,13 @@
 // dialogs (focus kept in, Escape, focus returned), 200% text, landscape, and what keeps moving.
 // Usage: node tests/browser/a11y.mjs [screens|dialogs|motion]   (needs `npx vite --port 5199`, or LAB_PORT)
 import { readdirSync, readFileSync } from "node:fs";
-import { b, failed, ok, open, URL0, dock, make, part, toUpload } from "./lab.mjs";
+import { b, failed, ok, open, URL0, dock, make, part, toNew, toUpload, WAITS } from "./lab.mjs";
 const only = process.argv[2] || "", run = n => !only || only === n;
 
 const sheet = (p, n) => p.locator(".make-sheet").getByRole("button", { name: n }).click();
 const settle = p => p.waitForFunction(() => !document.querySelector(".skel") && !/^Loading/m.test(document.querySelector(".screen")?.innerText || ""), null, { timeout: 6000 }).catch(() => 0).then(() => p.waitForTimeout(120));
 const at = (d, s) => async p => { await dock(p, d); if (s) await part(p, s); };
-const project = async p => { await at("Projects", "Videos")(p); if (!await p.locator(".poster").count()) await p.getByRole("button", { name: "Gallery" }).click(); await p.locator(".poster").first().click(); await p.waitForSelector(".review .cuts"); await p.evaluate(() => document.querySelectorAll(".review details").forEach(d => { d.open = true; })); await p.waitForTimeout(250); };
+const project = async p => { await at("Projects", "Videos")(p); if (!await p.locator(".poster").count()) await p.getByRole("button", { name: "Gallery" }).click(); await p.locator(".poster").first().click(); await p.waitForSelector(".review #watch"); await p.evaluate(() => document.querySelectorAll(".review details").forEach(d => { d.open = true; })); await p.waitForTimeout(250); };
 const phase = i => async p => { await project(p); await p.locator(".ph").nth(i).click(); await p.waitForTimeout(150); };
 const SCREENS = [["Home", at("Home")], ["Videos", at("Projects", "Videos")], ["Pipeline", async p => { await at("Projects", "Videos")(p); await p.getByRole("button", { name: "Pipeline" }).click(); }], ["Scripts", at("Projects", "Scripts")],
   ["Script open", async p => { await at("Projects", "Scripts")(p); await p.locator(".script-head").first().click(); await p.waitForTimeout(300); }], ["Post kit", at("Projects", "Post kit")], ["Sounds", at("Assets", "Sounds")], ["Carousels", at("Projects", "Carousels")], ["Designs", at("Projects", "Designs")], ["Favorites", at("Assets", "Favorites")], ["Templates", at("Assets", "Templates")], ["Presets", async p => { await p.evaluate(() => localStorage.setItem("studio.color.looks.v1", JSON.stringify([{ id: "c", name: "Gold hour", fx: { color: { contrast: 0.3 } } }]))); await at("Assets", "Presets")(p); await p.getByRole("button", { name: "Rename color look Gold hour" }).waitFor(); }], ["Fonts", at("Assets", "Fonts")], ["Calendar", at("Projects", "Calendar")], ["Brand", at("Assets", "Brand")], ["Library", at("Assets", "Library")], ["Effects", at("Assets", "Effects")], ["This device", at("Assets", "This device")],
@@ -17,9 +17,9 @@ const SCREENS = [["Home", at("Home")], ["Videos", at("Projects", "Videos")], ["P
   ["Director", at("Create", "Director")], ["Hook bank", at("Create", "Hook bank")], ["Month", at("Calendar", "Calendar tab")], ["Film day", at("Calendar", "Film day")], ["Footage", at("Library", "Footage")], ["My brain", at("Brain", "My brain")], ["Ads", at("Brain", "Ads")], ["What works", at("Brain", "What works")], ["Niche research", at("Brain", "Niche research")], ["Color", at("Brain", "Color")],
   ["Ask", async p => { await at("Home")(p); await p.getByRole("button", { name: "Search your Lab" }).click(); await p.waitForSelector(".ask-tries"); await p.locator("#lab-q").fill("street"); }], ["Project", project], ["Project, publish", phase(4)],
   ["Campaign", async p => { await phase(5)(p); await p.getByRole("button", { name: "Make a campaign" }).click(); await p.waitForTimeout(500); }],
-  ["Upload", async p => { await toUpload(p); await p.waitForTimeout(200); }], ["Design", async p => { await make(p); await sheet(p, /^Design/); await p.getByRole("heading", { name: "Design studio" }).waitFor(); }],
+  ["New video", async p => { await toNew(p); await p.waitForTimeout(200); }], ["Upload", async p => { await toUpload(p); await p.waitForTimeout(200); }], ["Design", async p => { await make(p); await sheet(p, /^Design/); await p.getByRole("heading", { name: "Design studio" }).waitFor(); }],
   ["Script writer", async p => { await make(p); await sheet(p, /^Script/); await p.locator(".create details[open]").waitFor(); }], ["Brand open", async p => { await at("Assets", "Brand")(p); await p.locator(".brand-open").first().click(); await p.waitForTimeout(300); }],
-  ["Prepare to post", async p => { await project(p); await p.getByRole("button", { name: "Prepare to post" }).click(); await p.waitForTimeout(400); }]];
+  ["Prepare to post", async p => { await project(p); await p.getByRole("button", { name: /^Post it/ }).click(); await p.waitForTimeout(400); }]];
 const DIALOGS = [["Create", async p => { await make(p); }], ["Start a project", async p => { await make(p); await sheet(p, /^Start a project/); await p.locator("dialog.sp").waitFor(); }],
   ["Review theater", async p => { await project(p); await p.getByRole("button", { name: "Full-screen review" }).first().click(); await p.locator("dialog.rt").waitFor({ timeout: 3000 }); }],
   ["Teleprompter", async p => { await at("Projects", "Scripts")(p); await p.locator(".screen").getByRole("button", { name: /Teleprompter/i }).first().click(); await p.locator(".tp").waitFor({ timeout: 3000 }); }]];
@@ -98,7 +98,7 @@ async function tabs(p, most, inside) {
 }
 const say = (n, l) => ok(n, !l.length, l.length > 14 && !process.env.ALL ? [...l.slice(0, 14), `and ${l.length - 14} more`] : l), found = { contrast: [], small: [], targets: [], unnamed: [], heads: [], big: [], ring: [] };
 const put = (k, w, n, l) => { for (const x of new Set(l)) { const y = `${n}: ${x}`; if (!found[k].some(z => z.endsWith(y))) found[k].push(`${w} ${y}`); } };
-async function fresh(w, h, o) { const x = await open(w, h, o); await x.p.addStyleTag({ content: "video{background:#000!important}" }); return x; }
+async function fresh(w, h, o) { const x = await open(w, h, { docs: WAITS, ...o }); await x.p.addStyleTag({ content: "video{background:#000!important}" }); return x; }
 
 if (run("screens")) {
   const lane = async (w, h, list) => { const { p, c } = await fresh(w, h, {});

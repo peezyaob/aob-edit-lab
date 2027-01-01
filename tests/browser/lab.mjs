@@ -72,7 +72,13 @@ export async function part(p, n) {
 }
 /** The New button, which opens the Create sheet. */
 export const make = async p => { if (!await p.locator(".page-top .make").count()) { const back = p.getByRole("button", { name: /^All (videos|projects)$/ }); if (await back.count()) await back.first().click(); await dock(p, "Create"); } await p.locator(".page-top .make").click(); };
-/** Upload, from the Create sheet. Home also has it under "Your numbers, goal and how it works". */
-export const toUpload = async p => { await make(p); await p.locator(".make-sheet").getByRole("button", { name: /^Upload and auto edit/ }).click(); await p.locator(".upload").first().waitFor(); };
+/** The one way a new video starts: Upload my clips, from the Create sheet. */
+export const toNew = async p => { await make(p); await p.locator(".make-sheet").getByRole("button", { name: /^Upload my clips/ }).click(); await p.locator(".new-video").waitFor(); };
+/** DOCS with one more project, which an upload can fill. */
+export const WAITS = [...DOCS, vid("video-wait", "Birthday vlog", { stage: "dropped", code: "AB12", upload: null }, 300)];
+/** The older upload screen, for a project that already waits for its footage. */
+export const toUpload = async (p, title = "Birthday vlog") => { if (!await p.locator(".dockbar").count()) await p.getByRole("button", { name: /Back/ }).first().click(); await part(p, "Videos"); await p.locator(".poster, .board-col").first().waitFor(); if (!await p.locator(".poster").count()) await p.getByRole("button", { name: "Gallery" }).click(); await p.locator(".poster", { hasText: title }).first().click(); await p.locator(".ph", { hasText: "Capture" }).click(); await p.getByRole("button", { name: "Upload footage" }).first().click(); await p.locator(".upload").first().waitFor(); };
+/** The other styles sit behind one line on the project page. */
+export const openStyles = p => p.locator(".other-styles").evaluate(d => { d.open = true; });
 /** The to-do box on Home sits behind one line. */
 export const openTodos = p => p.locator(".vh-today details").evaluate(d => { d.open = true; });
