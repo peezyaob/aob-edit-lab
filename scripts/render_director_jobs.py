@@ -1209,7 +1209,8 @@ def lighter_copy(source, folder):
     import director_color
     import director_join
     bright = director_color.hdr(source)
-    if os.path.getsize(source) <= director_join.WORK_MB * 1_000_000 and not bright:
+    # A joined video lands a little over WORK_MB now and then: that is no reason to make it again.
+    if os.path.getsize(source) <= director_join.WORK_MB * 1_250_000 and not bright:
         return None
     out = os.path.join(tempfile.mkdtemp(prefix="light-", dir=folder), "source.mp4")
     try:
