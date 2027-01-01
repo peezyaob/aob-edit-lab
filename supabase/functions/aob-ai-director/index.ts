@@ -2,6 +2,7 @@ import { brandFor, brandNotes, clientOf, projectNotes, promptNotes, type Client 
 import { validPrompt } from "../_shared/performer.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import { applyAsks } from "./revise.ts";
+import { firstJobs, jobFor, mayMake, versionsNow } from "./one.ts";
 import { cleanCutaways, cleanOrder, cleanStory, cleanWants, clipSpots, cutawayRules, needsPick, orderRules, plannedWords, quietClips, retime, sameWants, scriptPlan, stillBlocks, storyRules, wantsNote, watchFirst } from "./story.ts";
 import { CHOICES, RECIPE_PROMPT, ROLE_NAMES, VISUALS_MAX, anyRecipe, assignRoles, cleanAnimations, cleanEdits, cleanMoments, clientAnimations, clientRecipe, keepApart, structured } from "./recipe.ts";
 import { DecideError, GRAPHICS, aiMay, applyDecisions, changedParts, endOf, forClient, graphicOf, hasTested, needsKeyword, putBack, saysAob, slim, stampOf, withRevision, without } from "./decide.ts";
@@ -391,6 +392,7 @@ function suggestOf(plan: any) {
   };
 }
 
+const NOT_MADE = "This style hasn't been made yet. Tap Make this style first, then change it.";
 const RENDERING = "This version is already rendering. Change it once it's done.";
 const PLAN_CHANGED = "This version's plan changed since you opened it. Nothing was saved. Check the new plan and make your changes again.";
 /** Save one version, only if nobody saved this plan since `seenAt`. False means someone did and nothing was written. */
@@ -804,7 +806,7 @@ Deno.serve(async (req: Request) => {
     }
     // The phone can lose the answer while the Director works (screen locks, app switched). The plan is
     // already saved on the server, so the Studio asks for it here instead of paying for a second run
-    // (owner, 2026-12-22). Versions come from the render jobs when all three exist: that is what renders.
+    // (owner, 2026-12-22). A version with a render job comes from that job: that is what renders.
     if (action === "saved-plan") {
       const contentVideoId = String(body.contentVideoId || "");
       if (!uuidRe.test(contentVideoId)) return reply({ error: "A valid uploaded video reference is required" }, 400);
@@ -814,13 +816,8 @@ Deno.serve(async (req: Request) => {
       if (!saved || saved.status !== "ready" || !Array.isArray(saved.versions) || saved.versions.length !== 3) return reply({ ok: true, directorPlan: null });
       const { data: jobs, error: jobsError } = await admin.from("director_render_jobs").select("version_index,plan_snapshot").eq("content_video_id", contentVideoId).order("version_index");
       if (jobsError) throw jobsError;
-      let versions = saved.versions;
-      const snaps = (jobs || []).filter((j: any) => j.plan_snapshot && typeof j.plan_snapshot === "object");
-      if (snaps.length === 3 && snaps.every((j: any, i: number) => Number(j.version_index) === i)) {
-        versions = snaps.map((j: any) => j.plan_snapshot);
-      }
       // The card keeps the plan as analyze returned it: no worker-only fields or timed captions.
-      versions = versions.map(({ directorSeen: _seen, recommended: _rec, captionCues: _cues, ...v }: any) => v);
+      const versions = versionsNow(saved.versions, jobs || []).map(({ directorSeen: _seen, recommended: _rec, captionCues: _cues, ...v }: any) => v);
       const directorPlan = { ...saved, versions, ...(saved.catalog ? { catalog: await catalogNow(admin, saved.catalog) } : {}) };
       return reply({ ok: true, directorPlan, suggest: suggestOf(directorPlan) });
     }
@@ -876,6 +873,26 @@ Deno.serve(async (req: Request) => {
       return reply({ ok: true, contentVideoId, sourceStatus: source.status, renders, decide, transcript: reviewTranscript(source.director_plan), assessment: scoreItems(source.director_plan?.assessment, ["hook", "retention", "visual", "audio", "cta"]) });
     }
 
+    // "Make this style" (owner, 2027-01-01): one saved treatment goes in line to render. No AI call, and a style
+    // that is already there, in line or rendering is left exactly as it is.
+    if (action === "make") {
+      const contentVideoId = String(body.contentVideoId || ""), index = Number(body.versionIndex);
+      if (!uuidRe.test(contentVideoId)) return reply({ error: "A valid uploaded video reference is required" }, 400);
+      if (!Number.isInteger(index) || index < 0 || index > 2) return reply({ error: "Pick version 1, 2 or 3." }, 400);
+      const { data: video, error: videoError } = await admin.from("content_videos").select("id,director_plan").eq("id", contentVideoId).maybeSingle();
+      if (videoError) throw videoError;
+      const { data: jobs, error: jobsError } = await admin.from("director_render_jobs").select("version_index,status").eq("content_video_id", contentVideoId);
+      if (jobsError) throw jobsError;
+      const may = mayMake(video?.director_plan, jobs || [], index);
+      if (may.there) return reply({ ok: true, already: true });
+      if (!may.make) return reply({ error: may.why }, 409);
+      const { error: queueError } = await admin.from("director_render_jobs")
+        .upsert([jobFor(contentVideoId, video!.director_plan, index)], { onConflict: "content_video_id,version_index", ignoreDuplicates: true });
+      if (queueError) throw queueError;
+      await startRenderWorker();
+      return reply({ ok: true });
+    }
+
     // "Use this cut" in the Studio app (owner, 2026-12-19): his choice becomes the plan's recommended
     // treatment, the field the Editor already reads through the content engine.
     if (action === "choose" || action === "revise" || action === "decide") {
@@ -913,7 +930,7 @@ Deno.serve(async (req: Request) => {
         if (jobsError) throw jobsError;
         const working = (j: any) => j.status === "queued" || j.status === "rendering";
         const job = (jobs || []).find((j: any) => Number(j.version_index) === index);
-        if (!job) return reply({ error: "This version has not been queued yet." }, 409);
+        if (!job) return reply({ error: NOT_MADE }, 409);
         if (working(job)) return reply({ error: RENDERING }, 409);
         // The first render re-times all three versions to the real words. A change saved during it would be lost.
         if (!plan.audio?.analyzedAt && (jobs || []).some(working)) return reply({ error: "The Director is still taking its second look at this video. Try again when the first version is done." }, 409);
@@ -965,7 +982,7 @@ Deno.serve(async (req: Request) => {
       if (!note && !asks.length) return reply({ error: "Tap a change or type what to change." }, 400);
       const { data: job, error: jobError } = await admin.from("director_render_jobs").select("id,status").eq("content_video_id", contentVideoId).eq("version_index", index).maybeSingle();
       if (jobError) throw jobError;
-      if (!job) return reply({ error: "This version has not been queued yet." }, 409);
+      if (!job) return reply({ error: NOT_MADE }, 409);
       if (job.status === "queued" || job.status === "rendering") return reply({ error: RENDERING }, 409);
 
       const original = plan.versions[index];
@@ -1442,18 +1459,13 @@ JSON SHAPE
         .maybeSingle();
       if (linkError) throw new Error("The Editor handoff could not be saved: " + linkError.message);
       if (!linkedVideo) throw new Error("The uploaded video could not be found in the Editor queue.");
-      const jobs = clean.map((version: any, version_index: number) => ({
-        content_video_id: contentVideoId,
-        version_index,
-        version_name: version.name,
-        plan_snapshot: { ...version, directorSeen: plan.seen, recommended: version_index === 0 },
-        status: "queued",
-      }));
+      const jobs = clean.map((_: any, i: number) => jobFor(contentVideoId, plan, i));
+      // Only the recommended one renders by itself. The other two stay in the plan until he asks (action "make").
       // Insert-only conflict handling is deliberate: rerunning Director must never
       // reset a completed or currently-rendering job back to queued. Missing rows
       // are safely backfilled on retry; existing job snapshots/statuses are preserved.
       const { error: queueError } = await admin.from("director_render_jobs")
-        .upsert(jobs, { onConflict: "content_video_id,version_index", ignoreDuplicates: true });
+        .upsert(firstJobs(jobs), { onConflict: "content_video_id,version_index", ignoreDuplicates: true });
       if (queueError) throw new Error("The Director plan was saved, but render jobs could not be queued: " + queueError.message);
 
       // Refresh only jobs that are still queued. A worker may claim a row between

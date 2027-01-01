@@ -1,7 +1,7 @@
 // The six project phases and the pipeline. Run with: npm test
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { PHASES, choosingNext, finishedEdit, nextActions, noneRendered, notInVideo, phaseOf, phaseMarks, pipeline, versionState, whyFailed } from "../../app/src/lib/phases.ts";
+import { PHASES, choosingNext, finishedEdit, mainVersion, nextActions, noneRendered, notInVideo, phaseOf, phaseMarks, pipeline, versionState, whyFailed } from "../../app/src/lib/phases.ts";
 const v = (x: object) => ({ id: "v", ...x }) as never;
 
 test("a video's phase comes from its real status", () => {
@@ -37,7 +37,7 @@ test("an idea, its script and its video are one project", () => {
 const row = (version_index: number, status: string) => ({ version_index, status, output_url: status === "completed" ? "https://x.test/a" : null });
 test("each version says what it is in plain words", () => {
   const list = [row(0, "completed"), row(1, "rendering"), row(2, "failed"), row(3, "queued")], say = (i: number, pick: number | null = null) => versionState(i, list, pick).label;
-  assert.deepEqual([0, 1, 2, 3, 4].map(i => say(i)), ["Ready to watch", "Rendering, 25–40 min", "Failed", "In line to render", "Not rendered yet"]);
+  assert.deepEqual([0, 1, 2, 3, 4].map(i => say(i)), ["Ready to watch", "Rendering, 25–40 min", "Failed", "In line to render", "Not made yet"]);
   assert.equal(say(0, 0), "Your choice"); assert.equal(say(1, 1), "Your choice, rendering, 25–40 min"); assert.equal(say(2, 2), "Your choice, failed");
   assert.equal(versionState(0, null, null).label, "");
 });
@@ -45,9 +45,9 @@ test("each version says what it is in plain words", () => {
 test("the next step follows the versions, and a pick never promises a new video", () => {
   const n = ["A", "B", "C"], done = [row(0, "completed"), row(1, "completed"), row(2, "rendering")];
   assert.equal(choosingNext(n, null, null), "");
-  assert.match(choosingNext(n, [row(0, "queued")], null), /^Nothing to do: the versions are rendering/);
-  assert.equal(choosingNext(n, done, null), "Watch the 2 finished versions, then choose one.");
-  assert.match(choosingNext(n, [row(0, "completed"), row(1, "queued")], null), /choose it now or wait/);
+  assert.match(choosingNext(n, [row(0, "queued")], null), /^Nothing to do: your video is being made/);
+  assert.equal(choosingNext(n, done, null), "Watch your finished video, then post it, edit it or change something.");
+  assert.doesNotMatch(choosingNext(n, [row(0, "completed"), row(1, "queued")], null, true), /choose|wait|post/);
   assert.equal(choosingNext(n, done, 0), "A is chosen and finished. Post it, edit it or change something."); assert.doesNotMatch(choosingNext(n, done, 0, true), /Post/);
   assert.match(choosingNext(n, done, 2), /^Nothing to do: C is rendering again/); assert.match(choosingNext(n, [row(0, "failed")], 0), /didn't render/);
 });
@@ -64,8 +64,8 @@ test("changes that are not in the video yet are said out loud", () => {
 
 test("when every version failed there is nothing to watch, and it says why in plain words", () => {
   const n = ["A", "B", "C"], bad = [0, 1, 2].map(i => row(i, "failed"));
-  assert.match(choosingNext(n, bad, null), /^None of the versions finished\. Your clips are saved/); assert.match(choosingNext(["A"], [row(0, "failed")], null), /^The version didn't finish\./);
-  assert.equal(noneRendered(3, bad), true); assert.equal(noneRendered(3, bad.slice(1)), false); assert.equal(noneRendered(3, null), false); assert.equal(noneRendered(0, []), false);
+  assert.match(choosingNext(n, bad, null), /^Your video didn't finish\. Your clips are saved/); assert.match(choosingNext(["A"], [row(0, "failed")], null), /^Your video didn't finish\./);
+  assert.equal(noneRendered(3, bad), true); assert.equal(noneRendered(3, [row(0, "failed")]), true); assert.equal(noneRendered(3, []), false); assert.equal(noneRendered(3, null), false); assert.equal(noneRendered(0, []), false);
   assert.equal(noneRendered(3, [row(0, "completed"), ...bad.slice(1)]), false);
   assert.match(whyFailed("Worker lease expired after the retry limit."), /machine stopped/); assert.match(whyFailed("Out of memory: this footage needs more"), /more memory/); assert.equal(whyFailed("ffmpeg timed out"), "ffmpeg timed out"); assert.equal(whyFailed(null), "no reason was saved.");
 });
@@ -79,4 +79,12 @@ test("the Editor's finished video counts, also with no upload record", () => {
   assert.equal(finishedEdit(v({})), "");
   assert.equal(phaseOf(v({ link, stage: "review", turn: "editor", engineId: "e1", source: "personal" })), "review");
   assert.equal(phaseOf(v({ link, stage: "review", upload: { done: true }, directorStatus: "needs_retry" })), "create");
+});
+
+test("the page shows one video: his choice, or the recommended one", () => {
+  const done = [row(0, "completed"), row(1, "completed"), row(2, "completed")];
+  assert.equal(mainVersion(3, done, null, 0), 0); assert.equal(mainVersion(3, done, 2, 0), 2); assert.equal(mainVersion(3, null, null, 9), 0);
+  assert.equal(mainVersion(3, [row(0, "failed"), row(1, "completed")], null, 0), 1, "a failed one gives way to one that plays");
+  assert.equal(mainVersion(3, [row(0, "rendering"), row(1, "completed")], null, 0), 0, "one on its way stays the video");
+  assert.equal(mainVersion(3, [row(0, "failed"), row(1, "completed")], 0, 0), 0, "his own choice is never swapped");
 });

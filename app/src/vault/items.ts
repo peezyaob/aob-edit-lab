@@ -27,7 +27,7 @@ export function postItem(p: Post, today: string, now = Date.now()): Item | null 
 }
 const PHASE: Record<string, number> = { plan: 1, capture: 2, create: 3, review: 3, publish: 4, grow: 5 };
 export function videoItem(v: Video, s: Status, now = Date.now()): Item | null {
-  const review = s.label === "Review the cuts" || (v.turn === "you" && (v.stage === "review" || v.stage === "cut")), away = !!(v as { archivedAt?: string }).archivedAt;
+  const review = s.label === "Review the video" || (v.turn === "you" && (v.stage === "review" || v.stage === "cut")), away = !!(v as { archivedAt?: string }).archivedAt;
   // An archived one stays out of the way, unless it still waits for him.
   if (v.stage === "posted" || v.stage === "dropped" || (away && !review && s.group !== "needs") || (s.group === "done" && v.source === "personal")) return null;
   const pick = s.label === "Ready to post", stuck = s.label === "Needs attention";

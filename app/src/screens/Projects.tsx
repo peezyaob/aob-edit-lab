@@ -26,14 +26,14 @@ export function statusOf(v: Video): { label: string; tone: Tone; group: Group } 
   if (!v.directorStatus && finishedEdit(v)) return v.turn === "you" ? { label: "Review the edit", tone: "ok", group: "needs" } : { label: "Edit finished", tone: "ok", group: "done" };
   if (!v.upload?.done) return { label: "Waiting for footage", tone: "idle", group: "footage" };
   if (v.directorStatus === "ready" && v.directorPlan?.chosenAt) return personal ? { label: "Version chosen", tone: "ok", group: "done" } : { label: "Version chosen, not posted yet", tone: "ok", group: "needs" };
-  if (v.directorStatus === "ready") return { label: "Review the cuts", tone: "ok", group: "needs" };
+  if (v.directorStatus === "ready") return { label: "Review the video", tone: "ok", group: "needs" };
   return { label: v.stage ? v.stage[0].toUpperCase() + v.stage.slice(1) : "Uploaded", tone: "busy", group: "working" };
 }
 
 /** The one thing to do next, in plain words (from the same real fields as the status). */
 export function nextOf(v: Video): string {
   const s = statusOf(v);
-  if (s.label === "Review the cuts") { const n = v.directorPlan?.versions?.length || 0; return n > 1 ? `Watch the ${n} versions and choose one` : "Watch the version and choose it"; }
+  if (s.label === "Review the video") return "Watch your finished video";
   if (s.label === "Review the edit" || s.label === "Edit finished") return "Watch the finished edit";
   if (s.label === "Ready to post") return "Pick the version to post";
   if (s.label === "Needs attention") return "Try the AI Director again";

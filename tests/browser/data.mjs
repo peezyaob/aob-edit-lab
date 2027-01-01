@@ -56,7 +56,7 @@ async function words() {
 async function pick() {
   const answer = a => a.action === "saved-plan" ? { ok: true, directorPlan: { ...plan, recommended: 1, chosenAt: ago(1) } } : a.action === "render-status" ? { ok: true, renders: plan.versions.map((v, i) => ({ id: "job-" + i, version_index: i, version_name: v.name, status: i === 2 ? "failed" : "completed", error: i === 2 ? "Out of memory" : undefined, output_url: i === 2 ? null : LINK + "a.mp4" })) } : undefined;
   const x = await lab({ answer }), { p } = x; await dock(p, "Projects"); await p.locator(".poster", { hasText: "street rep" }).click(); ok("a version already picked is not asked for again", await wait(p.locator(".review").getByText("Version chosen, not posted yet").first()), x.calls.map(c => c.action));
-  await p.locator(".review .cut", { hasText: "Cinematic" }).first().click(); await p.getByRole("button", { name: "See it in Health" }).click(); ok("a version that failed leads to Health", await wait(p.getByRole("heading", { name: "Health", exact: true }).first())); await x.c.close();
+  await p.getByText("Try another style").click(); await p.locator(".review .cut", { hasText: "Cinematic" }).first().click(); await p.getByRole("button", { name: "See it in Health" }).click(); ok("a version that failed leads to Health", await wait(p.getByRole("heading", { name: "Health", exact: true }).first())); await x.c.close();
 }
 async function calm() { // what loads late never pushes down what is already there
   const x = await lab(), { p } = x; let let1; const gate = new Promise(z => let1 = z); await p.route(u => u.pathname.endsWith("/lab_docs") && u.search.includes("scripts"), async r => { await gate; return r.fallback(); });

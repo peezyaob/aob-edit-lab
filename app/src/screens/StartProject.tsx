@@ -14,11 +14,11 @@ import "./library.css";
 // One way in for a new project. A project is always the document the Lab already uses: an idea stays an `ideas`
 // document until Don writes its script, and everything else is one `videos` card, the same card the upload fills.
 // Something that already has a video opens that video. Nothing here uploads, calls the AI or spends anything.
-type Way = "" | "idea" | "script" | "song" | "reference" | "podcast" | "commercial" | "scenes";
+type Way = "" | "idea" | "script" | "reference" | "podcast" | "commercial" | "scenes";
 type Lists = { videos: Doc[]; scripts: Doc[]; ideas: Doc[] };
 const listed = (x: string[]) => x.length > 1 ? x.slice(0, -1).join(", ") + " and " + x[x.length - 1] : x[0];
 const newest = (a: Doc, b: Doc) => String(b.createdAt || "").localeCompare(String(a.createdAt || ""));
-const TITLE: Record<Way, string> = { "": "Start a project", idea: "From an idea", script: "From a script", song: "From a song", reference: "From a reference", podcast: "Podcast", commercial: "Commercial", scenes: "Storyboard" };
+const TITLE: Record<Way, string> = { "": "Start a project", idea: "From an idea", script: "From a script", reference: "From a reference", podcast: "Podcast", commercial: "Commercial", scenes: "Storyboard" };
 
 export function StartProject({ onOpen, onScript, onUpload, onClose, onScenes }: {
   /** Opens a video's page. Answer false when it could not be opened. */
@@ -33,7 +33,7 @@ export function StartProject({ onOpen, onScript, onUpload, onClose, onScenes }: 
   const box = useRef<HTMLDialogElement>(null), head = useRef<HTMLHeadingElement>(null), lock = useRef(false);
   const [way, setWay] = useState<Way>(onScenes ? "scenes" : ""), [busy, setBusy] = useState(false), [say, setSay] = useState(""), [warn, setWarn] = useState("");
   const [data, setData] = useState<Lists | null>(null), [err, setErr] = useState(false), [tries, setTries] = useState(0);
-  const [q, setQ] = useState(""), [title, setTitle] = useState(""), [text, setText] = useState(""), [link, setLink] = useState(""), [song, setSong] = useState(""), [sid, setSid] = useState("");
+  const [q, setQ] = useState(""), [title, setTitle] = useState(""), [text, setText] = useState(""), [link, setLink] = useState(""), [sid, setSid] = useState("");
   const [ans, setAns] = useState<Answers>({}), [brands, setBrands] = useState<Brand[] | "bad" | null>(null), [forId, setForId] = useState(activeBrand), [stayed, setStayed] = useState<string[]>([]);
   const list = Array.isArray(brands) ? brands : [], brand = list.find(x => x.id === forId) || list[0] || null, shown: Answers = { ...(way === "commercial" && brand ? { ...fillFrom(brand), client: clientName(brand) } : {}), ...ans };
   useEffect(() => { const d = box.current; if (d && !d.open) d.showModal(); }, []);
@@ -55,22 +55,22 @@ export function StartProject({ onOpen, onScript, onUpload, onClose, onScenes }: 
 
   const scripts = (data?.scripts || []).filter(s => s.status !== "skipped").sort(newest), script = scripts.find(s => s.id === sid) || null;
   const has = (s?: Doc | null) => s && data ? videoFor(data.videos, s.id) : null;
-  const twin = data && way && way !== "script" ? (script ? has(script) || waitingCard(data.videos, title || String(script.title || ""), script.id) : waitingCard(data.videos, title || song)) : null;
+  const twin = data && way && way !== "script" ? (script ? has(script) || waitingCard(data.videos, title || String(script.title || ""), script.id) : waitingCard(data.videos, title)) : null;
 
   /** Open what is there, or make the one card. The list is read again first, so a second tap or another phone can't make two. */
-  async function begin(name: string, s: Doc | null, more: { songTitle?: string; reference?: Reference; type?: "podcast" | "commercial" } = {}) {
+  async function begin(name: string, s: Doc | null, more: { reference?: Reference; type?: "podcast" | "commercial" } = {}) {
     if (lock.current) return; lock.current = true; setBusy(true); setWarn("");
     let id = ""; const lines = more.type ? briefLines(more.type, shown) : [], from = more.type === "commercial" ? brand || undefined : undefined, forClient = !!from && from.id !== "aob";
     try {
       forget(); const videos = await loadVideos() as unknown as Doc[], made = s ? videoFor(videos, s.id) : null, card = made || waitingCard(videos, name, s?.id);
       if (card) {
         const change = (now: Record<string, unknown>) => { const c = { ...now, id: card.id } as Doc, was = madeFor(c), lists = !from || !was ? {} : was !== from.id ? withoutBrief(c) : withoutFilled(c);
-          return { ...(s && !c.scriptId ? { scriptId: s.id } : {}), ...(more.songTitle && !c.songTitle ? { songTitle: more.songTitle } : {}), ...(more.reference ? { references: addReference(c.references, more.reference) } : {}),
-            ...(isArchived(c) && (more.type || more.reference || more.songTitle) ? { archivedAt: "" } : {}),
+          return { ...(s && !c.scriptId ? { scriptId: s.id } : {}), ...(more.reference ? { references: addReference(c.references, more.reference) } : {}),
+            ...(isArchived(c) && (more.type || more.reference) ? { archivedAt: "" } : {}),
             ...(more.type ? { ...((!c.projectType && typeOf(c) === "video") || (forClient && c.projectType !== "commercial") ? { projectType: more.type } : {}), ...(from ? { brandId: from.id } : {}), ...lists, ...withBrief({ ...c, ...lists }, more.type, lines, undefined, from) } : {}) }; };
         if (Object.keys(change(card)).length) await saveVideo(card.id, change);
         id = card.id;
-      } else id = await addDoc("videos", newCard({ title: name, script: s, more: { ...(more.songTitle ? { songTitle: more.songTitle } : {}), ...(more.reference ? { references: [more.reference] } : {}), ...(more.type ? { projectType: more.type, ...(from ? { brandId: from.id } : {}), ...withBrief({}, more.type, lines, undefined, from) } : {}) } }));
+      } else id = await addDoc("videos", newCard({ title: name, script: s, more: { ...(more.reference ? { references: [more.reference] } : {}), ...(more.type ? { projectType: more.type, ...(from ? { brandId: from.id } : {}), ...withBrief({}, more.type, lines, undefined, from) } : {}) } }));
     } catch { setWarn("That did not save. Check your connection and try again."); }
     if (id) { if (await onOpen(id).catch(() => false)) close(); else { setTries(n => n + 1); setWarn("The project is saved, but it did not open. Find it under Projects."); } }
     lock.current = false; setBusy(false);
@@ -107,7 +107,7 @@ export function StartProject({ onOpen, onScript, onUpload, onClose, onScenes }: 
         <button onClick={() => go("idea")}><Icon n="idea" /><b>Idea</b><small>Don writes the script</small></button>
         <button onClick={() => go("script")}><Icon n="script" /><b>Script</b><small>Pick one or write one</small></button>
         <button onClick={leave(() => onUpload("clip"))}><Icon n="upload" /><b>Footage</b><small>Upload your clips</small></button>
-        <button onClick={() => go("song")}><Icon n="music" /><b>Song</b><small>A music video</small></button>
+        <button onClick={leave(() => onUpload("music"))}><Icon n="music" /><b>Song</b><small>A music video</small></button>
         <button onClick={() => go("reference")}><Icon n="copy" /><b>Reference</b><small>A link or a note</small></button>
         <button onClick={() => go("podcast")}><Icon n="mic" /><b>Podcast</b><small>Guests and topics</small></button>
         <button onClick={() => go("commercial")}><Icon n="marker" /><b>Commercial</b><small>Offer and call to action</small></button>
@@ -119,14 +119,6 @@ export function StartProject({ onOpen, onScript, onUpload, onClose, onScenes }: 
         <button className="btn" disabled={busy || (!text.trim() && !link.trim())}>Send to Don</button>
       </form> : null}
       {way === "script" ? <button className="btn" disabled={busy} onClick={leave(onScript)}>Write a new script</button> : null}
-      {way === "song" ? <>
-        <button className="btn" disabled={busy} onClick={leave(() => onUpload("music"))}>Upload the clips and the song</button>
-        <form className="sp-form" onSubmit={e => { e.preventDefault(); void begin(title.trim() || song.trim(), null, { songTitle: song.trim() }); }}>
-          <p className="meta">Not filmed yet? Start it now and upload later.</p>
-          <label className="field">Song title<input maxLength={90} value={song} autoComplete="off" onChange={e => setSong(e.target.value)} /></label>
-          <label className="field">Video title<input maxLength={90} value={title} placeholder={song || "The song title is used if this is empty"} autoComplete="off" onChange={e => setTitle(e.target.value)} /></label>
-          {same}<button className="btn ghost" disabled={busy || !data || !song.trim()}>{busy ? "Saving…" : "Plan it first"}</button>
-        </form></> : null}
       {way === "reference" ? <form className="sp-form" onSubmit={e => { e.preventDefault(); withReference(); }}>
         <label className="field">Link<input inputMode="url" maxLength={300} value={link} placeholder="https://" autoComplete="off" onChange={e => setLink(e.target.value)} /></label>
         <label className="field">What you like about it<textarea rows={2} maxLength={600} value={text} onChange={e => setText(e.target.value)} /></label>
@@ -141,7 +133,7 @@ export function StartProject({ onOpen, onScript, onUpload, onClose, onScenes }: 
           <label className="field">Guests<input maxLength={200} value={ans.guests || ""} placeholder="Leave empty if it's just you" autoComplete="off" onChange={type("guests")} /></label>
           <label className="field">Topics<textarea rows={3} maxLength={400} value={ans.topics || ""} onChange={type("topics")} /></label>
           <label className="field">How many clips you want<input inputMode="numeric" maxLength={2} value={ans.clips || ""} onChange={e => type("clips")({ target: { value: e.target.value.replace(/\D/g, "") } })} /></label>
-          <p className="meta">The clip count is a request to the Editor. You still get three versions of one video.</p></>
+          <p className="meta">The clip count is a request to the Editor. You still get one finished video.</p></>
         : <>
           {brand ? <label className="field">Made for<select value={brand.id} onChange={e => pickClient(e.target.value)}>{list.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}</select></label> : null}
           <p className="meta" role="status">{brands === "bad" ? <span className="warn">Your brands didn't load, so a commercial can't start yet. <button type="button" className="link" onClick={() => setTries(n => n + 1)}>Try again</button></span> : !brand ? "Loading your brand…" : <>Filled in from {brand.name}.{brand.disclaimers.trim() ? "" : " It has no disclaimers saved."} Add a client under Brain, Voice and preferences.{stayed.length ? ` You typed ${listed(stayed)}, so that stayed. Check it fits ${brand.name}.` : ""}</>}</p>

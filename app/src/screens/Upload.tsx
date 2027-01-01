@@ -167,7 +167,7 @@ export function Upload({ onBack, onDone, music = false, into = null }: { music?:
     <section className={over ? "upload over" : "upload"}>
       <button className="link back" onClick={back} disabled={busy || opening}><Icon n="left" size={20} />Back</button>
       <h2>{song ? "New music video" : "New edit"}</h2>
-      <p className="meta">Up to 10 clips. The AI Director makes three cuts for you to review.</p>
+      <p className="meta">Up to 10 clips. The AI Director makes one finished video. Other styles are there if you ask.</p>
       <form onSubmit={go} className={files.length ? "has-clips" : ""}>
         <label className="pickbox">
           <input ref={input} type="file" accept={song ? "video/*,.mov,.mp4,.m4v" : VIDEOS} multiple disabled={busy} onChange={e => pick(e.target.files)} />
@@ -204,7 +204,7 @@ export function Upload({ onBack, onDone, music = false, into = null }: { music?:
               <button type="button" onClick={() => arrange(clipOrder(files))}>Restore filming order</button>}
           </div>
         )}
-        {mine ? <p className="say">This footage goes to <b>{mine.title || "this project"}</b>.</p> : <>
+        {mine ? <p className="say" role="status">This footage goes to <b>{mine.title || "this project"}</b>.</p> : <>
         {old ? <p className="meta">Your words from last time are filled in. <button type="button" className="link" disabled={busy} onClick={() => { setTitle(""); keepWords("upload.title", ""); setSongTitle(""); setLyrics(""); setSong(music); setOld(false); }}>Clear them</button></p> : null}
         <label className="field">What's it about?
           <input value={title} maxLength={90} disabled={busy} onChange={e => { setTitle(e.target.value); keepWords("upload.title", e.target.value); }} placeholder="Your credit is your street rep" />

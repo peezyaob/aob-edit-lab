@@ -10,7 +10,8 @@ export type Row = Span & { picture: number; part: string; move: "cut" | "blur"; 
 export type Heard = { words: Word[]; clips: Span[]; seconds: number };
 export type Ask = { part: string; text: string };
 
-/** The three cuts of every video (Peezy, 2026-12-30: "3 cuts"). Each is its own real edit and its own paid answer. The order is saved
+/** The cuts a video can have. The first is made by itself; the others only when he asks for them (Peezy, 2027-01-01: one finished
+ * video, other styles on request; it was "3 cuts"). Each is its own real edit and its own paid answer. The order is saved
  * (`version_index`), so never reorder. The first is the recommended one: it is closest to the script he approved. */
 export const CUTS: { name: string; about: string; ask: string }[] = [
   { name: "Your script", about: "Follows your script, start to finish.", ask: "Follow the script's order and give every line its moment. This is the cut they are most likely to post." },

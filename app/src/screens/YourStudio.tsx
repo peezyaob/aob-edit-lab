@@ -131,7 +131,7 @@ function Mix() {
 const STALE: Record<string, number> = { don: 30, editor: 16, coach: 30, stan: 192, joan: 192 };
 const TEAM: [string, string, string, string[], string][] = [
   ["editor", "Editor", "Edits every clip you drop into 3 versions.", ["Your house style rules", "Editing lessons you saved"], "10:17am and 5:17pm"],
-  ["", "AI Director", "Plans 3 versions right after you upload, mixing whatever fits.", ["Every effect and visual", "All your saved styles", "What you kept or changed before"], "Right after each upload"],
+  ["", "AI Director", "Makes one finished video right after you upload, mixing whatever fits. Other styles when you ask.", ["Every effect and visual", "All your saved styles", "What you kept or changed before"], "Right after each upload"],
   ["don", "Don", "Writes 5 scripts a day with hooks, filming plans and captions.", ["Your content pillars rules", "Your growth playbook (GROWTHN)", "Hooks and script lessons you saved"], "6:47pm daily"],
   ["coach", "Coach", "Learns from your edits, picks and results every night, and keeps your saved lessons safe.", ["Every edit and pick you make", "Your results and leads per post", "Lessons you saved (never dropped)"], "10:13pm daily"],
   ["stan", "Stan and Peggy", "Turns your Reels into carousels and a Reel from each carousel.", ["Your carousel playbook", "Carousel lessons you saved"], "Wednesdays 1:13pm"],
