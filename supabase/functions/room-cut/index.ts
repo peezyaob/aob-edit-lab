@@ -12,7 +12,7 @@ import { checkCut, cleanHeard, colorOf, CUTS, CUT_SCHEMA, cutPrompt, MOST_CLIPS,
 import { validLease } from "../_shared/lease.ts";
 import { cleanKnown, cleanWork, modeOf, systemFor } from "../_shared/room.ts";
 import { checkSong, cleanSongHeard, cleanTold, MOST_SONG_CLIPS, planSong, rollsIn, SONG_SCHEMA, songNeeds, songPrompt, takesIn, VIDEOS2 } from "../_shared/song.ts";
-import { songOff, songPlaced } from "../_shared/songEffects.ts";
+import { songOff, songPlaced, styleOf } from "../_shared/songEffects.ts";
 import { mark, placedOf } from "../_shared/touches.ts";
 import { mergeReels, MOST_REELS, planYap, spoken, YAP, YAP_SCHEMA, yapPrompt } from "../_shared/yap.ts";
 
@@ -73,30 +73,34 @@ Deno.serve(async (req: Request) => {
       const pictures = (Array.isArray(body.stills) ? body.stills : []).slice(0, music ? 90 : 60).filter((s: any) => /^[A-Za-z0-9+/=]+$/.test(String(s?.image || "")));
       if (!pictures.length) throw new Say("The clips could not be seen", 422);
       const asks = (Array.isArray(post.asks) ? post.asks : []).filter((a: any) => a?.mode === mode.id && typeof a.text === "string" && (a.cut === undefined || a.cut === way)).slice(-20).map((a: any) => ({ part: String(a.part), text: a.text.slice(0, 400), at: String(a.at || "") }));
+      // Another style of a song (`style` on a job without shots; `of` says which video, 0 the full one and 1 the Reel) is laid from the answer already paid for.
+      // Only the same footage and song, with no change asked for since, can use that answer.
+      const asked = tune ? styleOf(job.plan_snapshot.style) : undefined, of = tune ? (asked && [0, 1].includes(job.plan_snapshot.of) ? job.plan_snapshot.of : Math.min(own, 1)) : own, source = cutOf(shared, of).told ? cutOf(shared, of) : cutOf(shared, 0);
+      const footage = tune ? [tune.seconds, ...tune.clips.map(c => `${c.seconds}:${c.spans.length}`)].join("|") : "", again = asked && source.told && source.footage === footage && !asks.some(a => a.at > String(source.at || "")) ? source.told : null;
       const known = cleanKnown((must(await admin.from("lab_docs").select("data").eq("collection", "room_brain").order("id").limit(400)) as any[]).map(r => r.data));
       const secret = must(await admin.from("app_secrets").select("value").eq("name", "anthropic").single()) as any;
       const client = new Anthropic({ apiKey: String(secret.value), timeout: 135_000, maxRetries: 0 });
       const before = Array.isArray(saved.rows) ? saved.rows : [], loud = levels.length > 1 ? { every: Number(body.loudness.every) || 1, levels } : null;
-      const prompt = tune ? songPrompt(String(post.title || "").slice(0, 200), mode, w, asks, tune, pictures.length, saved.told || null, !!color?.look, way) : yap ? yapPrompt({ title: String(post.title || "").slice(0, 200), mode, w, asks, heard, loud, pictures: pictures.length, before: saved.told || before, older: Array.isArray(saved.was) ? saved.was : [], ownLook: !!color?.look, last: saved.touches, ...(way ? { reel: String(shared.reels?.[way]?.name || post.title || "").slice(0, 200) } : {}) })
+      const prompt = tune ? songPrompt(String(post.title || "").slice(0, 200), mode, w, asks, tune, pictures.length, saved.told || null, !!color?.look, of) : yap ? yapPrompt({ title: String(post.title || "").slice(0, 200), mode, w, asks, heard, loud, pictures: pictures.length, before: saved.told || before, older: Array.isArray(saved.was) ? saved.was : [], ownLook: !!color?.look, last: saved.touches, ...(way ? { reel: String(shared.reels?.[way]?.name || post.title || "").slice(0, 200) } : {}) })
         : cutPrompt(String(post.title || "").slice(0, 200), mode, w, asks, heard, loud, pictures.length, before, !!color?.look, Array.isArray(saved.was) ? saved.was : [], way, saved.touches);
       // A picture from a music video says its clip, and which take or piece of B-roll it shows.
       const takes = tune ? takesIn(tune) : [], rolls = tune ? rollsIn(tune) : [];
       const label = (s: any) => { const at = Number(s.at) || 0; if (!tune) return `${at.toFixed(1)}s`; const c = Number(s.clip) - 1, inside = (p: { clip: number; start: number; end: number }) => p.clip === c && at >= p.start - 0.6 && at <= p.end + 0.6, t = takes.findIndex(inside), l = rolls.findIndex(inside); return `Clip ${c + 1}, ${at.toFixed(1)}s${t >= 0 ? `, Take ${t + 1}` : l >= 0 ? `, Roll ${l + 1}` : ""}`; };
-      const r = await client.beta.messages.create({ model: "claude-opus-5-6", max_tokens: 20000, betas: ["server-side-fallback-2026-07-01"], fallbacks: "default",
+      const r = again ? null : await client.beta.messages.create({ model: "claude-opus-5-6", max_tokens: 20000, betas: ["server-side-fallback-2026-07-01"], fallbacks: "default",
         system: [{ type: "text", text: systemFor(known, mode.id), cache_control: { type: "ephemeral" } }], output_config: { effort: "medium", format: { type: "json_schema", schema: tune ? SONG_SCHEMA : yap ? YAP_SCHEMA : CUT_SCHEMA } },
         messages: [{ role: "user", content: [{ type: "text", text: prompt }, ...pictures.flatMap((s: any) => [{ type: "text" as const, text: label(s) }, { type: "image" as const, source: { type: "base64" as const, media_type: "image/jpeg" as const, data: String(s.image) } }])] }] });
-      console.log("[room-cut]", JSON.stringify({ in: r.usage.input_tokens, cached: r.usage.cache_read_input_tokens, out: r.usage.output_tokens, stop: r.stop_reason }));
-      if (r.stop_reason !== "end_turn") throw new Say("The Director could not finish the cut");
-      let answer: unknown; try { answer = JSON.parse(r.content.flatMap(b => b.type === "text" ? [b.text] : []).join("")); } catch { throw new Say("The Director's cut could not be read"); }
+      if (r) console.log("[room-cut]", JSON.stringify({ in: r.usage.input_tokens, cached: r.usage.cache_read_input_tokens, out: r.usage.output_tokens, stop: r.stop_reason }));
+      if (r && r.stop_reason !== "end_turn") throw new Say("The Director could not finish the cut");
+      let answer: unknown = again; if (r) try { answer = JSON.parse(r.content.flatMap(b => b.type === "text" ? [b.text] : []).join("")); } catch { throw new Say("The Director's cut could not be read"); }
       const colors = w.made.look?.[w.picks.look ?? 0]?.colors || [];
       if (tune) {
         const told = cleanTold(answer, tune, w), at = new Date().toISOString(), extra = { room: job.plan_snapshot.room, ...(job.plan_snapshot.lyrics ? { lyrics: job.plan_snapshot.lyrics } : {}), ...(color ? { clipColor: color } : {}) };
-        const make = (i: number) => { const { laid, plan } = planSong(told, tune, w, colors, !!color?.look, i); return { next: { ...plan, ...extra }, cut: { rows: laid.rows, fx: plan.fx, told, note: i === way ? told.note : told.reel.why, missing: i === way ? told.missing : "", checks: checkSong(told, laid, tune, w.song, i), unseen: [] as string[] } }; };
-        const mine = make(way), reel = way ? null : make(1);
+        const make = (i: number) => { const { laid, plan } = planSong(told, tune, w, colors, !!color?.look, i, asked); return { next: { ...plan, ...extra }, cut: { rows: laid.rows, fx: plan.fx, told, footage, note: i === of ? told.note : told.reel.why, missing: i === of ? told.missing : "", checks: checkSong(told, laid, tune, w.song, i), unseen: [] as string[] } }; };
+        const mine = make(of), reel = own ? null : make(1);
         if (!mine.next.rows.length) throw new Say("The Director found nothing to cut");
         must(await admin.from("director_render_jobs").update({ plan_snapshot: mine.next, updated_at: at }).eq("id", jobId).eq("status", "rendering"));
         // The Reel comes with the first full video. After that each of the two only changes when he asks about that one.
-        const had = way ? null : must(await admin.from("director_render_jobs").select("id").eq("content_video_id", job.content_video_id).eq("version_index", 1).maybeSingle()) as any;
+        const had = own ? null : must(await admin.from("director_render_jobs").select("id").eq("content_video_id", job.content_video_id).eq("version_index", 1).maybeSingle()) as any;
         await change(admin, job.content_video_id, old => ({ ...old, room: extra.room, cuts: { ...old.cuts, [way]: { ...mine.cut, at }, ...(reel && !had ? { 1: reel.cut } : {}) } }));
         if (reel && !had) must(await admin.from("director_render_jobs").insert({ content_video_id: job.content_video_id, version_index: 1, version_name: VIDEOS2[1].name, status: "queued", attempts: 0, updated_at: at, plan_snapshot: reel.next }));
         return reply({ ok: true, plan: mine.next });

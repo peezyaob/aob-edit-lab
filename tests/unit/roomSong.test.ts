@@ -72,3 +72,10 @@ test("an effect he takes off is made again free, on that video only, and can com
   const key = list.find((t: Row) => t.name === "Whip").key, rows = structuredClone(job(0).plan_snapshot.rows), reel = structuredClone(job(1)); assert.equal((await mine("touches", { cut: 0, off: [key] })).ok, true); assert.equal(job(0).status, "queued"); assert.deepEqual(job(0).plan_snapshot.rows, rows); assert.deepEqual(job(0).plan_snapshot.fx.filter((e: Row) => e.off).map((e: Row) => e.id), ["whip"]); assert.deepEqual(job(1), reel);
   await cut(0); assert.equal(asked.length, 1, "nothing is paid"); job(0).status = "completed"; assert.equal((await mine("status")).cuts[0].touches.find((t: Row) => t.key === key).off, true); await mine("touches", { cut: 0, off: [] }); assert.ok(job(0).plan_snapshot.fx.every((e: Row) => !e.off));
 });
+
+test("another style of the same song is free, until he asks for a change", async () => {
+  await ready(); await mine("start"); const first = (await cut(0)).plan; job(0).status = job(1).status = "completed";
+  const again = (style: string) => Object.assign(job(0), { status: "queued", plan_snapshot: { ...structuredClone(first), rows: undefined, fx: undefined, style } });
+  again("hype"); const r = await cut(0); assert.equal(r.code, 200, r.error); assert.equal(asked.length, 1, "nothing is paid"); assert.equal(r.plan.style, "hype"); assert.equal(r.plan.look, "dark"); assert.ok(r.plan.rows.length > first.rows.length);
+  db.docs[0].data.asks = [{ at: "2999-01-01T00:00:00Z", mode: "music", part: "watch", text: "More B-roll", cut: 0 }]; again("clean"); await cut(0); assert.equal(asked.length, 2, "a change needs the Director");
+});

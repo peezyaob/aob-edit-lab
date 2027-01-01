@@ -94,10 +94,10 @@ def look_filters(look, graded=False):
     return [] if graded else ["eq=contrast=1.03:saturation=1.03"]  # natural
 
 
-def frame_filters(frame):
+def frame_filters(frame, bars=LETTERBOX):
     if frame == "letterbox":
-        return [f"drawbox=x=0:y=0:w=iw:h={LETTERBOX}:color=black:t=fill",
-                f"drawbox=x=0:y=ih-{LETTERBOX}:w=iw:h={LETTERBOX}:color=black:t=fill"]
+        return [f"drawbox=x=0:y=0:w=iw:h={bars}:color=black:t=fill",
+                f"drawbox=x=0:y=ih-{bars}:w=iw:h={bars}:color=black:t=fill"]
     if frame == "border":
         return ["drawbox=x=34:y=34:w=iw-68:h=ih-68:color=0xF3EBDD@0.92:t=5",
                 "drawbox=x=34:y=34:w=150:h=5:color=0xB89A55@0.98:t=fill"]
@@ -218,7 +218,7 @@ def shakes(plan):
 COLORS = {"white": "&H00FFFFFF", "cream": "&H00DDEBF3", "gold": "&H00559AB8"}
 SIZES = {
     "lower-clean": {"small": 42, "medium": 50, "large": 60},
-    "lyric-line": {"small": 56, "medium": 64, "large": 74},
+    "lyric-line": {"small": 56, "medium": 64, "large": 74, "huge": 104},
     "word-pop": {"small": 70, "medium": 84, "large": 104},
     "top-box": {"small": 40, "medium": 48, "large": 58},
     "film-subtitle": {"small": 40, "medium": 46, "large": 54},
@@ -284,7 +284,7 @@ def caption_file(plan, recipe, tempdir, placement=None, colors=None, title_until
         lift = int(placement[1]) if placement[0] == 2 else 220
     events = []
     if style == "lower-clean":
-        line = f"Style: Cap,DejaVu Sans,{size},{color},&H000000FF,&H00191919,&H64000000,0,0,1,2,1,2,90,90,{lift},1"
+        line = f"Style: Cap,DejaVu Sans,{size},{color},&H000000FF,&H00191919,&H64000000,{-1 if recipe.get("strong") else 0},0,1,{3 if recipe.get("strong") else 2},1,2,90,90,{lift},1"
         big = "{\\b1\\bord3\\fs%d\\c%s&\\fscx118\\fscy118\\t(0,110,\\fscx100\\fscy100)}" % (round(size * LOUD), popped)  # a punchline (yaps only)
         events = [(a, b, "Cap", big + _safe(t.upper()) if loud else "{\\fad(140,100)}" + _safe(t)) for a, b, t, loud in cues]
     elif style == "lyric-line":
@@ -301,7 +301,7 @@ def caption_file(plan, recipe, tempdir, placement=None, colors=None, title_until
         events = [(a, b, "Cap", (low if recipe.get("low") or a < title_until else "") + "{\\fad(120,80)}" + _safe(t)) for a, b, t, _ in cues]
     elif style == "film-subtitle":
         # In the lower letterbox bar, serif italic, like a film's subtitles.
-        bar = LETTERBOX // 2 - size // 2 if recipe["frame"] == "letterbox" and not recipe.get("safe") else lift
+        bar = (recipe["bars"] - size - 40 if recipe.get("bars") else LETTERBOX // 2 - size // 2) if recipe["frame"] == "letterbox" and not recipe.get("safe") else lift
         line = f"Style: Cap,DejaVu Serif,{size},{color},&H000000FF,&H00000000,&H00000000,0,-1,1,1,0,2,90,90,{bar},1"
         events = [(a, b, "Cap", "{\\fad(250,200)}" + _safe(t)) for a, b, t, _ in cues]
     else:
