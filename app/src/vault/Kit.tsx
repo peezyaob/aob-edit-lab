@@ -35,14 +35,14 @@ export function Slides({ lab, post, w }: Props) {
     <div className="r-row"><button className="line-btn" onClick={() => void save(false)}>Save this slide</button><button className="line-btn" disabled={busy || !!blank} onClick={() => void save(true)}>{busy ? "Saving" : "Save all"}</button></div></div>;
 }
 
-/** The three cuts open three different ways, so the two he didn't pick can be tried on people who don't follow him. By hand: the Lab doesn't post. */
+/** Other cuts he asked for open a different way, so the ones he didn't pick can be tried on people who don't follow him. By hand: the Lab doesn't post. */
 export function Trial({ lab, post, w }: Props) {
   const [cuts, setCuts] = useState<Cut[] | null>(null), [bad, setBad] = useState(false), id = w.clips?.id || "", load = () => { setBad(false); cutStatus(post.id, id).then(setCuts, () => setBad(true)); };
   useEffect(() => { if (id) load(); }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
   const picked = w.cut ?? 0, others = (cuts || []).map((c, i) => ({ c, i })).filter(x => x.i !== picked), ready = others.filter(x => x.c.state === "done" && x.c.url);
   return <><p>Try your other openings on people who don't follow you yet.</p>
     {bad ? <div className="paper" role="alert"><p>Your cuts didn't load.</p><button className="line-btn" onClick={load}>Try again</button></div> : !cuts ? <p role="status">Loading</p> : ready.length ? <ul className="tr">{ready.map(({ c, i }) => <li key={i}><span><b>{c.name}</b><small>{c.about}</small></span><SaveVideo url={c.url} title={post.title} version={c.name} className="line-btn save" label="Save it" fresh={async () => (await cutStatus(post.id, id))[i].url} /></li>)}</ul>
-      : <p>Your other cuts aren't made yet. Undo the approval to make them.</p>}
+      : <p>You only have one cut. To make another, undo the approval and tap Try another style.</p>}
     {ready.length ? <ol className="tr-how"><li>In Instagram, make a new Reel with the saved video.</li><li>Before you share it, turn on Trial. Don't see it? Your account doesn't have it yet.</li><li>Look at the numbers after a day, then share the one that won with everyone.</li></ol> : null}
     <Numbers lab={lab} post={post} w={w} trial /></>;
 }

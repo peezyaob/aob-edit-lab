@@ -184,3 +184,6 @@ main .screen>.back{margin:0 0 4px;padding:0 12px 0 0;border:0;background:none;co
 /* The smallest phones: the month runs edge to edge, so a day stays wide enough for a thumb. */
 @media(max-width:374px){.vc-board{margin-inline:-16px;padding-inline:0;border-radius:0}.vc-grid{gap:4px 0}.vc-board .monthbar{padding-inline:8px}.vc-grid .cell{border-radius:8px}}
 .page-top{flex-wrap:wrap}.page-top .page-h{min-width:0}
+.new-video{display:flex;flex-direction:column;gap:16px;max-width:560px}.new-video h3{margin:0}.new-video>p{margin:0;color:var(--silver)}.new-video .back{align-self:flex-start;padding:0 12px 0 0;border:0;background:none;color:var(--silver)}
+.new-video .r-modes button{flex:1 1 150px}.nv-name{display:flex;flex-direction:column;gap:6px;font-weight:600}.nv-name input{min-height:48px;width:100%;padding:0 14px;border:1px solid var(--line);border-radius:12px;background:var(--panel);color:var(--ivory);font:400 1rem var(--body)}.new-video>.gold.big.r-file{align-self:stretch;display:flex;align-items:center;justify-content:center}.new-video>.r-text{align-self:flex-start}
+.other-styles .cuts{margin:10px 0}.other-styles .finished-edit{margin-top:8px}

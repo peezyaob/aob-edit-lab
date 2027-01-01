@@ -63,11 +63,18 @@ export function versionState(i: number, renders: Render[] | null, pick: number |
   if (r?.status === "failed") return at("failed", "Failed");
   if (mine) return { id: "chosen", label: "Your choice" };
   if (r?.status === "completed" && r.output_url) return { id: "ready", label: "Ready to watch" };
-  return { id: "none", label: renders ? "Not rendered yet" : "" };
+  return { id: "none", label: renders ? "Not made yet" : "" };
 }
-/** Every version failed: there is nothing to watch or choose, whatever the video's own status says. */
+/** The one video the page shows: his choice, or the recommended one. When that one has nothing to watch and another has, the other. */
+export function mainVersion(count: number, renders: Render[] | null, pick: number | null, recommended: number): number {
+  const first = pick ?? (recommended >= 0 && recommended < count ? recommended : 0), plays = (i: number) => !!renders?.some(r => r.version_index === i && r.status === "completed" && r.output_url), there = renders?.find(r => r.version_index === first);
+  if (pick !== null || !renders || plays(first) || there?.status === "queued" || there?.status === "rendering") return first;
+  const other = Array.from({ length: count }, (_, i) => i).find(plays);
+  return other ?? first;
+}
+/** Every version that was tried failed: there is nothing to watch or choose, whatever the video's own status says. */
 export const noneRendered = (count: number, renders: Render[] | null) => !!renders && count > 0 &&
-  Array.from({ length: count }, (_, i) => renders.find(r => r.version_index === i)).every(r => r?.status === "failed");
+  renders.some(r => r.version_index < count) && renders.filter(r => r.version_index < count).every(r => r.status === "failed");
 /** Why a version failed, in plain words where the saved note is written for a programmer. */
 export function whyFailed(error?: string | null): string {
   const e = String(error || "").trim();
@@ -81,13 +88,12 @@ export function choosingNext(names: string[], renders: Render[] | null, pick: nu
   const s = names.map((_, i) => versionState(i, renders, pick).id), busy = (x: string) => x === "rendering" || x === "line";
   if (pick !== null && names[pick]) {
     if (busy(s[pick])) return `Nothing to do: ${names[pick]} is rendering again. The new video shows here when it's done.`;
-    if (s[pick] === "failed") return `${names[pick]} didn't render. Choose another version, or see why in Health.`;
+    if (s[pick] === "failed") return `${names[pick]} didn't render. Try another style, or see why in Health.`;
     return s[pick] === "chosen" ? `${names[pick]} is chosen and finished. ${personal ? "Save it" : "Post it"}, edit it or change something.` : "";
   }
-  if (noneRendered(names.length, renders)) return `${names.length > 1 ? "None of the versions" : "The version didn't"} finish${names.length > 1 ? "ed" : ""}. Your clips are saved, so there's nothing to upload again.`;
-  const n = s.filter(x => x === "ready").length;
-  if (!n) return s.some(busy) ? "Nothing to do: the versions are rendering. You can leave this screen." : "";
-  return n > 1 ? `Watch the ${n} finished versions, then choose one.` : `Watch the finished version${names.length > 1 && s.some(busy) ? ". You can choose it now or wait for the others." : ", then choose it."}`;
+  if (noneRendered(names.length, renders)) return "Your video didn't finish. Your clips are saved, so there's nothing to upload again.";
+  if (!s.includes("ready")) return s.some(busy) ? "Nothing to do: your video is being made. You can leave this screen." : "";
+  return `Watch your finished video, then ${personal ? "save" : "post"} it, edit it or change something.`;
 }
 export type NextAction = { id: "post" | "edit" | "change" | "save"; label: string; hint: string };
 /** What can really be done with a chosen, finished version, in order. Personal videos aren't posted from here. */

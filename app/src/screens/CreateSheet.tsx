@@ -23,12 +23,11 @@ export function CreateSheet({ onClose, onUpload, onPhone, onScript, onRead, onCl
   return <dialog ref={box} className="make-sheet" aria-labelledby="make-h" onClose={onClose} onClick={e => { if (e.target === box.current && !typed(box.current)) box.current.close(); }}>
     <div className="make-in">
       <header><h2 id="make-h">Create</h2><button className="icon-btn" aria-label="Close" onClick={() => box.current?.close()}><Icon n="close" /></button></header>
-      <button className="make-main" onClick={pick(onNew)}><Icon n="spark" size={30} /><span><b>Make a video from an idea</b><small>Cinematic, yap or music video, step by step</small></span></button>
-      <button className="make-main quiet" onClick={pick(() => onUpload("clip"))}><Icon n="effects" size={30} /><span><b>Upload and auto edit</b><small>The AI Director cuts three versions</small></span></button>
-      <button className="make-main quiet" onClick={pick(onStart)}><Icon n="plus" size={26} /><span><b>Start a project</b><small>A video, podcast, commercial or song</small></span></button>
+      <button className="make-main" onClick={pick(() => onUpload("clip"))}><Icon n="upload" size={30} /><span><b>Upload my clips</b><small>You get one finished video</small></span></button>
+      <button className="make-main quiet" onClick={pick(onNew)}><Icon n="spark" size={30} /><span><b>Start from an idea</b><small>Cinematic, yap or music video, step by step</small></span></button>
+      <button className="make-main quiet" onClick={pick(onStart)}><Icon n="plus" size={26} /><span><b>Start a project</b><small>From a script, or a podcast or commercial</small></span></button>
       <div className="make-grid">
         <button disabled={clip.busy} onClick={clip.pick}><Icon n="edit" /><b>{clip.busy ? "Opening…" : "Edit it myself"}</b><small>From this device, no upload</small></button>
-        <button onClick={pick(() => onUpload("music"))}><Icon n="music" /><b>Music video</b><small>Clips matched to the song</small></button>
         <button onClick={pick(onScript)}><Icon n="script" /><b>Script</b><small>From your idea</small></button>
         <button onClick={pick(onRead)}><Icon n="record" /><b>Teleprompter</b><small>Read a script to film</small></button>
         <button onClick={pick(onDesign)}><Icon n="image" /><b>Design</b><small>Covers, carousels, quotes</small></button>

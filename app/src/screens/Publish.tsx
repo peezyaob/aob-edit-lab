@@ -84,7 +84,7 @@ export function Publish(p: Props) {
   function seek(t?: number) { if (t === undefined || !player.current) return; player.current.currentTime = t; player.current.scrollIntoView({ block: "center" }); }
 
   return <section className="publish">
-    <button className="link back" onClick={p.onBack}><Icon n="left" size={20} />Back to the versions</button>
+    <button className="link back" onClick={p.onBack}><Icon n="left" size={20} />Back to the video</button>
     <h2>Prepare to post</h2>
     <p className="meta">{p.versionName} · Nothing here posts or schedules.</p>
     <div className="seg" role="radiogroup" aria-label="Where it goes">

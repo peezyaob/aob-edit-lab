@@ -30,8 +30,8 @@ export const workOf = (p: Post): Work => cleanWork(p.work[p.mode], modeOf(p.mode
 export const rework = (now: Post, how: (w: Work) => Partial<Work>): Change => { const w = workOf(now); return { work: { ...now.work, [now.mode]: { ...(now.work[now.mode] as object), ...w, ...how(w) } } }; };
 export const loadPosts = async () => (await loadCollection(HOME)).map(read);
 
-export async function addPost(title: string, mode: ModeId, brief = "", pillar = "", postDate = ""): Promise<Post> {
-  const at = new Date().toISOString(), data = { title: title.trim(), mode, stage: "idea", postDate, asks: [], ...(pillar ? { pillar } : {}), ...(brief ? { work: { [mode]: { brief } } } : {}), createdAt: at, updatedAt: at };
+export async function addPost(title: string, mode: ModeId, brief = "", pillar = "", postDate = "", work: Partial<Work> = {}): Promise<Post> {
+  const at = new Date().toISOString(), data = { title: title.trim(), mode, stage: "idea", postDate, asks: [], ...(pillar ? { pillar } : {}), ...(brief || Object.keys(work).length ? { work: { [mode]: { ...(brief ? { brief } : {}), ...work } } } : {}), createdAt: at, updatedAt: at };
   return read({ ...data, id: await addDoc(HOME, data) });
 }
 /** One Reel out of a yap becomes a video of its own, with its own day, caption and changes. It uses the yap's clips and answers. */

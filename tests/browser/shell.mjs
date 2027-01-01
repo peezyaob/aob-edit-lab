@@ -1,13 +1,14 @@
 // Runs the real Studio with a pretend Lab: sign-in and every Supabase call are answered here, so nothing
 // live is read or changed. Checks all five destinations, that no old screen was lost, and layout at every width.
 // Run: node tests/browser/shell.mjs [folder for screenshots]   (needs `npx vite --port 5199`)
-import { b, failed, ok, open, out, URL0, dock, make as sheet, part, toUpload } from "./lab.mjs";
+import { b, failed, ok, open, out, URL0, dock, make as sheet, part, toNew, toUpload, WAITS } from "./lab.mjs";
 
 // The old screens by their old names (lab.mjs says where each one lives now), then the new ones.
 const PLACES = [["Home", ""], ["Projects", "Videos"], ["Projects", "Scripts"], ["Projects", "Post kit"], ["Projects", "Carousels"], ["Projects", "Designs"], ["Projects", "Calendar"], ["Assets", "Brand"], ["Assets", "Library"], ["Assets", "Effects"], ["Assets", "Sounds"], ["Assets", "Favorites"], ["Assets", "Templates"], ["Assets", "Presets"], ["Assets", "Fonts"], ["Assets", "This device"], ["Intelligence", "Decisions"], ["Intelligence", "Results"], ["Intelligence", "Team"], ["Intelligence", "AI clips"], ["Intelligence", "Health"],
   ["Create", "Director"], ["Create", "Hook bank"], ["Calendar", "Calendar tab"], ["Calendar", "Film day"], ["Library", "Footage"], ["Brain", "My brain"], ["Brain", "Ads"], ["Brain", "What works"], ["Brain", "Niche research"], ["Brain", "Color"]];
 const goto = async (p, [d, s]) => {
   if (d === "Open project") { await dock(p, "Projects"); await part(p, "Videos"); await p.locator(".poster").first().click(); await p.waitForSelector(".review"); return; }
+  if (d === "New video") { await toNew(p); return; }
   if (d === "Upload") { await toUpload(p); return; }
   await dock(p, d); if (s) await part(p, s); await p.waitForFunction(() => !document.querySelector(".skel") && !/^Loading/m.test(document.querySelector(".screen")?.innerText || "")); };
 async function walk() {
@@ -36,7 +37,7 @@ async function create() {
   await p.keyboard.press("Escape"); ok("Escape closes Create", await p.locator(".make-sheet").waitFor({ state: "detached", timeout: 3000 }).then(() => true, () => false));
   await make(); await p.locator(".make-sheet").getByRole("button", { name: "Close" }).click(); await p.locator(".make-sheet").waitFor({ state: "detached" }); ok("closing Create returns to its button", await p.evaluate(() => document.activeElement?.className) === "make"); await make(); await p.locator(".make-sheet").getByRole("button", { name: /^Script/ }).click(); ok("Script opens the writer", await p.locator(".create details[open]").first().waitFor({ timeout: 8000 }).then(() => true, () => false)); await p.waitForTimeout(500);
   await dock(p, "Home"); await part(p, "Scripts"); await p.locator(".create").waitFor({ state: "attached" }); await p.waitForTimeout(300); ok("and only the first time", await p.locator(".create details[open]").count() === 0);
-  await make(); await p.getByRole("button", { name: /^Music video/ }).click(); ok("Music video opens upload with the song ready", await p.getByText("New music video").waitFor({ timeout: 5000 }).then(() => true, () => false)); await p.getByRole("button", { name: /Back/ }).click();
+  await make(); ok("one button uploads, and there is no second one for a music video", await p.locator(".make-sheet").getByRole("button", { name: /^(Upload|Music video)/ }).count() === 1); await p.getByRole("button", { name: /^Upload my clips/ }).click(); await p.getByText("What is it?").waitFor(); ok("New video asks what it is and offers the clips", (await p.locator(".new-video .r-modes button").allInnerTexts()).map(t => t.split("\n")[0].trim()).join() === "Cinematic,Yap,Music video" && await p.getByText("Add my clips").count() === 1, await p.locator(".new-video").innerText()); await p.getByRole("button", { name: /Back/ }).click();
   await make(); const [pick] = await Promise.all([p.waitForEvent("filechooser"), p.getByRole("button", { name: /^Edit it myself/ }).click()]); await pick.setFiles("app/dev/clip.webm");
   await p.waitForSelector(".tl-clip"); ok("a video from the phone opens in the editor", (await p.locator(".ws-title").textContent()).includes("From this device")); await p.getByRole("button", { name: "Edit", exact: true }).click(); await p.getByRole("button", { name: "Speed", exact: true }).click(); await p.getByRole("radio", { name: "2x", exact: true }).click(); await p.waitForTimeout(300);
   await p.getByRole("button", { name: "Back", exact: true }).click(); await goto(p, ["Assets", "This device"]); await p.locator(".file").getByRole("button", { name: "Edit" }).click(); await p.waitForSelector(".tl-clip"); await p.waitForTimeout(500);
@@ -52,13 +53,13 @@ async function starts() {
   const d = p.getByRole("button", { name: /^Design/ }).first(); if (await d.count()) { await d.click(); await p.locator(".ds-home, .ds-ed, [class*=ds-]").first().waitFor(); await p.waitForTimeout(900); if (out) await p.screenshot({ path: out + "/campaign-design.png" }); const kept = await p.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith("studio.design.v1.")).map(k => localStorage[k]).join()); ok("a campaign line opens as a real design", kept.length > 50 && !kept.includes('"text":"Your headline"'), kept.slice(0, 200)); } else ok("a campaign line opens as a real design", false, "no Design button");
   ok("opening these writes nothing to the Lab", !writes.length, writes); await c.close();
 }
-async function links() { for (const [h, t] of [["#inbox", "Decide"], ["#scripts", "To film"], ["#studio", "Your brand"], ["#plan", "Content calendar"], ["#upload", "New edit"]]) { const { p, c } = await open(390, 844, { hash: h === "#upload" ? "" : h }); if (h === "#upload") { await p.goto("about:blank"); await p.goto(URL0 + "#upload"); } ok(`old link ${h} still works`, await p.getByText(t).first().waitFor({ timeout: 5000 }).then(() => true, () => false)); await c.close(); } }
+async function links() { for (const [h, t] of [["#inbox", "Decide"], ["#scripts", "To film"], ["#studio", "Your brand"], ["#plan", "Content calendar"], ["#upload", "What is it?"]]) { const { p, c } = await open(390, 844, { hash: h === "#upload" ? "" : h }); if (h === "#upload") { await p.goto("about:blank"); await p.goto(URL0 + "#upload"); } ok(`old link ${h} still works`, await p.getByText(t).first().waitFor({ timeout: 5000 }).then(() => true, () => false)); await c.close(); } }
 async function fits(w, h) {
-  const { p, c } = await open(w, h), wrong = [];
-  for (const x of [...PLACES, ["Open project", ""], ["Upload", ""]]) { await goto(p, x); await p.waitForTimeout(out && w === 390 ? 700 : 30); const name = x.join("-").replace(" ", "").toLowerCase();
+  const { p, c } = await open(w, h, { docs: WAITS }), wrong = [];
+  for (const x of [...PLACES, ["Open project", ""], ["New video", ""], ["Upload", ""]]) { await goto(p, x); await p.waitForTimeout(out && w === 390 ? 700 : 30); const name = x.join("-").replace(" ", "").toLowerCase();
     const r = await p.evaluate(() => { const seen = e => { const r = e.getBoundingClientRect(); return r.width && r.height && e.checkVisibility(); }; const wide = [...document.querySelectorAll(".screen *")].filter(e => { if (!seen(e)) return false; let q = e.parentElement; while (q) { if (/auto|scroll|hidden|clip/.test(getComputedStyle(q).overflowX)) return false; q = q.parentElement; } return e.getBoundingClientRect().right > screen.width + 1; }).slice(0, 2).map(e => e.className || e.tagName); return { over: document.documentElement.scrollWidth > screen.width, wide, small: [...document.querySelectorAll(".shell button")].filter(e => seen(e) && e.getBoundingClientRect().height < 43.5).map(e => (e.className + " " + e.textContent).slice(0, 40)).slice(0, 4) }; });
     if (r.over || r.wide.length || r.small.length) wrong.push([name, r]); if (out && (w === 390 || (w === 1440 && !x[1]))) await p.screenshot({ path: `${out}/s-${w}-${name}.png` }); }
-  ok(`${w}x${h}: all ${PLACES.length + 2} screens fit and buttons are 44px tall`, !wrong.length, wrong); await c.close();
+  ok(`${w}x${h}: all ${PLACES.length + 3} screens fit and buttons are 44px tall`, !wrong.length, wrong); await c.close();
 }
 const run = async (n, f) => { try { await f(); } catch (e) { ok(n + " ran to the end", false, e.message.slice(0, 500)); } };
 await Promise.all([run("walk", walk), run("create", create), run("links", links), run("starts", starts)]);

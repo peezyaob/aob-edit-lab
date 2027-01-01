@@ -172,6 +172,11 @@ export function chooseCut(contentVideoId: string, versionIndex: number) {
   return director<{ recommended: number }>({ action: "choose", contentVideoId, versionIndex });
 }
 
+/** "Make this style": a style the Director already planned goes in line to render. No AI call. */
+export function makeStyle(contentVideoId: string, versionIndex: number) {
+  return director<{ already?: boolean }>({ action: "make", contentVideoId, versionIndex });
+}
+
 /** Fills in a script's filming plan (props, angles, wardrobe, lighting) and gives back the filled fields. */
 export function planScript(scriptId: string): Promise<{ fields: Record<string, string> }> {
   return director<{ fields: Record<string, string> }>({ action: "plan-script", scriptId });

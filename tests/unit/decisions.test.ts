@@ -164,6 +164,7 @@ class Query {
   select() { return this; } order() { return this; } maybeSingle() { this.one = true; return this; } single() { return this.maybeSingle(); }
   update(p: Rowx) { this.patch = p; return this; }
   eq(k: string, v: unknown) { this.tests.push(r => r[k] === v); return this; }
+  upsert(l: Rowx[], o: Rowx) { assert.equal(o.ignoreDuplicates, true); for (const x of l) if (!db.jobs.some(j => j.content_video_id === x.content_video_id && j.version_index === x.version_index)) db.jobs.push(structuredClone(x)); this.tests.push(() => false); return this; }
   is(k: string, v: unknown) { this.tests.push(r => (r[k] ?? null) === v); return this; }
   gte(k: string, v: string) { this.tests.push(r => r[k] >= v); return this; }
   in(k: string, v: unknown[]) { this.tests.push(r => v.includes(r[k])); return this; }
@@ -221,7 +222,7 @@ test("server: an old stamp, a busy render, a missing job or a bad change saves n
   const kept = () => assert.equal(db.videos[0].director_plan.versions[0].recipe.look, "punchy");
   reset(); let r = await decide({ stamp: "old", changes: look }); assert.equal(r.status, 409); assert.equal(r.body.conflict, true); kept();
   reset("rendering"); r = await decide({ stamp: stampOf(make()), changes: look }); assert.equal(r.status, 409); assert.match(r.body.error, /already rendering/); kept();
-  reset(); db.jobs = []; r = await decide({ stamp: stampOf(make()), changes: look }); assert.match(r.body.error, /not been queued/); kept();
+  reset(); db.jobs = []; r = await decide({ stamp: stampOf(make()), changes: look }); assert.match(r.body.error, /hasn.t been made yet/); kept();
   reset(); r = await decide({ stamp: stampOf(make()), changes: [{ id: "recipe.look", value: "neon" }] }); assert.equal(r.status, 400); assert.equal(db.jobs[0].status, "completed"); kept();
   reset("completed", "rendering"); delete db.videos[0].director_plan.audio.analyzedAt; r = await decide({ stamp: stampOf(make()), changes: look }); assert.match(r.body.error, /second look/); kept();
   reset(); r = await decide({ contentVideoId: "nope", stamp: "x", changes: look }); assert.equal(r.status, 400); r = await decide({ versionIndex: 3, stamp: "x", changes: look }); assert.equal(r.status, 400);
@@ -294,4 +295,11 @@ test("neon, glitch and rewind are his to pick: the AI is never offered them unle
   assert.ok(ids(aiMay(all, [], "Put a neon sign behind me")).includes("neonsign") && !ids(aiMay(all, [], "Put a neon sign behind me")).includes("glitchcut"));
   assert.ok(ids(aiMay(all, ["vhsrewind"])).includes("vhsrewind"));
   assert.equal(graphicOf("glitchcut")!.max, 1); assert.equal(graphicOf("storydeck")!.max, 4); assert.equal(graphicOf("orbit")!.max, undefined);
+});
+test("server: another style is made once, from the plan he already has, with no AI call", async () => {
+  reset(); db.jobs = db.jobs.slice(0, 1); const ask = (versionIndex: number) => call({ action: "make", contentVideoId: VID, versionIndex }), before = fetched.length;
+  let r = await ask(2); assert.deepEqual([r.status, r.body], [200, { ok: true }]); assert.deepEqual(db.jobs.map(j => [j.version_index, j.status]), [[0, "completed"], [2, "queued"]]);
+  assert.equal(db.jobs[1].version_name, "C"); assert.equal(fetched.slice(before).filter(u => /anthropic/.test(u)).length, 0);
+  r = await ask(2); assert.equal(r.body.already, true); r = await ask(0); assert.equal(r.body.already, true); assert.equal(db.jobs.length, 2); assert.equal(db.jobs[0].status, "completed");
+  assert.equal((await ask(3)).status, 400); db.videos[0].director_plan = null; assert.equal((await ask(1)).status, 409); db.admin = false; assert.equal((await ask(1)).status, 403);
 });
