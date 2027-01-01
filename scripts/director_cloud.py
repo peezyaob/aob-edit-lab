@@ -188,15 +188,15 @@ def _keep_only(render_source: str, keep: list, tempdir: str, name: str, soft: bo
 
     One part at a time. With all of them in one FFmpeg run, the pictures of later parts piled up in memory while the first
     was still being written: 18 parts of a 272 second vlog ran a 16 GB machine out of memory (2026-12-26)."""
-    from director_join import has_audio
-    sound, files = has_audio(render_source), []
+    from director_join import cut_rate, has_audio
+    sound, files, rate = has_audio(render_source), [], cut_rate(sum(b - a for a, b in keep))
     for i, (a, b) in enumerate(keep):
         part, long = os.path.join(tempdir, f"keep-{i:02d}.mov"), b - a
         cmd = ["ffmpeg", "-nostdin", "-y", "-v", "error", "-threads", "2", "-ss", f"{a:.3f}", "-i", render_source, "-t", f"{long:.3f}", "-map", "0:v:0"]
         if sound:
             fades = f",afade=t=in:d=0.03,afade=t=out:st={max(0.0, long - 0.03):.3f}:d=0.03" if soft else ""
             cmd += ["-map", "0:a:0", "-af", f"aresample=48000:async=1:first_pts=0,apad=whole_dur={long:.3f},atrim=end={long:.3f}{fades}", "-c:a", "pcm_s16le"]
-        cmd += ["-c:v", "libx264", "-threads", "2", "-preset", "veryfast", "-crf", "18", "-video_track_timescale", "15360", part]
+        cmd += ["-c:v", "libx264", "-threads", "2", "-preset", "veryfast", "-crf", "18", *rate, "-video_track_timescale", "15360", part]
         subprocess.run(cmd, check=True, timeout=600, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
         files.append(part)
     listing, out = os.path.join(tempdir, "keep.txt"), os.path.join(tempdir, name)

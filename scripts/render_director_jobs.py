@@ -14,6 +14,7 @@ import tempfile
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from fractions import Fraction
 
@@ -1126,6 +1127,10 @@ def get_source(job, source, joined, join_dir):
         if joined.get(video_id + ":light"):
             _same_file(joined[video_id + ":light"], source)
             return
+        # The worker made this file for an earlier version and still has it: fetching it again kept two copies here.
+        if not color and joined.get(video_id + ":saved") and joined[video_id + ":saved"] == _stored_as(info["url"]) and os.path.exists(joined.get(video_id) or ""):
+            _same_file(joined[video_id], source)
+            return
         from director_join import huge, seconds_of
         if video_id and huge(info["url"]):  # too big to keep here: the working copy is made while it arrives
             import director_color
@@ -1182,8 +1187,13 @@ def get_source(job, source, joined, join_dir):
         joined[video_id] = path  # kept even if saving it fails, so the next version doesn't build it again
     if not joined.get(video_id + ":saved"):
         upload(join["uploadUrl"], joined[video_id])
-        joined[video_id + ":saved"] = True
+        joined[video_id + ":saved"] = _stored_as(join["uploadUrl"])
     _same_file(joined[video_id], source)
+
+
+def _stored_as(url):
+    """The file behind a signed address. A graded copy has a name of its own."""
+    return urllib.parse.urlsplit(str(url)).path.rsplit("/", 1)[-1] or "?"
 
 
 def _same_file(path, target):
@@ -1199,7 +1209,8 @@ def lighter_copy(source, folder):
     import director_color
     import director_join
     bright = director_color.hdr(source)
-    if os.path.getsize(source) <= director_join.WORK_MB * 1_000_000 and not bright:
+    # A joined video lands a little over WORK_MB now and then: that is no reason to make it again.
+    if os.path.getsize(source) <= director_join.WORK_MB * 1_250_000 and not bright:
         return None
     out = os.path.join(tempfile.mkdtemp(prefix="light-", dir=folder), "source.mp4")
     try:

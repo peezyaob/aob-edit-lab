@@ -163,6 +163,16 @@ def main():
             worker.get_source(again, second, joined, join_dir)
             assert len(downloads) == calls + 2, "the clips were joined a second time"
             assert len(uploads) == 2 and uploads[-1][0] == "new", uploads
+            # Once it is saved the queue sends its address. The copy still here is used: two would be twice the memory.
+            saved, calls = {"content_video_id": "v3", "source": {"url": "https://x.test/object/new?token=2"}}, len(downloads)
+            os.remove(second)
+            worker.get_source(saved, second, joined, join_dir)
+            assert len(downloads) == calls and os.path.samefile(second, joined["v3"]), downloads
+            try:  # another file, such as a graded copy, is fetched
+                worker.get_source({**saved, "source": {"url": "/nowhere/graded-1.mp4"}}, os.path.join(td, "s4.mp4"), joined, join_dir)
+                raise AssertionError("another file was taken for the one that is here")
+            except OSError:
+                assert len(downloads) == calls + 1
             plain = os.path.join(td, "s3.mp4")
             worker.get_source({"content_video_id": "v2", "source": {"url": a}}, plain, joined, join_dir)
             assert downloads[-1] == a and len(uploads) == 2

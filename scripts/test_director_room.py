@@ -28,6 +28,8 @@ rows = [{"start": 4.9, "end": 6.5, "picture": 10.0, "move": "cut"}, {"start": 0.
 cues = room.captions(words, rows)
 assert " ".join(c["text"] for c in cues) == "Then it changed. Call miss Lea." and abs(cues[0]["start"] - 0.1) < 0.01 and abs(cues[1]["start"] - 1.7) < 0.01, cues
 assert room.blurs(rows) == [1.6] and room.blurs([rows[1]]) == []
+many = room.move_filters({"blurs": [2.0, 9.0, 14.5]})  # two filters however many cuts: one pair per cut ran a long yap out of memory
+assert len(many) == 2 and all(f.count("between(") == 3 for f in many) and room.move_filters({}) == [], many
 # A yap: every word has a caption, a punchline stands alone and is marked, and a muted word shows only its first letter.
 yap = room.yap_captions(words, rows, [{"start": 5.8, "end": 6.4}])
 assert [(c["text"], bool(c.get("loud"))) for c in yap] == [("Then it", False), ("changed.", True), ("Call miss Lea.", False)], yap
