@@ -81,11 +81,11 @@ def _finders():
 
 def _frames(path: str, every: int, width: int):
     """Small upright BGR frames, `every` a second, one at a time so a long clip never fills the memory."""
-    from director_join import display_size
+    from director_join import display_size, net
     w, h = display_size(path)
     k = min(1.0, width / max(w, h))
     w, h = int(w * k) // 2 * 2, int(h * k) // 2 * 2
-    proc = subprocess.Popen(["ffmpeg", "-v", "error", "-nostdin", "-threads", "2", "-i", path, "-an", "-sn", "-vf",
+    proc = subprocess.Popen(["ffmpeg", "-v", "error", "-nostdin", "-threads", "2", *net(path), "-i", path, "-an", "-sn", "-vf",
                              f"fps={every}:start_time=0,scale={w}:{h}:flags=area", "-pix_fmt", "bgr24", "-f", "rawvideo", "-"],
                             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
     try:

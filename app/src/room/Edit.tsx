@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { isDay, near } from "./dates";
 import { VIDEOS } from "../lib/upload";
-import { costOf, limitsOf, redoCut, SONG_COST, VIDEOS2, sendClips, startCut, useSending, watchCuts, type Check, type Cut, type Placed, type Reel } from "./clips";
+import { atLast, costOf, cutNow, hold, isFresh, isHeld, limitsOf, redoCut, SONG_COST, VIDEOS2, sendClips, startCut, useSending, watchCuts, type Check, type Cut, type Placed, type Reel } from "./clips";
 import { make, question } from "./director";
 import { loadLooks } from "./looks";
 import { SaveVideo } from "../screens/SaveVideo";
@@ -39,6 +39,14 @@ const opening = (mode: Mode, w: Work, text: string) => w.lines.map(l => l.part =
 const asking = (step: Step, w: Work, skipped: boolean) => !!step.first && !w.lines.length && !skipped;
 const empty = (step: Step, w: Work) => step.kind === "choice" ? !w.made[step.id] : step.kind === "script" ? !w.lines.length : step.kind === "shots" ? !w.shots.length : false;
 
+/** The first cut starts by itself once everything it needs is in. Without the song, or an answer about the cussing, it waits for that. */
+const begin = (lab: Lab, id: string) => cutNow(id, async () => {
+  let post = null as Post | null; if (!await lab.change(id, now => { post = now; return {}; })) return null;
+  const p = post as Post | null, w = p && workOf(p); if (!p || !w?.clips || w.from) return null;
+  if (p.mode === "music") return songNeeds(w.song) ? null : { videoId: w.clips.id, kinds: VIDEOS2 };
+  return p.mode === "yap" ? w.cuss ? { videoId: w.clips.id, cut: 0 } : null : { videoId: w.clips.id };
+});
+
 /** One step at a time. The Lab's pick is already chosen, so Next goes all the way through. */
 function Desk({ lab, post }: { lab: Lab; post: Post }) {
   const mode = modeOf(post.mode), w = workOf(post), [at, setAt] = useState(w.at), steps = stepsOf(mode, w), n = Math.max(0, steps.findIndex(s => s.id === at)), step = steps[n];
@@ -57,6 +65,8 @@ function Desk({ lab, post }: { lab: Lab; post: Post }) {
     } catch (e) { const says = e instanceof Error ? e.message : "That didn't work. Try again."; setWrong(x => ({ ...x, [key]: says })); if (swap !== undefined) lab.tell(says); }
     working.current = false; setBusy("");
   }
+  // A look or effects still to choose: the cut waits until he reaches the last step.
+  useEffect(() => atLast(post.id, step.kind === "watch"), [post.id, step.kind]);
   useEffect(() => { if (empty(step, w) && !(ask && w.question) && !wrong[key] && !busy) void write(); }, [key, busy, skipped]); // eslint-disable-line react-hooks/exhaustive-deps
   function go(i: number) { setAt(steps[i].id); requestAnimationFrame(() => { scrollTo(0, 0); top.current?.focus({ preventScroll: true }); }); }
   /** Saves where he is, and moves the video's stage along when a step finishes it. */
@@ -68,7 +78,8 @@ function Desk({ lab, post }: { lab: Lab; post: Post }) {
   /** His clips go up and he goes on to the cut, so nothing waits on the upload. */
   function film(files: File[], more = false) {
     if (!files.length) return;
-    void sendClips(post.id, mode.id, post.title, files, more ? w.clips : undefined, clips => lab.change(post.id, now => { const { work } = rework({ ...now, mode: mode.id }, () => ({ clips })); return { work, stage: reach(now.stage, "filmed") }; }));
+    hold(post.id, false);
+    void sendClips(post.id, mode.id, post.title, files, more ? w.clips : undefined, clips => lab.change(post.id, now => { const { work } = rework({ ...now, mode: mode.id }, () => ({ clips })); return { work, stage: reach(now.stage, "filmed") }; })).then(() => begin(lab, post.id));
     if (step.kind === "shots" && !more && files.length <= limitsOf(mode.id).most) go(n + 1);
   }
   const choose = (i: number) => void set(w => ({ picks: { ...w.picks, [step.id]: i }, ...(opens(mode, step) ? { lines: opening(mode, w, w.made[step.id][i].name) } : {}) }));
@@ -166,7 +177,7 @@ type Add = (f: File[], more?: boolean) => void;
 function Clips({ id, mode, n, add }: { id: string; mode: ModeId; n?: number; add: Add }) {
   const s = useSending(id);
   if (s?.wrong) return <div className="paper" role="alert"><p>{s.wrong}</p><AddClips label="Pick clips" className="line-btn r-file" add={f => add(f, s.more)} /></div>;
-  if (s) return <div className="sending"><p role="status">{s.text}, {Math.floor(s.part * 100)}%. Keep the Lab open.</p><progress max={1} value={s.part} aria-label="Upload" /></div>;
+  if (s) return <div className="sending"><p role="status">{s.text}{s.part < 1 ? `, ${Math.floor(s.part * 100)}%` : ""}. Keep the Lab open.</p><progress max={1} value={s.part} aria-label="Upload" /></div>;
   return n ? <p className="sending">{n === 1 ? "1 clip is in." : `${n} clips are in.`} {n < limitsOf(mode).most ? <AddClips label="Add more" className="r-text r-file" add={f => add(f, true)} /> : null} <AddClips label="Start over" className="r-text r-file" add={f => add(f)} /></p> : null;
 }
 
@@ -184,9 +195,11 @@ function Screening({ lab, post, mode, w, add, toSong }: { lab: Lab; post: Post; 
       if ((mine ? mine.state === "done" : l.some(c => c.state === "done")) && (reach(post.stage, "cut") !== post.stage || (mine?.text && mine.text !== w.said))) void lab.change(post.id, now => ({ stage: reach(now.stage, "cut"), ...(mine?.named && now.title === NAMELESS ? { title: mine.named.slice(0, 200) } : {}), ...(mine?.text ? { ...rework(now, () => ({ said: mine.text })) } : {}) })); }
     catch (e) { if (alive.current) setWrong(e instanceof Error ? e.message : "Couldn't reach the Director."); }
   }
-  useEffect(() => { if (id) void look(); }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (id && !sending) void look(); }, [id, !sending]); // eslint-disable-line react-hooks/exhaustive-deps
   // Looking costs nothing. Only while the page is on screen.
   useEffect(() => { if (!working) return; const t = setInterval(() => { if (document.visibilityState === "visible") void look(); }, 8000); return () => clearInterval(t); }, [working, id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const set = !need && !(yap && !w.cuss), still = !!id && !sending && !!cuts && !begun;
+  useEffect(() => { if (still && set && isFresh(post.id)) void begin(lab, post.id); }, [still, set]); // eslint-disable-line react-hooks/exhaustive-deps
   async function start(one?: number, off?: string[]) {
     if (busy) return; setBusy(true); setWrong("");
     try { if (await lab.change(post.id, () => ({}))) { await (off && one !== undefined ? redoCut(post.id, id, one, off) : startCut(post.id, id, one)); await look(); } } catch (e) { setWrong(e instanceof Error ? e.message : "That didn't work. Try again."); }
@@ -212,7 +225,8 @@ function Screening({ lab, post, mode, w, add, toSong }: { lab: Lab; post: Post; 
       {!id && !sending ? <><p>Add the clips you filmed. The Director does the rest.</p><AddClips label="Add my clips" className="gold big r-file" add={add} /></> : null}
       {yap && !w.from && (id || sending) && (!begun || cut?.state === "failed" || wants) ? <Cussing value={w.cuss} pick={cuss => void lab.change(post.id, now => rework(now, () => ({ cuss })))} /> : null}
       {!begun && (sending || id) && need ? <div className="paper"><p>{need}</p><button className="line-btn" onClick={toSong}>Go to the song</button></div> : null}
-      {!begun && !wrong && (sending || id) ? <div className="pay"><button className="gold big" disabled={busy || !!sending || !!need || !cuts || (yap && !w.cuss)} onClick={() => void start(only ?? undefined)}>{busy ? "Starting" : yap ? w.from ? "Make this Reel" : "Cut my yap" : music ? "Make my video" : "Make my three cuts"}</button><Cost n={yap ? 1 : 3} free={free} song={music ? "both videos" : ""} /></div> : null}
+      {!begun && sending && !sending.wrong && !w.from ? <div className="pay"><p>{isHeld(post.id) ? "It waits for you to start it." : need || (yap && !w.cuss) ? "Your cut starts once that's done and your clips are in." : "Your cut starts by itself when your clips are in."}</p><button className="line-btn" onClick={() => hold(post.id, !isHeld(post.id))}>{isHeld(post.id) ? "Start it by itself" : "Wait, I have more clips"}</button><Cost n={yap ? 1 : 3} song={music ? "both videos" : ""} /></div>
+        : !begun && !wrong && (sending || id) ? <div className="pay"><button className="gold big" disabled={busy || !!sending || !!need || !cuts || (yap && !w.cuss)} onClick={() => void start(only ?? undefined)}>{busy ? "Starting" : yap ? w.from ? "Make this Reel" : "Cut my yap" : music ? "Make my video" : "Make my three cuts"}</button><Cost n={yap ? 1 : 3} free={free} song={music ? "both videos" : ""} /></div> : null}
       {begun && !wrong && (cut?.state === "failed" || (cut?.state === "none" && !music)) ? <div className="pay"><button className="gold big" disabled={busy} onClick={() => void start(i)}>{busy ? "Starting" : free ? "Try again" : cut.state === "failed" ? "Cut it again" : "Make this cut"}</button><Cost n={1} free={free} song={music ? "both videos" : ""} /></div> : null}
       {!begun && !w.from ? <Clips id={post.id} mode={mode.id} n={w.clips?.n} add={add} /> : null}
       {done ? <>{post.stage !== "posted" ? <Changes lab={lab} post={post} mode={mode} cut={i} /> : null}{wants ? <div className="pay"><button className="gold big" disabled={busy} onClick={() => void start(i)}>{busy ? "Starting" : "Make these changes"}</button><Cost n={1} song={music ? "this one" : ""} /></div> : null}

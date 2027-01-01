@@ -1,7 +1,8 @@
 // Brain, Ads: Direction C states with made-up numbers, at phone and computer sizes, and the tick.
 // `node tests/browser/ads.mjs <folder>` also saves a picture of each state. Needs `npx vite --port 5199`.
 import { b, DOCS, failed, ok, open, out } from "./lab.mjs";
-const at = h => new Date(Date.now() - h * 36e5).toISOString(), today = new Date(), iso = [today.getFullYear(), today.getMonth() + 1, today.getDate()].map(x => String(x).padStart(2, "0")).join("-");
+// Keep report fixtures stable even if a slow test run crosses midnight.
+const today = new Date("2026-05-11T18:00:00Z"), at = h => new Date(+today - h * 36e5).toISOString(), iso = [today.getFullYear(), today.getMonth() + 1, today.getDate()].map(x => String(x).padStart(2, "0")).join("-");
 const reportDay = h => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Los_Angeles", year: "numeric", month: "2-digit", day: "2-digit" }).format(Date.parse(at(h)));
 const shift = (d, n) => new Date(Date.parse(d + "T00:00:00Z") + n * 864e5).toISOString().slice(0, 10);
 const camp = (spent, shown, taps, results, old) => [{ name: "Credit Leads", on: true, kind: "leads", budget: 40, spent, shown, taps, results }, { name: "Last season", on: false, kind: "leads", budget: 20, spent: old, shown: 9000, taps: null, results: 30 }, { name: "Chats", on: false, kind: "messages", budget: 5, spent: 30, shown: 900, taps: 9, results: 4 }];
@@ -22,7 +23,7 @@ const SAYS = {
   noads: ["Check your campaigns.", "Confirm whether your ads should be paused.", "0 running", "No ads are running. Review all campaigns below.", "$0", "18"], partial: ["Wait for complete data.", "Keep budgets unchanged.", "Need all 3 days", "No advice", "Past tasks · not current advice"], zeroSales: ["Hold the budget.", "Check lead follow-up.", "0.0%", "Past tasks · not current advice"], unloaded: ["No successful read yet", "Waiting for data.", "Ad data is not available yet.", "No checklist available yet.", "—"],
 };
 const NEVER = { bad: ["$0.00", "NaN", "Infinity"], stale: ["running\n", "Raise", "Best one", "Turn off", "Last read today"], partial: ["Raise", "Best one", "Turn off"], zeroSales: ["Raise the budget a little.", "Raise the budget now"], noads: ["Raise", "NaN"], unloaded: ["$0", "0 running", "NaN"] };
-const docs = x => [...DOCS.filter(d => d.collection !== "ads"), ...(x ? [{ collection: "ads", id: "current", data: x }] : [])], show = async (w, h, x, o = {}) => { const s = await open(w, h, { hash: "#brain/ads", docs: docs(x), ...o }); await s.p.locator(".ad-read:not(:text('Reading')),.ad-old").first().waitFor(); s.p.setDefaultTimeout(10000); await s.p.evaluate(() => document.fonts.ready); return s; };
+const docs = x => [...DOCS.filter(d => d.collection !== "ads"), ...(x ? [{ collection: "ads", id: "current", data: x }] : [])], show = async (w, h, x, o = {}) => { const s = await open(w, h, { hash: "#brain/ads", docs: docs(x), clock: today, ...o }); await s.p.locator(".ad-read:not(:text('Reading')),.ad-old").first().waitFor(); s.p.setDefaultTimeout(10000); await s.p.evaluate(() => document.fonts.ready); return s; };
 const wide = p => p.evaluate(() => { const r = [...document.querySelectorAll(".ad *")].filter(e => e.checkVisibility()).filter(e => e.scrollWidth > e.clientWidth + 1 && e.clientWidth && getComputedStyle(e).display !== "inline").map(e => e.className || e.tagName); if (document.documentElement.scrollWidth > screen.width) r.push("page " + document.documentElement.scrollWidth); return r; });
 const SIZES = [[320, 640], [375, 667], [390, 844], [430, 932], [768, 1024], [1024, 768], [1440, 900]];
 await Promise.all(Object.entries(STATES).map(async ([name, x]) => {
@@ -69,13 +70,14 @@ await Promise.all(Object.entries(STATES).map(async ([name, x]) => {
   const snapshot = { ...good, at: "2026-05-10T12:00:00Z", through: "2026-05-10", spans: span(120, 24, "2026-05-10") };
   const { p, c, writes, calls } = await show(390, 844, snapshot, { clock });
   ok("page starts with current advice", (await p.locator(".ad-call").innerText()).includes("Raise the budget a little."));
-  await p.clock.fastForward(4000);
+  // Move only the wall clock. The app still observes expiry through its real timer.
+  await p.clock.setFixedTime(new Date(+clock + 4000));
   await p.getByText("Wait for current data.").waitFor();
   ok("open page removes current advice after expiry", (await p.locator(".ad-say").allInnerTexts()).every(t => t === "No advice") && !writes.length && !calls.length);
   await c.close();
 }
 { // it didn't load
-  const s = await open(390, 844, { docs: docs(good) }); let down = true; await s.c.route(u => u.href.includes("collection=eq.ads"), r => down ? r.fulfill({ status: 500, headers: { "access-control-allow-origin": "*" }, contentType: "application/json", body: "{}" }) : r.fallback());
+  const s = await open(390, 844, { docs: docs(good), clock: today }); let down = true; await s.c.route(u => u.href.includes("collection=eq.ads"), r => down ? r.fulfill({ status: 500, headers: { "access-control-allow-origin": "*" }, contentType: "application/json", body: "{}" }) : r.fallback());
   await s.p.evaluate(() => { location.hash = "#brain/ads"; }); await s.p.getByText("Ad data is unavailable.").waitFor({ timeout: 20000 }); ok("a failed load says so and makes nothing up", (await s.p.locator(".ad").innerText()).includes("Waiting for data.")); down = false; await s.p.getByRole("button", { name: "Try again" }).click(); ok("Try again reads it", await s.p.getByText("Last read today").waitFor().then(() => true)); await s.c.close();
 }
 await b.close(); console.log(failed() ? failed() + " failed" : "all ok"); process.exit(failed() ? 1 : 0);

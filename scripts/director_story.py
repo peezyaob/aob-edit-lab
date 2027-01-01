@@ -358,11 +358,12 @@ def lay_cutaways(source, keep, show, tempdir, name):
             t = e
         if b > t:
             pictures.append((t, b - t))
-    files, sounds = [], []
+    from director_join import cut_rate
+    files, sounds, rate = [], [], cut_rate(sum(frames for _, frames in pictures) / FPS)
     for i, (first, frames) in enumerate(pictures):
         files.append(os.path.join(tempdir, f"cover-{i:03d}.mov"))
         run(["-threads", "2", "-ss", f"{max(0.0, first / FPS - 0.005):.4f}", "-i", source, "-map", "0:v:0", "-an", "-vf", f"fps={FPS},tpad=stop_mode=clone:stop_duration=1",
-             "-frames:v", str(frames), "-c:v", "libx264", "-threads", "2", "-preset", "veryfast", "-crf", "18", "-video_track_timescale", "15360", files[-1]])
+             "-frames:v", str(frames), "-c:v", "libx264", "-threads", "2", "-preset", "veryfast", "-crf", "18", *rate, "-video_track_timescale", "15360", files[-1]])
     for i, (a, b) in enumerate(parts):
         long = (b - a) / FPS
         sounds.append(os.path.join(tempdir, f"voice-{i:03d}.wav"))

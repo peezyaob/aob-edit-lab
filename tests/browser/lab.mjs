@@ -54,7 +54,7 @@ export async function open(w, h, { hash = "", motion = "reduce", docs = DOCS, an
     if (u.pathname.includes("/rest/")) return json([]);
     return r.abort();
   });
-  const p = await c.newPage(); if (clock) await p.clock.install({ time: clock }); p.on("pageerror", e => ok("no page errors", false, e.message)); await p.goto(URL0 + hash); await p.waitForSelector(".dockbar"); return { p, c, writes, calls };
+  const p = await c.newPage(); if (clock) await p.clock.setFixedTime(clock); p.on("pageerror", e => ok("no page errors", false, e.message)); await p.goto(URL0 + hash); await p.waitForSelector(".dockbar"); return { p, c, writes, calls };
 }
 /** Where every screen from before the five places lives now (Creator Vault). A test may name a screen by its old name:
  *  if a screen were ever lost, the click here would fail. */

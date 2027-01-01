@@ -67,7 +67,7 @@ test("when every version failed there is nothing to watch, and it says why in pl
   assert.match(choosingNext(n, bad, null), /^None of the versions finished\. Your clips are saved/); assert.match(choosingNext(["A"], [row(0, "failed")], null), /^The version didn't finish\./);
   assert.equal(noneRendered(3, bad), true); assert.equal(noneRendered(3, bad.slice(1)), false); assert.equal(noneRendered(3, null), false); assert.equal(noneRendered(0, []), false);
   assert.equal(noneRendered(3, [row(0, "completed"), ...bad.slice(1)]), false);
-  assert.match(whyFailed("Worker lease expired after the retry limit."), /machine stopped/); assert.equal(whyFailed("ffmpeg timed out"), "ffmpeg timed out"); assert.equal(whyFailed(null), "no reason was saved.");
+  assert.match(whyFailed("Worker lease expired after the retry limit."), /machine stopped/); assert.match(whyFailed("Out of memory: this footage needs more"), /more memory/); assert.equal(whyFailed("ffmpeg timed out"), "ffmpeg timed out"); assert.equal(whyFailed(null), "no reason was saved.");
 });
 
 test("the Editor's finished video counts, also with no upload record", () => {
