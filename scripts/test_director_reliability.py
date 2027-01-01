@@ -316,8 +316,12 @@ class Reliability(unittest.TestCase):
         self.assertLessEqual(len(heard), count + 1)  # it stops with the batch
 
     def test_an_idle_worker_asks_for_lost_jobs(self):
-        def looped(queue, turns):
+        def looped(queue, turns, done=0):
             batches, left = [], [turns]
+
+            def batch():
+                batches.append(1)
+                return len(batches) <= done  # so many videos were waiting
 
             def sleep(_):
                 left[0] -= 1
@@ -326,7 +330,7 @@ class Reliability(unittest.TestCase):
             before = signal.getsignal(signal.SIGTERM)
             with patch.object(director_cloud.time, "sleep", sleep):
                 try:
-                    director_cloud.loop(lambda: batches.append(1), lambda _: {"queue": queue}, None)
+                    director_cloud.loop(batch, lambda _: {"queue": queue}, None)
                 except KeyboardInterrupt:
                     pass
             signal.signal(signal.SIGTERM, before)
@@ -334,6 +338,7 @@ class Reliability(unittest.TestCase):
         self.assertEqual(looped({"queued": 0, "rendering": 1}, 5), 1)  # once, not on every check
         self.assertEqual(looped({"queued": 0, "rendering": 0}, 5), 0)
         self.assertEqual(looped({"queued": 2, "rendering": 0}, 5), 5)
+        self.assertEqual(looped({"queued": 2, "rendering": 0}, 1, done=3), 4)  # three in a row with no wait between them
 
 
 if __name__ == "__main__":
