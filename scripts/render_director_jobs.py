@@ -698,9 +698,10 @@ def render(source, output, job, tempdir):
         base = dr.frame_filters(rec["frame"], rec.get("bars") or dr.LETTERBOX)
         look = dr.look_filters(rec["look"], graded=bool(music and (job.get("source") or {}).get("graded")))
         if music:
-            import director_songfx
-            look = (director_songfx.look_filters(rec["look"], tempdir)[0] if rec["look"] in director_songfx.LOOKS and not plan.get("revisions")
-                    else director_mv.look_filters(rec["look"], tempdir))
+            look = director_mv.look_filters(rec["look"], tempdir)
+            if cut and not plan.get("revisions"):  # a style's own look, one of the four picked for music videos
+                import director_songfx
+                look = director_songfx.look_filters(rec["look"], tempdir)[0]
             if cut and role == "clean" and not plan.get("revisions") and not (job.get("source") or {}).get("graded"):
                 look = [*director_mv.neutral(source, cut), *look]
         elif plan.get("room") and (plan.get("clipColor") or {}).get("look"):
