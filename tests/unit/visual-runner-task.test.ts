@@ -2,10 +2,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { step, casSql, sealed, readQuote, readCharge, readJob, Blocked, type Local, type Need } from "../../scripts/visual_runner.ts";
+import { step, simulateStep, local, casSql, sealed, readQuote, readCharge, readJob, Blocked, type Local, type Need } from "../../scripts/visual_runner.ts";
 import { customPrompt } from "../../supabase/functions/_shared/performer.ts";
 import { beatKey, reviewable } from "../../supabase/functions/_shared/visualPlacement.ts";
 import { sourceVisualReady, verifiedVisualQuote, visualApprovalPatch, type VisualDoc } from "../../supabase/functions/_shared/visualRunner.ts";
@@ -44,7 +45,7 @@ function lab(kind: "angle" | "cleanup" = "cleanup") {
   }
   async function run(submit = false, dir = folder()) {
     for (let i = 0; i < 40; i++) {
-      const x = await step("r1", dir, submit, on); if ("outcome" in x) return x;
+      const x = await simulateStep("r1", dir, submit, on); if ("outcome" in x) return x;
       const paid = x.need.tool.endsWith("generate_video"), said = tool(x.need);
       if (!paid || s.answer) writeFileSync(x.need.save, said);
     }
@@ -63,6 +64,17 @@ test("prices his exact clip and words, then waits for his tap", async () => {
 test("an approved edit is held, unclaimed, while submitting is off", async () => {
   const l = lab(); await l.run(); l.approve(); const before = JSON.stringify(l.s.db), calls = l.s.calls.length;
   assert.equal((await l.run()).outcome, "held"); assert.equal(JSON.stringify(l.s.db), before); assert.equal(l.s.calls.length, calls + 1); assert.equal(l.made(), 0);
+});
+test("production entry point and CLI refuse the legacy enable flag before contacting any tool", async () => {
+  const dir = folder();
+  const held = await step("r1", dir, true);
+  assert.deepEqual(held, { outcome: "held", why: "Paid source edits are locked until Higgsfield enforces the approved credit limit. Nothing was charged." });
+  const result = JSON.parse(execFileSync(process.execPath, ["--experimental-strip-types", "--no-warnings", "scripts/visual_runner.ts", "r1", dir, "--allow-submit"], { encoding: "utf8" }));
+  assert.deepEqual(result, held);
+  assert.deepEqual(readdirSync(dir), []);
+  await assert.rejects(simulateStep("r1", dir, true, local), /injected fake local tools/);
+  const normal = await step("r1", dir);
+  assert.ok("need" in normal && normal.need.tool === "Supabase execute_sql");
 });
 test("with submitting on: one paid call, exact charge, finished clip still needs his review", async () => {
   const l = lab("angle"); await l.run(); l.approve();
@@ -98,3 +110,4 @@ test("the runner's report opens source edits only when it says ready", () => {
   const now = Date.now(), report = (ready: boolean) => ({ ok: true, sourceVisual: { protocol: 1, ready, checkedAt: new Date(now).toISOString() } });
   assert.equal(sourceVisualReady(report(false), now), false); assert.equal(sourceVisualReady(report(true), now), true);
 });
+

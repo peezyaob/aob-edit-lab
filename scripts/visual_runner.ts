@@ -7,7 +7,8 @@
 //
 //   node --experimental-strip-types --no-warnings scripts/visual_runner.ts <request id> <new private folder> [--allow-submit]
 //
-// Without --allow-submit an approved request is left alone, so nothing can be generated or charged.
+// Production generation is locked until the provider enforces the exact approved credit ceiling.
+// Even the legacy --allow-submit flag cannot enable it; paid-path tests use injected fake tools only.
 // No secrets, no provider keys. Footage is cut in the private folder; only the chosen excerpt is uploaded.
 import { createHash, randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
@@ -117,8 +118,21 @@ export const local: Local = {
   angle: (source, result) => JSON.parse(python("director_angle_screen.py", [source, result])),
 };
 
+type StepResult = { need: Need } | { outcome: string; why?: string };
+/** Production entry point. The quote reference binds inputs, not a guaranteed maximum charge. */
+export async function step(id: string, dir: string, allowSubmit = false): Promise<StepResult> {
+  if (allowSubmit) return { outcome: "held", why: "Paid source edits are locked until Higgsfield enforces the approved credit limit. Nothing was charged." };
+  return stepInternal(id, dir, false, local);
+}
+
+/** Offline test harness only. Never use against the scheduled task or live connectors. */
+export async function simulateStep(id: string, dir: string, allowSubmit: boolean, on: Local): Promise<StepResult> {
+  if (on === local) throw new Error("Simulation requires injected fake local tools");
+  return stepInternal(id, dir, allowSubmit, on);
+}
+
 /** Runs until a tool is needed or the request is settled. */
-export async function step(id: string, dir: string, allowSubmit = false, on: Local = local): Promise<{ need: Need } | { outcome: string; why?: string }> {
+async function stepInternal(id: string, dir: string, allowSubmit: boolean, on: Local): Promise<StepResult> {
   if (!ID.test(id)) throw new Error("Bad request id");
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   let n = 0, seen = "", upload = "", why = "", status = "", note: unknown, making = 0, etag = "", waiting: Pause | null = null;
@@ -236,3 +250,4 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   if (!id || !dir || flags.some(f => f !== "--allow-submit")) { console.error("Usage: visual_runner.ts <request id> <new private folder> [--allow-submit]"); process.exit(2); }
   console.log(JSON.stringify(await step(id, resolve(dir), flags.includes("--allow-submit")), null, 1));
 }
+

@@ -10,6 +10,8 @@ on:
       - "supabase/functions/room-cut/**"
       - "supabase/functions/_shared/**"
       - "scripts/*director*.py"
+      - "scripts/visual_runner.ts"
+      - "tests/unit/visual-runner*.test.ts"
       - "scripts/fonts/**"
       - "worker/**"
       - ".github/workflows/director-tests.yml"
@@ -87,6 +89,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Verify source-edit billing lock and simulated runner
+        run: node --experimental-strip-types --no-warnings --test tests/unit/visual-runner*.test.ts
       - name: Install pinned worker Canvas and render test tools
         run: |
           sudo apt-get update
@@ -98,3 +102,4 @@ jobs:
         run: /tmp/aob-room-export-test/bin/python scripts/test_director_room.py
       - name: Check full and portrait music video exports
         run: /tmp/aob-room-export-test/bin/python scripts/test_director_song.py
+
