@@ -14,6 +14,8 @@ export const ok = (n, pass, got) => { console.log(`${pass ? "ok  " : "FAIL"} ${n
 const fonts = new Map(), curl = u => execFileSync("curl", ["-sfm", "8", "-A", "Mozilla/5.0", u]), css = readFileSync("app/index.html", "utf8").match(/https:\/\/fonts\.googleapis\.com\/css2[^"]+/)[0];
 try { const t = curl(css); fonts.set(css, t); for (const u of new Set(String(t).match(/https:[^)]+/g))) fonts.set(u, curl(u)); } catch { console.log("note: brand fonts not reachable, using fallbacks"); }
 export const now = Date.now(), ago = h => new Date(now - h * 36e5).toISOString(), LINK = "https://media.test/";
+const adsThrough = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Los_Angeles", year: "numeric", month: "2-digit", day: "2-digit" }).format(Date.parse(ago(2)));
+const adsDay = offset => new Date(Date.parse(adsThrough + "T00:00:00Z") + offset * 864e5).toISOString().slice(0, 10);
 export const plan = { status: "ready", versions: ["Signature", "Viral", "Cinematic"].map(name => ({ name, why: "Test plan" })), recommended: 0 };
 export const vid = (id, title, x, h = 5) => ({ collection: "videos", id, data: { title, source: "business", upload: { id: "up-" + id, done: true, name: "a.mov" }, createdAt: ago(h + 9), updatedAt: ago(h), ...x } });
 export const DOCS = [
@@ -23,7 +25,7 @@ export const DOCS = [
   ...["The myth about closing cards", "Pay before the statement date"].map((title, i) => ({ collection: "scripts", id: "script-" + i, data: { title, status: "new", hook: "Aye, check my Peez.", body: ["Line one.", "Line two."], topic: "Credit", createdAt: ago(i + 3), approved: i === 1 } })),
   { collection: "carousels", id: "car-aaaa", data: { title: "5 letters", createdAt: ago(5), versions: [{ label: "A", slides: [], caption: "Hi" }, { label: "B", slides: [] }] } },
   { collection: "inbox", id: "msg-aaaa", data: { title: "Two scripts are ready", from: "Don", at: ago(2), lines: ["Both are under 40 seconds."] } },
-  { collection: "ads", id: "current", data: { at: ago(2), through: "2026-05-10", spans: [{ from: "2026-05-05", to: "2026-05-07", spent: 60, leads: 6 }, { from: "2026-05-08", to: "2026-05-10", spent: 40, leads: 0 }], sales: { count: 1, money: 100, allTime: 2, allTimeMoney: 200 },
+  { collection: "ads", id: "current", data: { at: ago(2), through: adsThrough, spans: [{ from: adsDay(-5), to: adsDay(-3), spent: 60, leads: 6 }, { from: adsDay(-2), to: adsThrough, spent: 40, leads: 0 }], sales: { count: 1, money: 100, allTime: 2, allTimeMoney: 200 },
     campaigns: [{ name: "Spring leads", on: true, kind: "leads", budget: 15, spent: 100, shown: 2000, taps: 50, results: 6 }, { name: "Old leads", on: false, kind: "leads", budget: 15, spent: 200, shown: 3000, taps: null, results: 6 }, { name: "Chats", on: false, kind: "messages", budget: 5, spent: 30, shown: 900, taps: 9, results: 0 }],
     ads: [{ id: "1", name: "Blue door", set: "Set one", on: true, spent: 40, shown: 900, leads: 4 }, { id: "2", name: "Long letter", set: "Set one", on: true, spent: 55, shown: 1000, leads: 0 }, { id: "3", name: "Desk", set: "Set two", on: true, spent: 5, shown: 100, leads: 0 }], fixes: [{ id: "a", title: "Try a new picture", why: "The old one stopped working.", by: "2026-05-20", done: "" }] } },
   { collection: "ideas", id: "idea-1", data: { text: "Why landlords check your score", status: "new", createdAt: ago(6) } },
@@ -33,7 +35,7 @@ export const DOCS = [
   { collection: "calendar", id: "current", data: { upcoming: [{ at: new Date(now + 2 * 864e5).toISOString(), title: "Letters", job: "trust" }], updatedAt: ago(4) } }, { collection: "health", id: "don", data: { ok: true, at: ago(3) } },
 ];
 export const b = await chromium.launch({ args: ["--autoplay-policy=no-user-gesture-required"] });
-export async function open(w, h, { hash = "", motion = "reduce", docs = DOCS, answer } = {}) {
+export async function open(w, h, { hash = "", motion = "reduce", docs = DOCS, answer, clock } = {}) {
   const c = await b.newContext({ viewport: { width: w, height: h }, hasTouch: true, isMobile: w < 900, reducedMotion: motion }), writes = [], calls = [];
   await c.addInitScript(() => location.host && localStorage.setItem("sb-fdcaugbezpkwortcfeph-auth-token", JSON.stringify({ access_token: "x.eyJleHAiOjQxMDI0NDQ4MDB9.x", refresh_token: "r", token_type: "bearer", expires_in: 999999, expires_at: 4102444800, user: { id: "u1", aud: "authenticated", email: "test@example.test" } })));
   await c.route(u => !u.href.startsWith(URL0), async r => {
@@ -52,7 +54,7 @@ export async function open(w, h, { hash = "", motion = "reduce", docs = DOCS, an
     if (u.pathname.includes("/rest/")) return json([]);
     return r.abort();
   });
-  const p = await c.newPage(); p.on("pageerror", e => ok("no page errors", false, e.message)); await p.goto(URL0 + hash); await p.waitForSelector(".dockbar"); return { p, c, writes, calls };
+  const p = await c.newPage(); if (clock) await p.clock.setFixedTime(clock); p.on("pageerror", e => ok("no page errors", false, e.message)); await p.goto(URL0 + hash); await p.waitForSelector(".dockbar"); return { p, c, writes, calls };
 }
 /** Where every screen from before the five places lives now (Creator Vault). A test may name a screen by its old name:
  *  if a screen were ever lost, the click here would fail. */
