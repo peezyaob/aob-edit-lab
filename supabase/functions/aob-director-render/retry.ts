@@ -36,3 +36,7 @@ export function wentQuiet(row: { status?: string | null; stage_at?: string | nul
   const heard = Date.parse(String(row.updated_at || "")), step = Date.parse(String(row.stage_at || ""));
   return row.status === "rendering" && isFinite(heard) && isFinite(step) && heard > step && now - heard > QUIET_MS;
 }
+// A machine that dies on a video once may have been restarted. Twice means this video does it: a third try would only
+// take as long and end the same way, while every other video waits (owner, 2027-01-01).
+export const quietAgain = (attempts: unknown) => Number(attempts || 0) < 2;
+export const STOPPED_TWICE = "Out of memory, most likely: the render worker stopped twice on this video.";
