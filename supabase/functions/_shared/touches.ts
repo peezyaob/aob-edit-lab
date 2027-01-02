@@ -1,6 +1,8 @@
 // The Director's own sounds and effects (Peezy, 2026-12-30: "I want the director to place them by hisself").
 // The same 100 Reel effects and 50 sounds as the editor (app/src/lib/reelfx.ts and soundfx.ts). These two lists are what the Director
 // picks from; tests/unit/touches.test.ts fails when they stop matching the editor's. Pure: no reading, no saving.
+// 2027-01-02, "I also want to combine all of this with the reel effects section so it's all one category and used by the same editor with access to
+// both": SCENES are the Director's own 44 visuals, in the same list, under the same limits. The worker draws those (director_visuals.py, director_reelfx.py).
 import type { Row, Span, Word } from "./cut.ts";
 
 export type FxRow = [id: string, name: string, group: "camera" | "cut" | "light" | "frame" | "words" | "graphic", secs: number, what: string];
@@ -113,6 +115,55 @@ export const FX: FxRow[] = [
   ["stamp", "Stamp", "graphic", 2, "Your word gets stamped on, hard."],
   ["blur-box", "Hide a spot", "graphic", 4, "Blocks out a number, a face or a name."],
 ];
+/** The Director's own visuals. The part after the dot is the id in app/src/lib/catalog.ts. */
+export const SCENES: FxRow[] = [
+  ["visual.vertigo", "Vertigo", "camera", 2.5, "The room stretches away while you stay the same size."],
+  ["visual.glitchcut", "Glitch cut", "cut", 1, "The picture tears into slices for one second, to jump between two ideas."],
+  ["visual.vhsrewind", "VHS rewind", "cut", 2, "The last seconds run backward like an old tape."],
+  ["visual.slider", "Before and after slider", "cut", 3.5, "A line slides across from the plain picture to the finished one. It shows the edit, never a client's result."],
+  ["visual.spotlight", "Spotlight", "light", 3, "The room goes dark and one warm light lands on you."],
+  ["visual.colorpop", "Color pop", "light", 3, "You stay in color while the room goes black and white."],
+  ["visual.magazine", "Magazine cover", "frame", 3.5, "A magazine masthead across the top with up to three teaser lines, like you're on the cover."],
+  ["visual.papercut", "Paper cut-outs", "frame", 3, "Torn paper pieces land around the edges of the frame."],
+  ["visual.chatframe", "Chat frame", "frame", 3.5, "Your video plays inside a chat window, like it was sent in a message."],
+  ["visual.pullback", "Pullback wall", "frame", 3.5, "The shot pulls back to a wall of small screens: you, and eight earlier moments."],
+  ["visual.framebreak", "Frame break", "frame", 3.5, "You shrink into a framed window and your head comes out over its edge."],
+  ["visual.papercutout", "Paper cut", "frame", 3.5, "You become a paper cut-out on a collage, with ransom-note letters."],
+  ["visual.doodleboil", "Doodle boil", "frame", 3, "A wobbly hand-drawn line traces you, with small stars and hearts."],
+  ["visual.stickerpop", "Sticker pop", "frame", 2.5, "You pop off the background as a sticker with a white edge."],
+  ["visual.phonemockup", "Phone mockup", "frame", 3.5, "Your video plays inside a phone over a soft blur of itself."],
+  ["visual.polaroid", "Polaroid drop", "frame", 3.5, "The shot freezes and drops in as an instant photo with your words."],
+  ["visual.storydeck", "Storyboard deck", "frame", 3.5, "Three moments of this video land on the table as numbered cards."],
+  ["visual.clonesplit", "Clone split", "frame", 3.5, "Three of you side by side, each from another moment of the video."],
+  ["visual.statement", "Statement", "words", 2.5, "One big line fills the screen with a marker highlight."],
+  ["visual.equation", "Equation", "words", 3.5, "A plus B equals C, stacked as three blocks. Needs three short parts."],
+  ["visual.beforeafter", "Before and after", "words", 3.5, "The old way gets crossed out over the new way. Needs both."],
+  ["visual.scribble", "Scribble marks", "words", 2.5, "Your line with a hand-drawn circle, underline and arrow on the key words."],
+  ["visual.neonsign", "Neon sign", "words", 3, "A glowing handwritten word lights up on the wall behind you."],
+  ["visual.wordbehind", "Text behind you", "words", 2.5, "One giant word stands behind your head and shoulders."],
+  ["visual.orbit", "Orbit", "words", 3.5, "Your line circles your head, in front and behind."],
+  ["visual.highlighter", "Highlighter swipe", "words", 3.5, "Your words land one line at a time on marker strokes."],
+  ["visual.glasstype", "Glass type", "words", 2.5, "One word on a frosted glass plate, with your head in front of it."],
+  ["visual.pinned", "Pinned notes", "graphic", 3.5, "Paper notes pin up under your face, one at a time."],
+  ["visual.window", "Report window", "graphic", 3.5, "A report window opens under your face, with a highlight moving down it."],
+  ["visual.checklist", "Checklist card", "graphic", 3.5, "A short list that ticks off one item at a time."],
+  ["visual.step", "Step label", "graphic", 2.5, "A small numbered pill that names the step you're on."],
+  ["visual.sticky", "Sticky note", "graphic", 3, "One line from the video on a sticky note, taped to one side."],
+  ["visual.chat", "Prompt and reply", "graphic", 3.5, "A chat window types out a real question, then the answers appear."],
+  ["visual.click", "Click-through", "graphic", 3.5, "A small browser page loads, the cursor clicks, and it confirms."],
+  ["visual.walkthrough", "Page walkthrough", "graphic", 3.5, "A page scrolls and clicks on its own, like a screen recording."],
+  ["visual.commentbar", "Comment bar", "graphic", 3.5, "Your keyword types into a comment box, sends and posts."],
+  ["visual.commentthread", "Comment thread", "graphic", 3.5, "Your line, a viewer's keyword comment, then your reply."],
+  ["visual.keywordpill", "Keyword pill", "graphic", 2.5, "One big pill with your keyword."],
+  ["visual.email", "Email arrives", "graphic", 3.5, "An email notification lands with your freebie's name on a small cover."],
+  ["visual.dm", "DM arrives", "graphic", 3.5, "Typing dots, then your message and a link card."],
+  ["visual.inbox", "Inbox fan-out", "graphic", 3.5, "The email lands, then up to four pages of the freebie fan out."],
+  ["visual.board", "Lesson board", "graphic", 3.5, "A full color board with a step label, a big title and a simple diagram while you keep talking."],
+  ["visual.phonefan", "Phone fan", "graphic", 3.5, "Three or four phone screens fan out in front of you."],
+  ["visual.alerts", "Notification stack", "graphic", 3.5, "Phone notifications stack up with things you said. Never made-up sales or messages."],
+];
+/** Everything the editor may use, one list. */
+export const EFFECTS: FxRow[] = [...FX, ...SCENES];
 export const SFX: SfxRow[] = [
   ["fast-whoosh", "Fast whoosh", "whoosh", 0.45, "punch-in zooms and quick slides"],
   ["soft-whoosh", "Soft whoosh", "whoosh", 0.9, "slower slides and B-roll cuts"],
@@ -165,13 +216,22 @@ export const SFX: SfxRow[] = [
   ["wind", "Wind", "room", 8, "an empty place"],
   ["warm-room", "Quiet room", "room", 8, "under your voice so cuts don't go dead"],
 ];
-const FXS = new Map(FX.map(f => [f[0], f])), SFXS = new Map(SFX.map(f => [f[0], f]));
+const FXS = new Map(EFFECTS.map(f => [f[0], f])), SFXS = new Map(SFX.map(f => [f[0], f]));
 /** Effects that show words: without words that were said or planned they are left out. */
+const isScene = (id: string) => id.startsWith("visual.");
 const TALKS = new Set([...FX.filter(f => f[2] === "words").map(f => f[0]), "name-tag", "chapter-card", "text-message", "sticky-note", "checklist", "stamp"]);
 /** Effects that point at one spot, so they need the spot. */
 const SPOTS = new Set(["spotlight", "magnifier", "draw-arrow", "scribble-circle", "burst", "blur-box"]);
+/** Scenes with parts: without this many lines they would fall back to something else. */
+const PARTS: Record<string, number> = { "visual.equation": 3, "visual.beforeafter": 2 };
+/** Scenes that hide or break the picture, and the longest each may last. */
+const SHORT: Record<string, number> = { "visual.glitchcut": 1, "visual.vhsrewind": 2, "visual.statement": 4, "visual.equation": 4, "visual.beforeafter": 4, "visual.stickerpop": 4, "visual.vertigo": 4, "visual.polaroid": 4, "visual.storydeck": 4, "visual.slider": 4 };
+/** They show a comment or a delivery, so only in a video that asks for one. */
+const ASKS = new Set(["commentbar", "commentthread", "keywordpill", "email", "dm", "inbox"].map(x => "visual." + x));
+/** They put words or a card on the screen, so they share one limit. */
+const WRITES = new Set([...TALKS, ...SCENES.filter(f => f[2] === "words" || f[2] === "graphic").map(f => f[0])]);
 /** Hard on the eyes: two at most in one video. */
-const LOUD = new Set(["camera-flash", "slow-strobe", "static-cut", "glitch-cut", "glitch-words", "negative", "color-split"]);
+const LOUD = new Set(["camera-flash", "slow-strobe", "static-cut", "glitch-cut", "glitch-words", "negative", "color-split", "visual.glitchcut", "visual.vhsrewind"]);
 /** A build ends on its moment. Everything else starts there, and a whoosh starts a little before the cut it carries. */
 const ENDS = new Set(["short-riser", "long-riser", "reverse-swell", "drum-roll"]);
 
@@ -179,10 +239,10 @@ const num = (v: unknown) => typeof v === "number" && isFinite(v) ? v : NaN, r2 =
 const line = (v: unknown, n: number) => typeof v === "string" ? v.split("\n").map(x => x.replace(/\s+/g, " ").trim()).filter(Boolean).join("\n").slice(0, n) : "";
 /** Second of the finished video for a second of the footage, or -1 when that moment isn't in the cut. */
 export function placeIn(rows: Row[], t: number): number { let at = 0; for (const r of rows) { if (t >= r.start - 0.05 && t < r.end) return Math.max(at, at + t - r.start); at += r.end - r.start; } return -1; }
-/** How many the Director may place. The slow cut gets about half. */
+/** How many the Director may place. The slow cut gets about half. Raised 2027-01-02: "I also want the editor to start applying more effects". */
 export function mostOf(seconds: number, way = 0): { effects: number; sounds: number } {
   const slow = way === 2;
-  return { effects: Math.min(slow ? 4 : 8, Math.max(1, Math.round(seconds / (slow ? 10 : 5)))), sounds: Math.min(slow ? 5 : 12, Math.max(2, Math.round(seconds / (slow ? 8 : 3.5)))) };
+  return { effects: Math.min(slow ? 9 : 18, Math.max(2, Math.round(seconds / (slow ? 6 : 2.8)))), sounds: Math.min(slow ? 6 : 16, Math.max(2, Math.round(seconds / (slow ? 7 : 3)))) };
 }
 
 /** What goes in the question, after the rules for the cut. `last`: what the cut before had, so nothing he took off comes back. */
@@ -190,14 +250,15 @@ export function touchPrompt(way: number, last?: Touches): string {
   const list = <T extends FxRow | SfxRow>(rows: T[]) => [...new Set(rows.map(r => r[2]))].map(g => `${g}: ${rows.filter(r => r[2] === g).map(r => `${r[0]} (${r[4].replace(/\.$/, "")}, ${r[3]}s)`).join("; ")}`).join("\n");
   const had = (l: Touch[]) => l.map(t => `${t.id} at ${t.start.toFixed(1)}s of the finished video${t.off ? " (he took this off: never put it back)" : ""}`).join("; ");
   return `
-EFFECTS AND SOUNDS. You place these yourself, like a good editor: enough that the video feels finished, never tacky. ${way === 2 ? "This cut is the quiet one, so use few and soft ones." : "Most videos want one effect every 5 to 8 seconds and one sound every 4 to 6."} Every one must have a reason in the words or the picture right then. If a moment is strong alone, leave it alone. Match the mood: a serious story gets no cha-ching, confetti or record scratch. Where the shot plan names a sound or a transition, start from that. List the strongest first, because extra ones are dropped from the end.
-- \`effects\`: \`id\` from the list. \`at\` is the second of the footage where it starts, inside a row. A transition (group cut) goes on a cut: its \`at\` is the \`start\` of the row it opens, three at most. \`secs\` is how long, or 0 for its usual length. Never two at once, and never over one of your \`graphics\`. Camera moves don't go on top of \`zooms\`.
-- \`text\` is only for the words group and name-tag, chapter-card, text-message, sticky-note, checklist and stamp, two of them at most: words said right then or text from the shot plan, exactly. Put a line break between list points. Empty for all others. Don't repeat what \`title\` or \`graphics\` already show.
+EFFECTS AND SOUNDS. You place these yourself, like a good editor. It is one list and all of it is yours: camera moves, transitions, light, frames, words, graphics and whole scenes. He asked for MORE effects than you used before, and never tacky. ${way === 2 ? "This cut is the quiet one, so use soft ones, about one every 7 seconds." : "Aim for one effect about every 3 seconds, so about 10 in a 30 second video, and never fewer than one every 5. About one sound every 4."} Mix it up: use at least four of the groups, and reach for ones that fit this video instead of the same safe few. Every one must have a reason in the words or the picture right then. If a moment is strong alone, leave it alone. Match the mood: a serious story gets no cha-ching, confetti or record scratch. Where the shot plan names a sound or a transition, start from that. List the strongest first, because extra ones are dropped from the end.
+- \`effects\`: \`id\` from the list. \`at\` is the second of the footage where it starts, inside a row. A transition (group cut) goes on a cut: its \`at\` is the \`start\` of the row it opens, on about a third of the cuts at most. \`secs\` is how long, or 0 for its usual length. Never two at once. Camera moves don't go on top of \`zooms\`.
+- \`text\` is only for the words group and name-tag, chapter-card, text-message, sticky-note, checklist and stamp, and for any visual. that shows words: words said right then or text from the shot plan, exactly. Put a line break between list points. Empty for all others. Don't repeat what \`title\` already shows. At most four in ten of your effects put words or a card on screen.
 - \`x\` and \`y\` say where, from 0 to 1 across and down the picture, only for spotlight, magnifier, draw-arrow, scribble-circle, burst and blur-box. Use those only when you can see the thing clearly and it holds still. 0 for all others.
+- Ids that start with visual. are whole scenes, and most cut the person out of the picture: use those that need "you" only when he is on camera, alone and clear. Left empty, \`text\` becomes what he says right then. visual.equation needs three lines, visual.beforeafter two (old, then new), and lists up to three. Use commentbar, commentthread, keywordpill, email, dm and inbox only when he tells people to comment or message him. Never fake a message, a sale or a result.
 - \`sounds\`: \`id\` from the list. \`at\` is the second of the footage where it should land. Builds end there. \`secs\` is only for a background, how long it plays; 0 for the rest. A transition or a hard word usually takes one sound with it. Keep them off the quiet around the biggest line, and use one background at most.
 - \`why\`: one plain reason, under 12 words.
 <effects>
-${list(FX)}
+${list(EFFECTS)}
 </effects>
 <sounds>
 ${list(SFX)}
@@ -210,27 +271,32 @@ What your last cut had: ${had([...last.effects, ...last.sounds])}. Keep the ones
 export function cleanTouches(a: any, rows: Row[], words: Word[], o: { way?: number; title?: boolean; busy?: Span[]; zooms?: Span[]; /** Where each shot starts, when small pauses inside it were cut out. */ shots?: number[]; most?: { effects: number; sounds: number }; may: (text: string) => boolean }): Touches {
   const total = rows.reduce((n, r) => n + r.end - r.start, 0), most = o.most || mostOf(total, o.way), hits = (l: Span[], s: number, e: number, gap = 0) => l.some(x => s < x.end + gap && e > x.start - gap);
   let at = 0; const cuts = o.shots || rows.map(r => { const s = at; at += r.end - r.start; return s; });
+  const asks = words.some(w => /^(comment|dm|message|type|text)/i.test(w.text.replace(/[^a-z]/gi, "")) && placeIn(rows, (w.start + w.end) / 2) >= 0);
   const count = (l: { id: string }[], is: (id: string) => boolean) => l.filter(x => is(x.id)).length, group = (id: string) => FXS.get(id)?.[2];
   const effects: Effect[] = [];
-  for (const x of (Array.isArray(a?.effects) ? a.effects : []).slice(0, 40)) {
+  for (const x of (Array.isArray(a?.effects) ? a.effects : []).slice(0, 60)) {
     const f = FXS.get(String(x?.id)), when = placeIn(rows, num(x?.at)); if (!f || when < 0 || effects.length >= most.effects) continue;
-    const [id, , g, usual] = f, row = cuts.filter(c => c <= when + 0.001).length - 1, ends = cuts[row + 1] ?? total;
+    const [id, , g, usual] = f, scene = isScene(id), row = cuts.filter(c => c <= when + 0.001).length - 1, ends = cuts[row + 1] ?? total;
     let secs = num(x.secs) > 0 ? Math.min(Math.max(num(x.secs), usual * 0.6), Math.max(usual * 1.5, 1), 6) : usual, start = when;
-    if (g === "cut") {
+    if (scene) { secs = Math.min(secs, SHORT[id] ?? 6); if (id === "visual.vertigo") secs = Math.min(secs, ends - start); }
+    else if (g === "cut") {
       // On the nearest cut. The opening has none, and a transition longer than a piece beside it would swallow that piece.
       const near = cuts.slice(1).sort((p, q) => Math.abs(p - when) - Math.abs(q - when))[0]; if (near === undefined || Math.abs(near - when) > 1.5) continue;
       secs = usual; start = near - secs / 2;
       const n = cuts.indexOf(near); if (near - cuts[n - 1] < secs || (cuts[n + 1] ?? total) - near < secs) continue;
     } else if (g === "camera" || SPOTS.has(id)) secs = Math.min(secs, ends - start); // it belongs to one shot
-    const end = Math.min(total, start + secs), text = TALKS.has(id) ? line(x.text, 90) : "";
+    const end = Math.min(total, start + secs), said = TALKS.has(id) || scene ? line(x.text, 90) : "", text = scene && !o.may(said) ? "" : said;
     if (start < 0 || end - start < Math.min(0.35, usual) || end - start < usual * 0.5) continue;
-    if (TALKS.has(id) && (!text || !o.may(text) || (o.title && start < 3.2) || count(effects, i => TALKS.has(i)) >= 2)) continue;
+    if (TALKS.has(id) && (!text || !o.may(text) || (o.title && start < 3.2))) continue;
+    // A scene waits for the title, and one with parts needs them all. Words nobody said are dropped: it shows what he says then.
+    if (scene && (start < (o.title ? 3.3 : 1.2) || (PARTS[id] && text.split("\n").length !== PARTS[id]) || (ASKS.has(id) && !asks))) continue;
+    if (WRITES.has(id) && count(effects, i => WRITES.has(i)) >= Math.max(2, Math.round(most.effects * 0.4))) continue;
     if (id === "count-up" && !/\d/.test(text)) continue;
     const [px, py] = [num(x.x), num(x.y)]; if (SPOTS.has(id) && !(px > 0.03 && px < 0.97 && py > 0.03 && py < 0.97)) continue;
-    if (hits(effects, start, end, 0.8) || hits(o.busy || [], start, end, 0.1) || (g === "camera" && hits(o.zooms || [], start, end))) continue;
-    if (g === "cut" && count(effects, i => group(i) === "cut") >= 3) continue;
+    if (hits(effects, start, end, 0.4) || hits(o.busy || [], start, end, 0.1) || (g === "camera" && hits(o.zooms || [], start, end))) continue;
+    if (g === "cut" && count(effects, i => group(i) === "cut") >= Math.max(3, Math.round((cuts.length - 1) / 3))) continue;
     if (LOUD.has(id) && count(effects, i => LOUD.has(i)) >= 2) continue;
-    if (count(effects, i => i === id) >= (g === "camera" || g === "cut" ? 2 : 1)) continue;
+    if (count(effects, i => i === id) >= (!scene && (g === "camera" || g === "cut") ? 3 : 1)) continue;
     effects.push({ key: "", id, start: r2(start), end: r2(end), why: line(x.why, 120).replace(/\n/g, " "), ...(text ? { text } : {}), ...(SPOTS.has(id) ? { x: r2(px), y: r2(py) } : {}) });
   }
   const spoken = words.flatMap(w => { const s = placeIn(rows, (w.start + w.end) / 2); return s < 0 ? [] : [{ start: s - (w.end - w.start) / 2, end: s + (w.end - w.start) / 2 }]; });

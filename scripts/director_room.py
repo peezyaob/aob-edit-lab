@@ -114,6 +114,31 @@ def move_filters(plan):
     return [f"avgblur=sizeX={size}:sizeY=1:enable='" + "+".join(f"between(t,{t - long:.3f},{t + long:.3f})" for t in at) + "'" for size, long in ((24, 0.14), (70, 0.07))] if at else []
 
 
+def scenes(plan):
+    """The Director's own visuals it placed among its effects (`visual.<id>`, 2027-01-02: one list, one editor), as the graphics
+    director_visuals.py draws. Their times are already seconds of the finished video. `key` says which one couldn't be made."""
+    rows = []
+    for t in ((plan.get("touches") or {}).get("effects") or []) if isinstance(plan.get("touches"), dict) else []:
+        if str(t.get("id") or "").startswith("visual.") and not t.get("off"):
+            lines = [x.strip() for x in str(t.get("text") or "").split("\n") if x.strip()]
+            words = {"items": lines} if len(lines) > 1 else {"text": lines[0]} if lines else {}
+            rows.append({"at": float(t["start"]), "until": float(t["end"]), "visual": t["id"].split(".", 1)[1], "key": str(t.get("key")), **words})
+    return rows
+
+
+def with_scenes(plan):
+    rows = scenes(plan)
+    if not rows:
+        return plan
+    moments = sorted([*(plan.get("moments") or []), *rows], key=lambda m: m["at"])
+    return {**plan, "moments": moments, "visuals": list(dict.fromkeys([*(plan.get("visuals") or []), *(m["visual"] for m in rows)]))}
+
+
+def unmade(plan, windows):
+    """Keys of the scenes that aren't in the picture. `windows` is what was drawn: (id, start, end, ...)."""
+    return [m["key"] for m in plan.get("moments") or [] if m.get("key") and not any(w[0] == m["visual"] and w[1] < m["until"] and w[2] > m["at"] for w in windows)]
+
+
 def direct(job, source, audio, clips, ask):
     """The Director's plan for this footage, with its rows. `ask` sends the question to room-cut and gives back its answer."""
     import director_story
@@ -153,6 +178,7 @@ def cut(job, source, tempdir, words, analysis):
     if not moved["captionCues"]:
         moved["captionStyle"] = "none"  # nobody speaks: don't listen a second time for words
     moved["blurs"] = blurs(rows)
+    moved = with_scenes(moved)
     job["plan_snapshot"], job["_analysis"], job["_keep"] = moved, director_story.cut_analysis(analysis, keep), keep
     print(f"Room cut: {sum(b - a for a, b in keep):.1f}s in {len(keep)} pieces, {len(show)} pictures over the voice.")
     return out

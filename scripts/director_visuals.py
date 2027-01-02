@@ -208,7 +208,7 @@ def schedule(plan, duration, hook_end=3.2):
             timed.append([v, a, b, m])
     ids = [v for v in ids if not any(t[0] == v for t in timed)]
     out = []
-    for row in sorted(timed, key=lambda t: t[1])[:12]:
+    for row in sorted(timed, key=lambda t: t[1])[:24]:
         if out and row[1] < out[-1][2]:
             if row[1] - out[-1][1] >= 1.2:
                 out[-1][2] = row[1]

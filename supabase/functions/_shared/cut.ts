@@ -17,21 +17,22 @@ export type Ask = { part: string; text: string };
 export const CUTS: { name: string; about: string; ask: string }[] = [
   { name: "Your script", about: "Follows your script, start to finish.", ask: "Follow the script's order and give every line its moment. This is the cut they are most likely to post." },
   { name: "Hook first", about: "Opens on your strongest line and moves faster.", ask: "Open on the most gripping line they say, even when it comes later in the script, then go back to the start. That one line may leave its part's place, and it isn't said again later. Keep pieces short, change the picture more often, and drop any line the story survives without." },
-  { name: "Slow burn", about: "Longer shots and more quiet.", ask: "Let shots breathe. Fewer, longer pieces, real silence around the biggest line, and hold on their face or a strong picture longer than feels safe. At most two graphics and two zooms." },
+  { name: "Slow burn", about: "Longer shots and more quiet.", ask: "Let shots breathe. Fewer, longer pieces, real silence around the biggest line, and hold on their face or a strong picture longer than feels safe. At most two zooms." },
 ];
 /** The most raw clips one video can have, and how long they may be together. The render machine is small: past six minutes it runs out of room. */
 export const MOST_CLIPS = 30, MOST_SECONDS = 360;
 /** A rough price in US cents for one cut, shown before he starts. An estimate: longer footage costs more. */
 export const CUT_CENTS = 25; // 20 before the Director placed its own sounds and effects
 
-const LOOKS = ["night", "golden", "natural", "warm", "cool", "film", "mono"], FRAMES = ["full", "letterbox"], CAPTIONS = ["lower-clean", "film-subtitle", "none"], SIZES = ["small", "medium", "large"];
-const TITLES = ["behind", "card", "slam", "none"], GRAPHICS = ["wordbehind", "scribble", "statement", "keywordpill", "spotlight"];
+const LOOKS = ["night", "golden", "natural", "warm", "cool", "film", "mono"], FRAMES = ["full", "letterbox", "border", "signature", "impact", "explainer", "raw"], CAPTIONS = ["lower-clean", "film-subtitle", "none"], SIZES = ["small", "medium", "large"];
+/** All twelve hook openers (app/src/lib/catalog.ts), or none. */
+const TITLES = ["behind", "card", "slam", "bar", "burst", "doodle", "replay", "zoom", "split", "count", "typeswap", "stamp", "none"];
 const S = { type: "string" }, N = { type: "number" }, one = (l: string[]) => ({ type: "string", enum: l }), arr = (items: unknown) => ({ type: "array", items });
 const obj = (properties: Record<string, unknown>) => ({ type: "object", properties, required: Object.keys(properties), additionalProperties: false });
 export const CUT_SCHEMA = obj({
   rows: arr(obj({ start: N, end: N, picture: N, part: S, move: one(["cut", "blur"]), shot: N, why: S })), clips: arr(obj({ clip: N, shots: arr(N) })), title: S, titleStyle: one(TITLES),
   look: one(LOOKS), frame: one(FRAMES), captions: one(CAPTIONS), captionSize: one(SIZES),
-  zooms: arr(obj({ at: N, until: N })), graphics: arr(obj({ at: N, until: N, kind: one(GRAPHICS), text: S })), fixes: arr(obj({ heard: S, right: S })),
+  zooms: arr(obj({ at: N, until: N })), fixes: arr(obj({ heard: S, right: S })),
   effects: arr(obj({ id: S, at: N, secs: N, text: S, x: N, y: N, why: S })), sounds: arr(obj({ id: S, at: N, secs: N, why: S })), note: S, missing: S,
 });
 
@@ -111,10 +112,9 @@ HOW TO CUT
 - Open on the most striking picture and the opening line. No slow start. End on the last line, not on them walking to the camera.
 - The script and the footage set the length. Never pad.
 - \`move\` is how the row starts: a plain cut almost always, blur only when the place changes, three times at most.
-- \`title\`: 2 to 4 words for the opening, 24 letters at most, or empty. \`titleStyle\`: behind puts it behind their head and only works when the video opens on their face and shoulders; card or slam for anything else; none for no title.
-- \`look\`, \`frame\`, \`captions\`, \`captionSize\`: the closest match to the mood and look they picked. One grade for the whole video. night is near black with amber light, cold shadows and rich skin. golden is late sun, warm gold and rich skin. film is teal shadows and faded color. mono is black and white. letterbox adds black bars and suits a wide, quiet video.${ownLook ? " The pictures already carry the color they chose themselves, so `look` is natural." : ""}
+- \`title\`: 2 to 4 words for the opening, 24 letters at most, or empty. \`titleStyle\`: behind puts it behind their head and only works when the video opens on their face and shoulders; for anything else pick the one that fits the hook: card is a paper card that ticks itself, slam lands one huge word at a time, bar wipes a color bar behind the line, burst is five fast cuts first, doodle is a handwritten note and arrow, replay opens on a later moment, zoom punches through a word onto their face, split is the wrong way against the right way, count is 3, 2, 1, typeswap changes the lettering on every beat, stamp slams the word down like DENIED. none for no title.
+- \`look\`, \`frame\`, \`captions\`, \`captionSize\`: the closest match to the mood and look they picked. One grade for the whole video. night is near black with amber light, cold shadows and rich skin. golden is late sun, warm gold and rich skin. film is teal shadows and faded color. mono is black and white. \`frame\` stays for the whole video, and full is right most of the time. letterbox adds black bars and suits a wide, quiet video. border is a thin cream line, signature two fine gold lines, raw one fine line on top, explainer a dark band on top for teaching, impact a burgundy band at the bottom for loud videos.${ownLook ? " The pictures already carry the color they chose themselves, so `look` is natural." : ""}
 - \`zooms\`: up to 5 slow moves in, each inside one row where they talk to camera, on the words that matter.
-- \`graphics\`: up to 4, one at a time, each 1 to 4 seconds inside one row. Only where it explains or lands a line. \`text\` is words said right then, or text from the shot plan exactly as written. scribble circles key words, wordbehind puts one word behind them, statement fills the screen, keywordpill is only for a comment keyword in the last part, spotlight has no text.
 - \`fixes\`: words the speech reader got wrong, like names, compared with the script. \`heard\` is exactly what is written above.
 - Never use footage where anyone is naked.
 - \`note\`: one short plain sentence to them on what you made. \`missing\`: the one shot that would make it better, under 15 words, or empty.
@@ -183,20 +183,18 @@ export function planOf(a: any, h: Heard, mode: Mode, w: Work, colors: string[], 
   const said = clean(h.words.map(x => x.text).join(" ")).split(" "), has = new Set(said), planned = w.shots.map(s => clean(s.screen)).filter(Boolean);
   /** Words he said, or text from his shot plan. Nothing is ever made up. */
   const may = (text: string) => !!clean(text) && (planned.includes(clean(text)) || clean(text).split(" ").every(t => has.has(t)));
-  const graphics = spans(a.graphics, 4, 4).map(g => ({ at: g.at, until: g.until, visual: oneOf(g.kind, GRAPHICS), text: flat(g.text, 60), why: "" }))
-    .filter(g => g.visual === "spotlight" || may(g.text));
   const title = flat(a.title, 24), titleStyle = oneOf(a.titleStyle, TITLES), hex = (i: number, or: string) => /^#[0-9a-f]{6}$/i.test(colors[i] || "") ? colors[i] : or;
   const zooms = spans(a.zooms, 6, 5), /** A moment in a pause that came out moves to the next word. */
     near = (t: number) => { if (!cut || rows.some(r => t >= r.start - 0.05 && t < r.end)) return t; const i = told.findIndex(r => t >= r.start && t < r.end); return cut.pieces[i]?.find(p => p.start > t)?.start ?? t; },
     inCut = (l: any[]) => l.map(x => ({ start: placeIn(rows, near(x.at)), end: placeIn(rows, near(x.at)) + x.until - x.at })), moved = (l: unknown) => cut && Array.isArray(l) ? l.map((x: any) => ({ ...x, at: near(num(x?.at)) })) : l;
   let t0 = 0; const shots = cut?.pieces.map(p => { const s = t0; for (const r of p) t0 += r.end - r.start; return s; });
-  const touches = cleanTouches({ ...a, effects: moved(a.effects), sounds: moved(a.sounds) }, rows, h.words, { way, title: titleStyle !== "none" && !!title, busy: inCut(graphics), zooms: inCut(zooms), may, shots, most: cut?.most });
+  const touches = cleanTouches({ ...a, effects: moved(a.effects), sounds: moved(a.sounds) }, rows, h.words, { way, title: titleStyle !== "none" && !!title, zooms: inCut(zooms), may, shots, most: cut?.most });
   // One move at a time: a transition on a cut takes the place of the blur there.
   let at = 0; for (const r of rows) { if (r.move === "blur" && touches.effects.some(e => e.start < at + 0.1 && e.end > at - 0.1)) r.move = "cut"; at += r.end - r.start; }
   return { archetype: "cinematic", renderFamily: "cinematic", color: "original", sound: "voice clarity",
     recipe: { look: ownLook ? "natural" : oneOf(a.look, LOOKS), frame: oneOf(a.frame, FRAMES), captions: oneOf(a.captions, CAPTIONS), captionSize: oneOf(a.captionSize, SIZES), captionColor: "white", pace: "calm", camera: "drift", transition: "cut" },
     palette: { main: hex(0, "#191919"), text: "#FFFFFF", accent: hex(3, "#E3C37E") }, hookWord: titleStyle === "none" ? "" : title, hookFx: titleStyle === "none" ? "" : titleStyle,
-    rows, touches, edits: zooms.map(z => ({ at: z.at, until: z.until, type: "punch-in" })), animations: [], visuals: [...new Set(graphics.map(g => g.visual))], moments: graphics,
+    rows, touches, edits: zooms.map(z => ({ at: z.at, until: z.until, type: "punch-in" })), animations: [], visuals: [], moments: [],
     fixes: (Array.isArray(a.fixes) ? a.fixes : []).slice(0, 40).map((f: any) => ({ heard: flat(f?.heard, 80), right: flat(f?.right, 80) })).filter((f: any) => f.heard && f.right), note: flat(a.note, 240), missing: flat(a.missing, 160) };
 }
 /** The color put on the raw clips before anything else: ids of `room_luts` tables. Null when there is nothing to put on.

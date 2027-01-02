@@ -30,7 +30,7 @@ except ImportError:  # the render goes on without these effects
 W, H = dv.W, dv.H
 HERE = os.path.dirname(os.path.abspath(__file__))
 MARKER = os.path.join(HERE, "fonts", "PermanentMarker-Regular.ttf")
-MOST = 24.0  # seconds of these effects in one video; each second takes a few seconds to draw
+MOST = 36.0  # seconds of these effects in one video; each second takes a few seconds to draw
 ease, back, clamp = dv.ease, dv.back, dv.clamp
 smooth = lambda x: clamp(x) ** 2 * (3 - 2 * clamp(x))
 
@@ -647,7 +647,7 @@ def glasstype(s):
     ink = word(s.big, f, (255, 255, 255))
     w, h = ink.shape[1] + 110, ink.shape[0] + 92
     x_, y0, k = s.place.put(w, h, "above")
-    behind = s.mask is not None and s.place.above
+    behind = s.mask is not None and s.place.above and y0 < s.crown  # with no room over the head it sits on the chest, in front: behind him it couldn't be seen
     if behind:  # low enough for the hair to pass in front of it
         y0 = max(y0, min(s.crown - h * 0.62, s.brow - h * 1.05))
     k, x0, y0 = 1.0, int(W / 2 - w / 2), int(max(s.top - 10, y0))

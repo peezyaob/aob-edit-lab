@@ -68,7 +68,6 @@ export async function part(p, n) {
   if (place && await tab(p, place).getAttribute("aria-current") !== "page" || !await at.count()) await dock(p, place);
   await at.click();
   if (n === "Library") { await p.locator(".lib-more > summary").click(); await p.locator(".lib-more .sec, .lib-more section, .lib-more details").first().waitFor(); } // the old Library is behind this line
-  if (n === "Effects") await p.getByRole("button", { name: "The Director's" }).click(); // next to the 100 Reel effects
 }
 /** The New button, which opens the Create sheet. */
 export const make = async p => { if (!await p.locator(".page-top .make").count()) { const back = p.getByRole("button", { name: /^All (videos|projects)$/ }); if (await back.count()) await back.first().click(); await dock(p, "Create"); } await p.locator(".page-top .make").click(); };

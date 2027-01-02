@@ -66,8 +66,8 @@ function plan(a: any, h: Heard, mode: Mode, w: Work, o: Opts): { plan: any; told
   const holds = (Array.isArray(a.holds) ? a.holds : []).map(num).filter((t: number) => t >= 0), pieces = tighten(told, h.words, holds), rows = pieces.flat();
   // Nothing written on screen repeats a word he wants muted.
   const ok = (t: unknown) => !o.mute || !cusses(String(t || "")), list = (x: unknown) => (Array.isArray(x) ? x : []).filter((v: any) => ok(v?.text));
-  const total = lengthOf(rows), base = mostOf(total), long = { effects: Math.max(base.effects, Math.min(20, Math.round(total / 10))), sounds: Math.max(base.sounds, Math.min(24, Math.round(total / 8))) };
-  const p = planOf({ ...a, title: ok(a.title) ? a.title : "", graphics: list(a.graphics), effects: list(a.effects), captions: "lower-clean", frame: "full", look: a.look || "natural" }, h, mode, w, o.colors || [], o.ownLook, 0, { told, pieces, most: long });
+  const total = lengthOf(rows), base = mostOf(total), long = { effects: Math.max(base.effects, Math.min(32, Math.round(total / 6))), sounds: Math.max(base.sounds, Math.min(28, Math.round(total / 7))) };
+  const p = planOf({ ...a, title: ok(a.title) ? a.title : "", effects: list(a.effects), captions: "lower-clean", frame: "full", look: a.look || "natural" }, h, mode, w, o.colors || [], o.ownLook, 0, { told, pieces, most: long });
   if (!p) return null;
   const inCut = (s: Span) => rows.some(r => s.start < r.end && s.end > r.start);
   const punches: Span[] = [];
@@ -141,17 +141,16 @@ HOW TO CUT
 - THE HOOK is the funniest, wildest or most arguable line in all of it. He is at his best once he is settled in, so look hardest at the later part. Open on it even when it was said late: that one line may leave its place, and it isn't said again. No hello, no warm-up before it.
 - Keep his points in an order that builds. Drop what goes nowhere. Never cut inside a word, or join halves of two sentences into something he didn't say. The meaning stays his.
 - Favor the takes where he moves, acts it out or gets animated.
-- Hold a picture 3 to 5 seconds, then change something: a new angle, a covering picture, a zoom or a graphic. A covering picture comes from a clip without talking, fits the words, and has enough footage after \`picture\` in its own clip.
+- Hold a picture 3 to 5 seconds, then change something: a new angle, a covering picture, a zoom or an effect. A covering picture comes from a clip without talking, fits the words, and has enough footage after \`picture\` in its own clip.
 - END on his joke and then his question to the viewer, when he said them. Never end on him reaching for the camera.
 - \`why\`: one plain sentence under 14 words on the rows that matter, like the hook, a kept laugh or a chosen take. Empty for the rest.
 - \`clips\` lists every clip by its number with the numbers of the planned shots it holds, or an empty list. \`shot\` is the number of the planned shot on screen, or 0.
 - \`move\` is a plain cut almost always, blur only when the place changes, three times at most.
-- \`title\`: 2 to 4 words for the opening, 24 letters at most, or empty. \`titleStyle\`: behind puts it behind his head and only works when the video opens on his face and shoulders; slam or card for anything else.
+- \`title\`: 2 to 4 words for the opening, 24 letters at most, or empty. \`titleStyle\`: behind puts it behind his head and only works when the video opens on his face and shoulders; for anything else pick the one that fits the hook: slam, card, bar, burst, doodle (a handwritten arrow), replay (opens on a later moment), zoom, split (wrong way, right way), count (3, 2, 1), typeswap or stamp (like DENIED).
 - Captions are on every word by themselves. \`punches\` marks the punchlines, 1 to 6 words each, by their seconds: those words come up bigger. About one every 12 seconds at most.
 - \`look\`: natural or warm for clean skin, night only for a dark room with one light.${ownLook ? " The pictures already carry the color he chose himself, so `look` is natural." : ""} \`captionSize\`: medium unless the look says otherwise. \`captions\` and \`frame\` are fixed: lower-clean and full.
 - \`zooms\`: up to 5 moves in, each inside one row, on a line that hits.
-- \`graphics\`: up to 4, one at a time, each 1 to 4 seconds inside one row. \`text\` is words said right then, or text from the shot plan exactly as written.
-- WHEN HE SAYS SOMETHING WILD, THE SCREEN REACTS: a zoom, a graphic, an effect or a sound that matches the words. Only on the lines that earn it. This is where your effects and sounds go, and it matters more than the usual numbers below. No flashy transitions.
+- WHEN HE SAYS SOMETHING WILD, THE SCREEN REACTS: a zoom, an effect or a sound that matches the words. Only on the lines that earn it. Put your strongest effects and sounds there, and keep smaller ones coming in between. No flashy transitions.
 ${w.cuss === "mute" ? "- He wants this one clean. Use a try without cussing when there is one. Any cuss word left is muted by itself, so never put one on screen." : "- He is fine with cussing in this one. Don't cut a line for it."}
 - \`fixes\`: words the speech reader got wrong. \`heard\` is exactly what is written above. Slang and how he says things are not mistakes.
 - Never use footage where anyone is naked.

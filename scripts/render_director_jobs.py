@@ -836,6 +836,9 @@ def render(source, output, job, tempdir):
         placed = director_touches.effects(plan, tempdir, list(vf[:under]), source=source, duration=duration, head=shown.get("head") or director_visuals.face_box(analysis, source, zoom, bool(subject_crop)),
                                           captions=lambda a, b: director_visuals.caption_band(plan, rec, placement, a, b, idx))
         vf[under:under] = placed["under"]
+        if plan.get("room"):
+            import director_room
+            placed["missed"] += director_room.unmade(plan, shown["windows"])
         shown["windows"] = sorted(shown["windows"] + placed["windows"], key=lambda w: w[1])
         shown.setdefault("head", None)
     if hook and not (effect == "behind" and burned):  # without a word there is no title, and its dark box stood there empty. Else the word is already behind the head in the source copy
