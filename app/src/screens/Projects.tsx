@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { loadVideos, saveVideo, type Video } from "../lib/labDocs";
 import { decisionsOf } from "../lib/decide";
 import { isArchived, isCompleted, stillOn, typeName, typeOf, TYPES } from "../lib/library.ts";
-import { stillOf } from "../lib/stills";
+import { coverOf, stillFrom, stillOf, type From } from "../lib/stills";
 import { stageOf } from "../lib/stage";
 import { stuckDays } from "../lib/board";
 import { PHASES, finishedEdit, pipeline } from "../lib/phases";
@@ -43,23 +43,23 @@ export function nextOf(v: Video): string {
   return "";
 }
 
-/** A still from the real video (finished file, or the original upload), drawn once and kept on this device. */
-export function Thumb({ v, cover = false }: { v: Video; cover?: boolean }) {
+/** A still from the real video (finished file, or the original upload), drawn once and kept on this device. `from` is a finished cut that isn't on a card. */
+export function Thumb({ v, from, cover = false }: { v?: Video; from?: From; cover?: boolean }) {
   const box = useRef<HTMLSpanElement>(null);
-  const [img, setImg] = useState("");
+  const ready = v && !from ? coverOf(v) : "", [drawn, setImg] = useState(""), [bad, setBad] = useState(""), img = ready && bad !== ready ? ready : drawn;
   useEffect(() => {
-    const el = box.current; if (!el) return;
+    const el = box.current; if (!el || (ready && bad !== ready)) return;
     let live = true, url = "";
     const stop = new AbortController();
     const io = new IntersectionObserver(([e]) => {
       if (!e.isIntersecting) return; io.disconnect();
-      void stillOf(v, stop.signal).then(b => { if (b && live) { url = URL.createObjectURL(b); setImg(url); } });
+      void (from ? stillFrom(from, stop.signal) : v ? stillOf(v, stop.signal) : Promise.resolve(null)).then(b => { if (b && live) { url = URL.createObjectURL(b); setImg(url); } });
     }, { rootMargin: "200px" });
     io.observe(el);
     return () => { live = false; stop.abort(); io.disconnect(); if (url) URL.revokeObjectURL(url); };
-  }, [v.id, v.link, v.upload?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [v?.id, v?.link, v?.upload?.id, from?.key, ready, bad]); // eslint-disable-line react-hooks/exhaustive-deps
   return <span ref={box} className={cover ? "cover-frame" : "thumb"} data-empty={img ? undefined : ""} aria-hidden="true">
-    {img ? <img src={img} alt="" /> : <span className="mono-mark">{(v.title || "?").trim()[0]?.toUpperCase() || "?"}</span>}
+    {img ? <img src={img} alt="" loading="lazy" onError={() => { if (img === ready) setBad(ready); }} /> : <span className="mono-mark">{(v?.title || "?").trim()[0]?.toUpperCase() || "?"}</span>}
   </span>;
 }
 

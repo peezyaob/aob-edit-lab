@@ -25,7 +25,10 @@ async function walk() {
   await p.locator(".ph").first().click(); await p.getByText("Aye, check my Peez.").waitFor(); await p.getByRole("button", { name: "Open the script" }).click(); await p.waitForTimeout(300); ok("Plan opens the project's own script", await p.locator("#script-card-script-0 .script-head[aria-expanded=true]").count() === 1);
   await p.getByRole("button", { name: "Search your Lab" }).click(); await p.keyboard.type("statement date"); await p.locator("#lab-found").getByRole("option").first().click(); await p.waitForTimeout(300);
   ok("search finds a script and opens it", await p.locator("#script-card-script-1 .script-head[aria-expanded=true]").count() === 1);
-  await dock(p, "Home"); await p.waitForTimeout(1500); ok("stills come from the videos", await p.locator(".reel3 img").count() >= 3, await p.locator(".reel3 img").count());
+  await dock(p, "Home"); await p.waitForTimeout(1500); await p.locator(".vs").scrollIntoViewIfNeeded(); await p.locator(".vs img").first().waitFor();
+  // The pictures used to be there but drawn behind a grey figure, so look at the pixels: the made-up clip is red.
+  const shown = await p.locator(".vs li").first().screenshot().then(s => p.evaluate(async u => { const i = new Image(); i.src = u; await i.decode(); const c = document.createElement("canvas"), x = c.getContext("2d"); c.width = i.width; c.height = i.height; x.drawImage(i, 0, 0); return [...x.getImageData(i.width * .75, i.height * .35, 1, 1).data]; }, "data:image/png;base64," + s.toString("base64")));
+  ok("a video's card shows its own picture, with nothing in front of it", shown[0] > 140 && shown[1] < 90 && shown[2] < 90, shown);
   await p.locator(".vh-go").click(); await p.waitForSelector(".review"); ok("the next-step button opens the project", (await p.locator(".review").textContent()).includes("street rep")); await c.close();
   ok("looking around writes nothing", !writes.length, writes);
 }
