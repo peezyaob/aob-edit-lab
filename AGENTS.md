@@ -446,3 +446,14 @@ Peezy asked for a suggested prompt, edits and effects for the video he picks, sh
 - "Use this" only fills the form. "Ask for a price" saves the same `higgsfield` request as before; his edit and effects notes go in its existing `why` field. Price, then his tap, as always.
 - New optional `videos` field `clipPlan`: `[{title, prompt, at, seconds, edits, effects}]`, seconds of the original footage. Only this page reads it.
 - A prompt changes light, place and camera only, never the person. Run `node tests/browser/clip-ideas.mjs` after changing it.
+
+## Approved: B-roll from his camera roll (2027-01-02)
+Peezy: "Give my edit lab access to my photos and camera roll so it can automatically sort find and organize broll by the type of shot and scene so they can be reused when fit for a new video". On which videos it may look through he chose "Only videos I filmed": the Camera app and his DJI camera. Never screen recordings, saved posts, sent clips, hidden or deleted videos.
+- A website can't open a camera roll by itself. His iPhone syncs to his Mac, so `mac/broll` (a small Swift app, checked daily) reads Photos there and sends new clips. It only reads: never add code that changes or deletes anything in Photos. The phone's way in is the picker under Library, B-roll.
+- `broll` records: the older `desc, tags, lengthSec` stay as they are. New: `shot, scene, move, fits, best, hold, use, clip, still, source, filmedAt, addedAt`. `broll_state/mac` is the last check, and `broll_gone` remembers what he deleted so it never comes back. The ids of shots and scenes are saved, so never rename one.
+- `hold` keeps a clip out of every video until his own yes (`use: "yes"`): a child, medical, someone's private details, something personal, talking to the camera, or poor footage. When unsure it is held. The Mac doesn't even send a held clip's file. Always ask `allowed()`; never offer a clip another way.
+- Files live in the private bucket `broll`, with no browser rules on purpose. Only `lab-broll` touches it and hands out links that end. The Mac's key can only add. Saved clips from the Mac have no sound and no location.
+- Reuse: for a Cinematic, `pick()` takes what he chose on a beat, then a strong match for each picture he hasn't ticked as filmed, six at most. He sees them first and can take any out. They are copied onto the video right before its first cut, and if that fails the cut goes on without them. Music videos and yaps don't take saved clips yet.
+- Sorting is a paid call, about 2 cents a clip (`SORT_CENTS`, an estimate), once for each clip, `MOST_A_DAY` at most.
+- This repo is public. What is in his clips never goes in code, a test, a picture, a commit or a pull request.
+- Going live: the bucket migration, then `lab-broll` (JWT check off), then the page. The Mac helper last. No render worker change.
