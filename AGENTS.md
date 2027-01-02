@@ -438,6 +438,7 @@ Peezy: "Why are there different versions and editors I want this all one process
 - An upload gets one finished video. `aob-ai-director` still plans three treatments in its one paid answer, but queues only the recommended one. Action `make` `{contentVideoId, versionIndex}` queues another from the saved plan: free, no AI call, and it never touches a job that exists. The rules are in `aob-ai-director/one.ts`.
 - `mainVersion` in `lib/phases.ts` says which video the page shows: his choice, or the recommended one. Nothing asks him to choose first.
 - One way in: Create, "Upload my clips" (`vault/NewVideo.tsx`) asks what it is (Cinematic, Yap, Music video), takes the clips and makes a `room_posts` project. The old `Upload.tsx` opens only for a card that already waits for footage. Older videos stay under "Earlier uploads".
+- A song keeps its two videos. "Try another style" under a finished one sends `start` with `cut: 2`, `style` and `of`; it gets its own place (`version_index` 2, one at a time) and `director_plan.another` remembers which style it is, so a change stays in it. `status` says with `spare` whether it is free. Deploy the render worker with the music styles first.
 - Deploy `aob-ai-director` and `room-cut` before the page: an older function doesn't know `make`.
 
 ## Suggested clips on the AI clips page (2027-01-02)
