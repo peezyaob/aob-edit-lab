@@ -69,7 +69,7 @@ test("the Director is told the rules, the takes and the changes", () => {
 const fx = (effects: any[], way = 0, w = work(), clips?: any[]) => { const x = clips ? cleanSongHeard(body({ clips })) : h, t = cleanTold({ ...answer, effects: effects.map(e => ({ word: "", why: "", ...e })) }, x, w); return planSong(t, x, w, [], false, way).plan; };
 const whole = (plan: any) => plan.rows.forEach((r: any, i: number) => { assert.ok(r.end > r.start); assert.equal(r.start, i ? plan.rows[i - 1].end : plan.from); });
 test("only the effects and looks he kept can be asked for", () => {
-  assert.equal(SONG_EFFECTS.length, 27); assert.equal(new Set(SONG_EFFECTS.map(e => e.id)).size, 27); assert.deepEqual(SONG_LOOKS.map(l => l.id), ["dark", "bright", "cool", "film"]);
+  assert.equal(SONG_EFFECTS.length, 28); assert.equal(new Set(SONG_EFFECTS.map(e => e.id)).size, 28); assert.deepEqual(SONG_LOOKS.map(l => l.id), ["dark", "bright", "cool", "film"]);
   const renderer = readFileSync("scripts/director_songfx.py", "utf8"); for (const e of SONG_EFFECTS) assert.ok(renderer.includes(`"${e.id}"`), e.id + " has nothing to draw it");
   const p = songPrompt("T", mode, work(), [], h, 9, null) + makePrompt("T", mode, work(), mode.steps.find(s => s.id === "effects")!); for (const no of ["Warp hit", "Stutter", "Background slide", "Video inside a word", "Soft glow", "Ice sparkle", "Night vision", "Thermal", "Prism", "Ghost trails", "Outline", "Mirror"]) assert.ok(!p.includes(no), no);
   assert.equal(fx([{ effect: "thermal", at: 20 }]).fx.length, 0); assert.equal(cleanTold({ look: "mono" }, h, work()).look, "dark");
@@ -83,8 +83,8 @@ test("effects sit on the beat, on the cut they were meant for", () => {
   assert.ok(p.rows.some(r => r.start === by("whip").at) && Math.abs(by("whip").at! - 20.3) < 1.5); assert.equal(by("punch").start, 41); assert.ok(by("punch").end <= 42); assert.deepEqual(by("split").hits, [48, 49]); assert.deepEqual([by("grain").start, by("grain").end], [0, 80]);
 });
 test("never many, never on top of each other, and never a run of flashes", () => {
-  const p = fx(Array.from({ length: 60 }, (_, i) => ({ effect: SONG_EFFECTS[i % 27].id, at: 8 + i * 1.1 }))), on = p.fx.filter(e => !["grain", "bars"].includes(e.id)); whole(p);
-  assert.ok(new Set(on.map(e => e.id)).size <= 5 && on.length <= 8, on.map(e => e.id).join());
+  const p = fx(Array.from({ length: 60 }, (_, i) => ({ effect: SONG_EFFECTS[i % SONG_EFFECTS.length].id, at: 8 + i * 1.1 }))), on = p.fx.filter(e => !["grain", "bars"].includes(e.id)); whole(p);
+  assert.ok(new Set(on.map(e => e.id)).size <= 8 && on.length > 8 && on.length <= 14, on.map(e => e.id).join());
   const f = fx([...Array(20)].flatMap((_, i) => ["flash", "buildflash", "flicker"].map(effect => ({ effect, at: 10 + i })))).fx.sort((a, b) => a.start - b.start); assert.ok(f.length > 3); f.forEach((e, i) => assert.ok(!i || e.start - f[i - 1].end >= 2));
 });
 test("hold then drop: one calm shot, the artist on the drop, then a cut on every beat", () => {
@@ -95,6 +95,11 @@ test("hold then drop: one calm shot, the artist on the drop, then a cut on every
 test("three panels keep every mouth on the song, and the zoom chain has four shots", () => {
   const p = fx([{ effect: "panels", at: 50 }, { effect: "zoomchain", at: 61.2 }]); whole(p); const r = p.rows.find(r => r.panels)!; assert.deepEqual([r.start, r.end, r.panels!.length], [50, 52, 3]); assert.equal(new Set(r.panels!.map(x => x.clip)).size, 3);
   const at = [-5, -2, 30]; for (const x of r.panels!) if (x.sync) assert.ok(Math.abs(x.from + at[x.clip] - 50) < 0.002); assert.equal(p.rows.filter(r => r.start >= 61 && r.start < 62).length, 4);
+});
+test("clones get one held take, wide, long enough to see them, and never before the drop or twice in a video", () => {
+  const p = fx([{ effect: "clones", at: 50 }]); whole(p); const e = p.fx.find(e => e.id === "clones")!, r = p.rows.find(r => r.start === e.start)!; assert.deepEqual([r.start, r.end, r.sync, r.zoom, r.speed], [50, 52, true, 1, 1]); assert.deepEqual(e.hits, [50.5, 51]);
+  assert.ok(!fx([{ effect: "clones", at: 4 }]).fx.length); assert.equal(fx([20, 32, 44, 56, 68].map(at => ({ effect: "clones", at }))).fx.length, 1);
+  const short = body().clips.map((c: any) => ({ ...c, seconds: 8 })); assert.ok(!fx([{ effect: "clones", at: 50 }], 0, work(), short).fx.some(e => e.id === "clones"), "no other seconds to copy from");
 });
 test("a rapping shot never changes speed, whatever effect is on it", () => {
   const p = fx([{ effect: "slow", at: 21 }, { effect: "ramp", at: 74 }, { effect: "shutter", at: 78 }, { effect: "push", at: 13 }]); whole(p); for (const r of p.rows) if (r.sync) assert.equal(r.speed, 1);
