@@ -36,10 +36,13 @@ export function videoItem(v: Video, s: Status, now = Date.now()): Item | null {
     rank: rank + old(String(v.updatedAt || v.createdAt || ""), now), preview: review || pick || s.label.startsWith("Version chosen") || s.label.startsWith("Picked"), date: "", at: String(v.updatedAt || v.createdAt || ""), video: v };
 }
 export const inOrder = (l: (Item | null)[]): Item[] => l.filter((x): x is Item => !!x).sort((a, b) => a.rank - b.rank || (a.date || "9").localeCompare(b.date || "9") || b.at.localeCompare(a.at));
-/** The most important one in the middle, the next two either side, and so on out. */
-export function centered<T>(l: T[]): { list: T[]; mid: number } {
-  const list: T[] = []; l.forEach((x, i) => i % 2 ? list.push(x) : list.unshift(x)); return { list, mid: l.length ? list.indexOf(l[0]) : 0 };
+/** Started and left: no name, nothing written, no footage and no date. Home leaves these out of the row; Create still has them. */
+export function blank(i: Item): boolean {
+  const p = i.post; if (!p || p.stage !== "idea" || p.postDate || p.title !== "New video") return false;
+  const w = cleanWork(p.work[p.mode], modeOf(p.mode)); return !w.clips && !w.song && !w.lines.length && !w.brief && !w.said && !w.way && !Object.keys(w.made).length;
 }
+/** A cut that finished while he was away counts as ready to watch. Opening the video saves that; this only shows it. */
+export const seenCut = (p: Post, done: boolean): Post => done && p.stage === "filmed" ? { ...p, stage: "cut" } : p;
 export const when = (i: Item, today: string) => i.date ? `${i.date < today ? "Was due" : "Posts"} ${near(i.date, today)}` : "";
 export type Booked = { day: string; title: string };
 /** What the team already scheduled, by the day it goes out in Los Angeles. Clips that drip out by themselves are left out. */
