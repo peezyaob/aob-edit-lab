@@ -204,6 +204,7 @@ Peezy approved the switch once every classic feature had moved. `/` now serves t
 Netlify charges 15 credits for every production build, and this month's credits ran out. Peezy approved moving production to a separate branch:
 - Netlify's production branch is `live`, not `main`. Merging into `main` builds nothing on Netlify and costs nothing. Pull request previews still build and are free. Branch previews stay off.
 - To publish (at most once a day, batched): fast-forward `live` to `main` (`git push origin origin/main:live`). That makes one production build. Then, in Netlify, open that deploy, check its commit, and tap Publish deploy (auto-publish stays off).
+- Netlify skips a build when the newest commit's message has `[skip netlify]` in it. Before you move `live`, check `git log -1 origin/main`: if it has the tag, merge one more change without it first.
 - Never push anything to `live` that isn't already merged into `main`. To roll back, publish an earlier production deploy in Netlify (free) or move `live` back.
 - Never start Netlify Agent Runners: two runs used about half of a month's credits.
 ## Approved stage colors (2026-12-22)
@@ -456,6 +457,9 @@ Peezy asked for a suggested prompt, edits and effects for the video he picks, sh
 - "Use this" only fills the form. "Ask for a price" saves the same `higgsfield` request as before; his edit and effects notes go in its existing `why` field. Price, then his tap, as always.
 - New optional `videos` field `clipPlan`: `[{title, prompt, at, seconds, edits, effects}]`, seconds of the original footage. Only this page reads it.
 - A prompt changes light, place and camera only, never the person. Run `node tests/browser/clip-ideas.mjs` after changing it.
+- One AI clips section (he said "Yes make one section", 2027-01-02): the old "Cinematic effects · Paid" box and the Director's "Performer effects" form on a video's page are gone. Brain, AI clips (`#brain/spend/<video id>` opens it with that video picked) has "Make it with": his Higgsfield credits, or any tool `fx-prices` lists, paid in dollars. Never add a second place that asks for an AI clip; link here.
+- The two keep their own records and approval: credits are `higgsfield` documents priced by the team, dollars are `fx-quote` then `fx-confirm` on his tap. Changing the words, the tool or the seconds drops a dollar price. Restyling always sends the source rules, on Runway too; only Gen-4.5 (new B-roll) gets his words alone.
+- Finished clips still show on the video's page, where they go into the edit.
 
 ## Approved: B-roll from his camera roll (2027-01-02)
 Peezy: "Give my edit lab access to my photos and camera roll so it can automatically sort find and organize broll by the type of shot and scene so they can be reused when fit for a new video". On which videos it may look through he chose "Only videos I filmed": the Camera app and his DJI camera. Never screen recordings, saved posts, sent clips, hidden or deleted videos.

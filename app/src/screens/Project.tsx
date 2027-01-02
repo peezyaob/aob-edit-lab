@@ -1,7 +1,5 @@
 import { approvedCaption } from "../lib/postKit.ts";
 import { Icon } from "./icons";
-import { PromptEditor } from "./PromptEditor";
-import { looks, performerPrompt, validPrompt, direction, customPrompt } from "../../../supabase/functions/_shared/performer.ts";
 import { lazy, Suspense, useEffect, useRef, useState, type RefObject } from "react";
 import {
   CHANGE_TAPS, LIKE_TAPS, chooseCut, makeStyle, loadRenderReview, loadSavedPlan, loadSourceUrl, cardPlan, renderLine, reviseCut, saveVideo, sendFeedback,
@@ -16,15 +14,15 @@ import { retryDirector } from "../lib/upload";
 import { loadVideos } from "../lib/labDocs";
 import { clientCard } from "../lib/library";
 import { recoverPlan } from "../lib/recover";
-import { addDoc, loadDoc } from "../lib/studioDocs";
-import { ROLE_LABEL, clipRequest, recipeRows, timeline, clock, tipOf } from "../lib/recipeView";
+import { loadDoc } from "../lib/studioDocs";
+import { ROLE_LABEL, recipeRows, timeline, clock, tipOf } from "../lib/recipeView";
 import { keepPending, savedPending, type Pending } from "../lib/decisions";
 import { keepWords, keptWords } from "../lib/words";
 import { DirectorDecisions } from "./DirectorDecisions";
 import { CutNotes } from "./CutNotes";
 import { ProjectDebrief } from "./ProjectDebrief";
 import { TranscriptReview } from "./TranscriptReview";
-import { CinematicEffects, OpenInResolve } from "./Extras";
+import { OpenInResolve } from "./Extras";
 import { Campaign, type DesignAsk } from "./Campaign";
 import { Done } from "./Brand";
 import { PhaseTrack } from "./PhaseTrack";
@@ -464,9 +462,11 @@ function ProjectDetail({ video: initial, onBack, onScript, onUpload, onHealth, o
       </>}
 
         <Tip assessment={assessment && Object.keys(assessment).length ? assessment : plan?.assessment} />
-        {t ? <Details version={tab} uploadId={uploadId} t={t} videoId={video.id} /> : null}
+        {t ? <Details t={t} /> : null}
         {uploadId ? <ProjectClips videoId={video.id} uploadId={uploadId} onUse={ready ? clip => edit({ clip }) : undefined} /> : null}
-        {uploadId ? <details className="more"><summary>Cinematic effects · Paid</summary><CinematicEffects uploadId={uploadId} /></details> : null}
+        {uploadId ? <section className="card extras" id="make-clips"><h3>AI clips</h3>
+          <p className="meta">Restyle a few seconds of this video: new light, a new background, a camera move. You see the price first.</p>
+          <a className="btn ghost" href={"#brain/spend/" + encodeURIComponent(video.id)}>Make an AI clip</a></section> : null}
       <VideoSettings video={video} onSaved={setVideo} onDeleted={setGone} onDecisions={versions.length && uploadId ? () => { setEverything(n => n + 1); jumpTo("decisions"); } : undefined} />
 
       <details className="more" id="more" onToggle={e => setMoreOpen(e.currentTarget.open)}>
@@ -509,7 +509,7 @@ function NextStep({ text, target }: { text: string; target: string }) {
   </div>;
 }
 
-function Details({ version, t, videoId, uploadId }: { version: number; uploadId?: string; t: Treatment; videoId: string }) {
+function Details({ t }: { t: Treatment }) {
   const issues = problems(t);
   const exact = recipeRows(t.recipe);
   // With an exact recipe the renderer follows those values, so show them instead of the Director's sentences.
@@ -519,42 +519,12 @@ function Details({ version, t, videoId, uploadId }: { version: number; uploadId?
     : [["Style", t.styleName], ["Captions", t.captionStyle], ["Pace", t.pacing],
        ["Transitions", t.transitions], ["Hook", [t.fxName || t.hookFx, t.hookWord].filter(Boolean).join(" · ")], ["Color", t.color]];
   const moments = timeline(t.edits, t.animations);
-  const at = (i: number) => version + ":" + i; // each version keeps its own requests and wording
-  const [asked, setAsked] = useState<Record<string, string>>({});
-  const [drafts, setDrafts] = useState<Record<string, string>>({});
-  function sourceIdea(i: number) {
-    const old = (t.higgsfield || [])[i];
-    return old && !validPrompt(old.prompt) ? { ...old, idea: looks[i % looks.length], prompt: performerPrompt(looks[i % looks.length]), why: "Source-only alternative to an older idea" } : old;
-  }
-  async function ask(i: number) {
-    const h = sourceIdea(i);
-    if (!uploadId || !h || asked[at(i)] === "busy" || asked[at(i)] === "done") return;
-    const text = drafts[at(i)] ?? direction(h.prompt);
-    const prompt = customPrompt(text);
-    if (!prompt) return;
-    setAsked(a => ({ ...a, [at(i)]: "busy" }));
-    try {
-      await addDoc("higgsfield", { uploadId, ...clipRequest({ ...h, prompt, idea: text }, videoId, ROLE_LABEL[t.archetype || ""] || t.name || "Version", new Date().toISOString()) });
-      setAsked(a => ({ ...a, [at(i)]: "done" }));
-    } catch { setAsked(a => ({ ...a, [at(i)]: "failed" })); }
-  }
   return <details className="transcript-review">
     <summary>How this version is built</summary>
     <dl className="facts">{rows.filter(([, v]) => v).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
     {moments.length ? <>
       <h4>Edits and animations</h4>
       <ul className="timeline">{moments.map((m, i) => <li key={i}><b>{m.at}</b> {m.what}{m.why ? ` · ${m.why}` : ""}</li>)}</ul>
-    </> : null}
-    {uploadId && t.higgsfield?.length ? <>
-      <h4>Performer effects · Higgsfield</h4>
-      <p className="meta">Asking adds it to AI clips with a price. Nothing is spent until you approve.</p>
-      {t.higgsfield.map((_, i) => { const h = sourceIdea(i); if (!h) return null; return <div key={i} className="clip-idea">
-        <p><b>{h.idea}</b> · {h.seconds || 5} s at {clock(Number(h.at) || 0)}{h.why ? ` · ${h.why}` : ""}</p>
-        <PromptEditor value={drafts[at(i)] ?? direction(h.prompt)} reset={direction(h.prompt)} disabled={asked[at(i)] === "busy" || asked[at(i)] === "done"} change={value => setDrafts(d => ({ ...d, [at(i)]: value }))} />
-        <button className="btn" disabled={!customPrompt(drafts[at(i)] ?? direction(h.prompt)) || asked[at(i)] === "busy" || asked[at(i)] === "done"} onClick={() => ask(i)}>
-          {asked[at(i)] === "done" ? "Added to AI clips" : asked[at(i)] === "busy" ? "Adding…" : "Ask for this AI clip"}</button>
-        {asked[at(i)] === "failed" ? <p className="meta">That did not save. Check your connection and try again.</p> : null}
-      </div>; })}
     </> : null}
     {issues.length ? <ul className="issues">{issues.map(x => <li key={x}>{x}</li>)}</ul> : null}
   </details>;

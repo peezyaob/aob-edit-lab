@@ -40,7 +40,7 @@ const asks = (x, action) => x.calls.filter(c => c.action === action), shot = (x,
 async function exact() {
   const s = server(true), x = await project(390, 844, s), { p, dd, tap, calls } = x;
   ok("opens on Automatic with the server's plan, not the older card's", (await dd.textContent()).includes("2 timed edits"), await dd.textContent()); await shot(x, "auto");
-  ok("every old part of the page is still there", (await p.locator(".review").textContent()).includes("Performer effects · Higgsfield") && await p.locator("#change").count() === 1 && await p.locator(".phases").count() === 1 && await p.getByText("How this version is built").count() === 1);
+  ok("every old part of the page is still there", (await p.locator(".review").textContent()).includes("Make an AI clip") && await p.locator("#change").count() === 1 && await p.locator(".phases").count() === 1 && await p.getByText("How this version is built").count() === 1);
   await tap("Go through the decisions"); await tap("Use natural color"); await dd.locator(".dd-item", { hasText: "Zoom in" }).first().getByRole("button", { name: "Turn off" }).click(); await shot(x, "assisted");
   await tap("Professional"); ok("changes stay when the mode changes", (await dd.textContent()).includes("2 not applied"));
   await tap(/^Change Edit, Big zoom in/); await dd.getByRole("button", { name: "More" }).first().click(); await dd.locator("select").selectOption("punch-in"); await shot(x, "pro");
