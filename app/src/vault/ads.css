@@ -1,12 +1,12 @@
 /* Brain, Ads: Direction C, "Daily Brief x Performance Vault" (approved 2027-01-01). Sizes are in rem so large text still
    fits. The colors below are the handoff's own; everything else follows the Lab. */
-.ad{--line:#DCCFC1;--soft-ink:#625A52;--trim:#B89A55;display:grid;grid-template-columns:minmax(0,1fr);gap:22px;color:#191919}
+.ad{--line:#DCCFC1;--soft-ink:#625A52;--trim:#B89A55;display:grid;grid-template-columns:minmax(0,1fr);gap:22px;color:#191919;font-size:1rem;container-type:inline-size;container-name:ads}
 .screen:has(>.ad)>.page-top{margin-bottom:6px;min-height:0}.screen:has(>.ad) .page-h{text-transform:uppercase;font-size:2.125rem}
-.ad *{min-width:0}.ad :is(p,ul,ol,dl,dd){margin:0;padding:0;list-style:none}.ad :is(p,b,dt,dd,h2){overflow-wrap:anywhere}
+.ad *{min-width:0}.ad :is(p,ul,ol,dl,dd){margin:0;padding:0;list-style:none}.ad :is(p,b,span,small,dt,dd,h2){overflow-wrap:anywhere}
 .shell .ad h2{margin:0;font:800 1.5rem/1.1 var(--display);text-transform:uppercase;letter-spacing:0;color:#191919}
 .ad header{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:2px 12px;margin-bottom:10px}.ad header p{color:var(--soft-ink);font-size:.8125rem;font-weight:700}
 /* When it was read */
-.ad-read{display:flex;align-items:center;gap:9px;margin-bottom:-10px!important;color:var(--soft-ink);font-size:.8125rem;line-height:1.4;font-weight:600}.ad-read::before{content:"";flex:none;width:8px;height:8px;border-radius:50%;background:#456C53}.ad-read.none::before{background:#77716A}.ad-read .btn{margin-left:auto}
+.ad-read{display:flex;align-items:center;gap:9px;margin-bottom:-10px!important;color:var(--soft-ink);font-size:.8125rem;line-height:1.4;font-weight:600}.ad-read::before{content:"";flex:none;width:8px;height:8px;border-radius:50%;background:#456C53}.ad-read.none::before{background:#77716A}.ad-source{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:-12px}.ad-source .ad-read,.ad-source .ad-old{margin:0!important;flex:1}.ad-refresh{flex:none;min-height:44px;padding:6px 10px;border:1px solid var(--line);background:#FFFCF7;border-radius:9px;color:#6B2438;font:700 .8125rem/1.3 var(--body,"DM Sans",sans-serif);cursor:pointer}.ad-refresh:disabled{opacity:.6;cursor:default}
 .ad-old{margin-bottom:-8px;padding:9px 13px 11px;border:1px solid #C59966;border-radius:12px;background:#F7E4CB;color:#5D3804;font-size:.8125rem;line-height:1.45}.ad-old b{font-size:.875rem}
 /* The call and the three days */
 .ad-top{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
@@ -15,7 +15,7 @@
 #ad-call,.shell .ad #ad-perf{font:700 .8125rem/1.4 var(--body,"DM Sans",sans-serif);letter-spacing:.01em;text-transform:uppercase;color:#FFF9F0}.shell .ad #ad-perf{color:#E7DDCF}
 .shell .ad .ad-call h2{margin:5px 0 8px;font-size:2.1875rem;line-height:1.08;text-transform:none;color:#FFF9F0}
 .ad-next{font-size:.9375rem;line-height:1.4}.ad .ad-why{margin-top:auto;font-size:.8125rem;line-height:1.45}.ad-why::before{content:"";display:block;height:1px;margin:14px 0 10px;background:#B98B96}
-.ad-perf{min-height:173px;background:#191919}.ad-perf dl{flex:1;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,.8fr);grid-template-rows:1fr auto;font-variant-numeric:tabular-nums}.ad-perf dt{color:#E7DDCF;font-size:.8125rem;line-height:1.35}.ad-perf dd{font:800 1.75rem/1.05 var(--display)}
+.ad-perf{min-height:173px;background:#191919}.ad-period{color:#E7DDCF;font-size:.75rem;line-height:1.35;font-weight:600}.ad-perf dl{flex:1;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,.8fr);grid-template-rows:1fr auto;font-variant-numeric:tabular-nums}.ad-perf dt{color:#E7DDCF;font-size:.8125rem;line-height:1.35}.ad-perf dd{font:800 1.75rem/1.05 var(--display)}
 .ad-cost{display:flex;flex-direction:column-reverse;justify-content:flex-end;gap:5px;padding:4px 10px 12px 0}.ad-perf .ad-cost dd{font-size:3.25rem;line-height:1}
 .ad-side{display:grid;align-content:start;gap:8px;margin-bottom:8px;padding:4px 0 4px 15px;border-left:1px solid #5B5549}.ad-side>div,.ad-sales{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:2px 10px}
 .ad-sales{grid-column:1/-1;padding-top:9px;border-top:1px solid var(--trim)}
@@ -23,11 +23,11 @@
 .ad .ad-box{border:1px solid var(--line);border-radius:14px;background:#FFFCF7}.ad .ad-none{padding:16px 14px 20px;color:var(--soft-ink);font-size:.875rem;line-height:1.45}
 .ad-who>*{display:block}.ad-who b{font-size:.9375rem;line-height:1.35;font-weight:700}.ad-who span{color:var(--soft-ink);font-size:.8125rem;line-height:1.4}
 .ad-list li+li,.ad-fix li+li{border-top:1px solid var(--line)}
-.ad-list li{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px 12px;min-height:100px;padding:11px 14px 13px}.ad-list .ad-who{grid-column:1/-1;grid-row:1;padding-right:92px}
-.ad-say{grid-column:2;grid-row:1;justify-self:end;align-self:start;padding:4px 9px;border-radius:6px;font-size:.75rem;line-height:1.4;font-weight:700;white-space:nowrap}
+.ad-list li{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px 12px;min-height:100px;padding:11px 14px 13px}.ad-list .ad-who{grid-column:1;grid-row:1}
+.ad-say{grid-column:2;grid-row:1;justify-self:end;align-self:start;padding:4px 9px;border-radius:6px;font-size:.75rem;line-height:1.4;font-weight:700;white-space:normal;overflow-wrap:anywhere;text-align:center}
 .ad-say.is-winner{background:#E4EFE9;color:#214C39}.ad-say.is-keep{background:#E2EEF3;color:#244D63}.ad-say.is-watch{background:#F8E5C9;color:#6A4100}.ad-say.is-off{background:#F8E0E5;color:#7E2336}.ad-say.is-early{background:#EAE8EB;color:#4D4B51}
 .ad-n{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 7px;align-self:end}.ad-n b,.ad-fun b{font:800 1.625rem/1.05 var(--display);font-variant-numeric:tabular-nums}.ad-n span{color:var(--soft-ink);font-size:.8125rem;line-height:1.35}
-.ad-fun{padding:0 14px}.ad-fun li{display:grid;grid-template-columns:minmax(0,1fr) auto 4.25rem;align-items:center;gap:8px;min-height:45px;padding:5px 0;border-bottom:1px solid var(--line)}.ad-fun li span{font-size:.875rem;line-height:1.3;font-weight:700}.ad-fun small{color:#6B2438;font-size:.8125rem;font-weight:700;text-align:right;font-variant-numeric:tabular-nums}.ad-fun p{padding:9px 0 11px;color:var(--soft-ink);font-size:.75rem;line-height:1.45}
+.ad-fun{padding:0 14px}.ad-fun li{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr) minmax(0,.8fr);align-items:center;gap:8px;min-height:45px;padding:5px 0;border-bottom:1px solid var(--line)}.ad-fun li span{font-size:.875rem;line-height:1.3;font-weight:700}.ad-fun b{text-align:right}.ad-fun small{color:#6B2438;font-size:.8125rem;font-weight:700;text-align:right;font-variant-numeric:tabular-nums}.ad-fun p{padding:9px 0 11px;color:var(--soft-ink);font-size:.75rem;line-height:1.45}
 .ad-fix button{display:grid;grid-template-columns:21px minmax(0,1fr) auto;gap:12px;align-items:start;width:100%;min-height:67px;padding:11px 14px 13px;border:0;border-radius:14px;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}
 .ad-fix i{position:relative;width:21px;height:21px;margin-top:2px;border:1.5px solid #6B2438;border-radius:5px;background:#FFFCF7}.ad-fix small{padding-top:2px;color:#6B2438;font-size:.75rem;line-height:1.5;font-weight:700}
 .ad-fix [aria-checked=true] i{background:#6B2438}.ad-fix [aria-checked=true] i::after{content:"";position:absolute;left:6px;top:2px;width:6px;height:11px;border:solid #fff;border-width:0 2px 2px 0;transform:rotate(45deg)}.ad-fix [aria-checked=true] b{color:var(--soft-ink);text-decoration:line-through}
@@ -46,3 +46,17 @@
 .ad .ad-saved summary{min-height:44px;padding:12px 14px;cursor:pointer;font-size:.875rem;font-weight:700;overflow-wrap:anywhere}
 .ad .ad-saved>p{padding:0 14px 10px;color:var(--soft-ink);font-size:.8125rem}
 .ad .ad-saved .ad-fix{border-radius:0 0 14px 14px;border-inline:0;border-bottom:0}
+
+@media(max-width:380px){.ad-fix button{grid-template-columns:21px minmax(0,1fr);gap:8px 12px}.ad-fix small{grid-column:2}.ad-fix small:empty{display:none}}
+
+/* In a narrow panel (including a phone with enlarged text), the percentage can
+   sit below its count instead of squeezing the step label or the number. */
+@container ads (max-width:18em){
+  .ad-fun li{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:3px 12px}
+  .ad-fun li span{grid-row:1/span 2;grid-column:1}
+  .ad-fun li b,.ad-fun li small{grid-column:2;text-align:right}
+  .ad-fun small:empty{display:none}
+  .ad-fix button{grid-template-columns:21px minmax(0,1fr);gap:8px 12px}
+  .ad-fix small{grid-column:2}.ad-fix small:empty{display:none}
+  .ad-all li{grid-template-columns:minmax(0,1fr) minmax(0,.8fr)}
+}
