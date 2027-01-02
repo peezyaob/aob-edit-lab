@@ -89,7 +89,7 @@ def over(c, room, me):
 def top(c, img, new):
     """new goes behind him, img is the picture he is in. Only the spots that changed need his cutout; everywhere else stays the real picture."""
     d = cv2.cvtColor(cv2.absdiff(img, new), cv2.COLOR_BGR2GRAY); ch = cv2.LUT(cv2.GaussianBlur(cv2.dilate(d, np.ones((5, 5))), (0, 0), 3), curve([(0, 0), (4, 0), (22, 255), (255, 255)])); return maskmix(img, maskmix(new, c.clean(img), c.mask()), ch)
-def light(c, lo=.48, hi=1.0, wide=.15):
+def light(c, lo=.58, hi=1.0, wide=.26):
     """A soft light on him that falls off into the room, like a real lamp. It is so wide that it has no edge. Gives a 0 to 1 map."""
     k = 24; w, h = c.W//k, c.H//k; m = cv2.resize(c.mask(), (w, h), interpolation=cv2.INTER_AREA).astype(np.float32)/255; m = cv2.copyMakeBorder(m, h, h, w, w, cv2.BORDER_REPLICATE); s = wide*c.W/k; b = cv2.GaussianBlur(m, (0, 0), s)*.5+cv2.GaussianBlur(m, (0, 0), s*2)*1.0; b = b[h:2*h, w:2*w]; b = np.clip(b/max(.2, float(np.percentile(b, 97))), 0, 1)
     return cv2.resize(lo+(hi-lo)*smoothstep(b), (c.W, c.H), interpolation=cv2.INTER_CUBIC).astype(np.float32)
@@ -104,7 +104,7 @@ def tone(img, pts, detail=1.1, skin=1.2, other=.58):
     T = np.interp(np.arange(256), *zip(*pts)).astype(np.float32); T = cv2.GaussianBlur(np.pad(T, 12, mode="edge")[None], (17, 1), 4)[0, 12:-12].copy(); T[0] = pts[0][1]; out = cv2.LUT(base.astype(np.uint8), T)+(L-base)*detail; k = np.clip(out, 0, 255)/np.maximum(L, 3); i = np.clip(img.astype(np.float32)*np.minimum(k, 4)[..., None], 0, 255).astype(np.uint8)
     h = cv2.cvtColor(img, cv2.COLOR_BGR2HSV); H = np.arange(256); w = np.interp(H, [0, 3, 7, 21, 27, 150, 168, 180, 255], [.75, .95, 1, 1, .2, 0, .25, .75, .75]).astype(np.float32); w = cv2.GaussianBlur(cv2.LUT(h[..., 0], w), (0, 0), 2); gr = cv2.cvtColor(i, cv2.COLOR_BGR2GRAY).astype(np.float32); q = (other+(skin-other)*w)[..., None]; return np.clip(gr[..., None]+(i-gr[..., None])*q, 0, 255).astype(np.uint8)
 def grade(img, pts): return cv2.LUT(img, curve(pts))
-def twolights(c, left, right, k=.9, room=.5, u=0):
+def twolights(c, left, right, k=.9, room=.58, u=0):
     i = tone(c.raw, STREET); return vignette(c, lit(sidelight(c, i, k, left, right, c.anchor[0], c.W*.16), light(c, room)), .6)
 def place(c, e, mk, cap=.62, track=None):
     """Find the biggest empty spot beside him for this title, for as long as it is up, and size the title to it. Returns picture, center, and whether it has to go behind him."""
@@ -218,16 +218,16 @@ def street(c, img, u, e):
 @fx("bwstreet", "look", "Hold You Down")
 def bwstreet(c, img, u, e):
     """High-contrast black and white with a soft light on him."""
-    g = cv2.cvtColor(tone(c.raw, [(0, 0), (38, 2), (62, 20), (92, 92), (115, 140), (150, 176), (185, 176), (220, 200), (255, 245)], 1.2), cv2.COLOR_BGR2GRAY); return add_grain(c, vignette(c, lit(cv2.merge([g]*3), light(c, .40)), .7), 4)
+    g = cv2.cvtColor(tone(c.raw, [(0, 0), (38, 2), (62, 20), (92, 98), (115, 152), (150, 166), (185, 164), (220, 190), (255, 245)], 1.45), cv2.COLOR_BGR2GRAY); return add_grain(c, vignette(c, lit(cv2.merge([g]*3), light(c, .42, 1.08)), .7), 4)
 @fx("colorpop", "look", "Everybody Shooters Too")
 def colorpop(c, img, u, e):
     """He stays in full color and everything else goes cold gray. hue = keep one color of the room too (OpenCV 0-180 wheel)."""
-    i = tone(c.raw, STREET); L = light(c, .44); g = cv2.cvtColor(i, cv2.COLOR_BGR2GRAY); cool = cv2.merge([cv2.add(g, 8), cv2.add(g, 1), cv2.subtract(g, 5)])
+    i = tone(c.raw, STREET); L = light(c, .52); g = cv2.cvtColor(i, cv2.COLOR_BGR2GRAY); cool = cv2.merge([cv2.add(g, 8), cv2.add(g, 1), cv2.subtract(g, 5)])
     if "hue" in e: h = cv2.cvtColor(c.raw, cv2.COLOR_BGR2HSV); d = np.abs(((h[..., 0].astype(np.int16)-e["hue"]+90) % 180)-90); k = (np.clip((e.get("width", 12)-d)/5, 0, 1)*np.clip((h[..., 1].astype(np.float32)-45)/40, 0, 1)*255).astype(np.uint8); cool = maskmix(cool, sat(i, 1.9), cv2.GaussianBlur(k, (0, 0), 5))
     return vignette(c, lit(maskmix(cool, sat(i, 1.12), cv2.GaussianBlur(c.mask(), (0, 0), 3)), L), .5)
 def sidelight(c, img, k, left, right, mid, wide, face=.72):
     """Two colored lights hit the whole scene, him and the walls the same way. They cross softly at x = mid, and his face gets less of them so it stays natural."""
-    x = (np.arange(c.W, dtype=np.float32)[None]-mid)/wide; g = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY); l = grade(g, [(0, 0), (40, 34), (110, 150), (180, 222), (255, 255)]); ax, ay = c.anchor; fw = (c.tr("face", c.x)[2])*c.W; yy, xx = np.mgrid[0:c.H:16, 0:c.W:16].astype(np.float32); prot = 1-face*np.exp(-(((xx-ax)/(fw*1.0))**2+((yy-ay)/(fw*1.25))**2)); prot = cv2.resize(prot, (c.W, c.H), interpolation=cv2.INTER_CUBIC).astype(np.float32); out = img
+    x = (np.arange(c.W, dtype=np.float32)[None]-mid)/wide; g = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY); l = grade(g, [(0, 0), (40, 34), (110, 140), (160, 156), (210, 168), (255, 240)]); ax, ay = c.anchor; fw = (c.tr("face", c.x)[2])*c.W; yy, xx = np.mgrid[0:c.H:16, 0:c.W:16].astype(np.float32); prot = 1-face*np.exp(-(((xx-ax)/(fw*1.0))**2+((yy-ay)/(fw*1.25))**2)); prot = cv2.resize(prot, (c.W, c.H), interpolation=cv2.INTER_CUBIC).astype(np.float32); out = img
     for s, col in ((-1, left), (1, right)): w = np.repeat(smoothstep(.5+.5*s*x)**1.3*k, c.H, 0).astype(np.float32)*prot; out = cv2.blendLinear(out, cv2.merge([cv2.multiply(l, q/255) for q in col]), 1-w, w)
     return out
 @fx("splitlight", "look", "3 AM In Oakland")
@@ -237,7 +237,7 @@ def splitlight(c, img, u, e):
 @fx("coldflash", "look", "3 AM In Oakland")
 def coldflash(c, img, u, e):
     """Cold flash: harsh icy light, deep blacks, almost no color, and the room falls off fast like a real flash."""
-    i = sat(tone(c.raw, [(0, 0), (38, 2), (62, 20), (92, 98), (115, 156), (150, 200), (185, 206), (220, 226), (255, 250)], 1.25), .45); return add_grain(c, vignette(c, lit(i, light(c, .34, 1.04, .12), (1.07, 1.01, .93)), .8), 3)
+    i = sat(tone(c.raw, [(0, 0), (38, 2), (62, 20), (92, 98), (115, 148), (150, 166), (185, 160), (220, 186), (255, 244)], 1.25), .45); return add_grain(c, vignette(c, lit(i, light(c, .44, 1.04, .24), (1.07, 1.01, .93)), .8), 3)
 @fx("colorroom", "look", "Need Love")
 def colorroom(c, img, u, e):
     """Color room: colored light fills the whole room and wraps around his edges, he stays natural. colors = list of [b, g, r]; they roll into each other."""
@@ -247,7 +247,7 @@ def colorroom(c, img, u, e):
 @fx("redthreat", "look", "Need Love")
 def redthreat(c, img, u, e):
     """Red threat: everything, him included, drops under one dark red light. Use it for a beat or two."""
-    l = cv2.cvtColor(c.raw, cv2.COLOR_BGR2GRAY); return vignette(c, lit(cv2.merge([grade(l, [(0, 0), (150, 4), (255, 60)]), grade(l, [(0, 0), (150, 4), (255, 70)]), grade(l, [(0, 0), (36, 8), (70, 60), (112, 176), (160, 214), (255, 255)])]), light(c, .36)), .7)
+    l = cv2.cvtColor(c.raw, cv2.COLOR_BGR2GRAY); return vignette(c, lit(cv2.merge([grade(l, [(0, 0), (150, 4), (255, 60)]), grade(l, [(0, 0), (150, 4), (255, 70)]), grade(l, [(0, 0), (36, 8), (70, 60), (112, 150), (160, 150), (210, 160), (255, 235)])]), light(c, .46)), .7)
 @fx("nighttape", "look", "3 AM In Oakland")
 def nighttape(c, img, u, e):
     """Night tape: split light with a softer picture, 16mm grain and light scratches."""
