@@ -385,7 +385,7 @@ Peezy asked for 100 Reel effects made by Claude in code, in the Lab. `app/src/li
 - `compose.ts` draws each one, so the preview and the saved file match. Never add one that only previews. They are 2D canvas, always draw the same thing at the same time, read no pixels, load nothing and cost nothing.
 - Effect ids are saved in edits (`layer.effect`) and in favorites (`reel:<id>`). Never rename one. A new id also goes in `reelfxIds.ts`, which `editModel.ts` checks against without loading the drawing code.
 - `room-cut` picks from them for a Cinematic or a Yap (see "The Director places effects and sounds"). The current Lab's `aob-ai-director` doesn't, so `docs/director-4/tool-registry.json` doesn't list them.
-- Library, Effects shows them on a street drawn in code or on his own clip, and "Use it on a video" opens the editor with the effect in place. On a finished Cinematic, "Add effects" opens a copy; the cut itself doesn't change.
+- Library, Effects shows every effect in one list (see "One list of effects"). These 100 play on a street drawn in code or on his own clip, and "Use it on a video" opens the editor with the effect in place. On a finished Cinematic, "Add effects" opens a copy; the cut itself doesn't change.
 - Flashing stays at two dips a second or slower.
 - After changing one run `node tests/browser/reelfx.mjs`, then `export.mjs`.
 
@@ -405,6 +405,13 @@ Peezy: "I want the director to place them by hisself". For a Cinematic, the same
 - Saved as `touches {effects, sounds}` inside that cut's plan in `content_videos.director_plan.cuts`; `off` is his, `missed` is the worker's. No new collection.
 - Watch lists each one with its time and reason. "Take off" then "Make it again" (action `touches`) renders the saved cut again: no Opus answer, no cost. A later paid cut is told what he took off.
 - After changing any of this run `python3 scripts/test_director_touches.py`, `python3 scripts/test_director_room.py`, the unit tests and `PART=cut node tests/browser/room.mjs`. It needs the worker redeployed before `room-cut`.
+
+## One list of effects, one editor, more of them (2027-01-02)
+Peezy: "combine all of this with the reel effects section so it's all one category and used by the same editor with access to both all effects not one or the other. I also want the editor to start applying more effects", and "show me a preview clip" of every one.
+- `EFFECTS` in `touches.ts` is the one list `room-cut` picks from: the 100 (`FX`) and the Director's 44 visuals (`SCENES`, ids `visual.<id>`, same ids as `catalog.ts`). Both live by `cleanTouches`. There is no separate `graphics` in a cut any more, so a plan's `visuals` and `moments` are empty and `director_room.with_scenes` fills them from the touches. All 12 openers are title styles, and the Director's mix styles are frames (`MIXES` in `director_recipe.py`).
+- How many (`mostOf`): about one every 3 seconds, 18 at most, half of that in the slow cut. Words and cards are at most four in ten. Comment and delivery scenes only when he asks viewers to comment or message. `MOST` in `director_touches.py` and `director_reelfx.py` caps the seconds drawn.
+- Older uploads (`aob-ai-director`) and Music videos keep their own lists. Never put an effect he skipped for music videos into that list.
+- Library, Effects is one page: `app/src/lib/allFx.ts` lists everything, openers, looks and mix included. The 100 are drawn live. The others are clips in `app/src/fx`, made by the real renderer with `tools/effect-previews/make.py`. Change how one looks in the renderer and its clip has to be made again. A new one needs its clip and picture (`tests/unit/allFx.test.ts` checks). Only stock footage in there, never his: this repo is public. (Pexels 7262665 and 8135878.) After changing the page run `node tests/browser/effects.mjs`.
 
 ## Creator Vault: one app, one look, five places (2026-12-30)
 Peezy's brief: "AOB Edit Lab, Creator Vault". Where it differs from an older section, this one wins. What each part does, what proves it and what is missing is in `docs/creator-vault/CAPABILITIES.md`: keep it true.

@@ -22,7 +22,7 @@ WORDS = {"word-slam", "one-word", "typewriter", "marker", "underline", "circle-i
 OVER = WORDS | {"name-tag", "chapter-card", "text-message", "sticky-note", "checklist", "countdown", "draw-arrow", "scribble-circle", "burst", "confetti", "stamp"}
 #: They point at a spot seen in the raw footage.
 SPOTS = {"spotlight", "magnifier", "draw-arrow", "scribble-circle", "burst", "blur-box"}
-MOST = 26.0  # seconds of effects in one video; each second takes a few seconds to draw
+MOST = 45.0  # seconds of effects in one video; each second takes a few seconds to draw
 
 
 def node(*args):
@@ -34,7 +34,8 @@ def node(*args):
 
 def wanted(plan, kind):
     rows = (plan.get("touches") or {}).get(kind) if isinstance(plan.get("touches"), dict) else None
-    return [t for t in rows or [] if isinstance(t, dict) and not t.get("off")]
+    # A `visual.` is one of the Director's own scenes: director_visuals.py draws it, from the moments director_room.with_scenes made.
+    return [t for t in rows or [] if isinstance(t, dict) and not t.get("off") and not str(t.get("id") or "").startswith("visual.")]
 
 
 def _upright(source):
