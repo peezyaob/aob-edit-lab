@@ -112,7 +112,7 @@ async function colors() { // color looks saved in the editor, next to the design
 }
 async function home() { // Recent on Home and the archive
   const docs = base(), of = id => docs.find(d => d.id === id).data; for (const id of ["video-aaaa", "video-eeee", "video-ffff"]) of(id).archivedAt = ago(1);
-  const x = await lab(390, 844, docs), { p } = x; await p.locator(".vh-next").waitFor(); await p.waitForTimeout(400); const t = (await p.locator(".vh-next, .reel3").allTextContents()).join(" ");
+  const x = await lab(390, 844, docs), { p } = x; await p.locator(".vh-next").waitFor(); await p.waitForTimeout(400); const t = (await p.locator(".vh-next, .vs").allTextContents()).join(" ");
   ok("Home leaves archived videos out of Recent", !t.includes("Late payments") && !t.includes("Business credit from zero") && t.includes("Stop paying collections first"), t); ok("one that still waits for Peezy stays", t.includes("Your credit is your street rep"), t); await x.c.close();
 }
 async function back() { // a design goes back to where it was opened

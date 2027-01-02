@@ -248,7 +248,7 @@ Status, limits and test results live in `docs/studio-3/TRACKER.md`; keep it curr
 - `theme.css` loads after `styles.css` and holds the visual system. Put new shared styling there.
 - The six project phases (`lib/phases.ts`) are read from existing fields (`stage`, `directorStatus`, `scriptId`). Never store a phase, and never show a skipped phase as done.
 - The Create sheet lists only things that work. Add a tile when the feature is real, not before.
-- Library stills (`lib/stills.ts`) are drawn from the real video and kept in the browser cache `studio-stills`. Never show stock or generated art as a video's thumbnail.
+- Library stills (`lib/stills.ts`) are drawn from the real video and kept in the browser cache `studio-stills`. Never show stock or generated art as a video's thumbnail. Since 2027-01-02 the cache is `studio-stills-2` and keeps each video's own shape; a Cinematic, Yap or Music video takes its picture from its finished cut (`room-cut` status, read only), and a card whose link is a page uses the Editor's own frame or cover.
 - "Edit it myself" opens a phone file in the editor with `local`; its draft key starts with `phone-` and nothing is uploaded.
 - Lab links stop working after 10 minutes (original footage) or 60 minutes (finished versions). `saveVideo` takes a `fresh()` link; never rely on the one the editor opened with.
 - Every draft change in `Editor.tsx` goes through `put`, `apply` or `edit.live`. Use `fitLayers` wherever layers are drawn or played, and `phrases` to list captions. An unreadable draft is kept under its key plus `.unread`.
@@ -331,6 +331,7 @@ Peezy asked for the design of his content dashboard template across the Lab, not
 - Token names stayed, their values changed: `--ivory` is the text color (ink), `--champ` is gold text that passes 4.5:1, `--cham` is the champagne fill, `--go` is the main button, `--panel` a card, `--metric` the dark number card. Use a token, never a color, in a screen's CSS.
 - Dark on purpose: the picture inside the editor (`.ws-frame`; the editor's own controls are light since Creator Vault), players, the full-screen review, the teleprompter and words over a picture. The list at the top of `theme.css` gives those the dark values of the same tokens.
 - Barlow Condensed and DM Sans are still loaded, because designs and videos are drawn with them. Don't remove them from `index.html`.
+- Home's video cards (`vault/Shelf.tsx`, Peezy 2027-01-02: "Fix the video card screen it's blank and I don't like how it looks"): a flat row of upright cards, the one that needs him first, with a burgundy label when it waits for him. No film frame, tilt or grey figure. Without footage a card shows its name on paper. `blank()` leaves untouched "New video" drafts off Home; Create still lists them.
 - Home runs: greeting, idea box, Today with to-dos beside the numbers, then the video that waits on Peezy. That video is also the first line of Today.
 - A bar in a number card shows only a part of a whole the Lab knows.
 
@@ -445,7 +446,15 @@ Peezy: "Why are there different versions and editors I want this all one process
 - An upload gets one finished video. `aob-ai-director` still plans three treatments in its one paid answer, but queues only the recommended one. Action `make` `{contentVideoId, versionIndex}` queues another from the saved plan: free, no AI call, and it never touches a job that exists. The rules are in `aob-ai-director/one.ts`.
 - `mainVersion` in `lib/phases.ts` says which video the page shows: his choice, or the recommended one. Nothing asks him to choose first.
 - One way in: Create, "Upload my clips" (`vault/NewVideo.tsx`) asks what it is (Cinematic, Yap, Music video), takes the clips and makes a `room_posts` project. The old `Upload.tsx` opens only for a card that already waits for footage. Older videos stay under "Earlier uploads".
+- A song keeps its two videos. "Try another style" under a finished one sends `start` with `cut: 2`, `style` and `of`; it gets its own place (`version_index` 2, one at a time) and `director_plan.another` remembers which style it is, so a change stays in it. `status` says with `spare` whether it is free. Deploy the render worker with the music styles first.
 - Deploy `aob-ai-director` and `room-cut` before the page: an older function doesn't know `make`.
+
+## Suggested clips on the AI clips page (2027-01-02)
+Peezy asked for a suggested prompt, edits and effects for the video he picks, shown first so he can edit them. `app/src/lib/clipIdeas.ts` makes them in code: free, no AI call.
+- Order: `clipPlan` on the `videos` document when it has one, otherwise the AI Director's own ideas and then fixed starting points. The screen must keep saying which.
+- "Use this" only fills the form. "Ask for a price" saves the same `higgsfield` request as before; his edit and effects notes go in its existing `why` field. Price, then his tap, as always.
+- New optional `videos` field `clipPlan`: `[{title, prompt, at, seconds, edits, effects}]`, seconds of the original footage. Only this page reads it.
+- A prompt changes light, place and camera only, never the person. Run `node tests/browser/clip-ideas.mjs` after changing it.
 
 ## Approved: B-roll from his camera roll (2027-01-02)
 Peezy: "Give my edit lab access to my photos and camera roll so it can automatically sort find and organize broll by the type of shot and scene so they can be reused when fit for a new video". On which videos it may look through he chose "Only videos I filmed": the Camera app and his DJI camera. Never screen recordings, saved posts, sent clips, hidden or deleted videos.
