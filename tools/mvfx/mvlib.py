@@ -107,11 +107,35 @@ def colorpop(c, img, u, e):
     keep = cv2.bitwise_and(cv2.GaussianBlur(cv2.morphologyEx(keep, cv2.MORPH_OPEN, np.ones((3, 3))), (0, 0), 3), c.mask())
     cool = sat(img, .28); b, g, r = cv2.split(cool); cool = cv2.merge([cv2.add(b, 5), g, cv2.subtract(r, 3)])
     hot = sat(img, 2.0); return vignette(c, night(c, maskmix(cool, hot, keep), .36))
+def sidelight(c, img, k=1.0, left=(215, 40, 235), right=(205, 185, 30)):
+    """Two small colored lights, one on each side, falling off toward the middle."""
+    if "sl" not in _tex: x = np.linspace(0, 1, c.W, dtype=np.float32)[None]; _tex["sl"] = [np.repeat(q, c.H, 0) for q in (np.clip(1-x/.62, 0, 1)**.8, np.clip((x-.38)/.62, 0, 1)**.8)]
+    l = cv2.LUT(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY), curve([(0, 0), (60, 70), (140, 190), (255, 255)])); out = img
+    for w, col in zip(_tex["sl"], (left, right)): tint = cv2.merge([cv2.multiply(l, q/255) for q in col]); out = cv2.blendLinear(out, tint, 1-w*k*.82, w*k*.82)
+    return out
+@fx("splitlight", "look", "3 AM In Oakland")
+def splitlight(c, img, u, e):
+    """Split light: magenta on one side of him, teal on the other, room near black."""
+    return vignette(c, sidelight(c, night(c, cv2.LUT(neutral(img), curve([(0, 0), (30, 6), (120, 112), (255, 250)])), .30)), .55)
+@fx("coldflash", "look", "3 AM In Oakland")
+def coldflash(c, img, u, e):
+    """Cold flash: harsh icy light, blown highlights, deep blacks, almost no color."""
+    i = sat(cv2.LUT(neutral(img), curve([(0, 0), (38, 4), (100, 128), (165, 238), (255, 255)])), .34); b, g, r = cv2.split(i); i = cv2.merge([cv2.LUT(b, curve([(0, 8), (128, 138), (255, 250)])), cv2.LUT(g, curve([(0, 5), (128, 136), (255, 255)])), cv2.LUT(r, curve([(0, 0), (128, 112), (255, 242)]))]); return add_grain(c, vignette(c, i, .6), 3)
+@fx("colorroom", "look", "Need Love")
+def colorroom(c, img, u, e):
+    """Color room: the whole room turns one loud color, he stays natural. colors = list of [b, g, r], one per beat group."""
+    C = e.get("colors", [[22, 62, 236], [48, 226, 112]]); col = C[min(len(C)-1, int(u/max(e["dur"], 1e-3)*len(C)))]; me = street(c, img, u, dict(bg=1)); l = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY); s = cv2.resize(cv2.GaussianBlur(cv2.resize(l, None, fx=.125, fy=.125), (0, 0), 7), (c.W, c.H))
+    l = cv2.LUT(cv2.addWeighted(s, .62, l, .38, 0), curve([(0, 20), (110, 130), (215, 235), (255, 255)])); hi = cv2.subtract(l, 205)
+    bg = cv2.merge([cv2.add(cv2.multiply(l, q/255), cv2.multiply(hi, .8)) for q in col]); m = cv2.GaussianBlur(cv2.erode(c.mask(), np.ones((3, 3))), (0, 0), 2.2)
+    sp = cv2.resize(cv2.GaussianBlur(cv2.resize(cv2.bitwise_not(c.mask()), None, fx=.125, fy=.125), (0, 0), 5), (c.W, c.H)); hsv = me.max(2)[c.mask() > 200]; me = cv2.convertScaleAbs(me, alpha=float(np.clip(92/max(1, hsv.mean()), 1, 2.1)) if hsv.size else 1); me = cv2.add(me, cv2.merge([cv2.multiply(sp, q/255*.10) for q in col])); return vignette(c, maskmix(bg, me, m), .45)
+@fx("redthreat", "look", "Need Love")
+def redthreat(c, img, u, e):
+    """Red threat: everything drops to dark red and black. Use it for a beat or two."""
+    l = cv2.cvtColor(neutral(img), cv2.COLOR_BGR2GRAY); m = cv2.GaussianBlur(c.mask(), (0, 0), 2); wall = np.full_like(img, (14, 2, 128)); me = cv2.merge([cv2.multiply(l, .05), cv2.multiply(l, .03), cv2.LUT(l, curve([(0, 10), (90, 36), (180, 130), (255, 230)]))]); return vignette(c, maskmix(wall, me, m), .7)
 @fx("nighttape", "look", "3 AM In Oakland")
 def nighttape(c, img, u, e):
-    """Night tape: teal shadows, amber light, soft picture, heavy 16mm grain and scratches."""
-    img = night(c, sat(neutral(img), .95), .36); b, g, r = cv2.split(img)
-    img = cv2.merge([cv2.LUT(b, curve([(0, 20), (100, 92), (255, 190)])), cv2.LUT(g, curve([(0, 14), (128, 122), (255, 232)])), cv2.LUT(r, curve([(0, 6), (128, 134), (255, 255)]))])
+    """Night tape: magenta light from one side, teal from the other, black room, soft picture, 16mm grain and scratches."""
+    img = sidelight(c, night(c, sat(neutral(img), .95), .30), e.get("k", .8))
     return dust(c, add_grain(c, cv2.GaussianBlur(img, (0, 0), 1.2), 6), 8, 1)
 @fx("washed", "look", "Hold You Down")
 def washed(c, img, u, e):
@@ -143,7 +167,27 @@ def slowinsert(c, t, u, e):
         i = cv2.warpAffine(i, M, (c.W, c.H), flags=cv2.INTER_LANCZOS4, borderMode=cv2.BORDER_REFLECT); return cv2.addWeighted(i, 1.5, cv2.GaussianBlur(i, (0, 0), 3), -.5, 0)
     c.pre.append(f); return e["b"] + .4*u
 
+@fx("boomerang", "time", "10 Best Music Video Effects (link 3)")
+def boomerang(c, t, u, e):
+    """Back and forth: the move plays forward, backward and forward again, then lands back on the song."""
+    d = e["dur"]/3; i = int(u/d); q = u-i*d; return e["at"]+2*d+(q if i != 1 else d-q)
+
 # ---------- moves ----------
+@fx("bounce", "move", "10 Best Music Video Effects (link 3)")
+def bounce(c, img, u, e):
+    """Camera bounce: slams in to 150 percent and back out in 5 frames, with motion blur."""
+    p = clip01(u/e["dur"]); z = lambda q: 1+.5*e.get("k", 1)*np.sin(np.pi*clip01(q)); a, b = z(p-.12), z(p+.12); acc = np.zeros(img.shape, np.float32)
+    for k in np.linspace(a, b, 7): cv2.accumulate(aff(img, k, cy=c.H*.42), acc)
+    return cv2.convertScaleAbs(acc, alpha=1/7)
+@fx("camflash", "move", "10 Best Music Video Effects (link 3)", ask=True)
+def camflash(c, img, u, e):
+    """Camera flash: a frozen copy of the frame, blown up to 150 percent, flashes over him and fades in 5 frames."""
+    st = c.state(e); st.setdefault("s", aff(img, 1.5, cy=c.H*.42)); return screen(img, cv2.multiply(st["s"], .9*clip01(1-u/e["dur"])))
+@fx("flicker", "move", "10 Best Music Video Effects (link 3)", ask=True)
+def flicker(c, img, u, e):
+    """Flicker: every other frame swaps. mode = black, mirror (flipped copy) or zoom (bigger copy)."""
+    if int(u*c.fps+.5) % 2 == 0: return img
+    return {"black": lambda: np.zeros_like(img), "mirror": lambda: img[:, ::-1].copy(), "zoom": lambda: aff(img, 1.35, c.W*.06, cy=c.H*.4)}[e.get("mode", "black")]()
 @fx("punch", "move", "all five")
 def punch(c, img, u, e):
     """Punch-in: jumps to 115 percent on the hit (130 on the hardest) and eases back."""
@@ -215,7 +259,71 @@ def burn(c, img, u, e):
     g = np.clip(1-d, 0, 1)**2.2; lk = np.dstack([g*np.clip(.9-1.3*y+.35*x, 0, 1), g*np.clip(1.1-.9*y-.55*x*y*2, 0, 1), np.clip(g*1.5, 0, 1)])
     return screen(i, cv2.resize((np.clip(lk*a*1.25, 0, 1)*255).astype(np.uint8), (c.W, c.H), interpolation=cv2.INTER_CUBIC))
 
+def defoc(img, r):
+    """Lens blur: real out-of-focus discs, not a smear."""
+    if r < 1: return img
+    s = cv2.resize(img, None, fx=.25, fy=.25, interpolation=cv2.INTER_AREA).astype(np.float32); s = (s/255)**2.6; k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (int(r/4)*2+1,)*2).astype(np.float32); s = cv2.filter2D(s, -1, k/k.sum(), borderType=cv2.BORDER_REFLECT)
+    return cv2.resize((np.clip(s, 0, 1)**(1/2.6)*255).astype(np.uint8), (img.shape[1], img.shape[0]), interpolation=cv2.INTER_CUBIC)
+@fx("defocus", "transition", "3 AM In Oakland")
+def defocus(c, img, u, e):
+    """Out of focus cut: the lens racks all the way out, the shot changes while it's soft, then it pulls back in."""
+    p = clip01(u/e["dur"]); return defoc(c.look(c.other(e, u)) if p < .5 else img, 78*np.sin(np.pi*p)**1.3)
+@fx("sprocket", "transition", "found while matching", ask=True)
+def sprocket(c, img, u, e):
+    """Film run-out: the frame burns white with the film's sprocket hole showing, red at the bottom."""
+    a = e.get("k", 1)*clip01(1-u/e["dur"])**1.3; i = cv2.addWeighted(cv2.LUT(img, curve([(0, 90), (70, 215), (140, 255), (255, 255)])), a, img, 1-a, 0); y = np.linspace(0, 1, c.H, dtype=np.float32)[:, None, None]
+    i = np.clip(i+a*(120*(1-y)*np.float32([1, 1, 1])+np.clip(y-.55, 0, 1)*np.float32([-210, -210, 60])), 0, 255).astype(np.uint8); o = i.copy(); x0, y0, x1, y1 = int(c.W*.045), int(c.H*.36), int(c.W*.115), int(c.H*.64); r = 30
+    for a1, b1 in (((x0+r, y0), (x1-r, y1)), ((x0, y0+r), (x1, y1-r))): cv2.rectangle(o, a1, b1, (16, 14, 18), -1)
+    for q in ((x0+r, y0+r), (x1-r, y0+r), (x0+r, y1-r), (x1-r, y1-r)): cv2.circle(o, q, r, (16, 14, 18), -1, cv2.LINE_AA)
+    return cv2.addWeighted(o, min(1, a*1.6), i, 1-min(1, a*1.6), 0)
+@fx("xray", "transition", "INSANE Music Video Effects with AI (link 1)")
+def xray(c, img, u, e):
+    """X-ray cut: the old shot turns to X-ray, flips to negative on the cut, and the new shot comes out of X-ray."""
+    f = int(u*c.fps+.5); n = max(1, int(round(e["dur"]*c.fps/4))); i = c.look(c.other(e, u)) if f < 2*n else img; g = cv2.GaussianBlur(cv2.cvtColor(c.raw if f >= 2*n else c.other(e, u), cv2.COLOR_BGR2GRAY), (0, 0), 1.2)
+    d = cv2.subtract(255, cv2.createCLAHE(3, (6, 6)).apply(g)).astype(np.float32); s = cv2.GaussianBlur(g, (0, 0), 7).astype(np.float32); edge = np.abs(g-s)*3.4; x = np.clip((d*.62+edge-34)*1.25, 0, 255); x = cv2.add(x.astype(np.uint8), cv2.GaussianBlur(np.clip(edge, 0, 255).astype(np.uint8), (0, 0), 6))
+    x = cv2.LUT(x, curve([(0, 0), (70, 16), (170, 150), (255, 255)])); film = cv2.merge([cv2.LUT(x, curve([(0, 24), (255, 255)])), cv2.LUT(x, curve([(0, 10), (150, 150), (255, 250)])), cv2.LUT(x, curve([(0, 2), (150, 112), (255, 238)]))])
+    return [film, cv2.subtract(255, film), film, cv2.addWeighted(film, .45, img, .55, 0)][min(3, f//n)]
+@fx("flip", "move", "found while matching")
+def flip(c, img, u, e):
+    """Camera flip: the picture spins upside down on the hit, holds, and spins back."""
+    d = e["dur"]; q = .2; p = ease(u/q) if u < d-q else 1-ease((u-d+q)/q); mv = min(u, d-u) < q; i = aff(img, 1+.55*np.sin(np.pi*p), rot=180*p)
+    if mv:
+        acc = np.zeros(img.shape, np.float32)
+        for k in range(7): cv2.accumulate(aff(img, 1+.55*np.sin(np.pi*p), rot=180*p+(k-3)*5*np.sin(np.pi*p)), acc)
+        i = cv2.convertScaleAbs(acc, alpha=1/7)
+    return i
+
 # ---------- frame styles ----------
+@fx("widescreen", "frame", "3 AM In Oakland, Need Love")
+def widescreen(c, img, u, e):
+    """Widescreen bars: 2.39 movie bars slide in and stay."""
+    h = int((c.H-c.W/2.39)/2*ease(u/.25)); o = img.copy(); o[:h] = 0; o[c.H-h:] = 0; return o
+@fx("oldtv", "frame", "Hold You Down")
+def oldtv(c, img, u, e):
+    """Square frame: a clean 4:3 picture with black sides. x = where he stands, 0 to 1."""
+    w = int(c.H*4/3); x = int(np.clip(e.get("x", .5)*c.W-w/2, 0, c.W-w)); o = np.zeros_like(img); a = (c.W-w)//2; o[:, a:a+w] = img[:, x:x+w]; return o
+@fx("double", "frame", "Hold You Down, Zilla Huntin")
+def double(c, img, u, e):
+    """Double exposure: a second shot floats over this one. b = the second it comes from."""
+    d = e["dur"]; k = .62*min(1, u/.25, (d-u)/.25); o = cv2.LUT(aff(c.look(c.other(e, u)), 1.25+.08*u/d), curve([(0, 0), (40, 6), (160, 170), (255, 255)])); return screen(cv2.multiply(img, 1-.22*k), cv2.multiply(o, k))
+@fx("rush", "frame", "Hold You Down")
+def rush(c, img, u, e):
+    """Rush: the room streaks past him while he stays sharp."""
+    a = e.get("k", 1)*(1-ease(u/e["dur"])*.85); m = cv2.GaussianBlur(c.mask(), (0, 0), 3); ys, xs = np.where(cv2.resize(m, None, fx=.05, fy=.05) > 128); cx, cy = (xs.mean()*20, ys.mean()*20) if len(xs) else (c.W/2, c.H/2); return maskmix(zoomblur(img, .55*a, 12, cx, cy), img, m)
+@fx("filmedge", "frame", "Everybody Shooters Too")
+def filmedge(c, img, u, e):
+    """Raw film edge: a torn strip of film rides the side of the frame with pink light bleeding off it."""
+    f = c.n//3; H, W = c.H, c.W; r = np.random.default_rng(f); w = W*(.20+.015*r.normal()); E = (w+34*noise1d(H, f%7*3+1))[:, None]; X = np.arange(W)[None]; fb = filmbase(c); tx = np.take(fb, (np.arange(W)+int(r.integers(0, 300))) % fb.shape[1], axis=1)
+    bl = (np.clip(1-(X-E)/(W*.16), 0, 1)**2*(X >= E)).astype(np.float32); i = screen(img, np.dstack([bl*92, bl*52, bl*175]).astype(np.uint8)); mix = cv2.addWeighted(cv2.multiply(tx, (.94, .86, 1.04, 0)), .78, img, .30, 0); i = np.where((X < E)[..., None], mix, i).astype(np.uint8)
+    ed = np.where(np.abs(X-E) < (5+14*np.abs(noise1d(H, f%7*3+2)))[:, None], 235, 0).astype(np.uint8); return dust(c, cv2.add(i, cv2.merge([cv2.GaussianBlur(ed, (0, 0), 1.2)]*3)), 14, 3)
+@fx("colorshift", "frame", "10 Best Music Video Effects (link 3)")
+def colorshift(c, img, u, e):
+    """Color shift: the lights roll through the color wheel in time with the song while his skin stays close to natural."""
+    h = cv2.cvtColor(img, cv2.COLOR_BGR2HSV); H, S, V = cv2.split(h); s = int(180*e.get("turns", 1)*u/e["dur"]) % 180; H = ((H.astype(np.int16)+s) % 180).astype(np.uint8); o = cv2.cvtColor(cv2.merge([H, cv2.LUT(S, curve([(0, 0), (60, 110), (255, 255)])), V]), cv2.COLOR_HSV2BGR); m = cv2.multiply(cv2.GaussianBlur(c.mask(), (0, 0), 2), e.get("skin", .62)); return maskmix(o, img, m)
+@fx("lightning", "frame", "Everybody Shooters Too", ask=True)
+def lightning(c, img, u, e):
+    """Lightning: the room pops cold white twice, fast, then falls back to dark."""
+    f = int(u*c.fps+.5); a = {0: .9, 1: .35, 2: 0, 3: 1, 4: .7, 5: .5, 6: .32, 7: .2, 8: .1}.get(f, 0); hot = cv2.multiply(cv2.LUT(c.raw, curve([(0, 10), (80, 150), (160, 245), (255, 255)])), (1.0, .93, .84, 0)); return cv2.addWeighted(img, 1-a, hot, a, 0)
 @fx("filmgate", "frame", "Everybody Shooters Too, 3 AM In Oakland")
 def filmgate(c, img, u, e):
     """Film gate: rounded 4:3 film window on black with jitter, scratches and a bit of edge light."""
@@ -277,6 +385,80 @@ def rain(c, img, u, e):
     a = cv2.subtract(lay[0], cv2.multiply(c.mask(), .85)); k = min(1, u/.15, (e["dur"]-u)/.15); a = cv2.multiply(cv2.add(a, cv2.multiply(lay[1], .55)), k); return screen(img, cv2.merge([a, a, cv2.multiply(a, .92)]))
 
 # ---------- things behind him ----------
+@fx("clones", "behind", "found while matching")
+def clones(c, img, u, e):
+    """Three of you: two copies of him step out to the sides, moving in time with him."""
+    d = e["dur"]; x = c.W*.29*ease(u/.18)*(1-ease((u-d+.15)/.15)); m = cv2.GaussianBlur(cv2.erode(c.mask(), np.ones((3, 3))), (0, 0), 1.6); out = img
+    for s in (-1, 1): M = np.float32([[1, 0, s*x], [0, 1, 0]]); out = maskmix(out, cv2.multiply(cv2.warpAffine(img, M, (c.W, c.H)), .86), cv2.warpAffine(m, M, (c.W, c.H)))
+    return maskmix(out, img, m)
+@fx("echo", "behind", "10 Best Music Video Effects (link 3)")
+def echo(c, img, u, e):
+    """Echo trails: ghosts of his last moves hang behind him and fade."""
+    out = img; rd = c.aux.setdefault("e", Reader(c.path)); keep = c.raw, c._m
+    for k in (4, 3, 2, 1):
+        if u*c.fps < k*4: continue
+        r = rd.get(c.n-k*4).copy(); m = cv2.GaussianBlur(c.segment(r), (0, 0), 2); c.raw, c._m = r, m; g = r
+        for q in c.looks: g = FX[q["fx"]]["f"](c, g, 0, q)
+        out = maskmix(out, g, cv2.multiply(m, .74-.14*k))
+    c.raw, c._m = keep; return maskmix(out, img, c.mask())
+@fx("freezeecho", "behind", "10 Best Music Video Effects (link 3)")
+def freezeecho(c, img, u, e):
+    """Freeze echo: he freezes on the hit, see-through copies slide out from the side and snap back into him."""
+    st = c.state(e)
+    if "i" not in st: st["i"] = img.copy(); st["m"] = cv2.GaussianBlur(c.mask(), (0, 0), 1.6)
+    d = e["dur"]; p = u/d; out = st["i"].copy(); cut = cv2.bitwise_and(out, cv2.merge([st["m"]]*3))
+    for k, start in ((2, .12), (1, .06)):
+        if p > start: x = c.W*.17*k*(1-clip01((p-start)/(1-start))**2); M = np.float32([[1, 0, x], [0, 1, 0]]); out = screen(out, cv2.multiply(cv2.warpAffine(cut, M, (c.W, c.H)), .55))
+    return maskmix(out, st["i"], st["m"])
+@fx("scribble", "behind", "10 Best Music Video Effects, INSANE Effects (links 1 and 3)")
+def scribble(c, img, u, e):
+    """Scribbles: a hand-drawn crown over his head and lines that jump around him, redrawn 8 times a second. No glow. color = [b, g, r]."""
+    st = c.state(e); m = c.mask(); ys = np.where((m > 128).sum(1) > c.W*.03)[0]
+    if not len(ys): return img
+    top = int(ys[0]); row = np.where(m[min(c.H-1, top+int(c.H*.05))] > 128)[0]; cx = float(row.mean()) if len(row) else c.W/2; w = float(np.clip(np.ptp(np.where(m[min(c.H-1, top+int(c.H*.09))] > 128)[0]) if (m[min(c.H-1, top+int(c.H*.09))] > 128).any() else 200, 110, 420)); P = np.float32([cx, top, w]); st["p"] = P if "p" not in st else st["p"]*.72+P*.28; cx, top, w = st["p"]
+    r = np.random.default_rng(int(u*8)+3); lay = np.zeros((c.H, c.W), np.uint8); W = w*.62; B = top-w*.05; H = w*.62; crown = np.float32([[-W, 0], [-W*1.08, -H], [-W*.5, -H*.42], [0, -H*1.25], [W*.5, -H*.42], [W*1.08, -H], [W, 0], [-W, 0]])+[cx, B]
+    def line(P, t):
+        P = np.float32(P); n = 14; pts = np.concatenate([np.linspace(P[i], P[i+1], n) for i in range(len(P)-1)]); pts += cv2.GaussianBlur(r.normal(0, 9, pts.shape).astype(np.float32), (1, 9), 2); cv2.polylines(lay, [np.int32(pts*8)], False, 255, t, cv2.LINE_AA, 3)
+    grow = max(2, int(len(crown)*min(1, u/.25))); line(crown[:grow], 7); line(crown[:grow]+r.normal(0, 4, 2), 3)
+    if u > .2:
+        for s in (-1, 1):
+            for k in range(3): a = np.radians(-38+30*k); x0, y0 = cx+s*w*1.05, top+w*(.1+.42*k); L = w*(.38+.1*r.random()); line([[x0, y0], [x0+s*L*np.cos(a), y0+L*np.sin(a)]], 6)
+    return maskmix(img, solid(lay, e.get("color", (235, 245, 248))), lay)
+@fx("mixedmedia", "behind", "INSANE Music Video Effects with AI (link 1)")
+def mixedmedia(c, img, u, e):
+    """Mixed media: printed, painted on and scanned back in. 12 pictures a second, brushed paper edges, red paint and white pen around him, new marks on every picture."""
+    st = c.state(e); k = int(u*12)
+    if st.get("k") == k: return st["o"]
+    r = np.random.default_rng(k+40); H, W = c.H, c.W; i = aff(img, 1.02, r.normal(0, 3), r.normal(0, 3), r.normal(0, .25)); m = aff(c.mask(), 1.02)
+    i = cv2.LUT(sat(i, .72), curve([(0, 10), (40, 26), (128, 142), (210, 232), (255, 250)])); i = cv2.multiply(i, (.86, .98, 1.02, 0)); h = cv2.resize(r.normal(0, 1, (H//3, W//3)).astype(np.float32), (W, H)); i = np.clip(i+h[..., None]*7, 0, 255).astype(np.uint8)
+    half = cv2.resize(m, (W//2, H//2)); half = cv2.morphologyEx((half > 128).astype(np.uint8)*255, cv2.MORPH_CLOSE, np.ones((15, 15))); K = lambda n: cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (n, n)); big = cv2.dilate(half, K(75)); n1 = cv2.resize(r.normal(0, 1, (30, 54)).astype(np.float32), (W//2, H//2), interpolation=cv2.INTER_CUBIC); n2 = cv2.resize(r.normal(0, 1, (H//2, 40)).astype(np.float32), (W//2, H//2))
+    f = cv2.GaussianBlur(big, (0, 0), 13).astype(np.float32)/255+n1*.20+n2*.10; paint = cv2.resize((np.clip((f-.52)*9, 0, 1)*255).astype(np.uint8), (W, H)); red = np.clip(np.float32([38, 32, 196])*(.72+.28*cv2.resize(n2, (W, H))[..., None]*.6+.2), 0, 255).astype(np.uint8); i = maskmix(maskmix(i, cv2.addWeighted(red, .82, i, .18, 0), paint), i, cv2.GaussianBlur(m, (0, 0), 1.5))
+    pen = np.zeros((H, W), np.uint8)
+    for off in (12, 26, 44):
+        for q in cv2.findContours(cv2.GaussianBlur(cv2.dilate(half, K(off)), (0, 0), 4).__gt__(128).astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)[0]:
+            if len(q) < 200: continue
+            p = q[:, 0].astype(np.float32)*2; p += cv2.GaussianBlur(r.normal(0, 30, p.shape).astype(np.float32), (1, 41), 9)*1.3; a = int(r.integers(0, len(p))); p = np.roll(p, a, 0)
+            for b0 in range(0, len(p)-60, max(80, len(p)//5)): L = int(r.integers(50, max(60, len(p)//5))); cv2.polylines(pen, [np.int32(p[b0:b0+L:3]*8)], False, int(r.integers(170, 255)), int(r.integers(2, 5)), cv2.LINE_AA, 3)
+    i = maskmix(i, np.full_like(i, 244), pen); y, x = np.mgrid[0:H//2, 0:W//2].astype(np.float32); N = lambda a, b: cv2.resize(r.normal(0, 1, (a, b)).astype(np.float32), (W//2, H//2), interpolation=cv2.INTER_LINEAR)
+    sx = np.minimum(x, W/2-x)+N(H//7, 4)*9+N(H//26, 3)*11+N(5, 3)*12; sy = np.minimum(y, H/2-y)+N(4, W//9)*5+N(3, W//34)*7+N(3, 7)*9; edge = cv2.resize((np.clip((30-np.minimum(sx, sy*1.25))/3, 0, 1)*255).astype(np.uint8), (W, H))   # dry brush: streaks run into the picture
+    paper = np.clip(np.float32([212, 226, 230])+h[..., None]*4, 0, 255).astype(np.uint8); i = maskmix(i, paper, edge); ink = np.zeros((H, W), np.uint8)
+    for _ in range(5):
+        s = r.choice([0, 1]); x0 = r.uniform(0, .12)*W if s else r.uniform(.88, 1)*W; y0 = r.choice([r.uniform(0, .22), r.uniform(.75, 1)])*H; a = r.uniform(.5, 1.1); L = r.uniform(90, 260)
+        for b in range(16): o = r.normal(0, 13); cv2.line(ink, (int(x0+o), int(y0+o*.4)), (int(x0+o+L*np.cos(a)*r.uniform(.6, 1)), int(y0+o*.4-L*np.sin(a)*r.uniform(.6, 1))), int(r.integers(120, 255)), int(r.integers(1, 5)), cv2.LINE_AA)
+    st["k"] = k; st["o"] = maskmix(i, np.full_like(i, 18), ink); return st["o"]
+@fx("title_behind", "behind", "Need Love")
+def title_behind(c, img, u, e):
+    """Neon green slab title that sits behind him, name on top. color = [b, g, r]."""
+    m = cached(c, e, lambda: fit(e["text"], "bungee", c.W*.94, c.H*e.get("size", .36), 4)); s = 1+.05*u/e["dur"]; y = e.get("y", .46); i = paste(shadow(img, m, .5, y, s, .6), solid(m, e.get("color", (66, 244, 62))), m, .5, y, s)
+    if e.get("top"): n = c.state(e).setdefault("n", fit(e["top"], "bungee", c.W*.5, c.H*.055, 8)); X, Y = e.get("top_x", .2), y-.5*m.shape[0]/c.H*s-.05; i = paste(shadow(i, n, X, Y), solid(n, (245, 250, 250)), n, X, Y)
+    return maskmix(i, img, cv2.GaussianBlur(cv2.erode(c.mask(), np.ones((3, 3))), (0, 0), 1.6))
+@fx("flakes", "behind", "Need Love", ask=True)
+def flakes(c, img, u, e):
+    """Gold flakes: small shards drift through the room behind him, some out of focus."""
+    r = np.random.default_rng(6); lay = np.zeros_like(img)
+    for _ in range(70):
+        x, y, z, ph, w = r.uniform(0, 1)*c.W, r.uniform(-.2, 1)*c.H, r.uniform(.3, 1), r.uniform(0, 6.3), r.uniform(3, 7); x = (x+60*np.sin(u*1.3+ph)+40*u) % c.W; y += 130*z*u; t = abs(np.cos(w*u+ph)); a = ph+u*2; q = 5+10*z; P = np.int32([[x+q*np.cos(a), y+q*np.sin(a)], [x-q*t*np.sin(a), y+q*t*np.cos(a)], [x-q*np.cos(a), y-q*np.sin(a)]]); cv2.fillConvexPoly(lay, P, tuple(float(v*(.35+.65*t)) for v in (70, 190, 245)), cv2.LINE_AA)
+    return maskmix(screen(img, cv2.GaussianBlur(lay, (0, 0), 1.3)), img, c.mask())
 def bill():
     if "bill" not in _tex:
         b = np.full((170, 400, 3), (150, 176, 160), np.uint8); d = (58, 84, 62)
@@ -325,8 +507,8 @@ def cached(c, e, f):
     return st["t"]
 @fx("title_caps", "title", "Hold You Down")
 def title_caps(c, img, u, e):
-    """Clean white caps that cut on and cut off, no fade. text can be a list: one card after another."""
-    T = e["text"] if isinstance(e["text"], list) else [e["text"]]; i = min(len(T)-1, int(u/e["dur"]*len(T))); m = cached(c, e, lambda: [fit(t, "bebas", c.W*.8, c.H*.24, 10) for t in T])[i]
+    """Small condensed white caps that cut on and cut off, no fade. text can be a list: one card after another. size = height, 0 to 1."""
+    T = e["text"] if isinstance(e["text"], list) else [e["text"]]; i = min(len(T)-1, int(u/e["dur"]*len(T))); m = cached(c, e, lambda: [fit(t, "bebas", c.W*.8, c.H*e.get("size", .17), 6) for t in T])[i]
     return paste(shadow(img, m, .5, .52), solid(m, (246, 250, 250)), m, .5, .52)
 @fx("title_bars", "title", "Zilla Huntin")
 def title_bars(c, img, u, e):
@@ -349,13 +531,15 @@ def title_red(c, img, u, e):
 def title_gold(c, img, u, e):
     """Gold 3D blackletter with a light sweep."""
     def mk():
-        m = cv2.copyMakeBorder(fit(e["text"], "pirata", c.W*.7, c.H*.36, 4), 30, 44, 30, 44, cv2.BORDER_CONSTANT); ex = np.zeros_like(m)
+        m = cv2.copyMakeBorder(fit(e["text"], "pirata", c.W*.66, c.H*.25, 6), 30, 44, 30, 44, cv2.BORDER_CONSTANT); ex = np.zeros_like(m)
         for i in range(1, 15): ex = cv2.max(ex, cv2.warpAffine(m, np.float32([[1, 0, i*.8], [0, 1, i]]), m.shape[::-1]))
         f = cv2.GaussianBlur(m, (0, 0), 5).astype(np.float32); bev = cv2.Sobel(f, cv2.CV_32F, 0, 1, ksize=3)*.5+cv2.Sobel(f, cv2.CV_32F, 1, 0, ksize=3)*.35
         g = grad(m, [(120, 205, 245), (60, 160, 215), (20, 92, 150), (70, 170, 225), (110, 200, 240)]).astype(np.float32)+bev[..., None]*.9; side = grad(m, [(18, 62, 104), (6, 24, 44)]); M = m[..., None]/255.
         return np.clip(g*M+side*(1-M), 0, 255).astype(np.uint8), ex, m
     rgb, ex, m = cached(c, e, mk); h, w = m.shape; x = np.arange(w)[None]-np.arange(h)[:, None]*.4; p = -w*.3+u/e["dur"]*w*1.7; sw = np.exp(-((x-p)/70)**2)*(m/255.); r = np.clip(rgb+sw[..., None]*130, 0, 255).astype(np.uint8); s = 1+.04*u/e["dur"]
-    return paste(shadow(img, ex, .5, .5, s, .7, 14), r, cv2.max(ex, m), .5, .5, s)
+    i = paste(shadow(img, ex, .5, .5, s, .7, 14), r, cv2.max(ex, m), .5, .5, s)
+    if e.get("top"): n = c.state(e).setdefault("n", fit(e["top"], "dm", c.W*.4, c.H*.03, 8)); i = paste(shadow(i, n, .5, .355), solid(n, (110, 200, 240)), n, .5, .355)
+    return i
 @fx("title_fire", "title", "Triple Threat")
 def title_fire(c, img, u, e):
     """Cracked letters lit by fire from inside, slow push."""
@@ -421,9 +605,11 @@ class Ctx:
         from mediapipe.tasks.python import vision, BaseOptions
         if c._it is None:   # two models together: one is better on hair, the other on dark clothes
             c._it = [vision.ImageSegmenter.create_from_options(vision.ImageSegmenterOptions(base_options=BaseOptions(model_asset_path=p), output_confidence_masks=True)) for p in (c.seg, os.path.join(os.path.dirname(c.seg), "selfie_segmenter.tflite")) if os.path.exists(p)]
-        q = mp.Image(image_format=mp.ImageFormat.SRGB, data=cv2.cvtColor(cv2.resize(img, (768, 432), interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2RGB)); m = 0
-        for it in c._it:
-            r = it.segment(q).confidence_masks; v = np.squeeze(r[0].numpy_view()); m = np.maximum(m, 1-v if len(r) > 1 else v)
+        sm = cv2.cvtColor(cv2.resize(img, (768, 432), interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2RGB); m = 0
+        for pic in (sm, cv2.LUT(sm, curve([(0, 0), (30, 90), (90, 175), (255, 255)]))):   # second look is brightened, so he isn't lost when the light on him drops
+            q = mp.Image(image_format=mp.ImageFormat.SRGB, data=pic)
+            for it in c._it:
+                r = it.segment(q).confidence_masks; v = np.squeeze(r[0].numpy_view()); m = np.maximum(m, 1-v if len(r) > 1 else v)
         m = cv2.resize(m.astype(np.float32), (c.W//2, c.H//2)); g = cv2.cvtColor(cv2.resize(img, (c.W//2, c.H//2)), cv2.COLOR_BGR2GRAY).astype(np.float32)/255
         m = cv2.ximgproc.guidedFilter(g, m, 9, 1e-3) if hasattr(cv2, "ximgproc") else m; return cv2.resize((np.clip((m-.35)/.4, 0, 1)*255).astype(np.uint8), (c.W, c.H))
     def mask(c):
