@@ -187,12 +187,12 @@ SMALL = 270  # how high the pictures are that everything is measured on
 
 
 def _parts(part):
-    """(how likely each spot is a person, where the skin of a face is) in a small copy of a picture, and that copy's size."""
+    """(how likely each spot is a person, where the skin of a face is) in a small copy of a picture, that copy's size, and where arms and hands are."""
     k = min(1.0, 512 / max(part.shape[:2]))
     small = cv2.resize(part, None, fx=k, fy=k, interpolation=cv2.INTER_AREA)
-    parts = _people["close"].segment(_people["image"](small)).confidence_masks  # 0 is the room, 3 the skin of the face
+    parts = _people["close"].segment(_people["image"](small)).confidence_masks  # 0 is the room, 2 arms and hands, 3 the skin of the face
     m = 1 - np.squeeze(parts[0].numpy_view()).astype(np.float32)
-    return np.clip((cv2.GaussianBlur(m, (0, 0), 1.0) - 0.35) / 0.4, 0, 1), np.squeeze(parts[3].numpy_view()) > 0.5, small.shape
+    return np.clip((cv2.GaussianBlur(m, (0, 0), 1.0) - 0.35) / 0.4, 0, 1), np.squeeze(parts[3].numpy_view()) > 0.5, small.shape, np.squeeze(parts[2].numpy_view()) > 0.5
 
 
 def _legs(im, out, box):
@@ -200,7 +200,7 @@ def _legs(im, out, box):
     h, w = im.shape[:2]
     side = int(min(h, w, max((h - box[1]) * 0.62, (box[2] - box[0]) * 1.1)))
     x = int(np.clip((box[0] + box[2]) / 2 - side / 2, 0, w - side))
-    m, _, _ = _parts(im[h - side:, x:x + side])
+    m = _parts(im[h - side:, x:x + side])[0]
     m = cv2.resize(m, (side, side), interpolation=cv2.INTER_LINEAR)
     wide = box[2] - box[0]
     a, b = int(max(0, box[0] - wide * 0.1 - x)), int(box[2] + wide * 0.1 - x)
@@ -228,7 +228,7 @@ def cutout(im, box=None, sure=False):
     for _ in range(1 if box else 2):  # the first time it looks at the whole picture, then closer
         x0, y0, x1, y1 = (0, 0, w, h) if box is None else around(box, w, h)
         part = im[y0:y1, x0:x1]
-        m, skin, small = _parts(part)
+        m, skin, small, _ = _parts(part)
         n, label, stats, _ = cv2.connectedComponentsWithStats((m > 0.4).astype(np.uint8))
         if n < 2:
             return np.zeros((h, w), np.float32), None, None
@@ -247,6 +247,65 @@ def cutout(im, box=None, sure=False):
     if sure or box[3] < h * 0.95:
         out, box = _legs(im, out, box)
     return out, box, spot
+
+
+def can_cut():
+    home = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "worker", "models")
+    return all(os.path.exists(os.path.join(home, f)) for f in ("selfie_multiclass.tflite", "isnet.onnx"))
+
+
+def fine(im, rough, box):
+    """The clean edge: every lock of hair, finger and sleeve, from a stronger model that looks closely at the person. That one also likes furniture, so `rough` says
+    who is meant: thin things that stick out of the person without being part of them go, and holes inside the person close."""
+    if "fine" not in _people:
+        import onnxruntime as ort
+        o = ort.SessionOptions()
+        o.enable_cpu_mem_arena, o.intra_op_num_threads = False, max(1, min(4, os.cpu_count() or 1))
+        _people["fine"] = ort.InferenceSession(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "worker", "models", "isnet.onnx"), o, providers=["CPUExecutionProvider"])
+    h, w = im.shape[:2]
+    x0 = int(np.clip((box[0] + box[2]) / 2 - h / 2, 0, max(0, w - h)))  # as wide as it is high, so nothing of a stretched arm is missing
+    x1, y0, y1 = min(w, x0 + h), 0, h
+    part = cv2.resize(im[:, x0:x1], (1024, 1024), interpolation=cv2.INTER_AREA)
+    net = _people["fine"]
+    a = net.run(None, {net.get_inputs()[0].name: (part[:, :, ::-1].astype(np.float32) / 255 - 0.5).transpose(2, 0, 1)[None]})[0][0, 0]
+    a = np.clip((a - a.min()) / max(1e-6, a.max() - a.min()) * 1.04 - 0.02, 0, 1)
+    who = (cv2.resize(rough[y0:y1, x0:x1], (1024, 1024)) > 0.5).astype(np.uint8)
+    disc = lambda d: cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (d, d))
+    sure = cv2.morphologyEx((a > 0.5).astype(np.uint8), cv2.MORPH_OPEN, disc(75))  # as thick as a leg
+    keep, hip = cv2.dilate(who, disc(31)), int((box[1] + (h - box[1]) * 0.62 - y0) / (y1 - y0) * 1024)
+    if sure[hip:].any():  # furniture hides between legs, and there `rough` can't tell: legs are thick, and arms and hands are skin
+        keep[hip:] = (cv2.dilate(sure, disc(21)) | cv2.dilate(cv2.resize(_parts(part)[3].astype(np.uint8), (1024, 1024), interpolation=cv2.INTER_NEAREST), disc(41)))[hip:]
+    label = cv2.connectedComponents(((a > 0.3) & (keep > 0)).astype(np.uint8))[1]
+    most = np.bincount(label[(who > 0) & (label > 0)], minlength=2)
+    keep = cv2.dilate((label == most.argmax()).astype(np.uint8), disc(7)) if most.any() else keep
+    a = a * cv2.GaussianBlur(keep.astype(np.float32), (0, 0), 1.5)
+    n, hole, stats, _ = cv2.connectedComponentsWithStats((a < 0.5).astype(np.uint8))  # a cap's badge or a print, never the gap under an arm
+    inside = cv2.erode(who, disc(21))
+    for i in range(1, n):
+        x, y, bw, bh, size = stats[i]
+        if size < 6000 and x > 0 and y > 0 and x + bw < 1024 and y + bh < hip and inside[hole == i].mean() > 0.6:
+            a = np.maximum(a, cv2.GaussianBlur(cv2.dilate((hole == i).astype(np.uint8), disc(9)).astype(np.float32), (0, 0), 1.5))
+    if (a[-40:] > 0.5).sum(1).mean() < 0.6 * (who[-40:] > 0).sum(1).mean():  # trousers as pale as the room, lost: what `rough` saw of them is better than none
+        low = cv2.GaussianBlur(cv2.morphologyEx(who, cv2.MORPH_OPEN, disc(41)).astype(np.float32), (0, 0), 4)
+        low[:hip] = cv2.GaussianBlur(cv2.erode(who, disc(25)).astype(np.float32), (0, 0), 4)[:hip]
+        a = np.maximum(a, np.clip((low - 0.3) / 0.5, 0, 1))
+    out = np.zeros((h, w), np.float32)
+    out[y0:y1, x0:x1] = cv2.resize(a, (x1 - x0, y1 - y0), interpolation=cv2.INTER_LINEAR)
+    return out
+
+
+def own(im, m):
+    """The person's own color in the half-clear edge, without the wall they were filmed against."""
+    x, y, w, h = cv2.boundingRect((m > 0.005).astype(np.uint8))
+    whole, im, m, size = im.astype(np.float32), im[y:y + h, x:x + w], m[y:y + h, x:x + w], max(5, im.shape[0] // 60) | 1
+    if not w:
+        return whole
+    f, a = im.astype(np.float32), m[..., None]
+    fore = cv2.blur(f * a, (size, size)) / (cv2.blur(m, (size, size))[..., None] + 1e-4)
+    back = cv2.blur(f * (1 - a), (size, size)) / (cv2.blur(1 - m, (size, size))[..., None] + 1e-4)
+    edge = np.clip(fore + a * (f - a * fore - (1 - a) * back), 0, 255)
+    whole[y:y + h, x:x + w] = np.where((a > 0.01) & (a < 0.98), edge, f)
+    return whole
 
 
 def around(box, w, h):
@@ -295,48 +354,101 @@ def grown(mine, theirs, high):
     return np.maximum(0.2, (high - mine[0]) / np.maximum(1, high - theirs[0]))
 
 
-def stand(mine, theirs, size, wide, side):
-    """Where a copy's pictures go in the shot, one (size, x, y) a picture: beside the artist, heads level, both cut by the picture's lower edge.
-    `mine` and `theirs` come from `follow`, `wide` is how far out it stands."""
+def places(me, wide, W):
+    """How far beside the artist the copies stand: one at each side, or both where there is room, or just one. Everybody gets their own space; nobody hides anybody."""
+    need, left, right = max(0.2 * W, 0.8 * wide), me - 0.14 * W, 0.86 * W - me
+    if min(left, right) >= need:
+        return [-min(left, 0.34 * W), min(right, 0.34 * W)]
+    far, side = (right, 1) if right > left else (left, -1)
+    return [side * far / 2, side * far] if far / 2 >= need else [side * min(far, 0.34 * W)] if far >= need * 0.9 else []
+
+
+def stand(mine, theirs, size, off):
+    """Where a copy's pictures go in the shot, one (size, x, y) a picture: `off` beside the artist but always in the picture, heads level, both cut by the picture's lower edge.
+    `mine` and `theirs` come from `follow`."""
     W, H = size
-    k = grown(mine, theirs, H)
-    to = np.clip(mine[1] + side * wide, 0.08 * W, 0.92 * W)
-    return [(float(a), float(x - a * u), float(H - a * H)) for a, x, u in zip(k, to, theirs[1])], mine[1] - to
+    k, to = grown(mine, theirs, H), np.clip(mine[1] + off, 0.1 * W, 0.9 * W)
+    return [(float(a), float(x - a * u), float(H - a * H)) for a, x, u in zip(k, to, theirs[1])]
 
 
-def _steady(im, state, key):
-    """`cutout`, with legs it loses for a moment kept from the picture before, for a third of a second at most."""
+def clean(m):
+    """How unsure a cut is: soft edges against the whole person. Under 0.1 is clean; a blurred or half-lost person is far above."""
+    return float(((m > 0.08) & (m < 0.92)).sum() / max(1, (m > 0.5).sum())) if (m > 0.5).any() else 9.0
+
+
+def pose(m, spot, size):
+    """What somebody is doing, as a small picture of their outline around the head, to tell two moments apart."""
+    x, y, face = spot
+    k = 48 / size
+    return cv2.warpAffine(m, np.float32([[k, 0, 32 - k * x], [0, k, 12 - k * y]]), (64, 48), flags=cv2.INTER_AREA)
+
+
+def unlike(a, b):
+    return float(np.abs(a - b).sum() / max(1, np.maximum(a, b).sum()))
+
+
+def _light(im, m):
+    """The mean color of the person, in Lab."""
+    k = 270 / im.shape[0]
+    a, b = cv2.resize(im, None, fx=k, fy=k, interpolation=cv2.INTER_AREA), cv2.resize(m, None, fx=k, fy=k, interpolation=cv2.INTER_AREA)
+    return np.average(cv2.cvtColor(np.clip(a, 0, 255).astype(np.float32) / 255, cv2.COLOR_BGR2Lab).reshape(-1, 3), axis=0, weights=b.reshape(-1) + 1e-6)
+
+
+def _copy(pic, state, key):
+    """A copy's (picture, mask) for one moment. Legs the cut loses for a moment are kept from the picture before, for a third of a second at most."""
     was, box, kept = state.get(key) or (None, None, 0)
-    m, now, _ = cutout(im, box, True)
+    rough, now, _ = cutout(pic, box, True)
+    m = fine(pic, rough, now or box) if now or box else rough
     hip = len(m) * 3 // 5
-    if was is not None and kept < 10 and (now is None or (m[hip:] > 0.5).sum() < 0.7 * (was[hip:] > 0.5).sum()):
-        m = np.maximum(m, was) if now is None else np.concatenate([m[:hip], np.maximum(m[hip:], was[hip:])])
-        now, kept = now or box, kept + 1
+    if was is not None and kept < 10 and (m[hip:] > 0.5).sum() < 0.7 * (was[hip:] > 0.5).sum():
+        m, kept = np.concatenate([m[:hip], np.maximum(m[hip:], was[hip:])]), kept + 1
     else:
         kept = 0
-    state[key] = (m, now, kept)
-    return m
+    state[key] = (m, now or box, kept)
+    return own(pic, m), m
 
 
 def clones(im, copies, t, state):
-    """The shot with its copies. Each `copies` entry: (picture, its (size, x, y), the second it lands, how far it is from the artist). They step out from behind the artist."""
+    """The shot with its copies. Each `copies` entry: (picture, its (size, x, y), the second it lands, how far it is from the artist). They step out from behind the
+    artist. Colored lamps change through a take, so each copy gets the light the artist stands in now."""
     h, w = im.shape[:2]
-    out, shown = im, False
+    out, mine, all_of = im, None, np.zeros((h, w), np.float32)
     for j, (pic, (k, x, y), lands, far) in enumerate(copies):
-        m = _steady(pic, state, j)
         d = t - lands
         if d < -1e-4:
             continue
+        fg, m = _copy(pic, state, j)
+        if mine is None:
+            small = cv2.resize(im, (w * SMALL // h, SMALL), interpolation=cv2.INTER_AREA)
+            rough, state["box"], _ = cutout(small, state.get("box"))
+            mine, lit = cv2.resize(rough, (w, h)), _light(small, rough) if state["box"] else None
+        if lit is not None:
+            shift = np.clip((lit - _light(fg, m)) * (0, 0.8, 0.8), -14, 14).astype(np.float32)  # its color, never how bright: that turns black gray
+            shift = state[f"light{j}"] = shift * 0.3 + state.get(f"light{j}", shift) * 0.7
+            x0, y0, bw, bh = cv2.boundingRect((m > 0.01).astype(np.uint8))
+            part = cv2.cvtColor(fg[y0:y0 + bh, x0:x0 + bw].astype(np.float32) / 255, cv2.COLOR_BGR2Lab) + shift
+            fg[y0:y0 + bh, x0:x0 + bw] = np.clip(cv2.cvtColor(part, cv2.COLOR_Lab2BGR), 0, 1) * 255
         gone = (1 - min(1, (d + 0.03) / 0.24)) ** 3
-        move = np.float32([[k, 0, x + far * gone], [0, k, y]])
-        fg, m = cv2.warpAffine(pic, move, (w, h), borderMode=cv2.BORDER_REPLICATE), cv2.warpAffine(m, move, (w, h))
+        move = np.float32([[k, 0, x - far * gone], [0, k, y]])
+        fg, m = cv2.warpAffine(fg, move, (w, h), borderMode=cv2.BORDER_REPLICATE), cv2.warpAffine(m, move, (w, h))
         if gone * abs(far) > 20:
-            fg, m = hblur(fg, abs(far) * gone * 0.35), hblur(m, abs(far) * gone * 0.35)
-        small = cv2.GaussianBlur(cv2.resize(m, (w // 8, h // 8), interpolation=cv2.INTER_AREA), (0, 0), min(w, h) * 0.02 / 8)
-        out = over(out * (1 - cv2.resize(small, (w, h))[..., None] * 0.3), fg, m[..., None])
-        shown = True
-    m = _steady(im, state, "me")
-    return over(out, im, m[..., None]) if shown else im
+            fg, m = hblur(np.clip(fg, 0, 255).astype(np.uint8), abs(far) * gone * 0.35), hblur(m, abs(far) * gone * 0.35)
+        small = cv2.GaussianBlur(cv2.resize(m, (w // 8, h // 8), interpolation=cv2.INTER_AREA), (0, 0), h * 0.03 / 8)
+        out = over(out * (1 - cv2.resize(small, (w, h))[..., None] * 0.16), fg, m[..., None])
+        all_of = np.maximum(all_of, m)
+    if mine is None:
+        return im
+    if ((cv2.dilate(mine, np.ones((15, 15))) > 0.3) & (all_of > 0.05)).any() and state["box"]:  # only where they meet does the artist need a cut too
+        out = over(out, im, fine(im, mine, [v * h / SMALL for v in state["box"]])[..., None])
+    return out
+
+
+def opened(im, t, at, size):
+    """A tall video has no room for three people. The moment the first copy lands the picture opens up, between black bars."""
+    (W, H), (h, w) = size, im.shape[:2]
+    p = ease(min(1, max(0, (t - at + 0.1) / 0.22)))
+    k = 1 + (W / w - 1) * p
+    return cv2.warpAffine(im, np.float32([[k, 0, W / 2 - k * w / 2], [0, k, H / 2 - k * h / 2 - p * H * 0.03]]), (W, H), flags=cv2.INTER_AREA if k >= 1 else cv2.INTER_LINEAR)
 
 
 # ---- Over a cut ----

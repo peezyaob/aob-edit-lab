@@ -89,7 +89,7 @@ console.log(JSON.stringify({ told, plan, checks: checkSong(told, laid, h, w.song
 
 
 def check_clones():
-    """Two more of the artist step out beside them on the beat, as big as they are, and without other moments that fit the shot stays as filmed."""
+    """Two more of the artist step out beside them on the beat, as big as they are and each in their own space, and without other moments that fit the shot stays as filmed."""
     size = (480, 270)
 
     def filmed(row, count, size=None, rate=None, first=False):  # a gray room and a block for a person, whose color tells the second
@@ -103,7 +103,7 @@ def check_clones():
         m = (im[..., 2] > 150).astype(np.float32)
         y, x = np.nonzero(m)
         return (m, None, (None, None, None)) if not len(x) else (m, (x.min(), y.min(), x.max() + 1, y.max() + 1), (float(x.mean()), y.min() + 0.1 * len(im), 0.1 * len(im)))
-    real, songfx.cutout = songfx.cutout, cut
+    real, songfx.cutout, songfx.fine, songfx.can_cut = (songfx.cutout, songfx.fine, songfx.can_cut), cut, lambda im, rough, box: rough, lambda: True
     try:
         cutter = song.Cutter([{"seconds": 40.0, "size": (1920, 1080), "fps": 24}], 24, size, [], None, 0, False, [])
         cutter.frames = filmed
@@ -114,10 +114,17 @@ def check_clones():
         assert wide[6] < 90 and wide[20] > wide[6] * 1.6 and wide[40] > wide[6] * 2.4, wide
         assert (out[40][200, 235:245, 2] == 200).all(), "the artist stays in front"
         assert (out[40][268, :, 2] > 180).sum() > wide[6] * 2.4, "nobody floats above the lower edge"
+        row_of = (out[40][200, :, 2] > 180).astype(int)
+        assert (np.diff(np.concatenate([[0], row_of, [0]])) == 1).sum() == 3, "three people with room between them"
+        tall = song.Cutter([{"seconds": 40.0, "size": (1920, 1080), "fps": 24}], 24, (270, 480), [], None, 0, False, [])
+        tall.frames = filmed
+        up = list(tall.shot(row, 48, 5.0, 1, [e], None, None))
+        assert all(f.shape == (480, 270, 3) for f in up) and up[2][5].mean() > 50 and not up[40][5].any() and not up[40][-5].any() and up[40][240].mean() > 50, "a tall video opens up between black bars"
+        assert [[round(v, 1) for v in songfx.places(m, 200, 1920)] for m in (960, 400, 100)] == [[-652.8, 652.8], [625.6, 1251.2], [775.6, 1551.2]] and not songfx.places(540, 600, 1080)
         cutter.clips[0]["seconds"] = 3.0
         assert all((a == b).all() for a, b in zip(cutter.shot({**row, "from": 0.5}, 48, 5.0, 1, [e], None, None), filmed(row, 48))), "nothing to copy from: the shot stays as it was filmed"
     finally:
-        songfx.cutout = real
+        songfx.cutout, songfx.fine, songfx.can_cut = real
 
 
 def check_effects():

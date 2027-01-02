@@ -30,7 +30,7 @@ export const SONG_EFFECTS: { id: string; name: string; about: string; place: Pla
   { id: "hold", name: "Hold then drop", about: "one calm B-roll shot for the two bars before the drop, then a cut on every beat for two bars. Only at the drop", place: "built" },
   { id: "zoomchain", name: "Zoom chain", about: "four shots in two beats, each rushing into the next", place: "built" },
   { id: "panels", name: "Three panels", about: "three angles land side by side on the beat for a bar", place: "built" },
-  { id: "clones", name: "Clones", about: "two more of the artist step out beside them for a bar, each doing something else. Only on a take with room beside the artist, once or twice in a video, on a hook or a hard line", place: "built" },
+  { id: "clones", name: "Clones", about: "two more of the artist step out beside them for a bar, each doing something else. Only on a take with room beside the artist, once in a video, on a hook or a hard line", place: "built" },
   { id: "grain", name: "Film grain", about: "real film texture over the whole video", place: "all" },
   { id: "bars", name: "Cinema bars", about: "black bars close in at the start and stay", place: "all" },
 ];
@@ -46,9 +46,9 @@ export const SONG_LOOKS: { id: string; name: string; about: string }[] = [
  *  are held, how close the artist is, which effects and how many, how the lyrics look, and the grade. Ids are saved and match `archetype` in the older uploads. */
 export type SongStyle = "cinematic" | "hype" | "clean";
 export const SONG_STYLES: { id: SongStyle; name: string; about: string; look: string; /** The Director's own effects that suit it. */ suits: string[]; all: string[]; kinds: number; /** Bars for each effect, at least. */ every: number }[] = [
-  { id: "cinematic", name: "Cinematic", about: "long held shots, slow camera, cinema bars, small film subtitles. For stories, pain and slow songs", look: "cool", suits: ["leak", "push", "slow", "shutter", "hold", "wordbehind", "tape"], all: ["bars", "grain"], kinds: 5, every: 4 },
-  { id: "hype", name: "Hype", about: "a cut every beat or two, jumps between wide and close, hits on the drums, huge lyrics. For hard, loud songs", look: "dark", suits: ["flash", "buildflash", "flicker", "slam", "whip", "zoomthru", "cutin", "glitch", "punch", "bwhit", "shake", "split", "freeze", "bgspin", "zoomchain", "panels", "clones", "ramp", "wordbehind"], all: [], kinds: 7, every: 2 },
-  { id: "clean", name: "Clean & premium", about: "one steady cut a bar, still framing, bright picture, small neat lyrics, almost no effects. For smooth songs and flexing", look: "bright", suits: ["push", "panels", "slow"], all: [], kinds: 2, every: 8 },
+  { id: "cinematic", name: "Cinematic", about: "long held shots, slow camera, cinema bars, small film subtitles. For stories, pain and slow songs", look: "cool", suits: ["leak", "push", "slow", "shutter", "hold", "wordbehind", "tape"], all: ["bars", "grain"], kinds: 7, every: 2.5 },
+  { id: "hype", name: "Hype", about: "a cut every beat or two, jumps between wide and close, hits on the drums, huge lyrics. For hard, loud songs", look: "dark", suits: ["flash", "buildflash", "flicker", "slam", "whip", "zoomthru", "cutin", "glitch", "punch", "bwhit", "shake", "split", "freeze", "bgspin", "zoomchain", "panels", "clones", "ramp", "wordbehind"], all: [], kinds: 12, every: 1.25 },
+  { id: "clean", name: "Clean & premium", about: "one steady cut a bar, still framing, bright picture, small neat lyrics, almost no effects. For smooth songs and flexing", look: "bright", suits: ["push", "panels", "slow"], all: [], kinds: 3, every: 6 },
 ];
 export const styleOf = (v: unknown): SongStyle | undefined => SONG_STYLES.find(s => s.id === v)?.id;
 
@@ -59,8 +59,8 @@ export type SongFx = { id: string; start: number; end: number; at?: number; hits
 const FLASHES = ["flash", "buildflash", "flicker", "blink", "cutin", "glitch", "freeze"];
 /** Seconds before and after the cut. The same numbers are in scripts/director_songfx.py. */
 const REACH: Record<string, [number, number]> = { flash: [0, 0.2], buildflash: [0.42, 0.2], flicker: [0, 0.2], blink: [0.135, 0], slam: [0, 0.4], whip: [0.17, 0.17], zoomthru: [0.16, 0.16], leak: [0.38, 0.38], cutin: [0.42, 0.13], glitch: [0, 0.3] };
-/** Kinds in one video, besides the two that cover all of it, and how often one may come back. Few and well placed looks expensive. */
-const MOST_KINDS = 5, MOST_OF_ONE = 6;
+/** Kinds in one video, besides the two that cover all of it, and how often one may come back. Peezy asked for more of them on 2027-01-02. */
+const MOST_KINDS = 8, MOST_OF_ONE = 7;
 const placeOf = (id: string) => SONG_EFFECTS.find(e => e.id === id)?.place, r3 = (n: number) => Math.round(n * 1000) / 1000;
 const nearest = <T>(l: T[], of: (x: T) => number, t: number): T | undefined => l.reduce<T | undefined>((x, y) => x === undefined || Math.abs(of(y) - t) < Math.abs(of(x) - t) ? y : x, undefined);
 
@@ -106,13 +106,13 @@ export function builtFx(told: Wanted[], h: SongHeard, from: number, to: number, 
     // Long enough to see what each of them does.
     else if (w.effect === "clones" && bar) { const i = h.bars.indexOf(bar[0]), end = bar[2] - bar[0] < 1.7 ? h.bars[i + 2] : bar[2]; if (end !== undefined) b = { id: "clones", start: bar[0], end, why: w.why }; }
     // The bar on the drop stays one strong shot of the artist.
-    if (b && b.start >= from - 0.01 && b.end <= to + 0.01 && (b.id === "hold" || b.start >= quiet - 0.01 && !(b.start < drop + 0.1 && b.end > drop + 0.1)) && !out.some(o => o.id === "hold" && b!.id === "hold" || b!.start < o.end + 0.3 && b!.end > o.start - 0.3) && out.filter(o => o.id === b!.id).length < (b.id === "clones" ? 2 : 3)) out.push(b);
+    if (b && b.start >= from - 0.01 && b.end <= to + 0.01 && (b.id === "hold" || b.start >= quiet - 0.01 && !(b.start < drop + 0.1 && b.end > drop + 0.1)) && !out.some(o => o.id === "hold" && b!.id === "hold" || b!.start < o.end + 0.3 && b!.end > o.start - 0.3) && out.filter(o => o.id === b!.id).length < (b.id === "clones" ? 1 : 3)) out.push(b);
   }
   return out;
 }
 /** Every effect of one video, placed on its shots. Slow motion and speed ramps change how their shot plays; no other row is touched, and never one with the song in it. */
 export function placeFx(told: Wanted[], rows: SongRow[], built: SongFx[], h: SongHeard, from: number, to: number, quiet: number, style?: SongStyle): SongFx[] {
-  const all: SongFx[] = [], shots: SongFx[] = built.filter(b => b.id === "hold"), hits: SongFx[] = built.filter(b => b.id !== "hold"), set = SONG_STYLES.find(s => s.id === style), most = Math.max(style === "clean" ? 2 : 4, Math.round(h.bars.filter(b => b >= from && b < to).length / (set?.every || 5))), kindsMost = set?.kinds || MOST_KINDS, ofOne = style === "hype" ? 10 : MOST_OF_ONE;
+  const all: SongFx[] = [], shots: SongFx[] = built.filter(b => b.id === "hold"), hits: SongFx[] = built.filter(b => b.id !== "hold"), set = SONG_STYLES.find(s => s.id === style), most = Math.max(style === "clean" ? 2 : 4, Math.round(h.bars.filter(b => b >= from && b < to).length / (set?.every || 3))), kindsMost = set?.kinds || MOST_KINDS, ofOne = style === "hype" ? 10 : MOST_OF_ONE;
   const fast = (r: SongRow) => !r.sync && h.clips[r.clip].fps >= 48, over = (r: SongRow, l: SongFx[], room = 0) => l.some(e => e.start < r.end + room && e.end > r.start - room);
   for (const w of told) {
     const id = w.effect, place = placeOf(id), so = [...shots, ...hits], kinds = new Set(so.map(e => e.id)), why = w.why ? { why: w.why } : {};
