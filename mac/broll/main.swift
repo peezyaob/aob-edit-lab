@@ -84,7 +84,7 @@ func cut(_ a: PHAsset, _ f: Film, from best: Double) throws -> (URL, Double) {
   try line.insertTimeRange(range, of: track, at: .zero); line.preferredTransform = track.preferredTransform
   let big = f.bytes * long / max(1, f.seconds) > heavy, file = temp.appendingPathComponent(f.uuid + ".mov"); try? FileManager.default.removeItem(at: file)
   guard let s = AVAssetExportSession(asset: reel, presetName: big ? AVAssetExportPresetHEVC1920x1080 : AVAssetExportPresetPassthrough) else { throw Stop(says: "The clip couldn't be read.") }
-  s.outputURL = file; s.outputFileType = .mov; s.metadata = v.metadata.filter { $0.commonKey?.rawValue != "location" && !($0.identifier?.rawValue.lowercased().contains("location") ?? false) } // where he was stays on his Mac
+  s.outputURL = file; s.outputFileType = .mov; s.metadata = v.metadata.filter { $0.identifier == .quickTimeMetadataCreationDate || $0.commonKey == .commonKeyCreationDate } // only the day it was filmed goes along: never the place, and nothing about his phone
   let ok: Bool? = wait(1200) { back in s.exportAsynchronously { back(s.status == .completed) } }
   if ok != true { throw Stop(says: "The clip couldn't be made ready.") }
   return (file, long)
