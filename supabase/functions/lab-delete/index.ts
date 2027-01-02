@@ -1,8 +1,10 @@
 // Edit Lab delete: removes a video for good when Peezy taps "Delete video and files" on its card.
 // Only the Lab owner (public.lab_admins) can call it; it checks the caller's own sign-in token itself.
 // It deletes the clip, every draft and version, the personal edit and the Story frames from storage,
+// and the AI Director's private copies (bucket `director-renders`), takes its waiting renders out of line,
 // marks the engine video done, then removes the Lab card (and its cut list and storyboard).
-// It refuses a video that is on hold, waiting on a pick, scheduled, still uploading, or has posts queued.
+// It refuses a video that is on hold, waiting on a pick, scheduled, still uploading, has posts queued, or has a
+// version or an effect rendering right now (the video maker would save its file after the delete).
 import { createClient } from "jsr:@supabase/supabase-js@2";
 
 const sb = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
@@ -24,20 +26,27 @@ async function owner(req: Request): Promise<boolean> {
   return !!row;
 }
 
-async function listAll(prefix: string): Promise<string[]> {
+async function listAll(prefix: string, bucket = "reels"): Promise<string[]> {
   const out: string[] = [];
   const p = prefix.replace(/\/+$/, "");
   for (let offset = 0; ; offset += 100) {
-    const { data, error } = await sb.storage.from("reels").list(p, { limit: 100, offset });
+    const { data, error } = await sb.storage.from(bucket).list(p, { limit: 100, offset });
     if (error) throw new Error(error.message);
     for (const f of data ?? []) {
       const full = `${p}/${f.name}`;
-      if (f.id === null) out.push(...(await listAll(full)));
+      if (f.id === null) out.push(...(await listAll(full, bucket)));
       else out.push(full);
     }
     if ((data ?? []).length < 100) break;
   }
   return out;
+}
+
+async function removeAll(bucket: string, list: string[]) {
+  for (let i = 0; i < list.length; i += 100) {
+    const { error } = await sb.storage.from(bucket).remove(list.slice(i, i + 100));
+    if (error) throw new Error(error.message);
+  }
 }
 
 const HOLD: Record<string, string> = {
@@ -62,18 +71,23 @@ async function del(body: any) {
       const live = (q ?? []).filter((r: any) => ["awaiting_pick", "pending_approval", "scheduled", "publishing", "paused"].includes(r.status));
       if (live.length) throw new Say("This video still has posts waiting or scheduled. Cancel them in Posting first, then delete.");
       if ((q ?? []).some((r: any) => r.status === "posted") && body.allowPosted !== true) throw new Say("This video already posted. Its files stay so the posted versions keep working.");
+      for (const [t, busy] of [["director_render_jobs", "rendering"], ["director_fx_jobs", "running"]]) {
+        const { data: now, error } = await sb.from(t).select("id").eq("content_video_id", engineId).eq("status", busy);
+        if (error) throw new Error(error.message);
+        if (now?.length) throw new Say("A version of this video is being made right now. Wait for it to finish, then delete.");
+      }
+      const { error: qe } = await sb.from("director_render_jobs").update({ status: "failed", error: "Removed by owner.", updated_at: new Date().toISOString() }).eq("content_video_id", engineId).eq("status", "queued");
+      if (qe) throw new Error(qe.message);
       const paths = new Set<string>();
       if (v.source_path) {
         if (v.source_path.endsWith("/")) (await listAll(v.source_path)).forEach((p) => paths.add(p));
         else paths.add(v.source_path);
       }
       for (const dir of [`incoming/${engineId}`, `versions/${engineId}`, `personal/${engineId}`]) (await listAll(dir)).forEach((p) => paths.add(p));
-      const list = [...paths];
-      for (let i = 0; i < list.length; i += 100) {
-        const { error } = await sb.storage.from("reels").remove(list.slice(i, i + 100));
-        if (error) throw new Error(error.message);
-      }
-      removed = list.length;
+      const made = [...(await listAll(`director-outputs/${engineId}`, "director-renders")), ...(await listAll(`fx-outputs/${engineId}`, "director-renders"))];
+      await removeAll("reels", [...paths]);
+      await removeAll("director-renders", made);
+      removed = paths.size + made.length;
       const note = `Deleted from the Lab ${new Date().toISOString().slice(0, 10)}: ${removed} file(s) removed`;
       const { error: ue } = await sb.from("content_videos").update({ status: "done", source_path: null, error: null, note, updated_at: new Date().toISOString() }).eq("id", engineId);
       if (ue) throw new Error(ue.message);
