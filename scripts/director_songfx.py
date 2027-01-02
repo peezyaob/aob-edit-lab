@@ -273,8 +273,10 @@ def fine(im, rough, box):
     disc = lambda d: cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (d, d))
     sure = cv2.morphologyEx((a > 0.5).astype(np.uint8), cv2.MORPH_OPEN, disc(75))  # as thick as a leg
     keep, hip = cv2.dilate(who, disc(31)), int((box[1] + (h - box[1]) * 0.62 - y0) / (y1 - y0) * 1024)
+    keep[:hip] |= cv2.dilate(sure, disc(25))[:hip]
+    hands = cv2.dilate(cv2.resize(_parts(part)[3].astype(np.uint8), (1024, 1024), interpolation=cv2.INTER_NEAREST), disc(41))
     if sure[hip:].any():  # furniture hides between legs, and there `rough` can't tell: legs are thick, and arms and hands are skin
-        keep[hip:] = (cv2.dilate(sure, disc(21)) | cv2.dilate(cv2.resize(_parts(part)[3].astype(np.uint8), (1024, 1024), interpolation=cv2.INTER_NEAREST), disc(41)))[hip:]
+        keep[hip:] = (cv2.dilate(sure, disc(21)) | hands)[hip:]
     label = cv2.connectedComponents(((a > 0.3) & (keep > 0)).astype(np.uint8))[1]
     most = np.bincount(label[(who > 0) & (label > 0)], minlength=2)
     keep = cv2.dilate((label == most.argmax()).astype(np.uint8), disc(7)) if most.any() else keep
@@ -285,10 +287,23 @@ def fine(im, rough, box):
         x, y, bw, bh, size = stats[i]
         if size < 6000 and x > 0 and y > 0 and x + bw < 1024 and y + bh < hip and inside[hole == i].mean() > 0.6:
             a = np.maximum(a, cv2.GaussianBlur(cv2.dilate((hole == i).astype(np.uint8), disc(9)).astype(np.float32), (0, 0), 1.5))
+    lost = cv2.morphologyEx(((who > 0) & (a < 0.85)).astype(np.uint8), cv2.MORPH_OPEN, disc(33))  # a whole piece gone, like a fast arm or half a shirt
+    lost[hip:] &= (hands | (a > 0.12))[hip:]  # between legs `rough` alone isn't enough
+    if lost.any():
+        a = np.maximum(a, cv2.GaussianBlur((cv2.dilate(lost, disc(21)) & cv2.erode(who, disc(5))).astype(np.float32), (0, 0), 3))
     if (a[-40:] > 0.5).sum(1).mean() < 0.6 * (who[-40:] > 0).sum(1).mean():  # trousers as pale as the room, lost: what `rough` saw of them is better than none
         low = cv2.GaussianBlur(cv2.morphologyEx(who, cv2.MORPH_OPEN, disc(41)).astype(np.float32), (0, 0), 4)
         low[:hip] = cv2.GaussianBlur(cv2.erode(who, disc(25)).astype(np.float32), (0, 0), 4)[:hip]
         a = np.maximum(a, np.clip((low - 0.3) / 0.5, 0, 1))
+    wide = (a > 0.5).sum(1)
+    full = np.flatnonzero(wide > 0.45 * np.percentile(wide[hip - 200:hip + 1] if hip > 200 else wide, 50))
+    if len(full) and 850 < full[-1] < 1020:  # the shirt ends just above the lower edge and both models missed the belt: the person goes on straight down
+        last = max(0, full[-1] - 12)
+        on = np.flatnonzero(a[last] > 0.5)
+        x, far = (on[0] + on[-1]) // 2, int((on[-1] - on[0]) * 0.44)
+        down = np.zeros_like(a)
+        down[last:, max(0, x - far):x + far] = 1
+        a = np.maximum(a, cv2.GaussianBlur(down, (0, 0), 2, borderType=cv2.BORDER_REPLICATE))
     out = np.zeros((h, w), np.float32)
     out[y0:y1, x0:x1] = cv2.resize(a, (x1 - x0, y1 - y0), interpolation=cv2.INTER_LINEAR)
     return out

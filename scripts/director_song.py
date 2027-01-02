@@ -455,7 +455,7 @@ class Cutter:
                 return None
             m = songfx.fine(im, m, box) if cut else m
             return songfx.clean(m), songfx.pose(m, spot, H)
-        moments = (0.35, 0.8)
+        moments = (0.3, 0.6, 0.9)
         mine, looked = [at({**row, "from": row["from"] + (LEAD if row.get("sync") else 0)}, k, full if open_up else stage, False) for k in moments], []
         for g in picks:
             looks = [at({**row, "from": g[1]}, k, full, True) for k in moments]
