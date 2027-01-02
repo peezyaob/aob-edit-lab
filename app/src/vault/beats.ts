@@ -23,7 +23,7 @@ export function respoken(lines: Line[], was: string, now: string): Line[] {
   if (!was.trim() || !now.trim()) return lines; let done = false;
   return lines.map(l => { if (done || !l.text.includes(was)) return l; done = true; return { ...l, text: l.text.replace(was, () => now), ...(l.added ? { added: l.added.filter(a => !a.includes(was)) } : {}) }; });
 }
-export const left = (shots: Shot[]) => shots.filter(s => !s.done && s.state !== "skip");
+export const left = (shots: Shot[]) => shots.filter(s => !s.done && s.state !== "skip" && (!s.clip || s.state === "again"));
 export function mark(s: Shot, to: "done" | "again" | "skip" | "open"): Shot { const { done: _, state: __, ...rest } = s; return to === "done" ? { ...rest, done: true } : to === "open" ? rest : { ...rest, state: to }; }
 
 const DULL = new Set("a an and are as at be but by for from has have he her his i if in into is it its me my no not of on one or our out over she so than that the their them then there they this to too up us was we were what when with you your shot close wide film video clip camera hand hands".split(" "));

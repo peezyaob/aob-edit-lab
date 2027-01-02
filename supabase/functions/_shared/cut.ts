@@ -1,6 +1,7 @@
 // The new Lab's cut (Peezy, 2026-12-30): what the Director is asked once it can see and hear the raw clips, and how its answer
 // becomes a plan the render worker follows. Pure, tested in tests/unit/cut.test.ts. No old styles or lessons are read here.
 import type { Mode, Shot, Work } from "./room.ts";
+import { savedText, type InCut } from "./broll.ts";
 import { cleanTouches, placeIn, touchPrompt, type Touches } from "./touches.ts";
 
 export type Span = { start: number; end: number };
@@ -68,7 +69,7 @@ export function takesOf(h: Heard): Word[][] {
 export type Loud = { every: number; levels: number[] } | null;
 export const level = (l: Span, loud: Loud) => { const x = loud ? loud.levels.slice(Math.floor(l.start / loud.every), Math.ceil(l.end / loud.every)) : []; return x.length ? `, ${Math.round(x.reduce((a, b) => a + b, 0) / x.length)} dB` : ""; };
 
-export function cutPrompt(title: string, mode: Mode, w: Work, asks: Ask[], heard: Heard, loud: Loud, pictures: number, before: Row[], ownLook = false, older: Row[] = [], way = 0, last?: Touches): string {
+export function cutPrompt(title: string, mode: Mode, w: Work, asks: Ask[], heard: Heard, loud: Loud, pictures: number, before: Row[], ownLook = false, older: Row[] = [], way = 0, last?: Touches, saved: InCut[] = []): string {
   const takes = takesOf(heard), ticks = w.shots.some(s => s.done);
   const pick = (id: string) => { const c = w.made[id]?.[w.picks[id] ?? 0]; return c ? `${c.name}. ${c.note}` : "yours to decide"; };
   return `You are now cutting this video yourself, start to finish. The creator does no editing: what you return is rendered and shown as the finished video.
@@ -84,8 +85,8 @@ Look: ${pick("look")}
 THE SCRIPT, in order:
 ${w.lines.map(l => `[${l.part}] ${l.text}`).join("\n") || "None was written. Find the story in what is said."}
 THE SHOT PLAN:
-${w.shots.map((s, i) => `${i + 1}. ${s.text}${s.line ? `. ${s.on === "camera" ? "On camera" : "Picture over"}: "${s.line}"` : ""}${s.screen ? `. Text on screen: "${s.screen}"` : ""}${s.sound ? `. Sound or transition: ${s.sound}` : ""}${s.state === "skip" ? " (he chose not to film this one)" : ticks ? s.done ? " (he ticked it as filmed)" : " (not ticked, maybe never filmed)" : ""}`).join("\n") || "None."}
-WORDS HEARD, with their seconds:
+${w.shots.map((s, i) => `${i + 1}. ${s.text}${s.line ? `. ${s.on === "camera" ? "On camera" : "Picture over"}: "${s.line}"` : ""}${s.screen ? `. Text on screen: "${s.screen}"` : ""}${s.sound ? `. Sound or transition: ${s.sound}` : ""}${s.state === "skip" ? " (he chose not to film this one)" : saved.some(x => x.shot === i + 1) ? ` (clip ${saved.find(x => x.shot === i + 1)!.clip}, from his saved B-roll)` : ticks ? s.done ? " (he ticked it as filmed)" : " (not ticked, maybe never filmed)" : ""}`).join("\n") || "None."}
+${savedText(saved, w.shots)}WORDS HEARD, with their seconds:
 ${linesOf(heard) || "Nobody speaks."}
 ${takes.length ? `LINES THAT LOOK LIKE THE SAME LINE SAID AGAIN, every try with its seconds. Compare them by the words, the loudness and his face:
 ${takes.map((g, i) => `${i + 1}) ${g.map(t => stamp(t) + level(t, loud)).join(" | ")}`).join("\n")}
