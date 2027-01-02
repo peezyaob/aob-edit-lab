@@ -2,6 +2,7 @@ import { WatchLink } from "./WatchLink";
 import { PromptEditor } from "./PromptEditor";
 import { customPrompt, direction, validPrompt, revision } from "../../../supabase/functions/_shared/performer.ts";
 import { SourceCheck } from "./SourceCheck";
+import { planNote, suggestions, when, type Suggestion } from "../lib/clipIdeas";
 import { StyleMixer } from "./StyleMixer";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { catalog } from "../lib/catalog";
@@ -237,6 +238,8 @@ const AI_ST: Record<string, string> = { suggested: "Waiting for a price", quoted
 function AiClips({ say }: { say: (m: string) => void }) {
   const data = useLoad(async () => ({ videos: await loadVideos(), reqs: await loadCollection("higgsfield"), hf: await loadDoc("profile", "higgsfield").catch(() => null) }));
   const [ask, setAsk] = useState(""), [source, setSource] = useState(""), [len, setLen] = useState("5"), [from, setFrom] = useState("0");
+  const [note, setNote] = useState(""), [used, setUsed] = useState("");
+  const form = useRef<HTMLDivElement | null>(null);
   const [busy, setBusy] = useState(false);
   const [edit, setEdit] = useState<{token: string; text: string} | null>(null);
   const [review, setReview] = useState("");
@@ -247,6 +250,11 @@ function AiClips({ say }: { say: (m: string) => void }) {
   if (!data.v) return <Loading err={data.err} />;
   const sources = data.v.videos.filter(v => v.upload?.id && v.upload.done !== false);
   const selected = sources.find(v => v.id === source);
+  const ideas = selected ? suggestions(selected) : [];
+  function pick(x: Suggestion) {
+    setAsk(x.prompt); setFrom(String(x.at)); setLen(String(x.seconds)); setNote(x.from === "director" ? "" : planNote(x.edits, x.effects)); setUsed(x.id);
+    form.current?.scrollIntoView({ block: "center" }); form.current?.querySelector("textarea")?.focus({ preventScroll: true });
+  }
   const st = (data.v.hf?.status || null) as Record<string, unknown> | null;
   const bal = st && typeof st.credits === "number" ? st.credits : null;
   async function save(snapshot: Doc, patch: Record<string, unknown>, msg: string) {
@@ -263,8 +271,8 @@ function AiClips({ say }: { say: (m: string) => void }) {
     const t = customPrompt(ask); if (!selected?.upload?.id || !t) { say("Say what the clip should show first."); return; }
     if (busy) return; setBusy(true);
     try {
-      await addDoc("higgsfield", { videoId: selected.id, uploadId: selected.upload.id, title: ask.trim().slice(0, 80), ask: t, kind: "restyle", duration: parseInt(len, 10), startSeconds: Math.max(0, Math.round((parseFloat(from) || 0) * 10) / 10), aspect: "9:16", by: "Peezy", status: "suggested", at: new Date().toISOString() });
-      setAsk(""); data.reload(); say("Saved. Your team prices it on its next check and it shows here with the cost.");
+      await addDoc("higgsfield", { videoId: selected.id, uploadId: selected.upload.id, title: ask.trim().slice(0, 80), ask: t, kind: "restyle", duration: parseInt(len, 10), startSeconds: Math.max(0, Math.round((parseFloat(from) || 0) * 10) / 10), aspect: "9:16", by: "Peezy", status: "suggested", ...(note.trim() ? { why: note.trim() } : {}), at: new Date().toISOString() });
+      setAsk(""); setNote(""); setUsed(""); data.reload(); say("Saved. Your team prices it on its next check and it shows here with the cost.");
     } catch { say("That did not save. Check your connection and try again."); }
     setBusy(false);
   }
@@ -290,11 +298,23 @@ function AiClips({ say }: { say: (m: string) => void }) {
       {bal !== null ? `Balance ${bal} credits${st?.checkedAt ? ` (checked ${s(st.checkedAt).slice(0, 10)})` : ""}. ` : ""}{st?.sampleQuote ? s(st.sampleQuote) + "." : ""}</p>
     {undoId ? <p className="say">Request deleted. <button className="link" onClick={() => void putBack()}>Undo</button></p> : null}
     <form className="stack" onSubmit={e => { e.preventDefault(); void submit(); }}>
-      <label>Original footage<select required value={source} onChange={e => setSource(e.target.value)}>
+      <label>Original footage<select required value={source} onChange={e => { setSource(e.target.value); if (used) { setAsk(""); setNote(""); setFrom("0"); setLen("5"); setUsed(""); } }}>
         <option value="">Choose an uploaded video</option>
         {sources.map(v => <option key={v.id} value={v.id}>{v.title || v.upload?.name || v.id}</option>)}
       </select></label>
-      <PromptEditor value={ask} change={setAsk} disabled={busy} />
+      {ideas.length ? <section className="clip-ideas" aria-label="Suggested clips">
+        <h3>Suggested clips</h3>
+        <p className="meta">{ideas[0].from === "plan" ? "Planned for this video." : ideas[0].from === "director" ? "From the AI Director, then starting points that fit most videos." : "Starting points that fit most videos. Check the start time."} Free. Pick one, then change anything.</p>
+        {ideas.map(x => <div key={x.id} className="clip-idea">
+          <p><b>{x.title}</b> · {when(x)}</p>
+          <p>{x.prompt}</p>
+          {x.edits ? <p className="meta">{x.from === "director" ? "Why" : "Edit"}: {x.edits}</p> : null}
+          {x.effects ? <p className="meta">Effects: {x.effects}</p> : null}
+          <button type="button" className="btn ghost" aria-label={"Use " + x.title} disabled={busy} onClick={() => pick(x)}>{used === x.id ? "Use it again" : "Use this"}</button>
+        </div>)}
+      </section> : null}
+      <div ref={form}><PromptEditor value={ask} change={setAsk} disabled={busy} /></div>
+      <label>Edit and effects notes<textarea rows={3} maxLength={600} disabled={busy} value={note} onChange={e => setNote(e.target.value)} placeholder="Where it goes in the video, and what happens around it." /></label>
       <label>Start at (seconds)<input type="number" inputMode="decimal" min={0} step={0.1} required value={from} onChange={e => setFrom(e.target.value)} /></label>
       <label>Length<select value={len} onChange={e => setLen(e.target.value)}>{[["5", "5 seconds"], ["8", "8 seconds"], ["10", "10 seconds"]].map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
       <button className="btn" type="submit" disabled={busy || !selected || !customPrompt(ask)}>Ask for a price</button>
@@ -326,7 +346,7 @@ function AiClips({ say }: { say: (m: string) => void }) {
             onClick={() => { setReview(""); setEdit({ token, text: direction(r.ask) }); }}>Edit prompt</button>)}
         {!editing && r.ask && r.ask !== r.title ? <span style={{overflowWrap:"anywhere"}}>{s(r.ask)}</span> : null}
         <span className="meta">{[r.by ? "Asked by " + s(r.by) : "", r.duration ? s(r.duration) + " s" + (from !== null ? " from " + from + " s" : "") : "", r.model ? s(r.model) : "", cr !== null ? cr + " credits" : "", r.at ? ago(s(r.at)) : ""].filter(Boolean).join(" · ")}</span>
-        {r.why ? <span className="meta">Why: {s(r.why)}</span> : null}{r.note ? <span className="meta">{s(r.note)}</span> : null}
+        {r.why ? <span className="meta">{r.by === "Peezy" ? "Notes" : "Why"}: {s(r.why)}</span> : null}{r.note ? <span className="meta">{s(r.note)}</span> : null}
         {typeof url === "string" && /^https:\/\//.test(url) ? <WatchLink className="link" url={url}>{stt === "done" ? "Open the clip" : "Open the previous clip"}</WatchLink> : null}
         <div className="st-row" hidden={editing}>
           {!editing && eligible && stt === "quoted" && cr !== null && Number.isFinite(cr) && cr >= 0 ? <button className="btn" disabled={short || busy || review !== token} onClick={() => void save(r, { status: "approved", approvedCredits: cr, approvedAt: new Date().toISOString() }, "Approved. Your team makes it on its next check.")}>

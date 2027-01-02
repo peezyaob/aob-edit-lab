@@ -439,3 +439,10 @@ Peezy: "Why are there different versions and editors I want this all one process
 - `mainVersion` in `lib/phases.ts` says which video the page shows: his choice, or the recommended one. Nothing asks him to choose first.
 - One way in: Create, "Upload my clips" (`vault/NewVideo.tsx`) asks what it is (Cinematic, Yap, Music video), takes the clips and makes a `room_posts` project. The old `Upload.tsx` opens only for a card that already waits for footage. Older videos stay under "Earlier uploads".
 - Deploy `aob-ai-director` and `room-cut` before the page: an older function doesn't know `make`.
+
+## Suggested clips on the AI clips page (2027-01-02)
+Peezy asked for a suggested prompt, edits and effects for the video he picks, shown first so he can edit them. `app/src/lib/clipIdeas.ts` makes them in code: free, no AI call.
+- Order: `clipPlan` on the `videos` document when it has one, otherwise the AI Director's own ideas and then fixed starting points. The screen must keep saying which.
+- "Use this" only fills the form. "Ask for a price" saves the same `higgsfield` request as before; his edit and effects notes go in its existing `why` field. Price, then his tap, as always.
+- New optional `videos` field `clipPlan`: `[{title, prompt, at, seconds, edits, effects}]`, seconds of the original footage. Only this page reads it.
+- A prompt changes light, place and camera only, never the person. Run `node tests/browser/clip-ideas.mjs` after changing it.
