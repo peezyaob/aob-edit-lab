@@ -44,7 +44,7 @@ export function Effects({ onPhone }: { onPhone: (c: PhoneClip) => void }) {
   const also = tools.filter(t => (t.category === "captions" || t.category === "audio") && isReady(t));
   return <><div className="fxr" ref={top}>
     {f ? <ReelStage key={all ? "all" : "one"} f={f as ReelFx} words={set.words} ink={set.ink} strong={set.strong} playing={all} onDone={all ? next : undefined} /> : <FilmStage x={x} onDone={all ? next : undefined} />}
-    <div className="fxr-info"><div className="fxr-name"><h3>{x.name}</h3><Fav favs={favs} kind="effect" id={x.id} name={x.name} /></div><p>{x.what}</p>
+    <div className="fxr-info"><div className="fxr-name"><h2>{x.name}</h2><Fav favs={favs} kind="effect" id={x.id} name={x.name} /></div><p>{x.what}</p>
       {f ? <>
         {f.text ? <label className="fxr-words">Words<textarea rows={Math.min(3, set.words.split("\n").length)} maxLength={120} value={set.words} onChange={e => setSet({ ...set, words: e.target.value })} /></label> : null}
         <label className="fxr-strong">Strength<input type="range" min={0.1} max={1} step={0.05} value={set.strong} onChange={e => setSet({ ...set, strong: Number(e.target.value) })} /></label>
