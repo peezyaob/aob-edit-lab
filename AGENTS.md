@@ -204,6 +204,7 @@ Peezy approved the switch once every classic feature had moved. `/` now serves t
 Netlify charges 15 credits for every production build, and this month's credits ran out. Peezy approved moving production to a separate branch:
 - Netlify's production branch is `live`, not `main`. Merging into `main` builds nothing on Netlify and costs nothing. Pull request previews still build and are free. Branch previews stay off.
 - To publish (at most once a day, batched): fast-forward `live` to `main` (`git push origin origin/main:live`). That makes one production build. Then, in Netlify, open that deploy, check its commit, and tap Publish deploy (auto-publish stays off).
+- Netlify skips a build when the newest commit's message has `[skip netlify]` in it. Before you move `live`, check `git log -1 origin/main`: if it has the tag, merge one more change without it first.
 - Never push anything to `live` that isn't already merged into `main`. To roll back, publish an earlier production deploy in Netlify (free) or move `live` back.
 - Never start Netlify Agent Runners: two runs used about half of a month's credits.
 ## Approved stage colors (2026-12-22)
