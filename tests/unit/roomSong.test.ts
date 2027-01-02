@@ -53,7 +53,7 @@ test("one answer makes the full video and its Reel, and a second tap pays nothin
   const told = JSON.stringify(asked[0].messages); assert.ok(told.includes("Clip 1, 12.0s, Take 1") && told.includes("Clip 3, 2.0s, Roll "), "each picture says what it is");
   assert.equal(job(1).status, "queued"); assert.equal(job(1).plan_snapshot.size, "tall"); assert.ok(job(1).plan_snapshot.rows.length);
   assert.equal((await cut(1)).plan.size, "tall"); assert.equal(asked.length, 1, "the Reel is free");
-  job(0).status = job(1).status = "completed"; const s = await mine("status"); assert.equal(s.cuts.length, 2); assert.deepEqual(s.cuts.map((c: Row) => [c.state, c.free]), [["done", false], ["done", true]]); assert.equal(s.cuts[0].note, "Made.");
+  job(0).status = job(1).status = "completed"; const s = await mine("status"); assert.deepEqual(s.cuts.map((c: Row) => [c.state, c.free]), [["done", false], ["done", true], ["none", false]], "no other style until he asks"); assert.deepEqual([s.spare, s.another], [[true, true], null]); assert.equal(s.cuts[0].note, "Made.");
   await mine("start"); assert.equal(job(0).status, "completed", "nothing left to make");
 });
 test("a change is paid for that one video, and leaves the other alone", async () => {
@@ -78,4 +78,13 @@ test("another style of the same song is free, until he asks for a change", async
   const again = (style: string) => Object.assign(job(0), { status: "queued", plan_snapshot: { ...structuredClone(first), rows: undefined, fx: undefined, style } });
   again("hype"); const r = await cut(0); assert.equal(r.code, 200, r.error); assert.equal(asked.length, 1, "nothing is paid"); assert.equal(r.plan.style, "hype"); assert.equal(r.plan.look, "dark"); assert.ok(r.plan.rows.length > first.rows.length);
   db.docs[0].data.asks = [{ at: "2999-01-01T00:00:00Z", mode: "music", part: "watch", text: "More B-roll", cut: 0 }]; again("clean"); await cut(0); assert.equal(asked.length, 2, "a change needs the Director");
+});
+test("he asks for another style: it gets a place of its own, free, and his two videos stay", async () => {
+  await ready(); await mine("start"); assert.equal((await mine("start", { cut: 2, style: "hype", of: 0 })).code, 409, "not before the video is done"); await cut(0); job(0).status = job(1).status = "completed"; const two = structuredClone([job(0), job(1)]);
+  assert.equal((await mine("start", { cut: 2 })).code, 400); assert.equal((await mine("start", { cut: 2, style: "neon", of: 0 })).code, 400); assert.equal(db.jobs.length, 2);
+  assert.equal((await mine("start", { cut: 2, style: "hype", of: 0 })).ok, true); assert.equal(job(2).version_name, "Hype, full video"); assert.equal(job(2).plan_snapshot.lyrics, "Made up words"); await mine("start", { cut: 2, style: "clean", of: 0 }); assert.equal(job(2).plan_snapshot.style, "hype", "one on its way is left alone");
+  const r = await cut(2); assert.equal(r.code, 200, r.error); assert.deepEqual([r.plan.style, r.plan.size, asked.length], ["hype", "wide", 1]); assert.deepEqual([job(0), job(1)], two); job(2).status = "completed"; const s = await mine("status"); assert.equal(s.another.name, "Hype, full video"); assert.equal(s.cuts[2].state, "done");
+  await mine("start"); assert.equal(job(2).status, "completed", "a plain start never makes it again");
+  await mine("start", { cut: 2, style: "clean", of: 1 }); const t = await cut(2); assert.deepEqual([t.plan.style, t.plan.size, asked.length, job(2).version_name], ["clean", "tall", 1, "Clean & premium, Reel"]); job(2).status = "completed";
+  db.docs[0].data.asks = [{ at: "2999-01-01T00:00:00Z", mode: "music", part: "watch", text: "More B-roll", cut: 2 }]; assert.deepEqual((await mine("status")).spare, [false, false]); await mine("start", { cut: 2 }); const u = await cut(2); assert.deepEqual([u.plan.style, u.plan.size, asked.length], ["clean", "tall", 2], "a change is paid, and stays in that style");
 });
