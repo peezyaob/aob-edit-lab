@@ -139,7 +139,7 @@ export type Laid = { rows: SongRow[]; /** Seconds after the drop with nobody rap
 /** The shots of one stretch of the song. The artist rapping starts at `drop`. */
 export function lay(told: Told, h: SongHeard, from: number, to: number, drop: number, wanted: Built[] = [], style?: SongStyle): Laid {
   const takes = takesIn(h), rolls = rollsIn(h), grid = gridOf(h), starts = told.sections.map(s => s.bar <= 1 ? 0 : h.bars[s.bar - 1]), fine = grid.length > 1 && (grid[grid.length - 1] - grid[0]) / (grid.length - 1) < 0.42 ? 2 : 1, used: [number, number][][] = rolls.map(() => []);
-  type Slot = { a: number; b: number; s: number; n: number; /** Belongs to an effect. */ fx?: "calm" | "beat" | "chain" | "panels" }; let slots: Slot[] = []; const built: SongFx[] = [], edge = [...new Set([from, ...starts.filter(t => t > from + 0.2 && t < to - 0.2), ...(drop > from + 0.2 && drop < to - 0.2 ? [drop] : [])])].sort((a, b) => a - b).filter((t, i, l) => !i || t - l[i - 1] > 0.2);
+  type Slot = { a: number; b: number; s: number; n: number; /** Belongs to an effect. */ fx?: "calm" | "beat" | "chain" | "panels" | "clones" }; let slots: Slot[] = []; const built: SongFx[] = [], edge = [...new Set([from, ...starts.filter(t => t > from + 0.2 && t < to - 0.2), ...(drop > from + 0.2 && drop < to - 0.2 ? [drop] : [])])].sort((a, b) => a - b).filter((t, i, l) => !i || t - l[i - 1] > 0.2);
   edge.forEach((a, i) => {
     const end = edge[i + 1] ?? to, s = starts.filter(t => t <= a + 0.05).length - 1, pace = told.sections[s].pace, hold = style ? HOLDS[style][pace].map(n => n * fine) : HOLD[a < drop - 0.05 && pace === "calm" ? "steady" : pace], inside = grid.filter(g => g > a + 0.2 && g < end - 0.2), marks = [a];
     // Quicker cuts lead into the next part.
@@ -151,7 +151,7 @@ export function lay(told: Told, h: SongHeard, from: number, to: number, drop: nu
   const instead = (a: number, b: number, make: Slot[]) => { slots = [...slots.filter(x => x.a < a - 0.2).map(x => ({ ...x, b: Math.min(x.b, a) })), ...make, ...slots.filter(x => x.b > b + 0.2).map(x => ({ ...x, a: Math.max(x.a, b) }))]; };
   const partAt = (t: number) => starts.filter(x => x <= t + 0.05).length - 1, inside = (a: number, b: number) => [a, ...grid.filter(g => g > a + 0.2 && g < b - 0.2)];
   for (const f of wanted) {
-    if (f.id === "panels") instead(f.start, f.end, [{ a: f.start, b: f.end, s: partAt(f.start), n: 1, fx: "panels" }]);
+    if (f.id === "panels" || f.id === "clones") instead(f.start, f.end, [{ a: f.start, b: f.end, s: partAt(f.start), n: 1, fx: f.id }]);
     if (f.id === "zoomchain") { const q = (f.end - f.start) / 4; instead(f.start, f.end, [0, 1, 2, 3].map(k => ({ a: f.start + k * q, b: f.start + (k + 1) * q, s: partAt(f.start), n: k + 1, fx: "chain" as const }))); built.push({ id: f.id, start: f.start, end: f.end, ...(f.why ? { why: f.why } : {}) }); }
     // The calm shot needs that much B-roll in one piece.
     if (f.id === "hold" && rolls.some(r => r.end - r.start >= (drop - f.start) * (r.fps >= 48 ? 0.5 : 1))) { const beats = inside(drop, f.end); instead(f.start, f.end, [{ a: f.start, b: drop, s: partAt(f.start), n: 1, fx: "calm" }, ...beats.map((a, k) => ({ a, b: beats[k + 1] ?? f.end, s: partAt(drop), n: k, fx: "beat" as const }))]); built.push({ id: f.id, start: f.start, end: f.end, at: drop, ...(f.why ? { why: f.why } : {}) }); }
@@ -186,11 +186,18 @@ export function lay(told: Told, h: SongHeard, from: number, to: number, drop: nu
     if (three.length < 3 || out.length !== from) return false;
     out.push({ ...three[0], panels: three.map(({ clip, from, speed, sync }) => ({ clip, from, speed, sync })) }); const f = wanted.find(f => f.id === "panels" && Math.abs(f.start - x.a) < 0.01); built.push({ id: "panels", start: x.a, end: x.b, ...(f?.why ? { why: f.why } : {}) }); return true;
   }
+  /** One held take, as wide as it was filmed. Its copies come from other seconds of the same clip, so that has to be long enough. */
+  function clones(x: Slot): boolean {
+    if (x.a < drop - 0.05 || !take(x, false)) return false;
+    const r = last(), len = x.b - x.a, bar = h.bars.find(b => b > x.a + 0.5), beat = ((bar ?? x.b) - x.a) / 4, f = wanted.find(f => f.id === "clones" && Math.abs(f.start - x.a) < 0.01);
+    if (h.clips[r.clip].seconds < len * 3 + 4) { out.pop(); return false; }
+    r.zoom = 1; built.push({ id: "clones", start: x.a, end: x.b, hits: [x.a + beat, x.a + beat * 2], ...(f?.why ? { why: f.why } : {}) }); return true;
+  }
   for (let nth = 0; nth < slots.length; nth++) {
     const x = slots[nth];
     // The one long shot before the drop is a quiet surprise only when the footage has it. Else that stretch is cut like the rest.
     if (x.fx === "calm") { if (!roll(x)) { const mid = nearestTo(grid, (x.a + x.b) / 2); built.splice(built.findIndex(f => f.id === "hold"), 1); slots.splice(nth, 1, { ...x, b: mid, fx: undefined }, { ...x, a: mid, fx: undefined }); nth--; } continue; }
-    if (x.fx === "panels" && panels(x)) continue;
+    if (x.fx === "panels" && panels(x) || x.fx === "clones" && clones(x)) continue;
     const s = told.sections[x.s], before = x.a < drop - 0.05, opens = Math.abs(x.a - drop) <= 0.05 || !x.n && !x.fx, k = pins.findIndex(p => p.at < x.b - 0.05 && p.at >= x.a - 0.3), away = x.fx ? x.fx === "chain" && x.n % 2 === 0 : !opens && (s.away === "lots" ? x.n % 2 === 1 : s.away === "some" && x.n % 4 === 2);
     const pin = k >= 0 && (before || !opens) ? pins.splice(k, 1)[0] : undefined;
     if (before || pin || away ? roll(x, pin) || (before && roll(x, undefined, true)) || take(x, false) : take(x, opens)) { if (!last().why && s.why && !x.n) last().why = s.why; continue; }

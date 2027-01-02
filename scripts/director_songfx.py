@@ -15,8 +15,8 @@ import numpy as np
 import director_mv
 
 FONT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fonts", "BarlowCondensed-ExtraBold.ttf")
-#: Drawn elsewhere: `ramp`, `slow` and `panels` in how a shot is read, `grain` and `bars` with FFmpeg over the whole video (director_song.py).
-ELSEWHERE = ("ramp", "slow", "panels", "grain", "bars")
+#: Drawn elsewhere: `ramp`, `slow`, `panels` and `clones` in how a shot is read, `grain` and `bars` with FFmpeg over the whole video (director_song.py).
+ELSEWHERE = ("ramp", "slow", "panels", "clones", "grain", "bars")
 
 
 # ---- Looks ----
@@ -180,6 +180,163 @@ def person(im, before=None):
 def _mask(im, s, key):
     m, s.keep[key] = person(im, s.keep.get(key))
     return m
+
+
+# ---- Clones: the artist two more times in the same shot, from other seconds of the same clip ----
+SMALL = 270  # how high the pictures are that everything is measured on
+
+
+def _parts(part):
+    """(how likely each spot is a person, where the skin of a face is) in a small copy of a picture, and that copy's size."""
+    k = min(1.0, 512 / max(part.shape[:2]))
+    small = cv2.resize(part, None, fx=k, fy=k, interpolation=cv2.INTER_AREA)
+    parts = _people["close"].segment(_people["image"](small)).confidence_masks  # 0 is the room, 3 the skin of the face
+    m = 1 - np.squeeze(parts[0].numpy_view()).astype(np.float32)
+    return np.clip((cv2.GaussianBlur(m, (0, 0), 1.0) - 0.35) / 0.4, 0, 1), np.squeeze(parts[3].numpy_view()) > 0.5, small.shape
+
+
+def _legs(im, out, box):
+    """Pale trousers in front of a pale room get lost. A second, closer look from the waist down finds most of them."""
+    h, w = im.shape[:2]
+    side = int(min(h, w, max((h - box[1]) * 0.62, (box[2] - box[0]) * 1.1)))
+    x = int(np.clip((box[0] + box[2]) / 2 - side / 2, 0, w - side))
+    m, _, _ = _parts(im[h - side:, x:x + side])
+    m = cv2.resize(m, (side, side), interpolation=cv2.INTER_LINEAR)
+    wide = box[2] - box[0]
+    a, b = int(max(0, box[0] - wide * 0.1 - x)), int(box[2] + wide * 0.1 - x)
+    m[:, :a], m[:, max(0, b):] = 0, 0
+    m[:max(0, int(min(box[3] - h * 0.12, (box[1] + h) / 2) - (h - side)))] = 0  # the arms and the head are found already
+    out[h - side:, x:x + side] = np.maximum(out[h - side:, x:x + side], m)
+    label = cv2.connectedComponents((out > 0.4).astype(np.uint8))[1]
+    top = label[:max(1, int((box[1] + h) / 2))]
+    kept = np.bincount(top[top > 0]).argmax() if (top > 0).any() else 0  # a loose scrap of the room isn't a leg
+    out = out * cv2.dilate((label == kept).astype(np.uint8), np.ones((7, 7))) if kept else out
+    low = np.flatnonzero((out[:, int(max(0, box[0])):int(box[2]) + 1] > 0.5).sum(1) > wide * 0.15)
+    return out, (*box[:3], float(max(box[3], low[-1] + 1 if len(low) else 0)))
+
+
+def cutout(im, box=None, sure=False):
+    """(mask, where the person is, the middle of the face and how high it is) in the picture's own size. A stronger cut than `person`: arms, hands and legs hold in a wide shot. It looks
+    closely at the part where the person was a moment ago, and `sure` looks at the legs once more."""
+    if "close" not in _people:
+        import mediapipe as mp
+        from mediapipe.tasks.python import BaseOptions, vision
+        path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "worker", "models", "selfie_multiclass.tflite")
+        _people["close"] = vision.ImageSegmenter.create_from_options(vision.ImageSegmenterOptions(base_options=BaseOptions(model_asset_path=path), output_confidence_masks=True))
+        _people["image"] = lambda f: mp.Image(image_format=mp.ImageFormat.SRGB, data=np.ascontiguousarray(f[:, :, ::-1]))
+    h, w = im.shape[:2]
+    for _ in range(1 if box else 2):  # the first time it looks at the whole picture, then closer
+        x0, y0, x1, y1 = (0, 0, w, h) if box is None else around(box, w, h)
+        part = im[y0:y1, x0:x1]
+        m, skin, small = _parts(part)
+        n, label, stats, _ = cv2.connectedComponentsWithStats((m > 0.4).astype(np.uint8))
+        if n < 2:
+            return np.zeros((h, w), np.float32), None, None
+        best = 1 + np.argmax(stats[1:, 4])
+        a, c = stats[best, 0], stats[best, 0] + stats[best, 2]
+        # Legs and hands a belt or a sleeve cut loose still belong to the same person.
+        mine = [i for i in range(1, n) if i == best or stats[i, 4] > 0.03 * stats[best, 4] and a <= stats[i, 0] + stats[i, 2] / 2 <= c]
+        m = m * cv2.dilate(np.isin(label, mine).astype(np.uint8), np.ones((7, 7)))
+        fx, fy = part.shape[1] / small[1], part.shape[0] / small[0]
+        box = (x0 + min(stats[i, 0] for i in mine) * fx, y0 + min(stats[i, 1] for i in mine) * fy,
+               x0 + max(stats[i, 0] + stats[i, 2] for i in mine) * fx, y0 + max(stats[i, 1] + stats[i, 3] for i in mine) * fy)
+    face = np.argwhere(skin & (m > 0.5))
+    spot = (x0 + face[:, 1].mean() * fx, y0 + face[:, 0].mean() * fy, float(np.ptp(np.percentile(face[:, 0], (5, 95)))) * fy + 1) if len(face) > 12 else (None, None, None)
+    out = np.zeros((h, w), np.float32)
+    out[y0:y1, x0:x1] = cv2.resize(m, (x1 - x0, y1 - y0), interpolation=cv2.INTER_LINEAR)
+    if sure or box[3] < h * 0.95:
+        out, box = _legs(im, out, box)
+    return out, box, spot
+
+
+def around(box, w, h):
+    """A square with room for arms around where somebody is, inside the picture where it can be. It always reaches the lower edge: that's where legs get lost."""
+    box = (box[0], box[1], box[2], h)
+    side = max((box[2] - box[0]) * 1.4, (box[3] - box[1]) * 1.25)
+    spot = lambda a, b, far: (int(max(0, min((a + b) / 2 - side / 2, far - side))), int(min(far, max((a + b) / 2 + side / 2, side))))
+    (x0, x1), (y0, y1) = spot(box[0], box[2], w), spot(box[1], box[3], h)
+    return x0, y0, x1, y1
+
+
+def watch(frames, every):
+    """A shot seen small, every few pictures: (left, top, right, bottom of the person, how much of a side of the picture cuts them off, the face's x, y and height), or None where nobody is."""
+    seen, box = [], None
+    for k, im in enumerate(frames):
+        if k % every == 0:
+            m, box, spot = cutout(im, box)
+            seen.append(box and (*box, max((m[:, :2] > 0.5).any(1).mean(), (m[:, -2:] > 0.5).any(1).mean()), *spot))
+    return seen
+
+
+def whole(seen, w, h):
+    """Can the person be copied from this shot? Not when they are gone, turned away, cut off at a side, without legs, or filling the picture."""
+    if not seen or any(s is None for s in seen):
+        return False
+    face = [s[5] is not None for s in seen]
+    return max(s[4] for s in seen) <= 0.04 and sum(s[3] < h * 0.95 for s in seen) <= 1 and min(s[1] for s in seen) >= 1 \
+        and np.median([s[2] - s[0] for s in seen]) <= 0.5 * w and np.mean(face) >= 0.7
+
+
+def follow(seen, step, count, fps, big):
+    """How high and how far across the face is in each of `count` pictures, and how big, in full size and calm: a copy goes along with the shot, not with
+    every step. `seen` has a look every `step` seconds."""
+    t, n = np.arange(len(seen)) * step * fps, int(fps * 0.5) | 1
+
+    def line(of, slow=1):
+        known, wide = [(a, s[of]) for a, s in zip(t, seen) if s and s[of] is not None], n * slow
+        full = np.interp(np.arange(-wide, count + wide), [a for a, _ in known], [v for _, v in known]) * big
+        kernel = np.hanning(wide + 2)[1:-1]
+        return np.convolve(full, kernel / kernel.sum(), "same")[wide:-wide]
+    return line(6), line(5), line(7, 2)
+
+
+def grown(mine, theirs, high):
+    """How much bigger a copy is drawn in each picture, so that its head is level with the artist's and the picture's lower edge cuts both."""
+    return np.maximum(0.2, (high - mine[0]) / np.maximum(1, high - theirs[0]))
+
+
+def stand(mine, theirs, size, wide, side):
+    """Where a copy's pictures go in the shot, one (size, x, y) a picture: beside the artist, heads level, both cut by the picture's lower edge.
+    `mine` and `theirs` come from `follow`, `wide` is how far out it stands."""
+    W, H = size
+    k = grown(mine, theirs, H)
+    to = np.clip(mine[1] + side * wide, 0.08 * W, 0.92 * W)
+    return [(float(a), float(x - a * u), float(H - a * H)) for a, x, u in zip(k, to, theirs[1])], mine[1] - to
+
+
+def _steady(im, state, key):
+    """`cutout`, with legs it loses for a moment kept from the picture before, for a third of a second at most."""
+    was, box, kept = state.get(key) or (None, None, 0)
+    m, now, _ = cutout(im, box, True)
+    hip = len(m) * 3 // 5
+    if was is not None and kept < 10 and (now is None or (m[hip:] > 0.5).sum() < 0.7 * (was[hip:] > 0.5).sum()):
+        m = np.maximum(m, was) if now is None else np.concatenate([m[:hip], np.maximum(m[hip:], was[hip:])])
+        now, kept = now or box, kept + 1
+    else:
+        kept = 0
+    state[key] = (m, now, kept)
+    return m
+
+
+def clones(im, copies, t, state):
+    """The shot with its copies. Each `copies` entry: (picture, its (size, x, y), the second it lands, how far it is from the artist). They step out from behind the artist."""
+    h, w = im.shape[:2]
+    out, shown = im, False
+    for j, (pic, (k, x, y), lands, far) in enumerate(copies):
+        m = _steady(pic, state, j)
+        d = t - lands
+        if d < -1e-4:
+            continue
+        gone = (1 - min(1, (d + 0.03) / 0.24)) ** 3
+        move = np.float32([[k, 0, x + far * gone], [0, k, y]])
+        fg, m = cv2.warpAffine(pic, move, (w, h), borderMode=cv2.BORDER_REPLICATE), cv2.warpAffine(m, move, (w, h))
+        if gone * abs(far) > 20:
+            fg, m = hblur(fg, abs(far) * gone * 0.35), hblur(m, abs(far) * gone * 0.35)
+        small = cv2.GaussianBlur(cv2.resize(m, (w // 8, h // 8), interpolation=cv2.INTER_AREA), (0, 0), min(w, h) * 0.02 / 8)
+        out = over(out * (1 - cv2.resize(small, (w, h))[..., None] * 0.3), fg, m[..., None])
+        shown = True
+    m = _steady(im, state, "me")
+    return over(out, im, m[..., None]) if shown else im
 
 
 # ---- Over a cut ----

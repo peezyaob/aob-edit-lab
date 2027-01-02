@@ -1,4 +1,4 @@
-// Music video effects and looks. Peezy picked these from samples on his own clips (2026-12-31): 27 of 39 effects, 4 of 7 looks. The rest he skipped: never add one back.
+// Music video effects and looks. Peezy picked these from samples on his own clips (2026-12-31): 27 of 39 effects, 4 of 7 looks. The rest he skipped: never add one back. `clones` was never a sample: he asked for it on 2027-01-02.
 // An id here needs the same id in `FX` in scripts/director_songfx.py. Ids are saved in plans: never rename one.
 import type { SongHeard, SongRow } from "./song.ts";
 
@@ -30,6 +30,7 @@ export const SONG_EFFECTS: { id: string; name: string; about: string; place: Pla
   { id: "hold", name: "Hold then drop", about: "one calm B-roll shot for the two bars before the drop, then a cut on every beat for two bars. Only at the drop", place: "built" },
   { id: "zoomchain", name: "Zoom chain", about: "four shots in two beats, each rushing into the next", place: "built" },
   { id: "panels", name: "Three panels", about: "three angles land side by side on the beat for a bar", place: "built" },
+  { id: "clones", name: "Clones", about: "two more of the artist step out beside them for a bar, each doing something else. Only on a take with room beside the artist, once or twice in a video, on a hook or a hard line", place: "built" },
   { id: "grain", name: "Film grain", about: "real film texture over the whole video", place: "all" },
   { id: "bars", name: "Cinema bars", about: "black bars close in at the start and stay", place: "all" },
 ];
@@ -46,7 +47,7 @@ export const SONG_LOOKS: { id: string; name: string; about: string }[] = [
 export type SongStyle = "cinematic" | "hype" | "clean";
 export const SONG_STYLES: { id: SongStyle; name: string; about: string; look: string; /** The Director's own effects that suit it. */ suits: string[]; all: string[]; kinds: number; /** Bars for each effect, at least. */ every: number }[] = [
   { id: "cinematic", name: "Cinematic", about: "long held shots, slow camera, cinema bars, small film subtitles. For stories, pain and slow songs", look: "cool", suits: ["leak", "push", "slow", "shutter", "hold", "wordbehind", "tape"], all: ["bars", "grain"], kinds: 5, every: 4 },
-  { id: "hype", name: "Hype", about: "a cut every beat or two, jumps between wide and close, hits on the drums, huge lyrics. For hard, loud songs", look: "dark", suits: ["flash", "buildflash", "flicker", "slam", "whip", "zoomthru", "cutin", "glitch", "punch", "bwhit", "shake", "split", "freeze", "bgspin", "zoomchain", "panels", "ramp", "wordbehind"], all: [], kinds: 7, every: 2 },
+  { id: "hype", name: "Hype", about: "a cut every beat or two, jumps between wide and close, hits on the drums, huge lyrics. For hard, loud songs", look: "dark", suits: ["flash", "buildflash", "flicker", "slam", "whip", "zoomthru", "cutin", "glitch", "punch", "bwhit", "shake", "split", "freeze", "bgspin", "zoomchain", "panels", "clones", "ramp", "wordbehind"], all: [], kinds: 7, every: 2 },
   { id: "clean", name: "Clean & premium", about: "one steady cut a bar, still framing, bright picture, small neat lyrics, almost no effects. For smooth songs and flexing", look: "bright", suits: ["push", "panels", "slow"], all: [], kinds: 2, every: 8 },
 ];
 export const styleOf = (v: unknown): SongStyle | undefined => SONG_STYLES.find(s => s.id === v)?.id;
@@ -81,7 +82,7 @@ export function styleFx(id: SongStyle, told: Wanted[], h: SongHeard, drop: numbe
   const starts = [...new Set([drop, ...parts.map(p => p.at)])].filter(t => t >= drop - 0.05 && t > 0.5).sort((a, b) => a - b), bar = (t: number, n: number) => h.bars[h.bars.filter(b => b <= t + 0.3).length - 1 + n], fast = (t: number) => [...parts].reverse().find(p => p.at <= t + 0.05)?.pace === "fast";
   if (id === "cinematic") { add("hold", drop, "Goes quiet before the drop."); for (const t of starts) { add("leak", t, "A new part of the song."); add("push", bar(t, 2), "Moves in on the words."); } for (const t of h.bars.filter((_, i) => i % 8 === 4)) { add("push", t, "Moves in on the words."); add("slow", t, "Lets the moment breathe."); } }
   if (id === "hype") {
-    starts.forEach((t, i) => { add(["slam", "whip", "flash"][i % 3], t, "A new part of the song."); if (fast(t)) { add("shake", bar(t, 1), "Shakes on the kicks."); add("zoomchain", bar(t, 5), "Rushes into the next bar."); } });
+    starts.forEach((t, i) => { add(["slam", "whip", "flash"][i % 3], t, "A new part of the song."); if (fast(t)) { add("shake", bar(t, 1), "Shakes on the kicks."); add("clones", bar(t, 3), "You, three times."); add("zoomchain", bar(t, 5), "Rushes into the next bar."); } });
     h.bars.forEach((t, i) => { if (t > drop + 1) add(["punch", "bwhit", "punch", "split"][i % 4], i % 2 ? t : undefined, "Lands on the snare."); });
   }
   if (id === "clean") for (const t of h.bars.filter((_, i) => i % 8 === 2)) if (t > drop) add("push", t, "A slow move in.");
@@ -93,7 +94,7 @@ function barAt(h: SongHeard, t: number): [number, number, number] | null {
   const i = h.bars.filter(b => b <= t + 0.25).length - 1, a = h.bars[i], b = h.bars[i + 1]; if (a === undefined || b === undefined || b - a < 0.8) return null;
   return [a, nearest(h.beats.filter(x => x > a + 0.2 && x < b - 0.2), x => x, (a + b) / 2) ?? (a + b) / 2, b];
 }
-export type Built = { id: "hold" | "zoomchain" | "panels"; start: number; end: number; at?: number; why: string };
+export type Built = { id: "hold" | "zoomchain" | "panels" | "clones"; start: number; end: number; at?: number; why: string };
 /** The effects that need their own shots, as stretches on the beat. `lay` builds them. */
 export function builtFx(told: Wanted[], h: SongHeard, from: number, to: number, drop: number, quiet: number): Built[] {
   const out: Built[] = [];
@@ -102,8 +103,10 @@ export function builtFx(told: Wanted[], h: SongHeard, from: number, to: number, 
     if (w.effect === "hold" && drop > from + 1) { const i = h.bars.findIndex(x => Math.abs(x - drop) < 0.3); if (i >= 2 && h.bars[i + 2] < to) b = { id: "hold", start: h.bars[i - 2], end: h.bars[i + 2], at: drop, why: w.why }; }
     else if (w.effect === "zoomchain" && bar) b = { id: "zoomchain", start: bar[1], end: bar[2], why: w.why };
     else if (w.effect === "panels" && bar) b = { id: "panels", start: bar[0], end: bar[2], why: w.why };
+    // Long enough to see what each of them does.
+    else if (w.effect === "clones" && bar) { const i = h.bars.indexOf(bar[0]), end = bar[2] - bar[0] < 1.7 ? h.bars[i + 2] : bar[2]; if (end !== undefined) b = { id: "clones", start: bar[0], end, why: w.why }; }
     // The bar on the drop stays one strong shot of the artist.
-    if (b && b.start >= from - 0.01 && b.end <= to + 0.01 && (b.id === "hold" || b.start >= quiet - 0.01 && !(b.start < drop + 0.1 && b.end > drop + 0.1)) && !out.some(o => o.id === "hold" && b!.id === "hold" || b!.start < o.end + 0.3 && b!.end > o.start - 0.3) && out.filter(o => o.id === b!.id).length < 3) out.push(b);
+    if (b && b.start >= from - 0.01 && b.end <= to + 0.01 && (b.id === "hold" || b.start >= quiet - 0.01 && !(b.start < drop + 0.1 && b.end > drop + 0.1)) && !out.some(o => o.id === "hold" && b!.id === "hold" || b!.start < o.end + 0.3 && b!.end > o.start - 0.3) && out.filter(o => o.id === b!.id).length < (b.id === "clones" ? 2 : 3)) out.push(b);
   }
   return out;
 }

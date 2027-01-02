@@ -409,6 +409,46 @@ class Cutter:
             proc.kill()
             proc.wait()
 
+    def cloned(self, row, count, begin, event):
+        """The shot with the artist in it two more times, or None when no other seconds of the clip will do. The copies come from the same clip, so the
+        light and the room match, and each does something else. It looks through the clip around the shot, small and three times a second."""
+        (W, H), clip, length, rate = self.size, self.clips[row["clip"]], count / self.fps, 3
+        cw, ch = clip["size"]
+        full = (int(round(H * cw / ch / 2)) * 2, H) if cw / ch > W / H else (W, H)  # all that was filmed, so nobody's arm is cut
+        even, big = lambda size: tuple(int(round(v * songfx.SMALL / H / 2)) * 2 for v in size), H / songfx.SMALL
+        seen = songfx.watch(self.frames(row, count, even((W, H))), 4)
+        if sum(s is not None and s[5] is not None for s in seen) < len(seen) * 0.4:
+            return None
+        me = songfx.follow(seen, 4 / self.fps, count, self.fps, big)
+        first = max(0.0, min(row["from"] - 24, clip["seconds"] - 48))
+        span = min(48.0, clip["seconds"] - first - 0.2)
+        around = songfx.watch(self.frames({**row, "from": first, "sync": False, "zoom": 1, "speed": 1}, int(span * self.fps), even(full), rate), 1)
+        good = []
+        for n in range(len(around) - int(length * rate) - 1):
+            t, they = first + n / rate, around[n:n + int(length * rate) + 2]
+            if abs(t - row["from"]) > length + 0.5 and songfx.whole(they, *even(full)):
+                path = songfx.follow(they, 1 / rate, count, self.fps, big)
+                k = songfx.grown(me, path, H)
+                # A head as big as the artist's the whole way, or it looks like somebody else.
+                good.append((float(np.percentile(np.abs(np.log(k * path[2] / me[2])), 85)), t, path, np.median([s[2] - s[0] for s in they]) * big * np.median(k)))
+        two = []
+        for g in sorted(good, key=lambda g: g[0]):
+            if g[0] < 0.3 and len(two) < 2 and all(abs(g[1] - o[1]) > length * 0.9 for o in two):
+                two.append(g)
+        print("Clones: " + (", ".join(f"{g[1]:.1f} s (off by {g[0]:.2f})" for g in two) or "no other moments show the artist whole and as near"))
+        if not two:
+            return None
+        body, hits = np.median([s[2] - s[0] for s in seen if s]) * big, (event.get("hits") or [])[:2] or [begin, begin]
+        placed = [songfx.stand(me, path, self.size, max(0.34 * W if H > W else 0, (body + wide) / 2 * 0.85), side) for side, (_, _, path, wide) in zip((-1, 1) if len(two) > 1 or np.median(me[1]) > W / 2 else (1,), two)]
+        rows = [{**row, "from": g[1], "sync": False, "zoom": 1, "speed": 1} for g in two]
+
+        def draw():
+            state = {}
+            pics = zip(self.frames(row, count), *(self.frames(r, count, full) for r in rows))
+            for n, (im, *others) in enumerate(pics):
+                yield songfx.clones(im, [(o, p[0][n], hits[min(j, len(hits) - 1)], float(p[1][n])) for j, (o, p) in enumerate(zip(others, placed))], begin + n / self.fps, state)
+        return draw()
+
     def shot(self, row, count, begin, n, events, after, behind):
         """The shot's finished pictures, effects and all. `after`: the next shot and its frames, for what crosses the cut. `self.tail` keeps the
         last picture without its effects, which a whip on the next shot starts from."""
@@ -420,6 +460,8 @@ class Cutter:
         elif any(e["id"] == "ramp" for e in events):
             rate = int(min(60, round(self.clips[row["clip"]]["fps"])))
             source = songfx.ramped(self.frames(row, count, rate=rate), rate, count / self.fps * float(row["speed"]), count, self.fps)
+        elif two := next((self.cloned(row, count, begin, e) for e in events if e["id"] == "clones"), None):
+            source = two
         else:
             source = self.frames(row, count)
         for k, im in enumerate(source):

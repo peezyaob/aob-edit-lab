@@ -88,6 +88,38 @@ console.log(JSON.stringify({ told, plan, checks: checkSong(told, laid, h, w.song
 """
 
 
+def check_clones():
+    """Two more of the artist step out beside them on the beat, as big as they are, and without other moments that fit the shot stays as filmed."""
+    size = (480, 270)
+
+    def filmed(row, count, size=None, rate=None, first=False):  # a gray room and a block for a person, whose color tells the second
+        w, h = size or (480, 270)
+        for k in range(count if not rate else int(count / 24 * rate) + 2):
+            im = np.full((h, w, 3), 90, np.uint8)
+            im[int(h * 0.3):, int(w * 0.42):int(w * 0.58)] = (0, 0, 200 if row["sync"] else 255)
+            yield im
+
+    def cut(im, box=None, sure=False):
+        m = (im[..., 2] > 150).astype(np.float32)
+        y, x = np.nonzero(m)
+        return (m, None, (None, None, None)) if not len(x) else (m, (x.min(), y.min(), x.max() + 1, y.max() + 1), (float(x.mean()), y.min() + 0.1 * len(im), 0.1 * len(im)))
+    real, songfx.cutout = songfx.cutout, cut
+    try:
+        cutter = song.Cutter([{"seconds": 40.0, "size": (1920, 1080), "fps": 24}], 24, size, [], None, 0, False, [])
+        cutter.frames = filmed
+        row, e = {"clip": 0, "from": 12.0, "sync": True, "zoom": 1, "speed": 1}, {"id": "clones", "start": 5.0, "end": 7.0, "hits": [5.5, 6.0]}
+        out = list(cutter.shot(row, 48, 5.0, 1, [e], None, None))
+        wide = [int((f[200, :, 2] > 180).sum()) for f in out]
+        assert len(out) == 48 and all(f.shape == (270, 480, 3) for f in out)
+        assert wide[6] < 90 and wide[20] > wide[6] * 1.6 and wide[40] > wide[6] * 2.4, wide
+        assert (out[40][200, 235:245, 2] == 200).all(), "the artist stays in front"
+        assert (out[40][268, :, 2] > 180).sum() > wide[6] * 2.4, "nobody floats above the lower edge"
+        cutter.clips[0]["seconds"] = 3.0
+        assert all((a == b).all() for a, b in zip(cutter.shot({**row, "from": 0.5}, 48, 5.0, 1, [e], None, None), filmed(row, 48))), "nothing to copy from: the shot stays as it was filmed"
+    finally:
+        songfx.cutout = real
+
+
 def check_effects():
     """Every effect he picked changes the picture, keeps its size, never fails and always draws the same thing."""
     y, x = np.mgrid[0:270, 0:480]
@@ -113,6 +145,7 @@ def check_effects():
         assert len(ramp) == 48 and steps.min() >= 0 and steps[2:10].mean() > 3 * steps[20:32].mean() and steps[-6:].mean() > 3 * steps[20:32].mean(), ramp
     finally:
         songfx.person = real
+    check_clones()
     beat = np.zeros(11025 * 6, np.float32)
     n = np.arange(2200) / 11025
     for k in range(8):

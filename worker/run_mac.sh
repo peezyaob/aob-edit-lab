@@ -9,7 +9,7 @@ command -v ffmpeg >/dev/null || brew install ffmpeg
 [ -d .venv ] || python3 -m venv .venv
 . .venv/bin/activate
 pip install -q -r requirements.txt
-[ -f models/face_detector.tflite ] || sh ./fetch_models.sh
+[ -f models/selfie_multiclass.tflite ] || sh ./fetch_models.sh
 # Blender (only for 3D titles): brew install --cask blender
 [ -d /Applications/Blender.app ] && export PATH="/Applications/Blender.app/Contents/MacOS:$PATH"
 if [ "$1" = "render-queue" ]; then
