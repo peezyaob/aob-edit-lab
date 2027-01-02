@@ -456,6 +456,9 @@ Peezy asked for a suggested prompt, edits and effects for the video he picks, sh
 - "Use this" only fills the form. "Ask for a price" saves the same `higgsfield` request as before; his edit and effects notes go in its existing `why` field. Price, then his tap, as always.
 - New optional `videos` field `clipPlan`: `[{title, prompt, at, seconds, edits, effects}]`, seconds of the original footage. Only this page reads it.
 - A prompt changes light, place and camera only, never the person. Run `node tests/browser/clip-ideas.mjs` after changing it.
+- One AI clips section (he said "Yes make one section", 2027-01-02): the old "Cinematic effects · Paid" box and the Director's "Performer effects" form on a video's page are gone. Brain, AI clips (`#brain/spend/<video id>` opens it with that video picked) has "Make it with": his Higgsfield credits, or any tool `fx-prices` lists, paid in dollars. Never add a second place that asks for an AI clip; link here.
+- The two keep their own records and approval: credits are `higgsfield` documents priced by the team, dollars are `fx-quote` then `fx-confirm` on his tap. Changing the words, the tool or the seconds drops a dollar price. Restyling always sends the source rules, on Runway too; only Gen-4.5 (new B-roll) gets his words alone.
+- Finished clips still show on the video's page, where they go into the edit.
 
 ## Approved: B-roll from his camera roll (2027-01-02)
 Peezy: "Give my edit lab access to my photos and camera roll so it can automatically sort find and organize broll by the type of shot and scene so they can be reused when fit for a new video". On which videos it may look through he chose "Only videos I filmed": the Camera app and his DJI camera. Never screen recordings, saved posts, sent clips, hidden or deleted videos.

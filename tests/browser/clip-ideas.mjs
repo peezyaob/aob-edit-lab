@@ -19,4 +19,23 @@ for (const w of [390, 320]) {
   ok("his wording is what gets saved, still unpriced", writes.length === 1 && d.collection === "higgsfield" && d.data.ask.startsWith("Dim the room slowly. Add haze.") && d.data.why === "Hold it to the end." && d.data.startSeconds === 12.5 && d.data.duration === 8 && d.data.status === "suggested" && !("credits" in d.data), d);
   await c.close();
 }
+// The tools paid in dollars live in the same section: price first, one tap to run, and any change drops the price.
+{ const done = [], options = [{ provider: "runway", model: "aleph2", perSec: .28, min: .56, label: "Restyle this shot (Runway Aleph)" }, { provider: "runway", model: "gen4.5", perSec: .12, min: .24, label: "New B-roll from a prompt (Runway Gen-4.5)" }];
+  const answer = a => a.action === "fx-prices" ? { ok: true, options, capUsd: 20, spentUsd: 0 } : a.action === "fx-list" ? { ok: true, items: done } : a.action === "fx-quote" ? { ok: true, quoteId: "q" + a.seconds, usd: 1.4, label: "Restyle", capUsd: 20, spentUsd: 0, fitsBudget: true } : a.action === "fx-confirm" ? (done.push({ id: "j1", provider: "runway", model: "aleph2", seconds: 5, start_seconds: 20, prompt: "Made one", quote_usd: 1.4, status: "confirmed" }), { ok: true }) : null;
+  const { p, c, writes, calls } = await open(390, 844, { hash: "#video/v-song", docs, answer }), sent = x => calls.filter(a => a.action === x);
+  await p.getByRole("link", { name: "Make an AI clip" }).click(); const box = p.getByRole("region", { name: "Suggested clips" }); await box.waitFor();
+  ok("the video's page opens AI clips with that video picked", await p.getByLabel("Original footage").inputValue() === "v-song" && await p.evaluate(() => location.hash) === "#brain/spend/v-song");
+  await box.getByRole("button", { name: "Use City behind me" }).click(); const tool = p.getByLabel("Make it with"); await p.waitForFunction(() => document.querySelectorAll("option[value^=runway]").length === 2);
+  await tool.selectOption("runway/aleph2"); const price = p.getByRole("button", { name: /^Get the price/ });
+  ok("the same words carry over, with about what it costs", await price.innerText() === "Get the price (about $1.40)" && !await p.getByRole("button", { name: "Ask for a price" }).count() && /\$0\.00 of \$20\.00 used/.test(await p.locator("main").innerText()));
+  await price.click(); const run = p.getByRole("button", { name: "Run it for $1.40" }); await run.waitFor();
+  ok("nothing runs on a price, and a restyle keeps the source rules", !sent("fx-confirm").length && /downtown skyline[^]*Required source rules/.test(sent("fx-quote")[0].prompt) && sent("fx-quote")[0].startSeconds === 20, sent("fx-quote"));
+  if (out) { await run.scrollIntoViewIfNeeded(); await p.screenshot({ path: `${out}/runway.png` }); }
+  await p.getByLabel(/^Length/).fill("7"); ok("changing the length drops the price", !await run.count()); await p.getByLabel(/^Length/).fill("5");
+  await price.click(); await run.click(); await p.getByText("Waiting for the worker").waitFor();
+  ok("one tap runs it once, at the price shown, and it's listed", sent("fx-confirm").length === 1 && sent("fx-confirm")[0].usd === 1.4 && /Made one/.test(await p.locator(".ai-req").first().innerText()) && !writes.length, [sent("fx-confirm"), writes]);
+  await tool.selectOption("runway/gen4.5"); await p.getByLabel("What should the new shot show?").fill("City street at night"); await price.click(); await run.waitFor();
+  ok("new B-roll sends only the words", sent("fx-quote").at(-1).prompt === "City street at night" && sent("fx-quote").at(-1).model === "gen4.5"); await c.close();
+  const d = await open(390, 844, { hash: "#brain/spend/v-song", docs, answer: a => a.action === "fx-prices" ? { error: "down" } : null }); await d.p.getByText("Runway's prices didn't load").waitFor(); await d.p.getByRole("button", { name: "Use Lights out" }).click();
+  ok("without Runway's prices, his credits still work", await d.p.getByRole("button", { name: "Ask for a price" }).isEnabled()); await d.c.close(); }
 await b.close(); process.exit(failed() ? 1 : 0);
