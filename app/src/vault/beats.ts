@@ -28,7 +28,7 @@ export function mark(s: Shot, to: "done" | "again" | "skip" | "open"): Shot { co
 
 const DULL = new Set("a an and are as at be but by for from has have he her his i if in into is it its me my no not of on one or our out over she so than that the their them then there they this to too up us was we were what when with you your shot close wide film video clip camera hand hands".split(" "));
 const words = (s: string) => [...new Set(s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").split(" ").filter(w => w.length > 2 && !DULL.has(w)).map(w => w.replace(/(ies)$/, "y").replace(/([^s])s$/, "$1")))];
-export type Clip = { id: string; name: string; words: string; seconds: number };
+export type Clip = { id: string; name: string; words: string; seconds: number; /** Its file is in the Lab, so it can go into a video by itself. */ ready?: boolean };
 export type Match = { clip: Clip; on: string[]; sure: "Strong match" | "Might fit" };
 /** His own clips whose words fit what the beat shows. The reason is the words they share: nothing looked inside the video. */
 export function matches(s: Shot, clips: Clip[]): Match[] {

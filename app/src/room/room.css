@@ -120,3 +120,5 @@
 /* Music video: whose song it is, and a wide player for the full video. */
 .room .whose{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.room .cuts3[data-n="2"]{grid-template-columns:repeat(2,minmax(0,1fr))}
 .room .r-cut.wide{height:auto;aspect-ratio:16/9}.room .r-cut.wide .r-poster{aspect-ratio:auto;width:100%}
+/* Saved B-roll that goes into a new video */
+.room .saved-roll{display:grid;gap:8px;margin:12px 0}.room .saved-roll :is(h3,p){margin:0}.room .saved-roll ul{display:grid;gap:10px;margin:0;padding:0;list-style:none}.room .saved-roll li{display:flex;align-items:center;gap:12px}.room .saved-roll li>span{flex:1;min-width:0;overflow-wrap:anywhere}.room .saved-roll :is(img,i){flex:none;width:54px;height:72px;border-radius:8px;object-fit:cover;background:var(--line2)}.room .saved-roll :is(b,small){display:block}.room .saved-roll small{color:var(--silver)}

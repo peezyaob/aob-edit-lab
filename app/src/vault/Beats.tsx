@@ -7,6 +7,8 @@ import type { Post } from "../room/posts";
 import type { Lab } from "../room/Room";
 import { Icon } from "../screens/icons";
 import { about, CARD_NAMES, find, left, MARKS, mark, matches, moved, picturePrompt, respoken, seconds, whole, type Clip } from "./beats";
+import { allowed, cleanRoll } from "../../../supabase/functions/_shared/broll";
+import { asClip } from "./broll";
 import { drawCard } from "./cards";
 import { Shoot } from "./Shoot";
 
@@ -17,7 +19,7 @@ const state = (s: Shot) => s.done ? "Filmed" : s.state === "again" ? "Film again
 /** The plan, beat by beat: what he says kept apart from how to film it, the same beats as pictures, and the way into shoot mode. */
 export function Beats({ lab, post, w, busy, set, swap }: Props) {
   const [view, setView] = useState<"beats" | "board">("beats"), [open, setOpen] = useState(-1), [film, setFilm] = useState(false), [clips, setClips] = useState<Clip[]>([]), music = post.mode === "music", todo = left(w.shots), long = music ? null : whole(w.lines);
-  useEffect(() => { loadCollection("broll").then(l => setClips(l.map(d => ({ id: d.id, name: String(d.desc || "Clip"), words: Array.isArray(d.tags) ? d.tags.join(" ") : "", seconds: Number(d.lengthSec) || 0 }))), () => undefined); }, []);
+  useEffect(() => { loadCollection("broll").then(l => setClips(l.map(cleanRoll).filter(allowed).map(asClip)), () => undefined); }, []);
   /** Changes one beat on the newest saved list, found by its own words. */
   const change = (i: number, was: Shot, how: (s: Shot) => Shot, done?: string) => set(now => { const at = find(now.shots, i, was); return at < 0 ? {} : { shots: now.shots.map((s, j) => j === at ? how(s) : s) }; }, done);
   const speak = (i: number, was: Shot, line: string) => set(now => { const at = find(now.shots, i, was); return at < 0 ? {} : { shots: now.shots.map((s, j) => j === at ? { ...s, line } : s), lines: music ? now.lines : respoken(now.lines, was.line, line) }; });
@@ -48,7 +50,7 @@ function Beat({ lab, post, s, i, last, busy, clips, change, speak, swap, drop, m
       {MARKS.filter(m => shown.includes(m[0])).map(field)}{MARKS.length > shown.length ? <details><summary>Add more</summary>{MARKS.filter(m => !shown.includes(m[0])).map(field)}</details> : null}
       <div className="pair" role="group" aria-label="Who is on screen">{(["camera", "broll"] as const).map(on => <button key={on} aria-pressed={s.on === on} onClick={() => void change(x => ({ ...x, on }))}>{on === "camera" ? "You talking" : "B-roll"}</button>)}</div></>}
     {s.why ? <p className="r-why"><b>Why:</b> {s.why}</p> : null}
-    {s.clip ? <p className="bt-clip"><span><b>From your library:</b> {s.clip.name}. Send it with your clips.</span><button className="r-text" onClick={() => void change(({ clip: _, ...x }) => x)}>Remove</button></p>
+    {s.clip ? <p className="bt-clip"><span><b>From your library:</b> {s.clip.name}. {post.mode === "cinematic" && clips.some(c => c.id === s.clip!.id && c.ready) ? "It goes in by itself when your clips are in." : "Send it with your clips."}</span><button className="r-text" onClick={() => void change(({ clip: _, ...x }) => x)}>Remove</button></p>
       : fit.length ? <ul className="bt-fit" aria-label="Clips you have that may fit">{fit.map(m => <li key={m.clip.id}><span><b>{m.clip.name}</b><small>{m.sure}: {m.on.join(", ")}{m.clip.seconds ? `. ${about(Math.round(m.clip.seconds))}, whole clip` : ""}</small></span><button className="line-btn" onClick={() => void change(x => ({ ...x, clip: { id: m.clip.id, name: m.clip.name } }))}>Use</button><button className="r-text" onClick={() => setNo(l => [...l, m.clip.id])}>Skip</button></li>)}</ul> : null}
     <div className="r-row"><button className="line-btn" aria-pressed={!!s.locked} onClick={() => void change(({ locked, ...x }) => locked ? x : { ...x, locked: true })}><Icon n={s.locked ? "unlock" : "lock"} size={18} />{s.locked ? "Unlock" : "Lock it"}</button>
       <button className="line-btn" disabled={!i} aria-label="Move up" onClick={() => move(-1)}>Up</button><button className="line-btn" disabled={i === last} aria-label="Move down" onClick={() => move(1)}>Down</button>

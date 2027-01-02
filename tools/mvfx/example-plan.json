@@ -1,0 +1,704 @@
+[
+{
+"fx": "street",
+"at": 2.02,
+"dur": 2.6010000000000004
+},
+{
+"fx": "title_caps",
+"at": 2.02,
+"dur": 2.6010000000000004,
+"text": [
+"PEEZY",
+"SCAMMER"
+]
+},
+{
+"fx": "label",
+"at": 2.02,
+"dur": 2.6010000000000004,
+"text": "01  NAME CARD",
+"sub": "Hold You Down"
+},
+{
+"fx": "street",
+"at": 4.621,
+"dur": 2.5999999999999996
+},
+{
+"fx": "film16",
+"at": 4.621,
+"dur": 2.5999999999999996
+},
+{
+"fx": "title_red",
+"at": 4.621,
+"dur": 2.5999999999999996,
+"text": "SCAMMER",
+"top": "PEEZY"
+},
+{
+"fx": "label",
+"at": 4.621,
+"dur": 2.5999999999999996,
+"text": "02  RED STENCIL TITLE",
+"sub": "Everybody Shooters Too"
+},
+{
+"fx": "street",
+"at": 7.221,
+"dur": 2.6240000000000006
+},
+{
+"fx": "title_bars",
+"at": 7.221,
+"dur": 2.5740000000000007,
+"text": "SCAMMER"
+},
+{
+"fx": "label",
+"at": 7.221,
+"dur": 2.6240000000000006,
+"text": "03  BAR WIPE TITLE",
+"sub": "Zilla Huntin"
+},
+{
+"fx": "nighttape",
+"at": 9.845,
+"dur": 2.600999999999999
+},
+{
+"fx": "title_gold",
+"at": 9.845,
+"dur": 2.600999999999999,
+"text": "Scammer"
+},
+{
+"fx": "label",
+"at": 9.845,
+"dur": 2.600999999999999,
+"text": "04  GOLD 3D TITLE",
+"sub": "3 AM In Oakland"
+},
+{
+"fx": "street",
+"at": 12.446,
+"dur": 2.6240000000000006
+},
+{
+"fx": "title_fire",
+"at": 12.446,
+"dur": 2.6240000000000006,
+"text": "SCAMMER"
+},
+{
+"fx": "label",
+"at": 12.446,
+"dur": 2.6240000000000006,
+"text": "05  FIRE TITLE",
+"sub": "Triple Threat"
+},
+{
+"fx": "street",
+"at": 15.07,
+"dur": 2.6000000000000014
+},
+{
+"fx": "lyric",
+"at": 15.07,
+"dur": 1.3000000000000007,
+"text": "YOUR FIRST LINE HERE",
+"key": "LINE"
+},
+{
+"fx": "lyric",
+"at": 16.37,
+"dur": 1.3000000000000007,
+"text": "THEN THE NEXT ONE SNAPS ON",
+"key": "SNAPS"
+},
+{
+"fx": "label",
+"at": 15.07,
+"dur": 2.6000000000000014,
+"text": "06  LYRIC LINE",
+"sub": "Triple Threat"
+},
+{
+"fx": "street",
+"at": 17.67,
+"dur": 2.6239999999999988
+},
+{
+"fx": "punch",
+"at": 17.67,
+"dur": 0.6231999999999996,
+"k": 1
+},
+{
+"fx": "punch",
+"at": 18.326,
+"dur": 0.6231999999999996,
+"k": 1
+},
+{
+"fx": "punch",
+"at": 18.982,
+"dur": 0.6231999999999996,
+"k": 2
+},
+{
+"fx": "punch",
+"at": 19.638,
+"dur": 0.6231999999999996,
+"k": 1
+},
+{
+"fx": "label",
+"at": 17.67,
+"dur": 2.6239999999999988,
+"text": "07  PUNCH IN",
+"sub": "All 5 videos"
+},
+{
+"fx": "street",
+"at": 20.294,
+"dur": 2.600999999999999
+},
+{
+"fx": "shake",
+"at": 20.294,
+"dur": 0.3,
+"k": 1.3
+},
+{
+"fx": "shake",
+"at": 20.94425,
+"dur": 0.3,
+"k": 1.3
+},
+{
+"fx": "shake",
+"at": 21.5945,
+"dur": 0.3,
+"k": 1.3
+},
+{
+"fx": "shake",
+"at": 22.24475,
+"dur": 0.3,
+"k": 1.3
+},
+{
+"fx": "label",
+"at": 20.294,
+"dur": 2.600999999999999,
+"text": "08  BASS SHAKE",
+"sub": "Zilla Huntin, Triple Threat"
+},
+{
+"fx": "street",
+"at": 22.895,
+"dur": 2.600999999999999
+},
+{
+"fx": "expo",
+"at": 22.895,
+"dur": 0.36
+},
+{
+"fx": "expo",
+"at": 23.54525,
+"dur": 0.36
+},
+{
+"fx": "expo",
+"at": 24.1955,
+"dur": 0.36
+},
+{
+"fx": "expo",
+"at": 24.84575,
+"dur": 0.36
+},
+{
+"fx": "label",
+"at": 22.895,
+"dur": 2.600999999999999,
+"text": "09  HOT POP",
+"sub": "Zilla Huntin"
+},
+{
+"fx": "street",
+"at": 25.496,
+"dur": 2.623000000000001
+},
+{
+"fx": "ramp",
+"at": 25.496,
+"dur": 2.623000000000001
+},
+{
+"fx": "label",
+"at": 25.496,
+"dur": 2.623000000000001,
+"text": "10  SPEED RAMP",
+"sub": "4 of the 5 videos"
+},
+{
+"fx": "street",
+"at": 28.119,
+"dur": 2.600999999999999
+},
+{
+"fx": "stutter",
+"at": 28.76925,
+"dur": 0.5
+},
+{
+"fx": "stutter",
+"at": 29.4195,
+"dur": 0.5
+},
+{
+"fx": "stutter",
+"at": 30.06975,
+"dur": 0.5
+},
+{
+"fx": "label",
+"at": 28.119,
+"dur": 2.600999999999999,
+"text": "11  STUTTER RAMP",
+"sub": "Everybody Shooters Too"
+},
+{
+"fx": "street",
+"at": 30.72,
+"dur": 2.6240000000000023
+},
+{
+"fx": "slowinsert",
+"at": 31.375999999999998,
+"dur": 1.3120000000000012,
+"b": 83.4,
+"x": 0.5,
+"y": 0.44,
+"z": 2.2
+},
+{
+"fx": "label",
+"at": 30.72,
+"dur": 2.6240000000000023,
+"text": "12  SLOW-MO DETAIL",
+"sub": "3 AM In Oakland"
+},
+{
+"fx": "street",
+"at": 33.344,
+"dur": 2.6000000000000014
+},
+{
+"fx": "shot",
+"at": 33.344,
+"dur": 1.1500000000000057,
+"b": 62
+},
+{
+"fx": "zoomcut",
+"at": 34.49400000000001,
+"dur": 0.3,
+"b": 63.15
+},
+{
+"fx": "label",
+"at": 33.344,
+"dur": 2.6000000000000014,
+"text": "13  ZOOM BLUR CUT",
+"sub": "4 of the 5 videos"
+},
+{
+"fx": "street",
+"at": 35.944,
+"dur": 2.600999999999999
+},
+{
+"fx": "shot",
+"at": 35.944,
+"dur": 1.150500000000001,
+"b": 30
+},
+{
+"fx": "whip",
+"at": 37.094500000000004,
+"dur": 0.3,
+"b": 31.150500000000008
+},
+{
+"fx": "label",
+"at": 35.944,
+"dur": 2.600999999999999,
+"text": "14  WHIP PAN",
+"sub": "Hold You Down"
+},
+{
+"fx": "street",
+"at": 38.545,
+"dur": 2.6239999999999952
+},
+{
+"fx": "shot",
+"at": 38.545,
+"dur": 1.0619999999999976,
+"b": 83
+},
+{
+"fx": "filmtear",
+"at": 39.607,
+"dur": 0.5,
+"b": 84.062
+},
+{
+"fx": "label",
+"at": 38.545,
+"dur": 2.6239999999999952,
+"text": "15  FILM TEAR",
+"sub": "Everybody Shooters Too"
+},
+{
+"fx": "nighttape",
+"at": 41.169,
+"dur": 2.601000000000006
+},
+{
+"fx": "shot",
+"at": 41.169,
+"dur": 0.7505000000000024,
+"b": 95
+},
+{
+"fx": "ghost",
+"at": 41.9195,
+"dur": 1.1,
+"b": 95.7505
+},
+{
+"fx": "label",
+"at": 41.169,
+"dur": 2.601000000000006,
+"text": "16  GHOST DISSOLVE",
+"sub": "3 AM In Oakland, Hold You Down"
+},
+{
+"fx": "street",
+"at": 43.77,
+"dur": 2.6229999999999976
+},
+{
+"fx": "slit",
+"at": 43.77,
+"dur": 2.6229999999999976,
+"open": 1.3114999999999988
+},
+{
+"fx": "label",
+"at": 43.77,
+"dur": 2.6229999999999976,
+"text": "17  SLIT REVEAL",
+"sub": "3 AM In Oakland"
+},
+{
+"fx": "street",
+"at": 46.393,
+"dur": 2.600999999999999
+},
+{
+"fx": "shot",
+"at": 46.393,
+"dur": 1.3004999999999995,
+"b": 70
+},
+{
+"fx": "flash",
+"at": 47.6935,
+"dur": 0.14,
+"b": 71.3005
+},
+{
+"fx": "label",
+"at": 46.393,
+"dur": 2.600999999999999,
+"text": "18  FLASH FRAME  (ASK FIRST)",
+"sub": "All 5 videos"
+},
+{
+"fx": "street",
+"at": 48.994,
+"dur": 2.600999999999999
+},
+{
+"fx": "shot",
+"at": 48.994,
+"dur": 1.150500000000001,
+"b": 40
+},
+{
+"fx": "glitch",
+"at": 50.1445,
+"dur": 0.3,
+"b": 41.150499999999994
+},
+{
+"fx": "label",
+"at": 48.994,
+"dur": 2.600999999999999,
+"text": "19  GLITCH  (ASK FIRST)",
+"sub": "3 AM In Oakland, Hold You Down"
+},
+{
+"fx": "street",
+"at": 51.595,
+"dur": 2.6240000000000023
+},
+{
+"fx": "shot",
+"at": 51.595,
+"dur": 1.0619999999999976,
+"b": 20
+},
+{
+"fx": "burn",
+"at": 52.657,
+"dur": 0.5,
+"b": 21.061999999999998
+},
+{
+"fx": "label",
+"at": 51.595,
+"dur": 2.6240000000000023,
+"text": "20  LIGHT BURN  (ASK FIRST)",
+"sub": "Everybody Shooters Too"
+},
+{
+"fx": "colorpop",
+"at": 54.219,
+"dur": 2.6000000000000014
+},
+{
+"fx": "filmgate",
+"at": 54.869,
+"dur": 1.3000000000000007
+},
+{
+"fx": "label",
+"at": 54.219,
+"dur": 2.6000000000000014,
+"text": "21  FILM GATE",
+"sub": "Everybody Shooters Too, 3 AM In Oakland"
+},
+{
+"fx": "street",
+"at": 56.819,
+"dur": 2.6239999999999952
+},
+{
+"fx": "projector",
+"at": 56.819,
+"dur": 2.6239999999999952
+},
+{
+"fx": "label",
+"at": 56.819,
+"dur": 2.6239999999999952,
+"text": "22  PROJECTOR STRIP",
+"sub": "Film recipe you saved"
+},
+{
+"fx": "street",
+"at": 59.443,
+"dur": 2.600999999999999
+},
+{
+"fx": "mirror",
+"at": 60.09325,
+"dur": 1.3004999999999995
+},
+{
+"fx": "label",
+"at": 59.443,
+"dur": 2.600999999999999,
+"text": "23  MIRROR",
+"sub": "Triple Threat"
+},
+{
+"fx": "washed",
+"at": 62.044,
+"dur": 2.576999999999998
+},
+{
+"fx": "film16",
+"at": 62.044,
+"dur": 2.576999999999998
+},
+{
+"fx": "label",
+"at": 62.044,
+"dur": 2.576999999999998,
+"text": "24  16MM FILM",
+"sub": "3 AM In Oakland, Everybody Shooters Too"
+},
+{
+"fx": "street",
+"at": 64.621,
+"dur": 2.6240000000000094
+},
+{
+"fx": "shot",
+"at": 64.621,
+"dur": 2.6240000000000094,
+"b": 82.4
+},
+{
+"fx": "streak",
+"at": 64.621,
+"dur": 2.6240000000000094
+},
+{
+"fx": "label",
+"at": 64.621,
+"dur": 2.6240000000000094,
+"text": "25  CHAIN STREAK",
+"sub": "Triple Threat"
+},
+{
+"fx": "street",
+"at": 67.245,
+"dur": 2.6239999999999952
+},
+{
+"fx": "cutaway",
+"at": 67.245,
+"dur": 2.6239999999999952
+},
+{
+"fx": "label",
+"at": 67.245,
+"dur": 2.6239999999999952,
+"text": "26  MONEY BEHIND YOU  (ASK FIRST)",
+"sub": "Triple Threat"
+},
+{
+"fx": "street",
+"at": 69.869,
+"dur": 2.576999999999998
+},
+{
+"fx": "outline",
+"at": 69.869,
+"dur": 2.576999999999998
+},
+{
+"fx": "label",
+"at": 69.869,
+"dur": 2.576999999999998,
+"text": "27  OUTLINE GLOW  (ASK FIRST)",
+"sub": "Zilla Huntin"
+},
+{
+"fx": "colorpop",
+"at": 72.446,
+"dur": 2.6470000000000056
+},
+{
+"fx": "rain",
+"at": 72.446,
+"dur": 2.6470000000000056
+},
+{
+"fx": "label",
+"at": 72.446,
+"dur": 2.6470000000000056,
+"text": "28  RAIN  (ASK FIRST)",
+"sub": "Everybody Shooters Too"
+},
+{
+"fx": "street",
+"at": 75.093,
+"dur": 2.6239999999999952
+},
+{
+"fx": "label",
+"at": 75.093,
+"dur": 2.6239999999999952,
+"text": "29  LOOK: CRUSHED STREET",
+"sub": "Triple Threat"
+},
+{
+"fx": "bwstreet",
+"at": 77.717,
+"dur": 2.600999999999999
+},
+{
+"fx": "label",
+"at": 77.717,
+"dur": 2.600999999999999,
+"text": "30  LOOK: BLACK AND WHITE",
+"sub": "Hold You Down"
+},
+{
+"fx": "colorpop",
+"at": 80.318,
+"dur": 2.6000000000000085,
+"hue": 12,
+"width": 14
+},
+{
+"fx": "label",
+"at": 80.318,
+"dur": 2.6000000000000085,
+"text": "31  LOOK: ONE COLOR POP",
+"sub": "Everybody Shooters Too"
+},
+{
+"fx": "nighttape",
+"at": 82.918,
+"dur": 2.6239999999999952
+},
+{
+"fx": "label",
+"at": 82.918,
+"dur": 2.6239999999999952,
+"text": "32  LOOK: NIGHT TAPE",
+"sub": "3 AM In Oakland"
+},
+{
+"fx": "washed",
+"at": 85.542,
+"dur": 2.578000000000003
+},
+{
+"fx": "label",
+"at": 85.542,
+"dur": 2.578000000000003,
+"text": "33  LOOK: WASHED FILM",
+"sub": "Hold You Down"
+},
+{
+"fx": "outro",
+"at": 88.12,
+"dur": 7.847999999999999,
+"lines": [
+"YOUR BEST LINE GOES HERE",
+"THEN YOUR SECOND BEST"
+],
+"text": "SCAMMER",
+"handle": "@PEEZYAOB"
+},
+{
+"fx": "label",
+"at": 88.12,
+"dur": 7.847999999999999,
+"text": "34  OUTRO",
+"sub": "Triple Threat"
+}
+]
