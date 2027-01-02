@@ -37,6 +37,7 @@ export function Upload({ onBack, onDone, music = false, into = null }: { music?:
     setSay("");
   }
   function move(i: number, step: number) {
+    setMineOrder(true); // moving a clip by hand asks for that order; the box can still be unticked
     const next = files.slice();
     const j = i + step;
     [next[i], next[j]] = [next[j], next[i]];
