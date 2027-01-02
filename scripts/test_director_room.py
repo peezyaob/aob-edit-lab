@@ -110,4 +110,14 @@ with tempfile.TemporaryDirectory() as td:
     except RuntimeError:
         pass
     assert told[-1]["action"] == "fail" and not os.path.exists(done), told[-1]
+
+# One list (2027-01-02): a `visual.` the Director placed becomes a graphic the worker draws at its time, and one that couldn't be drawn is told.
+import director_room
+import director_touches
+e = lambda key, name, start, **x: {"key": key, "id": name, "start": start, "end": start + 3, "why": "", **x}
+plan = {"visuals": [], "moments": [], "touches": {"effects": [e("e0", "tilt", 1), e("e1", "visual.statement", 5, text="Read it"), e("e2", "visual.beforeafter", 9, text="Old way\nNew way"), e("e3", "visual.colorpop", 13), e("e4", "visual.orbit", 17, off=True)], "sounds": []}}
+made = director_room.with_scenes(plan)
+assert made["visuals"] == ["statement", "beforeafter", "colorpop"] and [(m["at"], m["until"], m.get("text"), m.get("items")) for m in made["moments"]] == [(5.0, 8.0, "Read it", None), (9.0, 12.0, None, ["Old way", "New way"]), (13.0, 16.0, None, None)], made
+assert [t["id"] for t in director_touches.wanted(made, "effects")] == ["tilt"] and plan["moments"] == []
+assert director_room.unmade(made, [("statement", 5, 8, (0, 1)), ("colorpop", 13, 16, (0, 1))]) == ["e2"]
 print("director_room: all checks passed")
