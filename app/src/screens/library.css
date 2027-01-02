@@ -17,7 +17,6 @@
 .org{grid-template-columns:repeat(auto-fill,minmax(min(100%,320px),1fr))}.org>li{display:grid;gap:10px;align-content:start;min-width:0;padding:10px 12px 12px;border-radius:18px;background:var(--panel);box-shadow:var(--rim)}
 .org-open{display:flex;align-items:center;gap:12px;width:100%;min-width:0;min-height:62px;padding:0;border:0;background:none;color:var(--ivory);text-align:left;font:inherit}.org-open>span:last-child{min-width:0}.org-open b{display:block;margin-bottom:5px;overflow-wrap:anywhere;line-height:1.25}
 .org-acts{display:grid;grid-template-columns:1fr auto;gap:8px;align-items:end}.org ul{margin:0;padding-left:18px;color:var(--silver);font-size:.92rem}.org p{margin:0;font-size:.92rem}.org-ask{display:grid;gap:8px}.org-ask .chips{margin:0}
-.fx-list li.has-fav{display:flex;align-items:flex-start;gap:4px;padding-right:6px}.fx-list li.has-fav>div{flex:1;min-width:0}.fx-list li.has-fav .fav{margin-top:-10px}
 .sp .make-grid button:nth-child(-n+4){grid-column:span 3;min-height:104px}
 @media(max-width:359px){.make-sheet .make-grid button{grid-column:span 3;min-height:92px}.make-sheet .make-grid button:last-child:nth-child(odd){grid-column:span 6}}
 .video-library .library-heading{gap:20px}

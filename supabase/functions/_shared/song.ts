@@ -1,6 +1,7 @@
 // Music videos in the new Lab (Peezy's answers, 2026-12-31): one song in, the full wide video for YouTube and a tall one of the hardest part out.
 // The Director chooses the drop, how each part of the song moves, where B-roll goes, the hardest bars and the tall part. This turns that into
 // shots on the beat. A shot of the artist rapping is always at its own place in the song, so lips never slip. Pure, tested in tests/unit/musicVideo.test.ts.
+import { savedText, type InCut } from "./broll.ts";
 import type { Ask, Check } from "./cut.ts";
 import type { Mode, Song, Work } from "./room.ts";
 import { builtFx, cleanWanted, placeFx, SONG_EFFECTS, SONG_LOOKS, SONG_STYLES, styleFx, styleOf, type Built, type SongFx, type SongStyle, type Wanted } from "./songEffects.ts";
@@ -54,7 +55,7 @@ export const rollsIn = (h: SongHeard): Roll[] => h.clips.flatMap((c, clip) => {
 });
 
 const mmss = (t: number) => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, "0")}`;
-export function songPrompt(title: string, mode: Mode, w: Work, asks: Ask[], h: SongHeard, pictures: number, before: Told | null, ownLook = false, way = 0): string {
+export function songPrompt(title: string, mode: Mode, w: Work, asks: Ask[], h: SongHeard, pictures: number, before: Told | null, ownLook = false, way = 0, saved: InCut[] = []): string {
   const pick = (id: string) => { const c = w.made[id]?.[w.picks[id] ?? 0]; return c ? `${c.name}. ${c.note}` : "yours to decide"; }, song = w.song, takes = takesIn(h), rolls = rollsIn(h);
   return `You are the editor of this music video. The creator does no editing: what you decide is built and shown as the finished video. The bar is a premium YouTube video by a top 50 rap artist. With the sound off it still grabs somebody at once, holds them, and makes them nod along. The picture serves the song.
 
@@ -79,7 +80,7 @@ About it: ${w.brief || "nothing said"}
 Concept: ${pick("concept")}
 Look: ${pick("look")}
 Effects: ${pick("effects")}
-THE LYRICS${h.lines.length ? ", numbered, with the second each line starts" : ` as a machine heard them, often wrong`}:
+${savedText(saved, w.shots)}THE LYRICS${h.lines.length ? ", numbered, with the second each line starts" : ` as a machine heard them, often wrong`}:
 ${(h.lines.length ? h.lines.map((l, i) => `${i + 1}. ${l.cues[0] ? `[${l.cues[0].start.toFixed(1)}] ` : ""}${l.text}`) : h.heard.map(l => `[${l.start.toFixed(1)}] ${l.text}`)).join("\n") || "None."}
 </data>
 ${before ? `

@@ -31,8 +31,9 @@ test("blur moves stay rare and never open the video", () => {
 test("the plan holds only what the worker knows and words that were said or planned", () => {
   const p = planOf({ rows: [row(1, 3), row(4, 6, { picture: 10 })], title: "The letter", titleStyle: "behind", look: "cream", frame: "border", captions: "word-pop", captionSize: "huge", zooms: [{ at: 1, until: 2.5 }, { at: 8, until: 9 }],
     graphics: [{ at: 1, until: 2.4, kind: "scribble", text: "guaranteed approval" }, { at: 4, until: 5.5, kind: "statement", text: "DECLINED" }], fixes: [{ heard: "store", right: "Store" }, { heard: "x" }], note: "n", missing: "" }, heard, mode, work, ["#101010", "", "", "nope"])!;
-  assert.deepEqual([p.recipe.look, p.recipe.frame, p.recipe.captions, p.recipe.captionSize], ["night", "full", "lower-clean", "small"]);
-  assert.deepEqual(p.moments.map((m: any) => m.text), ["DECLINED"]); assert.equal(p.edits.length, 1); assert.equal(p.fixes.length, 1);
+  assert.deepEqual([p.recipe.look, p.recipe.frame, p.recipe.captions, p.recipe.captionSize], ["night", "border", "lower-clean", "small"]);
+  assert.deepEqual([p.moments, p.visuals], [[], []]); // graphics are effects now: one list
+  assert.equal(p.edits.length, 1); assert.equal(p.fixes.length, 1);
   assert.deepEqual(p.palette, { main: "#101010", text: "#FFFFFF", accent: "#E3C37E" }); assert.equal(p.hookFx, "behind");
   assert.equal(planOf({ rows: [] }, heard, mode, work, []), null); assert.equal(planOf(null, heard, mode, work, []), null);
 });

@@ -248,7 +248,7 @@ Status, limits and test results live in `docs/studio-3/TRACKER.md`; keep it curr
 - `theme.css` loads after `styles.css` and holds the visual system. Put new shared styling there.
 - The six project phases (`lib/phases.ts`) are read from existing fields (`stage`, `directorStatus`, `scriptId`). Never store a phase, and never show a skipped phase as done.
 - The Create sheet lists only things that work. Add a tile when the feature is real, not before.
-- Library stills (`lib/stills.ts`) are drawn from the real video and kept in the browser cache `studio-stills`. Never show stock or generated art as a video's thumbnail.
+- Library stills (`lib/stills.ts`) are drawn from the real video and kept in the browser cache `studio-stills`. Never show stock or generated art as a video's thumbnail. Since 2027-01-02 the cache is `studio-stills-2` and keeps each video's own shape; a Cinematic, Yap or Music video takes its picture from its finished cut (`room-cut` status, read only), and a card whose link is a page uses the Editor's own frame or cover.
 - "Edit it myself" opens a phone file in the editor with `local`; its draft key starts with `phone-` and nothing is uploaded.
 - Lab links stop working after 10 minutes (original footage) or 60 minutes (finished versions). `saveVideo` takes a `fresh()` link; never rely on the one the editor opened with.
 - Every draft change in `Editor.tsx` goes through `put`, `apply` or `edit.live`. Use `fitLayers` wherever layers are drawn or played, and `phrases` to list captions. An unreadable draft is kept under its key plus `.unread`.
@@ -331,6 +331,7 @@ Peezy asked for the design of his content dashboard template across the Lab, not
 - Token names stayed, their values changed: `--ivory` is the text color (ink), `--champ` is gold text that passes 4.5:1, `--cham` is the champagne fill, `--go` is the main button, `--panel` a card, `--metric` the dark number card. Use a token, never a color, in a screen's CSS.
 - Dark on purpose: the picture inside the editor (`.ws-frame`; the editor's own controls are light since Creator Vault), players, the full-screen review, the teleprompter and words over a picture. The list at the top of `theme.css` gives those the dark values of the same tokens.
 - Barlow Condensed and DM Sans are still loaded, because designs and videos are drawn with them. Don't remove them from `index.html`.
+- Home's video cards (`vault/Shelf.tsx`, Peezy 2027-01-02: "Fix the video card screen it's blank and I don't like how it looks"): a flat row of upright cards, the one that needs him first, with a burgundy label when it waits for him. No film frame, tilt or grey figure. Without footage a card shows its name on paper. `blank()` leaves untouched "New video" drafts off Home; Create still lists them.
 - Home runs: greeting, idea box, Today with to-dos beside the numbers, then the video that waits on Peezy. That video is also the first line of Today.
 - A bar in a number card shows only a part of a whole the Lab knows.
 
@@ -385,7 +386,7 @@ Peezy asked for 100 Reel effects made by Claude in code, in the Lab. `app/src/li
 - `compose.ts` draws each one, so the preview and the saved file match. Never add one that only previews. They are 2D canvas, always draw the same thing at the same time, read no pixels, load nothing and cost nothing.
 - Effect ids are saved in edits (`layer.effect`) and in favorites (`reel:<id>`). Never rename one. A new id also goes in `reelfxIds.ts`, which `editModel.ts` checks against without loading the drawing code.
 - `room-cut` picks from them for a Cinematic or a Yap (see "The Director places effects and sounds"). The current Lab's `aob-ai-director` doesn't, so `docs/director-4/tool-registry.json` doesn't list them.
-- Library, Effects shows them on a street drawn in code or on his own clip, and "Use it on a video" opens the editor with the effect in place. On a finished Cinematic, "Add effects" opens a copy; the cut itself doesn't change.
+- Library, Effects shows every effect in one list (see "One list of effects"). These 100 play on a street drawn in code or on his own clip, and "Use it on a video" opens the editor with the effect in place. On a finished Cinematic, "Add effects" opens a copy; the cut itself doesn't change.
 - Flashing stays at two dips a second or slower.
 - After changing one run `node tests/browser/reelfx.mjs`, then `export.mjs`.
 
@@ -405,6 +406,13 @@ Peezy: "I want the director to place them by hisself". For a Cinematic, the same
 - Saved as `touches {effects, sounds}` inside that cut's plan in `content_videos.director_plan.cuts`; `off` is his, `missed` is the worker's. No new collection.
 - Watch lists each one with its time and reason. "Take off" then "Make it again" (action `touches`) renders the saved cut again: no Opus answer, no cost. A later paid cut is told what he took off.
 - After changing any of this run `python3 scripts/test_director_touches.py`, `python3 scripts/test_director_room.py`, the unit tests and `PART=cut node tests/browser/room.mjs`. It needs the worker redeployed before `room-cut`.
+
+## One list of effects, one editor, more of them (2027-01-02)
+Peezy: "combine all of this with the reel effects section so it's all one category and used by the same editor with access to both all effects not one or the other. I also want the editor to start applying more effects", and "show me a preview clip" of every one.
+- `EFFECTS` in `touches.ts` is the one list `room-cut` picks from: the 100 (`FX`) and the Director's 44 visuals (`SCENES`, ids `visual.<id>`, same ids as `catalog.ts`). Both live by `cleanTouches`. There is no separate `graphics` in a cut any more, so a plan's `visuals` and `moments` are empty and `director_room.with_scenes` fills them from the touches. All 12 openers are title styles, and the Director's mix styles are frames (`MIXES` in `director_recipe.py`).
+- How many (`mostOf`): about one every 3 seconds, 18 at most, half of that in the slow cut. Words and cards are at most four in ten. Comment and delivery scenes only when he asks viewers to comment or message. `MOST` in `director_touches.py` and `director_reelfx.py` caps the seconds drawn.
+- Older uploads (`aob-ai-director`) and Music videos keep their own lists. Never put an effect he skipped for music videos into that list.
+- Library, Effects is one page: `app/src/lib/allFx.ts` lists everything, openers, looks and mix included. The 100 are drawn live. The others are clips in `app/src/fx`, made by the real renderer with `tools/effect-previews/make.py`. Change how one looks in the renderer and its clip has to be made again. A new one needs its clip and picture (`tests/unit/allFx.test.ts` checks). Only stock footage in there, never his: this repo is public. (Pexels 7262665 and 8135878.) After changing the page run `node tests/browser/effects.mjs`.
 
 ## Creator Vault: one app, one look, five places (2026-12-30)
 Peezy's brief: "AOB Edit Lab, Creator Vault". Where it differs from an older section, this one wins. What each part does, what proves it and what is missing is in `docs/creator-vault/CAPABILITIES.md`: keep it true.
@@ -439,4 +447,26 @@ Peezy: "Why are there different versions and editors I want this all one process
 - An upload gets one finished video. `aob-ai-director` still plans three treatments in its one paid answer, but queues only the recommended one. Action `make` `{contentVideoId, versionIndex}` queues another from the saved plan: free, no AI call, and it never touches a job that exists. The rules are in `aob-ai-director/one.ts`.
 - `mainVersion` in `lib/phases.ts` says which video the page shows: his choice, or the recommended one. Nothing asks him to choose first.
 - One way in: Create, "Upload my clips" (`vault/NewVideo.tsx`) asks what it is (Cinematic, Yap, Music video), takes the clips and makes a `room_posts` project. The old `Upload.tsx` opens only for a card that already waits for footage. Older videos stay under "Earlier uploads".
+- A song keeps its two videos. "Try another style" under a finished one sends `start` with `cut: 2`, `style` and `of`; it gets its own place (`version_index` 2, one at a time) and `director_plan.another` remembers which style it is, so a change stays in it. `status` says with `spare` whether it is free. Deploy the render worker with the music styles first.
 - Deploy `aob-ai-director` and `room-cut` before the page: an older function doesn't know `make`.
+
+## Suggested clips on the AI clips page (2027-01-02)
+Peezy asked for a suggested prompt, edits and effects for the video he picks, shown first so he can edit them. `app/src/lib/clipIdeas.ts` makes them in code: free, no AI call.
+- Order: `clipPlan` on the `videos` document when it has one, otherwise the AI Director's own ideas and then fixed starting points. The screen must keep saying which.
+- "Use this" only fills the form. "Ask for a price" saves the same `higgsfield` request as before; his edit and effects notes go in its existing `why` field. Price, then his tap, as always.
+- New optional `videos` field `clipPlan`: `[{title, prompt, at, seconds, edits, effects}]`, seconds of the original footage. Only this page reads it.
+- A prompt changes light, place and camera only, never the person. Run `node tests/browser/clip-ideas.mjs` after changing it.
+
+## Approved: B-roll from his camera roll (2027-01-02)
+Peezy: "Give my edit lab access to my photos and camera roll so it can automatically sort find and organize broll by the type of shot and scene so they can be reused when fit for a new video". On which videos it may look through he chose "Only videos I filmed": the Camera app and his DJI camera. Never screen recordings, saved posts, sent clips, hidden or deleted videos.
+- A website can't open a camera roll by itself. His iPhone syncs to his Mac, so `mac/broll` (a small Swift app, checked daily) reads Photos there and sends new clips. It only reads: never add code that changes or deletes anything in Photos. The phone's way in is the picker under Library, B-roll.
+- `broll` records: the older `desc, tags, lengthSec` stay as they are. New: `shot, scene, move, fits, best, hold, use, clip, still, source, filmedAt, addedAt`. `broll_state/mac` is the last check, and `broll_gone` remembers what he deleted so it never comes back. The ids of shots and scenes are saved, so never rename one.
+- `hold` keeps a clip out of every video until his own yes (`use: "yes"`): a child, medical, someone's private details, something personal, talking to the camera, or poor footage. When unsure it is held. The Mac doesn't even send a held clip's file. Always ask `allowed()`; never offer a clip another way.
+- Files live in the private bucket `broll`, with no browser rules on purpose. Only `lab-broll` touches it and hands out links that end. The Mac's key can only add. Saved clips from the Mac have no sound and no location.
+- Reuse (every kind of video): `pick()` takes what is on a beat of the shot list, then a strong match for each picture he hasn't ticked as filmed, six at most. He sees them first and can take any out. They are copied onto the video right before its first cut, and if that fails the cut goes on without them.
+- One record for everyone (Peezy, 2027-01-02: "for all this to be shared and remembered"): the clip, its shot and scene live in `broll`, and `codeOf(id)` gives the short code (B-XXXXXX) that names it in a shot list, to the editor and to his AI team. Anything that lists clips goes through `ready()`, so a held clip and what is in it never leave the library, least of all to Slack.
+- Scripts: the shots step tells the Director what `ready()` has, and `withSaved` turns its codes into real clips (`shot.clip`). For a script written earlier, `fitsNow` shows what fits now and one tap adds it. A shot with a clip isn't on the list to film.
+- The editor: `work.roll.put` keeps which file each saved clip became and its shot, `inCut` finds it in the footage, and `savedText` tells the editor which words it goes over. `leftOut` says when a cut doesn't show one.
+- Sorting is a paid call, about 2 cents a clip (`SORT_CENTS`, an estimate), once for each clip, `MOST_A_DAY` at most.
+- This repo is public. What is in his clips never goes in code, a test, a picture, a commit or a pull request.
+- Going live: the bucket migration, then `lab-broll` (JWT check off), then the page. The Mac helper last. No render worker change.

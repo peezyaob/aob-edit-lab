@@ -3,6 +3,7 @@
 import Anthropic from "npm:@anthropic-ai/sdk@1.25.0";
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import { cleanChoices, cleanKit, cleanKnown, cleanLines, cleanShots, cleanWork, kitPrompt, LEARN, makePrompt, MODES, modeOf, postText, SCHEMAS, systemFor, TALK, type BrainKind, type KitPart } from "../_shared/room.ts";
+import { cleanRoll, clipLine, ready, withSaved, type Roll } from "../_shared/broll.ts";
 
 const URL = Deno.env.get("SUPABASE_URL")!, ANON = Deno.env.get("SUPABASE_ANON_KEY")!, SERVICE = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 const MODEL = "claude-opus-5-6";
@@ -64,14 +65,20 @@ Deno.serve(async (req: Request) => {
       if (!post || !step?.ask) throw new Say("There is nothing to write for this step.", 400);
       const w = cleanWork(post.work?.[mode.id], mode), swap = Number.isInteger(body.swap) ? body.swap : -1, first = body.first === true && !!step.first;
       // Places already planned for his other videos, so a film day needs fewer of them.
-      let places: string[] = [];
+      let places: string[] = [], rolls: Roll[] = [];
       if (step.kind === "shots") {
         const { data: others } = await mine.from("lab_docs").select("id,data").eq("collection", "room_posts").order("updated_at", { ascending: false }).limit(60);
         places = [...new Set((others || []).filter((r: any) => r.id !== String(body.postId) && ["idea", "script"].includes(r.data?.stage)).flatMap((r: any) => cleanWork(r.data.work?.[modeOf(r.data.mode).id], modeOf(r.data.mode)).shots.map(s => s.spot)).filter(Boolean))].slice(0, 12);
       }
-      const out = await ask(key, systemFor(known, mode.id), [{ role: "user", content: makePrompt(String(post.title || "").slice(0, 200), mode, w, step, swap, first, pillar, places) }], SCHEMAS.make, first ? "low" : "medium");
+      // Clips he already has, so a script gets them in its shot list. Only ones he may use, never a held one. Without them the list is still written.
+      if (step.kind === "shots") {
+        const { data: mineToo, error: off } = await mine.from("lab_docs").select("id,data").eq("collection", "broll").order("updated_at", { ascending: false }).limit(1000);
+        if (off) console.error("[room-director] broll", off.message); const on = new Set(swap >= 0 ? w.shots.map(s => s.clip?.id) : w.shots.filter(s => s.locked).map(s => s.clip?.id));
+        rolls = ready((mineToo || []).map((r: any) => cleanRoll({ ...r.data, id: r.id }))).filter(r => !on.has(r.id) && !w.roll?.off.includes(r.id));
+      }
+      const out = await ask(key, systemFor(known, mode.id), [{ role: "user", content: makePrompt(String(post.title || "").slice(0, 200), mode, w, step, swap, first, pillar, places, rolls.map(clipLine)) }], SCHEMAS.make, first ? "low" : "medium");
       if (first) { const question = String(out.question || "").trim().slice(0, 300); if (!question) throw new Say("The Director came back empty. Try again."); return reply({ ok: true, question, choices: [], lines: [], shots: [] }); }
-      const made = { choices: cleanChoices(out.choices), lines: cleanLines(out.lines, mode), shots: cleanShots(out.shots) };
+      const made = { choices: cleanChoices(out.choices), lines: cleanLines(out.lines, mode), shots: cleanShots(withSaved(out.shots, rolls)) };
       const enough = swap >= 0 || step.kind === "shots" ? made.shots.length : step.kind === "script" ? made.lines.length > 1 : made.choices.length > 1;
       if (!enough) throw new Say("The Director came back empty. Try again.");
       return reply({ ok: true, ...made });

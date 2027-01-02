@@ -20,7 +20,7 @@ DEFAULTS = {
 }
 CHOICES = {
     "look": ("natural", "warm", "punchy", "cool", "film", "mono", "golden", "night"),
-    "frame": ("full", "border", "letterbox"),
+    "frame": ("full", "border", "letterbox", "signature", "impact", "explainer", "raw"),
     "captions": ("lower-clean", "word-pop", "top-box", "film-subtitle", "none"),
     "captionSize": ("small", "medium", "large"),
     "captionColor": ("white", "cream", "gold"),
@@ -94,6 +94,15 @@ def look_filters(look, graded=False):
     return [] if graded else ["eq=contrast=1.03:saturation=1.03"]  # natural
 
 
+#: The Director's mix: the lines and bands each of its styles lays over the whole video. room-cut picks one as the frame.
+MIXES = {
+    "signature": ["x=56:y=155:w=968:h=5:color=0xB89A55@0.92", "x=56:y=ih-190:w=968:h=2:color=0xF3EBDD@0.55"],
+    "impact": ["x=0:y=ih-390:w=iw:h=390:color=0x6B2438@0.74", "x=0:y=ih-398:w=iw:h=8:color=0xB89A55@0.95"],
+    "explainer": ["x=0:y=0:w=iw:h=230:color=0x191919@0.76", "x=0:y=225:w=iw:h=5:color=0xB89A55@0.95"],
+    "raw": ["x=70:y=70:w=940:h=3:color=0xF3EBDD@0.72"],
+}
+
+
 def frame_filters(frame, bars=LETTERBOX):
     if frame == "letterbox":
         return [f"drawbox=x=0:y=0:w=iw:h={bars}:color=black:t=fill",
@@ -101,6 +110,8 @@ def frame_filters(frame, bars=LETTERBOX):
     if frame == "border":
         return ["drawbox=x=34:y=34:w=iw-68:h=ih-68:color=0xF3EBDD@0.92:t=5",
                 "drawbox=x=34:y=34:w=150:h=5:color=0xB89A55@0.98:t=fill"]
+    if frame in MIXES:
+        return [f"drawbox={box}:t=fill" for box in MIXES[frame]]
     return []
 
 

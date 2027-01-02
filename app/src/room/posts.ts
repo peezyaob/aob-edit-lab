@@ -1,4 +1,5 @@
 import { addDoc, changeDoc, deleteDoc, loadCollection, restoreDoc, type Doc } from "../lib/studioDocs";
+import { dropCuts } from "../lib/stills";
 import { isDay } from "./dates";
 import { allSet, prepped } from "./ready";
 import { cleanWork, modeOf, type ModeId, type Work } from "./modes";
@@ -48,7 +49,7 @@ export async function changePost(id: string, change: (now: Post) => Change): Pro
   });
   return read({ ...data, id });
 }
-export const removePost = (p: Post) => deleteDoc(HOME, p as unknown as Doc);
+export const removePost = (p: Post) => { const id = workOf(p).clips?.id; if (id && !workOf(p).from) void dropCuts(id); return deleteDoc(HOME, p as unknown as Doc); };
 export const putBack = (id: string, data: Record<string, unknown>) => restoreDoc(HOME, id, data);
 
 const byDate = (a: Post, b: Post) => a.postDate.localeCompare(b.postDate) || a.createdAt.localeCompare(b.createdAt);
