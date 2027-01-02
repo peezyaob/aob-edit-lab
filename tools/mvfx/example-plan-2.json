@@ -1,0 +1,566 @@
+[
+{
+"fx": "bwstreet",
+"at": 2.02,
+"dur": 2.6010000000000004
+},
+{
+"fx": "oldtv",
+"at": 2.02,
+"dur": 2.6010000000000004
+},
+{
+"fx": "title_caps",
+"at": 2.02,
+"dur": 2.6010000000000004,
+"text": [
+"PEEZY",
+"SCAMMER"
+]
+},
+{
+"fx": "label",
+"at": 2.02,
+"dur": 2.6010000000000004,
+"text": "01  NAME CARD (FIXED)",
+"sub": "Hold You Down"
+},
+{
+"fx": "nighttape",
+"at": 4.621,
+"dur": 2.5999999999999996
+},
+{
+"fx": "widescreen",
+"at": 4.621,
+"dur": 2.5999999999999996
+},
+{
+"fx": "title_gold",
+"at": 4.621,
+"dur": 2.5999999999999996,
+"text": "Scammer",
+"top": "AN AOB FILM"
+},
+{
+"fx": "label",
+"at": 4.621,
+"dur": 2.5999999999999996,
+"text": "02  GOLD TITLE (FIXED)",
+"sub": "3 AM In Oakland"
+},
+{
+"fx": "street",
+"at": 7.221,
+"dur": 2.6240000000000006
+},
+{
+"fx": "title_behind",
+"at": 7.221,
+"dur": 2.6240000000000006,
+"text": "SCAMMER",
+"top": "PEEZY"
+},
+{
+"fx": "label",
+"at": 7.221,
+"dur": 2.6240000000000006,
+"text": "03  TITLE BEHIND YOU",
+"sub": "Need Love"
+},
+{
+"fx": "colorroom",
+"at": 9.845,
+"dur": 2.600999999999999
+},
+{
+"fx": "label",
+"at": 9.845,
+"dur": 2.600999999999999,
+"text": "04  COLOR ROOM",
+"sub": "Need Love"
+},
+{
+"fx": "splitlight",
+"at": 12.446,
+"dur": 2.6240000000000006
+},
+{
+"fx": "label",
+"at": 12.446,
+"dur": 2.6240000000000006,
+"text": "05  SPLIT LIGHT",
+"sub": "3 AM In Oakland"
+},
+{
+"fx": "coldflash",
+"at": 15.07,
+"dur": 2.6000000000000014
+},
+{
+"fx": "label",
+"at": 15.07,
+"dur": 2.6000000000000014,
+"text": "06  COLD FLASH",
+"sub": "3 AM In Oakland"
+},
+{
+"fx": "street",
+"at": 17.67,
+"dur": 2.6239999999999988
+},
+{
+"fx": "redthreat",
+"at": 18.982,
+"dur": 0.6559999999999997
+},
+{
+"fx": "label",
+"at": 17.67,
+"dur": 2.6239999999999988,
+"text": "07  RED THREAT",
+"sub": "Need Love"
+},
+{
+"fx": "street",
+"at": 20.294,
+"dur": 2.600999999999999
+},
+{
+"fx": "widescreen",
+"at": 20.94425,
+"dur": 1.9507499999999993
+},
+{
+"fx": "label",
+"at": 20.294,
+"dur": 2.600999999999999,
+"text": "08  WIDESCREEN BARS",
+"sub": "3 AM In Oakland, Need Love"
+},
+{
+"fx": "street",
+"at": 22.895,
+"dur": 2.600999999999999
+},
+{
+"fx": "oldtv",
+"at": 22.895,
+"dur": 2.600999999999999
+},
+{
+"fx": "label",
+"at": 22.895,
+"dur": 2.600999999999999,
+"text": "09  SQUARE FRAME",
+"sub": "Hold You Down"
+},
+{
+"fx": "street",
+"at": 25.496,
+"dur": 2.623000000000001
+},
+{
+"fx": "rush",
+"at": 25.496,
+"dur": 1.3115000000000006
+},
+{
+"fx": "rush",
+"at": 26.807499999999997,
+"dur": 1.3115000000000006
+},
+{
+"fx": "label",
+"at": 25.496,
+"dur": 2.623000000000001,
+"text": "10  RUSH",
+"sub": "Hold You Down"
+},
+{
+"fx": "street",
+"at": 28.119,
+"dur": 2.600999999999999
+},
+{
+"fx": "double",
+"at": 28.119,
+"dur": 2.600999999999999,
+"b": 82.4
+},
+{
+"fx": "label",
+"at": 28.119,
+"dur": 2.600999999999999,
+"text": "11  DOUBLE EXPOSURE",
+"sub": "Hold You Down, Zilla Huntin"
+},
+{
+"fx": "street",
+"at": 30.72,
+"dur": 2.6240000000000023
+},
+{
+"fx": "shot",
+"at": 30.72,
+"dur": 0.9619999999999962,
+"b": 62
+},
+{
+"fx": "defocus",
+"at": 31.681999999999995,
+"dur": 0.7,
+"b": 62.96199999999999
+},
+{
+"fx": "label",
+"at": 30.72,
+"dur": 2.6240000000000023,
+"text": "12  OUT OF FOCUS CUT",
+"sub": "3 AM In Oakland"
+},
+{
+"fx": "street",
+"at": 33.344,
+"dur": 2.6000000000000014
+},
+{
+"fx": "filmedge",
+"at": 33.994,
+"dur": 1.3000000000000007
+},
+{
+"fx": "label",
+"at": 33.344,
+"dur": 2.6000000000000014,
+"text": "13  RAW FILM EDGE",
+"sub": "Everybody Shooters Too"
+},
+{
+"fx": "street",
+"at": 35.944,
+"dur": 2.600999999999999
+},
+{
+"fx": "clones",
+"at": 36.59425,
+"dur": 1.3004999999999995
+},
+{
+"fx": "label",
+"at": 35.944,
+"dur": 2.600999999999999,
+"text": "14  THREE OF YOU",
+"sub": "Found while matching"
+},
+{
+"fx": "street",
+"at": 38.545,
+"dur": 2.6239999999999952
+},
+{
+"fx": "flip",
+"at": 39.201,
+"dur": 1.3119999999999976
+},
+{
+"fx": "label",
+"at": 38.545,
+"dur": 2.6239999999999952,
+"text": "15  CAMERA FLIP",
+"sub": "Found while matching"
+},
+{
+"fx": "street",
+"at": 41.169,
+"dur": 2.601000000000006
+},
+{
+"fx": "shot",
+"at": 41.169,
+"dur": 1.3004999999999995,
+"b": 70
+},
+{
+"fx": "sprocket",
+"at": 42.4695,
+"dur": 0.3,
+"b": 71.3005
+},
+{
+"fx": "label",
+"at": 41.169,
+"dur": 2.601000000000006,
+"text": "16  FILM RUN-OUT  (ASK FIRST)",
+"sub": "Found while matching"
+},
+{
+"fx": "colorpop",
+"at": 43.77,
+"dur": 2.6229999999999976
+},
+{
+"fx": "rain",
+"at": 43.77,
+"dur": 2.6229999999999976
+},
+{
+"fx": "lightning",
+"at": 44.42575,
+"dur": 0.4
+},
+{
+"fx": "lightning",
+"at": 45.73725,
+"dur": 0.4
+},
+{
+"fx": "label",
+"at": 43.77,
+"dur": 2.6229999999999976,
+"text": "17  LIGHTNING  (ASK FIRST)",
+"sub": "Everybody Shooters Too"
+},
+{
+"fx": "colorroom",
+"at": 46.393,
+"dur": 2.600999999999999
+},
+{
+"fx": "flakes",
+"at": 46.393,
+"dur": 2.600999999999999
+},
+{
+"fx": "label",
+"at": 46.393,
+"dur": 2.600999999999999,
+"text": "18  GOLD FLAKES  (ASK FIRST)",
+"sub": "Need Love"
+},
+{
+"fx": "street",
+"at": 48.994,
+"dur": 2.600999999999999
+},
+{
+"fx": "mixedmedia",
+"at": 48.994,
+"dur": 2.600999999999999
+},
+{
+"fx": "label",
+"at": 48.994,
+"dur": 2.600999999999999,
+"text": "19  MIXED MEDIA",
+"sub": "INSANE Effects with AI (your link)"
+},
+{
+"fx": "street",
+"at": 51.595,
+"dur": 2.6240000000000023
+},
+{
+"fx": "shot",
+"at": 51.595,
+"dur": 1.1119999999999948,
+"b": 62
+},
+{
+"fx": "xray",
+"at": 52.706999999999994,
+"dur": 0.4,
+"b": 63.111999999999995
+},
+{
+"fx": "label",
+"at": 51.595,
+"dur": 2.6240000000000023,
+"text": "20  X-RAY CUT",
+"sub": "INSANE Effects with AI (your link)"
+},
+{
+"fx": "bwstreet",
+"at": 54.219,
+"dur": 2.6000000000000014
+},
+{
+"fx": "scribble",
+"at": 54.219,
+"dur": 2.6000000000000014
+},
+{
+"fx": "label",
+"at": 54.219,
+"dur": 2.6000000000000014,
+"text": "21  SCRIBBLES",
+"sub": "10 Best Effects (your link)"
+},
+{
+"fx": "street",
+"at": 56.819,
+"dur": 2.6239999999999952
+},
+{
+"fx": "freezeecho",
+"at": 57.475,
+"dur": 0.6559999999999988
+},
+{
+"fx": "freezeecho",
+"at": 58.787,
+"dur": 0.6559999999999988
+},
+{
+"fx": "label",
+"at": 56.819,
+"dur": 2.6239999999999952,
+"text": "22  FREEZE ECHO",
+"sub": "10 Best Effects (your link)"
+},
+{
+"fx": "splitlight",
+"at": 59.443,
+"dur": 2.600999999999999
+},
+{
+"fx": "echo",
+"at": 59.443,
+"dur": 2.600999999999999
+},
+{
+"fx": "label",
+"at": 59.443,
+"dur": 2.600999999999999,
+"text": "23  ECHO TRAILS",
+"sub": "10 Best Effects (your link)"
+},
+{
+"fx": "street",
+"at": 62.044,
+"dur": 2.576999999999998
+},
+{
+"fx": "bounce",
+"at": 62.044,
+"dur": 0.2
+},
+{
+"fx": "bounce",
+"at": 62.68825,
+"dur": 0.2
+},
+{
+"fx": "bounce",
+"at": 63.332499999999996,
+"dur": 0.2
+},
+{
+"fx": "bounce",
+"at": 63.976749999999996,
+"dur": 0.2
+},
+{
+"fx": "label",
+"at": 62.044,
+"dur": 2.576999999999998,
+"text": "24  CAMERA BOUNCE",
+"sub": "10 Best Effects (your link)"
+},
+{
+"fx": "splitlight",
+"at": 64.621,
+"dur": 2.6240000000000094
+},
+{
+"fx": "colorshift",
+"at": 64.621,
+"dur": 2.6240000000000094
+},
+{
+"fx": "label",
+"at": 64.621,
+"dur": 2.6240000000000094,
+"text": "25  COLOR SHIFT",
+"sub": "10 Best Effects (your link)"
+},
+{
+"fx": "street",
+"at": 67.245,
+"dur": 2.6239999999999952
+},
+{
+"fx": "boomerang",
+"at": 67.90100000000001,
+"dur": 1.3119999999999976
+},
+{
+"fx": "label",
+"at": 67.245,
+"dur": 2.6239999999999952,
+"text": "26  BACK AND FORTH",
+"sub": "10 Best Effects (your link)"
+},
+{
+"fx": "street",
+"at": 69.869,
+"dur": 2.576999999999998
+},
+{
+"fx": "camflash",
+"at": 69.869,
+"dur": 0.2
+},
+{
+"fx": "camflash",
+"at": 70.51325,
+"dur": 0.2
+},
+{
+"fx": "camflash",
+"at": 71.1575,
+"dur": 0.2
+},
+{
+"fx": "camflash",
+"at": 71.80175,
+"dur": 0.2
+},
+{
+"fx": "label",
+"at": 69.869,
+"dur": 2.576999999999998,
+"text": "27  CAMERA FLASH  (ASK FIRST)",
+"sub": "10 Best Effects (your link)"
+},
+{
+"fx": "street",
+"at": 72.446,
+"dur": 2.6470000000000056
+},
+{
+"fx": "flicker",
+"at": 72.496,
+"dur": 0.45,
+"mode": "black"
+},
+{
+"fx": "flicker",
+"at": 73.438625,
+"dur": 0.45,
+"mode": "mirror"
+},
+{
+"fx": "flicker",
+"at": 74.43125,
+"dur": 0.45,
+"mode": "zoom"
+},
+{
+"fx": "label",
+"at": 72.446,
+"dur": 2.6470000000000056,
+"text": "28  FLICKER X3  (ASK FIRST)",
+"sub": "10 Best Effects (your link)"
+}
+]
