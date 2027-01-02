@@ -86,11 +86,13 @@ export type Cut = { index: number; name: string; about: string; state: "none" | 
 export type Reel = { index: number; name: string; why: string; seconds: number };
 export type Check = { says: string; part: string; ask: string };
 /** Every cut of a video, and the Reels found in a yap. The ways to cut a Cinematic, or the two videos a song gets. */
-export const watchCuts = (postId: string, videoId: string, kinds: { name: string; about: string }[] = CUTS) => call<{ cuts: (Cut & { name?: string })[]; reels?: Reel[] }>("room-cut", { action: "status", postId, videoId }).then(r => ({ reels: r.reels || [],
-  cuts: kinds.map((c, i): Cut => ({ says: "", url: "", at: "", note: "", missing: "", state: "none", ...(r.cuts?.[i] ? { ...r.cuts[i], named: r.cuts[i].name } : {}), index: i, name: c.name, about: c.about })) }));
+export type Another = { style: string; of: 0 | 1; name: string };
+export const watchCuts = (postId: string, videoId: string, kinds: { name: string; about: string }[] = CUTS) => call<{ cuts: (Cut & { name?: string })[]; reels?: Reel[]; spare?: boolean[]; another?: Another | null }>("room-cut", { action: "status", postId, videoId }).then(r => ({ reels: r.reels || [], spare: r.spare || [], another: r.another || null,
+  // A song shows the other style he asked for next to its two videos.
+  cuts: [...kinds, ...(r.another && kinds === VIDEOS2 && r.cuts?.[2] && r.cuts[2].state !== "none" ? [{ name: r.another.name, about: "The other style you asked for." }] : [])].map((c, i): Cut => ({ says: "", url: "", at: "", note: "", missing: "", state: "none", ...(r.cuts?.[i] ? { ...r.cuts[i], named: r.cuts[i].name } : {}), index: i, name: c.name, about: c.about })) }));
 export const cutStatus = (postId: string, videoId: string) => watchCuts(postId, videoId).then(r => r.cuts);
 /** Paid, about `CUT_CENTS` each. From a tap, or from `cutNow` once his clips are in, always with the price shown first. No `cut`: a song's videos that aren't made yet, or a Cinematic's first cut. */
-export const startCut = (postId: string, videoId: string, cut?: number) => call<{ ok: true }>("room-cut", { action: "start", postId, videoId, ...(cut === undefined ? {} : { cut }) });
+export const startCut = (postId: string, videoId: string, cut?: number, other?: { style: string; of: number }) => call<{ ok: true }>("room-cut", { action: "start", postId, videoId, ...(cut === undefined ? {} : { cut }), ...other });
 /** Free: the same cut again, without the sounds and effects he took off. `off` is the whole list, so leaving one out puts it back. */
 export const redoCut = (postId: string, videoId: string, cut: number, off: string[]) => call<{ ok: true }>("room-cut", { action: "touches", postId, videoId, cut, off });
 export type { Placed };
