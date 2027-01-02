@@ -2,7 +2,8 @@
 // read or changed. `open()` gives a page, the lab_docs writes and the function calls it made. `answer(body, url)`
 // can reply to a function call for one test. Needs `npx vite --port 5199` (or LAB_PORT).
 import { createRequire } from "node:module";
-import { readFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 const { chromium } = createRequire(import.meta.url)("playwright");
 export const PORT = process.env.LAB_PORT || 5199, URL0 = `http://localhost:${PORT}/`;
@@ -11,7 +12,15 @@ const clip = readFileSync("app/dev/clip.webm"); let bad = 0;
 export const failed = () => bad;
 export const ok = (n, pass, got) => { console.log(`${pass ? "ok  " : "FAIL"} ${n}${pass ? "" : "  got " + JSON.stringify(got)}`); if (!pass) bad++; };
 // The brand fonts, when this machine can reach them, so widths match a phone's.
-const fonts = new Map(), curl = u => execFileSync("curl", ["-sfm", "8", "-A", "Mozilla/5.0", u]), css = readFileSync("app/index.html", "utf8").match(/https:\/\/fonts\.googleapis\.com\/css2[^"]+/)[0];
+const fontCache = process.env.LAB_FONT_CACHE;
+if (fontCache) mkdirSync(fontCache, { recursive: true });
+const fonts = new Map(), curl = u => {
+  const key = fontCache && fontCache + "/" + createHash("sha256").update(u).digest("hex");
+  if (key) try { return readFileSync(key); } catch { /* fetch on first use */ }
+  const data = execFileSync("curl", ["-sfm", "8", "-A", "Mozilla/5.0", u]);
+  if (key) writeFileSync(key, data);
+  return data;
+}, css = readFileSync("app/index.html", "utf8").match(/https:\/\/fonts\.googleapis\.com\/css2[^"]+/)[0];
 try { const t = curl(css); fonts.set(css, t); for (const u of new Set(String(t).match(/https:[^)]+/g))) fonts.set(u, curl(u)); } catch { console.log("note: brand fonts not reachable, using fallbacks"); }
 export const now = Date.now(), ago = h => new Date(now - h * 36e5).toISOString(), LINK = "https://media.test/";
 const adsThrough = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Los_Angeles", year: "numeric", month: "2-digit", day: "2-digit" }).format(Date.parse(ago(2)));
@@ -34,8 +43,8 @@ export const DOCS = [
   { collection: "profile", id: "style", data: { rules: [{ label: "Captions", value: "Three words at most", group: "Captions" }] } }, { collection: "profile", id: "keywords", data: { list: [{ keyword: "LETTER", freebie: "Dispute letter" }] } },
   { collection: "calendar", id: "current", data: { upcoming: [{ at: new Date(now + 2 * 864e5).toISOString(), title: "Letters", job: "trust" }], updatedAt: ago(4) } }, { collection: "health", id: "don", data: { ok: true, at: ago(3) } },
 ];
-export const b = await chromium.launch({ args: ["--autoplay-policy=no-user-gesture-required"] });
-export async function open(w, h, { hash = "", motion = "reduce", docs = DOCS, answer, clock } = {}) {
+export const b = await chromium.launch({ executablePath: process.env.LAB_CHROMIUM_PATH || undefined, args: ["--autoplay-policy=no-user-gesture-required"] });
+export async function open(w, h, { hash = "", motion = "reduce", docs = DOCS, answer, clock, persistWrites = false } = {}) {
   const c = await b.newContext({ viewport: { width: w, height: h }, hasTouch: true, isMobile: w < 900, reducedMotion: motion }), writes = [], calls = [];
   await c.addInitScript(() => location.host && localStorage.setItem("sb-fdcaugbezpkwortcfeph-auth-token", JSON.stringify({ access_token: "x.eyJleHAiOjQxMDI0NDQ4MDB9.x", refresh_token: "r", token_type: "bearer", expires_in: 999999, expires_at: 4102444800, user: { id: "u1", aud: "authenticated", email: "test@example.test" } })));
   await c.route(u => !u.href.startsWith(URL0), async r => {
@@ -44,7 +53,14 @@ export async function open(w, h, { hash = "", motion = "reduce", docs = DOCS, an
     if (u.host.startsWith("fonts.")) { const f = fonts.get(u.href) || fonts.get(decodeURIComponent(u.href)); return f ? r.fulfill({ status: 200, headers: head, contentType: u.host.includes("googleapis") ? "text/css" : "font/ttf", body: f }) : r.abort(); }
     if (u.host === "media.test") return r.fulfill({ status: 200, headers: head, contentType: "video/webm", body: clip });
     if (u.pathname.endsWith("/lab_docs")) {
-      if (q.method() !== "GET") { writes.push(q.postData()); return json([]); }
+      if (q.method() !== "GET") {
+        writes.push(q.postData());
+        if (persistWrites && q.method() === "POST") {
+          const body = JSON.parse(q.postData()), rows = Array.isArray(body) ? body : [body];
+          for (const next of rows) { const i = docs.findIndex(d => d.collection === next.collection && d.id === next.id); if (i < 0) docs.push(next); else docs[i] = next; }
+        }
+        return json([]);
+      }
       const g = k => u.searchParams.get(k), col = g("collection")?.slice(3), id = g("id"); let l = docs.filter(d => d.collection === col);
       if (id?.startsWith("eq.")) { l = l.filter(d => d.id === id.slice(3)); return json(q.headers().accept?.includes("object") ? l[0] || null : l); } if (id?.startsWith("gt.")) l = l.filter(d => d.id > id.slice(3));
       return json(l);
