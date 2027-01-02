@@ -2,6 +2,7 @@ import { WatchLink } from "./WatchLink";
 import { PromptEditor } from "./PromptEditor";
 import { customPrompt, direction, validPrompt, revision } from "../../../supabase/functions/_shared/performer.ts";
 import { SourceCheck } from "./SourceCheck";
+import { PaidList, PaidPrice, about, fromWords, money, usePaid } from "./Extras";
 import { planNote, suggestions, when, type Suggestion } from "../lib/clipIdeas";
 import { StyleMixer } from "./StyleMixer";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -25,7 +26,7 @@ type Tab = typeof TABS[number][0];
 const arr = (x: unknown) => Array.isArray(x) ? x.filter((y): y is Record<string, unknown> => !!y && typeof y === "object") : [];
 const s = (x: unknown) => x == null ? "" : String(x);
 
-export function YourStudio({ only, title, note }: { only: Tab[]; title: string; note: string }) {
+export function YourStudio({ only, title, note, clip = "" }: { only: Tab[]; title: string; note: string; clip?: string }) {
   const [tab, setTab] = useState<Tab>(only[0]);
   const [say, setSay] = useState("");
   return <section className="your-studio">
@@ -36,7 +37,7 @@ export function YourStudio({ only, title, note }: { only: Tab[]; title: string; 
     </div> : null}
     {say ? <p className="say" role="status">{say}</p> : null}
     {tab === "house" ? <House say={setSay} /> : tab === "rot" ? <Mix /> : tab === "team" ? <Team /> : tab === "learn" ? <Learned />
-      : tab === "guides" ? <Guides /> : <AiClips say={setSay} />}
+      : tab === "guides" ? <Guides /> : <AiClips say={setSay} video={clip} />}
   </section>;
 }
 
@@ -235,9 +236,12 @@ function Guides() {
 }
 
 const AI_ST: Record<string, string> = { suggested: "Waiting for a price", quoted: "Needs your OK", approved: "Approved, making next", making: "Making it", done: "Ready", failed: "Didn't work", skipped: "Skipped" };
-function AiClips({ say }: { say: (m: string) => void }) {
+// One place to ask for an AI clip (2027-01-02): Higgsfield on his credits, or the tools paid in dollars. Each keeps its own
+// records and its own approval. `video`: the one picked when the page opens.
+const EXTRA = [["Night city", "Night skyline with warm gold reflections and a slow camera push."], ["Film grain", "Subtle 35mm grain, soft highlights and warm natural skin tones."], ["Light trails", "Burgundy and gold light trails behind the subject. Keep the face clear."]];
+function AiClips({ say, video }: { say: (m: string) => void; video: string }) {
   const data = useLoad(async () => ({ videos: await loadVideos(), reqs: await loadCollection("higgsfield"), hf: await loadDoc("profile", "higgsfield").catch(() => null) }));
-  const [ask, setAsk] = useState(""), [source, setSource] = useState(""), [len, setLen] = useState("5"), [from, setFrom] = useState("0");
+  const [ask, setAsk] = useState(""), [source, setSource] = useState(video), [how, setHow] = useState("credits"), [len, setLen] = useState("5"), [from, setFrom] = useState("0");
   const [note, setNote] = useState(""), [used, setUsed] = useState("");
   const form = useRef<HTMLDivElement | null>(null);
   const [busy, setBusy] = useState(false);
@@ -247,11 +251,15 @@ function AiClips({ say }: { say: (m: string) => void }) {
   const undo = useRef<{ id: string; data: Record<string, unknown>; t: ReturnType<typeof setTimeout> } | null>(null);
   const [undoId, setUndoId] = useState("");
   const list = useMemo(() => (data.v?.reqs || []).slice().sort((a, b) => s(b.at).localeCompare(s(a.at))), [data.v]);
+  const sources = (data.v?.videos || []).filter(v => v.upload?.id && v.upload.done !== false);
+  const selected = sources.find(v => v.id === source), uploadId = selected?.upload?.id || "";
+  const paid = usePaid(uploadId), opt = paid.opts.find(o => o.provider + "/" + o.model === how); // none: his credits
   if (!data.v) return <Loading err={data.err} />;
-  const sources = data.v.videos.filter(v => v.upload?.id && v.upload.done !== false);
-  const selected = sources.find(v => v.id === source);
+  const secs = Math.min(30, Math.max(1, Math.round(Number(len)) || 5)), start = Math.max(0, Math.round((parseFloat(from) || 0) * 10) / 10);
+  function toolTo(x: string) { setHow(x); if (x === "credits" && !["5", "8", "10"].includes(len)) setLen(secs < 7 ? "5" : secs < 9 ? "8" : "10"); }
   const ideas = selected ? suggestions(selected) : [];
   function pick(x: Suggestion) {
+    if (fromWords(opt)) toolTo("credits"); // a suggestion is about his own footage
     setAsk(x.prompt); setFrom(String(x.at)); setLen(String(x.seconds)); setNote(x.from === "director" ? "" : planNote(x.edits, x.effects)); setUsed(x.id);
     form.current?.scrollIntoView({ block: "center" }); form.current?.querySelector("textarea")?.focus({ preventScroll: true });
   }
@@ -271,7 +279,7 @@ function AiClips({ say }: { say: (m: string) => void }) {
     const t = customPrompt(ask); if (!selected?.upload?.id || !t) { say("Say what the clip should show first."); return; }
     if (busy) return; setBusy(true);
     try {
-      await addDoc("higgsfield", { videoId: selected.id, uploadId: selected.upload.id, title: ask.trim().slice(0, 80), ask: t, kind: "restyle", duration: parseInt(len, 10), startSeconds: Math.max(0, Math.round((parseFloat(from) || 0) * 10) / 10), aspect: "9:16", by: "Peezy", status: "suggested", ...(note.trim() ? { why: note.trim() } : {}), at: new Date().toISOString() });
+      await addDoc("higgsfield", { videoId: selected.id, uploadId: selected.upload.id, title: ask.trim().slice(0, 80), ask: t, kind: "restyle", duration: parseInt(len, 10), startSeconds: start, aspect: "9:16", by: "Peezy", status: "suggested", ...(note.trim() ? { why: note.trim() } : {}), at: new Date().toISOString() });
       setAsk(""); setNote(""); setUsed(""); data.reload(); say("Saved. Your team prices it on its next check and it shows here with the cost.");
     } catch { say("That did not save. Check your connection and try again."); }
     setBusy(false);
@@ -297,13 +305,15 @@ function AiClips({ say }: { say: (m: string) => void }) {
     <p><b>{st?.connected ? "Higgsfield connected. " : "Higgsfield not connected yet. "}</b>
       {bal !== null ? `Balance ${bal} credits${st?.checkedAt ? ` (checked ${s(st.checkedAt).slice(0, 10)})` : ""}. ` : ""}{st?.sampleQuote ? s(st.sampleQuote) + "." : ""}</p>
     {undoId ? <p className="say">Request deleted. <button className="link" onClick={() => void putBack()}>Undo</button></p> : null}
-    <form className="stack" onSubmit={e => { e.preventDefault(); void submit(); }}>
-      <label>Original footage<select required value={source} onChange={e => { setSource(e.target.value); if (used) { setAsk(""); setNote(""); setFrom("0"); setLen("5"); setUsed(""); } }}>
+    <form className="stack" onSubmit={e => { e.preventDefault(); if (!opt) void submit(); }}>
+      <label>Original footage<select required disabled={busy} value={selected ? source : ""} onChange={e => { setSource(e.target.value); if (used) { setAsk(""); setNote(""); setFrom("0"); setLen("5"); setUsed(""); } }}>
         <option value="">Choose an uploaded video</option>
         {sources.map(v => <option key={v.id} value={v.id}>{v.title || v.upload?.name || v.id}</option>)}
       </select></label>
+      {video && !selected ? <p className="meta" role="status">That video's original footage isn't here. Pick another.</p> : null}
+      {selected ? <a className="link" href={"#video/" + encodeURIComponent(selected.id)}>Open this video</a> : null}
       {ideas.length ? <section className="clip-ideas" aria-label="Suggested clips">
-        <h3>Suggested clips</h3>
+        <h2 className="clips-h">Suggested clips</h2>
         <p className="meta">{ideas[0].from === "plan" ? "Planned for this video." : ideas[0].from === "director" ? "From the AI Director, then starting points that fit most videos." : "Starting points that fit most videos. Check the start time."} Free. Pick one, then change anything.</p>
         {ideas.map(x => <div key={x.id} className="clip-idea">
           <p><b>{x.title}</b> · {when(x)}</p>
@@ -313,13 +323,30 @@ function AiClips({ say }: { say: (m: string) => void }) {
           <button type="button" className="btn ghost" aria-label={"Use " + x.title} disabled={busy} onClick={() => pick(x)}>{used === x.id ? "Use it again" : "Use this"}</button>
         </div>)}
       </section> : null}
-      <div ref={form}><PromptEditor value={ask} change={setAsk} disabled={busy} /></div>
-      <label>Edit and effects notes<textarea rows={3} maxLength={600} disabled={busy} value={note} onChange={e => setNote(e.target.value)} placeholder="Where it goes in the video, and what happens around it." /></label>
-      <label>Start at (seconds)<input type="number" inputMode="decimal" min={0} step={0.1} required value={from} onChange={e => setFrom(e.target.value)} /></label>
-      <label>Length<select value={len} onChange={e => setLen(e.target.value)}>{[["5", "5 seconds"], ["8", "8 seconds"], ["10", "10 seconds"]].map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
-      <button className="btn" type="submit" disabled={busy || !selected || !customPrompt(ask)}>Ask for a price</button>
+      <div ref={form} className="stack">
+        <label>Make it with<select value={opt ? how : "credits"} disabled={busy} onChange={e => toolTo(e.target.value)}>
+          <option value="credits">Higgsfield, with your credits</option>
+          {paid.opts.map(o => <option key={o.provider + o.model} value={o.provider + "/" + o.model}>{`${o.label}, about ${money(about(o, secs))}`}</option>)}
+        </select></label>
+        <p className="meta">{opt ? `You get the price right away.${paid.budget ? ` This month: ${money(paid.budget.spent)} of ${money(paid.budget.cap)} used.` : ""}` : "Your team prices it on its next check. Then you approve it below."}
+          {paid.err ? <> {paid.err} <button type="button" className="link" onClick={paid.reload}>Try again</button></> : null}</p>
+        {fromWords(opt) ? <label>What should the new shot show?<textarea rows={3} value={ask} maxLength={1000} disabled={busy} placeholder="Slow push in on a city street at night, gold light on wet ground" onChange={e => setAsk(e.target.value)} /></label>
+          : <PromptEditor by={opt?.provider === "runway" ? "Runway" : "Higgsfield"} value={ask} change={setAsk} disabled={busy} />}
+        {opt?.provider === "runway" ? <div className="chips" role="group" aria-label="Add to the prompt">{EXTRA.map(([label, text]) => <button className="chip" key={label} type="button"
+          disabled={busy || ask.includes(text) || ask.length + text.length + 1 > (fromWords(opt) ? 1000 : 600)} onClick={() => setAsk([ask.trim(), text].filter(Boolean).join(" "))}>+ {label}</button>)}</div> : null}
+      </div>
+      {opt ? null : <label>Edit and effects notes<textarea rows={3} maxLength={600} disabled={busy} value={note} onChange={e => setNote(e.target.value)} placeholder="Where it goes in the video, and what happens around it." /></label>}
+      <label>Start at (seconds)<input type="number" inputMode="decimal" min={0} step={0.1} required disabled={busy} value={from} onChange={e => setFrom(e.target.value)} /></label>
+      {opt ? <label>Length (1 to 30 seconds)<input type="number" inputMode="numeric" min={1} max={30} disabled={busy} value={len} onChange={e => setLen(e.target.value)} onBlur={() => setLen(String(secs))} /></label>
+        : <label>Length<select value={len} disabled={busy} onChange={e => setLen(e.target.value)}>{[["5", "5 seconds"], ["8", "8 seconds"], ["10", "10 seconds"]].map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>}
+      {opt ? <PaidPrice key={JSON.stringify([uploadId, how, ask, start, secs])} uploadId={uploadId} opt={opt} text={ask} start={start} secs={secs} busy={busy} setBusy={setBusy}
+          onStarted={() => { setAsk(""); setNote(""); setUsed(""); paid.refresh(); paid.reload(); say("Started. It shows below when it's done."); }} />
+        : <button className="btn" type="submit" disabled={busy || !selected || !customPrompt(ask)}>Ask for a price</button>}
     </form>
-    {!list.length ? <p className="meta">No clips asked for yet.</p> : list.slice(0, 30).map(r => {
+    <h2 className="clips-h">Your clips</h2>
+    {paid.listErr ? <p className="meta" role="status">Clips paid in dollars didn't load. <button className="link" onClick={paid.refresh}>Try again</button></p> : null}
+    <PaidList uploadId={uploadId} items={paid.items} />
+    {!list.length && !paid.items.length ? <p className="meta">No clips asked for yet.</p> : list.slice(0, 30).map(r => {
       const stt = s(r.status || "suggested"), cr = typeof r.credits === "number" ? r.credits : null, short = cr !== null && bal !== null && cr > bal;
       const original = sources.find(v => v.id === r.videoId && v.upload?.id === r.uploadId);
       const eligible = !!original && validPrompt(r.ask) && r.kind === "restyle";

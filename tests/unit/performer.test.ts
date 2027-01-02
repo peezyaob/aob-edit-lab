@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { looks, performerPrompt, validPrompt, customPrompt, direction, revision } from "../../supabase/functions/_shared/performer.ts";
 import { cleanHiggsfield } from "../../supabase/functions/aob-ai-director/recipe.ts";
-import { clipRequest } from "../../app/src/lib/recipeView.ts";
+import { suggestions } from "../../app/src/lib/clipIdeas.ts";
 
 test("only fixed source edits survive the Director and request conversion", () => {
   for (const idea of looks) {
@@ -10,16 +10,13 @@ test("only fixed source edits survive the Director and request conversion", () =
     assert.equal(h.prompt, performerPrompt(idea));
     assert.ok(validPrompt(h.prompt));
     assert.ok(!validPrompt(h.prompt + " add another actor"));
-    const doc = clipRequest(h, "source", "Signature", "now");
-    assert.equal(doc.kind, "restyle");
-    assert.equal(doc.status, "suggested");
-    assert.equal(doc.videoId, "source");
-    assert.throws(() => clipRequest(h, "", "Signature", "now"));
+    const list = suggestions({ directorPlan: { versions: [{ higgsfield: [h] }] } });
+    assert.equal(list[0].from, "director"); assert.equal(customPrompt(list[0].prompt), h.prompt);
   }
 });
 test("reject unrelated shots, stale prompts and out-of-range times", () => {
   assert.deepEqual(cleanHiggsfield([{idea:"Stock footage"}, {idea:looks[0], at:12}], 10), []);
-  assert.throws(() => clipRequest({prompt:"Show an actor"}, "video", "Test", "now"));
+  assert.ok(suggestions({ directorPlan: { versions: [{ higgsfield: [{ prompt: "Show an actor" }] }] } }).every(x => x.from === "start"));
 });
 
 test("creative direction round trips, including line breaks, with mandatory source rules", () => {

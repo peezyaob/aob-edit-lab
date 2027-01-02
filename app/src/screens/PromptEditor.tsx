@@ -1,7 +1,7 @@
 import { looks, limit, customPrompt } from "../../../supabase/functions/_shared/performer.ts";
 import "./performer.css";
 
-type Props = { value: string; change: (text: string) => void; reset?: string; disabled?: boolean };
+type Props = { value: string; change: (text: string) => void; reset?: string; disabled?: boolean; by?: string };
 const labels = ["Push in", "Pull back", "Track", "Warm rim", "Ruby", "Daylight"];
 
 function append(text: string, name: string) {
@@ -9,10 +9,10 @@ function append(text: string, name: string) {
   return base + (!base ? "" : /[.!?]$/.test(base) ? " " : ". ") + name;
 }
 
-export function PromptEditor({value, change, reset, disabled}: Props) {
+export function PromptEditor({value, change, reset, disabled, by = "Higgsfield"}: Props) {
   const full = customPrompt(value);
   return <div className="hf">
-    <div className="hf-heading"><strong>Higgsfield</strong><span>Original performer</span></div>
+    <div className="hf-heading"><strong>{by}</strong><span>Original performer</span></div>
     <label className="hf-field">
       <span>Creative direction <small>{value.length} / {limit}</small></span>
       <textarea rows={3} maxLength={limit} disabled={disabled} value={value}
