@@ -452,7 +452,7 @@ Film day and calendar:
 - [x] One new optional field on a script, `filmDate`. It never touches `postDate`. Also a "Filming day" on each script
 - [x] Tests: `filmPlan.test.ts`, `clientServer.test.ts`, `scripts/test_director_story.py`, `test_director_join.py`, `tests/browser/scripts.mjs`
 - [x] Merged in #123
-- [ ] Render worker deploy and site publish
+- [x] Render worker deployed and site published 2026-12-28
 - [ ] Not yet run with the live AI or real multi-clip footage
 
 ## The AI places every clip (2026-12-28)
@@ -466,7 +466,8 @@ From the owner: a clip filmed at the beginning can be used at the end. Place cli
 - [x] "Play my clips in this order" on the upload page keeps the uploader's order (`wants.order: "mine"`, optional)
 - [x] Music videos and videos made before this are unchanged. If placing fails, the clips play in upload order
 - [x] Tests: `story.test.ts`, `clientServer.test.ts`, `scripts/test_director_story.py`. The upload page checkbox itself has no browser test yet
-- [ ] Merge, update `aob-ai-director`, deploy the render worker, publish the site (together with #123)
+- [x] Live since 2026-12-28 (with #123 and #125)
+- [x] Moving a clip by hand ticks "Play my clips in this order"; untick it to let the AI place them (2027-01-01, `tests/browser/upload.mjs`)
 - [ ] Not yet run with the live AI or real footage
 
 ## Reel effects (2026-12-28)
