@@ -19,9 +19,11 @@ Styled after EBK Young Joc "Need Love" (dir. Ordinary Visions): crushed blacks, 
 ## Effects library (music videos and effect tutorials Peezy sent, Jan 1 2027)
 Two steps for every clip:
 1. `python3 matte.py VIDEO DATA --model rvm_resnet50_fp32.onnx --face face_detection_yunet_2023mar.onnx` cuts him out of every frame and tracks his face. Run it once per clip (about half a second a frame). Look at the cutout before using it. If wall or a curtain shows beside his hip, list the frames in `DATA/fix.json` as `{"behind_hip": [[from, to]]}`, or use another moment.
-2. `python3 mvlib.py VIDEO plan.json OUT.mp4 --data DATA` puts the effects where the plan says. `python3 mvlib.py --list` names them all and says which ones are ASK FIRST (Peezy turned those looks down on Dec 21, so use them only when he asks). The two example plans are one effect per bar on his SCAMMER clip.
+2. `python3 mvlib.py VIDEO plan.json OUT.mp4 --data DATA` puts the effects where the plan says. `python3 mvlib.py --list` names them all and says which ones are ASK FIRST (Peezy turned those looks down on Dec 21, so use them only when he asks). The first two example plans are one effect per bar on his SCAMMER clip. `new-50.json` is a list of the 50 added Jan 2 2027: each has its moment in that clip and its own plan.
 
 Placement rules (Peezy, Jan 1 2027: clear, neat, planned, nothing over him or distorting him). Keep them when adding an effect:
+- No cutout look (Jan 2 2027). Grade him and the room together with one grade, and light with something so wide it has no edge (`tone`, `light`, `lit`). Never grade or blur the room on its own: that is what left white or gray around him. Use the cutout only when something really goes behind him (`top`, `over`).
+- No bright wall glowing around him.
 - He is always the top layer. Anything added goes behind him or in the empty space beside him, on the plainest wall.
 - Titles and lyrics size themselves to the biggest empty space for as long as they are up. Never across his face or body.
 - Zooms and shakes turn on his face, ease in and out, have motion blur and never show the edge of the picture.
