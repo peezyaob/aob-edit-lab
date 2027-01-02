@@ -14,10 +14,10 @@ import { GOAL, readings, showDay, toGoal } from "../lib/growth";
 import { day as dayObj, long, near, plus, say as sayDay } from "../room/dates";
 import { Mic } from "../room/speech";
 import type { useRoom } from "../room/Room";
-import { Reel } from "./Reel";
-import { centered, inOrder, postItem, STEPS, videoItem, week, when, type Item as Project } from "./items";
+import { Shelf, useCuts } from "./Shelf";
+import { blank, inOrder, postItem, seenCut, STEPS, videoItem, week, when, type Item as Project } from "./items";
 
-// Home (Creator Vault, 2026-12-30, built to Peezy's two Home pictures): the next thing to do, the projects as film cards,
+// Home (Creator Vault, 2026-12-30, built to Peezy's two Home pictures): the next thing to do, the projects as a row of cards with a picture from each video,
 // a line to the Director, today and the week. Reads the same records the old Home read, plus the Cinematic ones.
 // Writes, unchanged: idea box to ideas {text, link: "", status: "new", at, createdAt}; to-dos to profile/todos
 // {list, updatedAt}, each change on a fresh copy; goal to profile/goal {label, days, postsPerWeek, startDate, updatedAt}.
@@ -53,6 +53,7 @@ export function Home({ go, onUpload, onNew, onRoom, onTalk, onGrowth, onMonth, r
     return () => { live = false; };
   }, [tries]);
 
+  const cuts = useCuts(room.lab.posts);
   function saveTodos(change: (l: Todo[]) => Todo[], failed?: () => void) {
     const over = () => setSending(l => l.filter(f => f !== change)); setSending(l => [...l, change]);
     changeDoc("profile", "todos", d => ({ list: change(rowsOf(d)), updatedAt: new Date().toISOString() })).then(d => { setKept(rowsOf(d)); over(); },
@@ -101,7 +102,7 @@ export function Home({ go, onUpload, onNew, onRoom, onTalk, onGrowth, onMonth, r
   const dayN = start && !isNaN(+start) && Number(goal?.days) > 0 ? Math.max(1, Math.min(Math.floor((Date.now() - +start) / 86400000) + 1, Number(goal!.days))) : null;
 
   const hour = new Date().getHours(), hello = hour < 5 ? "Late night" : hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening", today = room.lab.today;
-  const line = inOrder([...room.lab.posts.map(p => postItem(p, today)), ...d.videos.map(v => videoItem(v, statusOf(v)))]), up = line[0], cards = centered(line.slice(0, 7));
+  const line = inOrder([...room.lab.posts.map(p => postItem(seenCut(p, cuts.has(p.id)), today)), ...d.videos.map(v => videoItem(v, statusOf(v)))]), up = line[0], cards = line.filter(i => !blank(i)).slice(0, 8);
   const open = (i: Project) => i.post ? onRoom(i.post.id) : go("videos", i.video);
   // The three that matter most. What the big card already says isn't said twice.
   const seen = up?.video?.title, rest = items.filter(x => !(up?.video && x.sub === seen && x.p === 1)), top = rest.filter(x => !(x.todo !== undefined && todos[x.todo].done)).slice(0, 3), later = rest.filter(x => !top.includes(x));
@@ -124,7 +125,7 @@ export function Home({ go, onUpload, onNew, onRoom, onTalk, onGrowth, onMonth, r
         <button className="vh-go" onClick={() => open(up)}><span>{up.go}</span><Icon n="right" size={20} /></button></div>
       : room.state === "loading" ? null : <div className="vh-next"><Icon n="clap" size={30} /><p><b>Nothing in the works yet</b></p><button className="vh-go" onClick={onNew}><span>Start a video</span><Icon n="right" size={20} /></button></div>}
     {room.state === "bad" ? <p className="warn vh-wide" role="alert">Your Cinematic projects didn't load. <button className="link" onClick={room.load}>Try again</button></p> : null}
-    {cards.list.length ? <Reel items={cards.list} mid={cards.mid} open={open} today={today} /> : room.state === "loading" ? <div className="skel vh-wide" role="status"><span className="sr-only">Loading your projects</span><i /></div> : null}
+    {cards.length ? <Shelf items={cards} cuts={cuts} open={open} all={() => go("videos")} today={today} /> : room.state === "loading" ? <div className="skel vh-wide" role="status"><span className="sr-only">Loading your projects</span><i /></div> : null}
     <form className="vh-ask" onSubmit={ask}>
       <h3>Director</h3><p className="meta vh-say">Say an idea, ask for a script, or talk it through.</p>
       <Icon n="spark" size={24} /><label className="sr-only" htmlFor="qi-in">Tell your Director what to create</label>

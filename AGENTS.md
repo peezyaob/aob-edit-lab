@@ -248,7 +248,7 @@ Status, limits and test results live in `docs/studio-3/TRACKER.md`; keep it curr
 - `theme.css` loads after `styles.css` and holds the visual system. Put new shared styling there.
 - The six project phases (`lib/phases.ts`) are read from existing fields (`stage`, `directorStatus`, `scriptId`). Never store a phase, and never show a skipped phase as done.
 - The Create sheet lists only things that work. Add a tile when the feature is real, not before.
-- Library stills (`lib/stills.ts`) are drawn from the real video and kept in the browser cache `studio-stills`. Never show stock or generated art as a video's thumbnail.
+- Library stills (`lib/stills.ts`) are drawn from the real video and kept in the browser cache `studio-stills`. Never show stock or generated art as a video's thumbnail. Since 2027-01-02 the cache is `studio-stills-2` and keeps each video's own shape; a Cinematic, Yap or Music video takes its picture from its finished cut (`room-cut` status, read only), and a card whose link is a page uses the Editor's own frame or cover.
 - "Edit it myself" opens a phone file in the editor with `local`; its draft key starts with `phone-` and nothing is uploaded.
 - Lab links stop working after 10 minutes (original footage) or 60 minutes (finished versions). `saveVideo` takes a `fresh()` link; never rely on the one the editor opened with.
 - Every draft change in `Editor.tsx` goes through `put`, `apply` or `edit.live`. Use `fitLayers` wherever layers are drawn or played, and `phrases` to list captions. An unreadable draft is kept under its key plus `.unread`.
@@ -331,6 +331,7 @@ Peezy asked for the design of his content dashboard template across the Lab, not
 - Token names stayed, their values changed: `--ivory` is the text color (ink), `--champ` is gold text that passes 4.5:1, `--cham` is the champagne fill, `--go` is the main button, `--panel` a card, `--metric` the dark number card. Use a token, never a color, in a screen's CSS.
 - Dark on purpose: the picture inside the editor (`.ws-frame`; the editor's own controls are light since Creator Vault), players, the full-screen review, the teleprompter and words over a picture. The list at the top of `theme.css` gives those the dark values of the same tokens.
 - Barlow Condensed and DM Sans are still loaded, because designs and videos are drawn with them. Don't remove them from `index.html`.
+- Home's video cards (`vault/Shelf.tsx`, Peezy 2027-01-02: "Fix the video card screen it's blank and I don't like how it looks"): a flat row of upright cards, the one that needs him first, with a burgundy label when it waits for him. No film frame, tilt or grey figure. Without footage a card shows its name on paper. `blank()` leaves untouched "New video" drafts off Home; Create still lists them.
 - Home runs: greeting, idea box, Today with to-dos beside the numbers, then the video that waits on Peezy. That video is also the first line of Today.
 - A bar in a number card shows only a part of a whole the Lab knows.
 

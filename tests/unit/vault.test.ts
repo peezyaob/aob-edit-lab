@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { hashOf, readHash, spotFor, at } from "../../app/src/vault/place.ts";
-import { bookedOn, centered, week } from "../../app/src/vault/items.ts";
+import { blank, bookedOn, postItem, seenCut, week } from "../../app/src/vault/items.ts";
 import { filesOf, find, guessKind } from "../../app/src/vault/files.ts";
 import { cleanHook, guess, link, whole } from "../../app/src/vault/hookKinds.ts";
 
@@ -17,7 +17,15 @@ test("booked posts land on their Los Angeles day, and drip clips are left out", 
   assert.deepEqual(bookedOn(up), [{ day: "2026-01-01", title: "Late one" }]);
   assert.deepEqual(week([], up, ["2026-01-01", "2026-01-02"]).map(d => d.titles.length), [1, 0]);
   assert.deepEqual(bookedOn(null), []);
-  assert.equal(centered([1, 2, 3]).list[centered([1, 2, 3]).mid], 1);
+});
+test("Home leaves out untouched drafts, and a cut that finished while he was away is ready to watch", () => {
+  const post = (x = {}) => ({ id: "p", title: "New video", mode: "cinematic", stage: "idea", postDate: "", asks: [], pillar: "", work: {}, createdAt: "2026-01-01", updatedAt: "2026-01-01", ...x }) as never;
+  const isBlank = (x = {}) => blank(postItem(post(x), "2026-01-02")!);
+  assert.equal(isBlank(), true); assert.equal(isBlank({ work: { cinematic: {} } }), true);
+  for (const x of [{ title: "A real idea" }, { postDate: "2026-01-05" }, { stage: "filmed" }, { work: { cinematic: { brief: "About keys" } } }, { work: { cinematic: { clips: { id: "59ff165d-aacc-4bef-a3bd-f9bccdfd101e", n: 2 } } } }]) assert.equal(isBlank(x), false, JSON.stringify(x));
+  assert.equal(postItem(seenCut(post({ stage: "filmed" }), true), "2026-01-02")!.state, "Review the cut");
+  assert.equal(postItem(seenCut(post({ stage: "filmed" }), false), "2026-01-02")!.state, "Ready to cut");
+  assert.equal(seenCut(post({ stage: "approved" }), true).stage, "approved");
 });
 test("the Library shows what exists, offers a folder and never picks one", () => {
   const videos = [{ id: "a", title: "Green screen take", upload: { id: "u", done: true }, createdAt: "2026-01-01" }, { id: "b", title: "Done", stage: "posted", link: "x", createdAt: "2026-01-02" }, { id: "c", title: "Old", upload: { id: "z", done: true }, archivedAt: "2026-01-01" }] as never[];
