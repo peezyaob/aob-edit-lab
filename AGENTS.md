@@ -441,6 +441,13 @@ Peezy: "Why are there different versions and editors I want this all one process
 - A song keeps its two videos. "Try another style" under a finished one sends `start` with `cut: 2`, `style` and `of`; it gets its own place (`version_index` 2, one at a time) and `director_plan.another` remembers which style it is, so a change stays in it. `status` says with `spare` whether it is free. Deploy the render worker with the music styles first.
 - Deploy `aob-ai-director` and `room-cut` before the page: an older function doesn't know `make`.
 
+## Suggested clips on the AI clips page (2027-01-02)
+Peezy asked for a suggested prompt, edits and effects for the video he picks, shown first so he can edit them. `app/src/lib/clipIdeas.ts` makes them in code: free, no AI call.
+- Order: `clipPlan` on the `videos` document when it has one, otherwise the AI Director's own ideas and then fixed starting points. The screen must keep saying which.
+- "Use this" only fills the form. "Ask for a price" saves the same `higgsfield` request as before; his edit and effects notes go in its existing `why` field. Price, then his tap, as always.
+- New optional `videos` field `clipPlan`: `[{title, prompt, at, seconds, edits, effects}]`, seconds of the original footage. Only this page reads it.
+- A prompt changes light, place and camera only, never the person. Run `node tests/browser/clip-ideas.mjs` after changing it.
+
 ## Approved: B-roll from his camera roll (2027-01-02)
 Peezy: "Give my edit lab access to my photos and camera roll so it can automatically sort find and organize broll by the type of shot and scene so they can be reused when fit for a new video". On which videos it may look through he chose "Only videos I filmed": the Camera app and his DJI camera. Never screen recordings, saved posts, sent clips, hidden or deleted videos.
 - A website can't open a camera roll by itself. His iPhone syncs to his Mac, so `mac/broll` (a small Swift app, checked daily) reads Photos there and sends new clips. It only reads: never add code that changes or deletes anything in Photos. The phone's way in is the picker under Library, B-roll.
