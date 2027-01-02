@@ -9,7 +9,7 @@ export type Kind = typeof KINDS[number][0];
 export const kindName = (k: Kind) => KINDS.find(x => x[0] === k)![1];
 export type File = {
   key: string; title: string; /** The folder it is in, or "" until he says. */ kind: Kind | ""; /** What it looks like from its words. Only ever offered. */ guess: Kind | "";
-  /** He can put it in another folder. B-roll and finished videos are what they are. */ fixed: boolean; at: string; seconds: number; words: string; video?: Video; post?: Post;
+  /** He can put it in another folder. B-roll and finished videos are what they are. */ fixed: boolean; at: string; seconds: number; words: string; video?: Video; post?: Post; /** A clip of his B-roll library, by its id. */ roll?: string;
 };
 type Any = { id: string; [k: string]: unknown };
 const s = (x: unknown) => typeof x === "string" ? x : "";
@@ -32,7 +32,7 @@ export function filesOf(videos: Video[], broll: Any[], posts: Post[], shelf: Map
     const key = "p-" + p.id, kind = put(key), n = Number(clips?.n) || 1;
     out.push({ key, title: p.title + (n > 1 ? `, ${n} clips` : ""), kind, guess: kind ? "" : p.mode === "yap" ? "talking" : "", fixed: false, at: p.updatedAt || p.createdAt, seconds: 0, words: p.title + " " + p.mode, post: p, video: { id: key, title: p.title, upload: { id: up, done: true } } });
   }
-  for (const b of broll) out.push({ key: "b-" + b.id, title: s(b.desc) || "Clip", kind: "broll", guess: "", fixed: true, at: s(b.createdAt) || s(b.at), seconds: Number(b.lengthSec) || 0, words: s(b.desc) + " " + (Array.isArray(b.tags) ? b.tags.join(" ") : "") });
+  for (const b of broll) out.push({ key: "b-" + b.id, title: s(b.desc) || "Clip", kind: "broll", guess: "", fixed: true, at: s(b.createdAt) || s(b.at), seconds: Number(b.lengthSec) || 0, words: [b.desc, b.shot, b.scene].map(s).join(" ") + " " + [b.tags, b.fits].map(l => Array.isArray(l) ? l.join(" ") : "").join(" "), roll: b.id });
   return out;
 }
 export type Sort = "new" | "old" | "name";
