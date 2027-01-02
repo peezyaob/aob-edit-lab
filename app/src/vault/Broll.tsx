@@ -8,10 +8,11 @@ import { sb } from "../lib/supabase";
 import { grabFrames, isClip, toDataUrl, VIDEOS } from "../lib/upload";
 import { mmss } from "../lib/videoCard";
 import { call } from "../room/director";
+import { workOf } from "../room/posts";
 import type { Lab } from "../room/Room";
 import { linksFor, type Link } from "../room/Saved";
 import { Icon } from "../screens/icons";
-import { counts, sift, viewOf, type View } from "./broll";
+import { counts, fitsNow, sift, viewOf, type View } from "./broll";
 
 const PAGE = 24, MOST_AT_ONCE = 20, MOST_LONG = 60;
 type Mac = { at?: string; added?: number; left?: number; wrong?: string };
@@ -58,11 +59,14 @@ export function Broll({ lab, q }: { lab: Lab; q: string }) {
   if (bad) return <div className="empty" role="alert"><p>Your B-roll didn't load. Check your connection.</p><button className="btn" onClick={load}>Try again</button></div>;
   if (!all) return <div className="skel" role="status"><span className="sr-only">Loading your B-roll</span><i /><i /></div>;
   const ask = all.filter(r => viewOf(r) === "ask").length, off = all.filter(r => viewOf(r) === "off").length, old = mac?.at && Date.now() - Date.parse(mac.at) > 72 * 36e5;
+  // Scripts he wrote before he had the clip: they open on their shot list, where one tap adds it.
+  const plans = lab.posts.filter(p => ["idea", "script"].includes(p.stage) && !workOf(p).clips).map(p => ({ p, fits: fitsNow(workOf(p).shots, all, workOf(p).roll?.off) })).filter(x => x.fits.length).slice(0, 5);
   const filter = (name: string, by: "shot" | "scene", at: string, set: (v: string) => void) => <label>{name} <select value={at} onChange={e => set(e.target.value)}><option value="">Any {name.toLowerCase()}</option>{counts(inView, by).map(([id, label, n]) => <option key={id} value={id}>{label} ({n})</option>)}</select></label>;
   return <section className="rolls" aria-label="B-roll">
     <div className="rolls-add"><p>{mac?.at ? mac.wrong ? `Your Mac couldn't check your camera roll: ${mac.wrong}` : `Your Mac ${old ? "last " : ""}checked your camera roll ${ago(mac.at)}.${mac.left ? ` ${mac.left} more clips to go.` : ""}${old ? " Open it so it can check again." : ""}` : "Clips you add are sorted by shot and scene."}</p>
       <label className="btn ghost r-file">Add from camera roll<input type="file" accept={VIDEOS} multiple disabled={!!says} onChange={e => { const l = [...e.target.files || []]; e.target.value = ""; void add(l); }} /></label><small>About {SORT_CENTS} cents a clip to sort. It's an estimate.</small></div>
     {says ? <p role="status">{says}. Keep the Lab open.</p> : null}{wrong ? <p role="alert">{wrong}</p> : null}
+    {plans.length ? <section aria-label="Clips for your scripts"><h3>Clips for your scripts</h3><ul className="reel">{plans.map(({ p, fits }) => <li key={p.id}><a href={"#edit/" + p.id}><span><b>{p.title}</b><small>{fits.length === 1 ? "1 clip fits" : `${fits.length} clips fit`}: {fits.map(f => f.roll.desc).join(", ")}</small></span></a></li>)}</ul></section> : null}
     {ask || off || view !== "all" ? <div className="lib-tabs" role="group" aria-label="Show">{([["all", "Ready to use", all.filter(allowed).length], ["ask", "Needs your OK", ask], ["off", "Not used", off]] as const).map(([id, name, n]) => <button key={id} aria-pressed={view === id} onClick={() => { setView(id); setShot(""); setScene(""); setOpen(""); }}>{name} <small>{n}</small></button>)}</div> : null}
     {view === "ask" && ask ? <p>These stay out of every video until you say yes.</p> : null}
     {inView.length ? <div className="rolls-by">{filter("Shot", "shot", shot, setShot)}{filter("Scene", "scene", scene, setScene)}</div> : null}

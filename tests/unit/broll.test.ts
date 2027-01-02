@@ -3,9 +3,12 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { registerHooks } from "node:module";
-import { allowed, cleanRoll, cleanSorted, HOLDS, SORT_SCHEMA, sortPrompt, type Roll } from "../../supabase/functions/_shared/broll.ts";
-import { counts, fitting, MOST_SAVED, pick, sift, viewOf } from "../../app/src/vault/broll.ts";
-import { cleanWork, modeOf, type Shot } from "../../supabase/functions/_shared/room.ts";
+import { allowed, cleanRoll, cleanSorted, clipLine, codeOf, HOLDS, inCut, leftOut, ready, savedText, withSaved, SORT_SCHEMA, sortPrompt, type Roll } from "../../supabase/functions/_shared/broll.ts";
+import { left } from "../../app/src/vault/beats.ts";
+import { cutPrompt } from "../../supabase/functions/_shared/cut.ts";
+import { yapPrompt } from "../../supabase/functions/_shared/yap.ts";
+import { counts, fitsNow, fitting, MOST_SAVED, pick, putIn, sift, viewOf } from "../../app/src/vault/broll.ts";
+import { cleanWork, makePrompt, modeOf, type Shot } from "../../supabase/functions/_shared/room.ts";
 
 const roll = (id: string, x: Partial<Roll> = {}): Roll => cleanRoll({ id, desc: "Hands typing on a laptop at night", shot: "close", scene: "desk", tags: ["laptop", "typing", "night"], fits: ["working late"], lengthSec: 8, clip: `clips/${id}.mov`, addedAt: "2026-05-01", ...x });
 const shot = (text: string, x: Partial<Shot> = {}): Shot => ({ text, line: "", on: "broll", how: "", screen: "", spot: "", ...x });
@@ -38,6 +41,31 @@ test("a new video gets his own choices first, then strong matches for what he di
 });
 test("what went in and what he took out is kept on the video", () => {
   const w = cleanWork({ roll: { off: ["a", 3, ""], in: "x" } }, modeOf("cinematic")); assert.deepEqual(w.roll, { off: ["a"], in: [] }); assert.equal(cleanWork({}, modeOf("cinematic")).roll, undefined);
+});
+
+test("one code names a clip everywhere, and only real, free clips come back from the Director", () => {
+  const a = roll("a"), b = roll("b", { desc: "Car on the highway" }), ca = codeOf("a"); assert.match(ca, /^B-[2-9A-Z]{6}$/); assert.equal(ca, codeOf("a")); assert.equal(new Set(Array.from({ length: 2000 }, (_, i) => codeOf("clip-" + i))).size, 2000);
+  const got = withSaved([{ text: "x", on: "broll", saved: ca.toLowerCase() }, { text: "again", on: "broll", saved: ca }, { text: "me", on: "camera", saved: codeOf("b") }, { text: "no", on: "broll", saved: "B-FAKE22", clip: { id: "made-up", name: "x" } }], [a, b]);
+  assert.deepEqual(got.map(s => s.clip?.id), ["a", undefined, undefined, undefined]); assert.deepEqual(withSaved(null, [a]), []);
+  assert.deepEqual(ready([a, roll("h", { hold: "private" }), roll("n", { clip: "" }), roll("o", { use: "no" })]).map(r => r.id), ["a"], "a held clip is never named to anyone"); assert.match(clipLine(a), /^B-\w+: Hands typing.*Close-up, Desk and computer.*8s\. Fits: working late$/);
+});
+test("the shot list step gets his clips, and every other step doesn't", () => {
+  const m = modeOf("cinematic"), w = cleanWork({}, m), ask = (id: string, l: string[]) => makePrompt("Made up", m, w, m.steps.find(s => s.id === id)!, -1, false, "", [], l);
+  assert.match(ask("shots", [clipLine(roll("a"))]), /B-ROLL HE ALREADY HAS[\s\S]*Hands typing/); assert.doesNotMatch(ask("shots", []), /ALREADY HAS/); assert.doesNotMatch(ask("script", [clipLine(roll("a"))]), /ALREADY HAS/);
+});
+test("the editor is told which clip goes over which words, and a forgotten one is said", () => {
+  const shots = [shot("You at the desk", { on: "camera", line: "Hello" }), shot("Typing", { line: "I worked all night" })], put = [{ file: "part-b.mov", shot: "Typing", name: "Hands typing" }, { file: "gone.mov", shot: "x", name: "x" }];
+  const l = inCut(put, ["incoming/v/part-a.mov", "incoming/v/part-b.mov"], shots); assert.deepEqual(l, [{ clip: 2, shot: 2, name: "Hands typing" }]); assert.match(savedText(l, shots), /Clip 2, "Hands typing", is for shot 2, over the words "I worked all night"/); assert.equal(savedText([], shots), ""); assert.deepEqual(inCut(undefined, [], shots), []);
+  const clips = [{ start: 0, end: 10 }, { start: 10, end: 15 }]; assert.equal(leftOut(l, [{ start: 1, picture: 11 }], clips, "object").length, 0); assert.equal(leftOut(l, [{ start: 1, picture: -1 }], clips, "object").length, 1);
+  const heard = { seconds: 15, clips, words: [] };
+  const w = cleanWork({ shots, roll: { off: [], in: ["b"], put } }, modeOf("cinematic")); assert.equal(w.roll?.put?.length, 2);
+  for (const p of [cutPrompt("t", modeOf("cinematic"), w, [], heard, null, 1, [], false, [], 0, undefined, l), yapPrompt({ title: "t", mode: modeOf("yap"), w, asks: [], heard, loud: null, pictures: 1, saved: l })]) assert.match(p, /HIS SAVED B-ROLL/);
+  assert.match(cutPrompt("t", modeOf("cinematic"), w, [], heard, null, 1, [], false, [], 0, undefined, l), /2\. Typing.*clip 2, from his saved B-roll/);
+});
+test("a script written before the clip can take it later", () => {
+  const shots = [shot("Typing on the laptop at night"), shot("Car on the highway", { clip: { id: "b", name: "x" } }), shot("Typing laptop night", { done: true })], fits = fitsNow(shots, [roll("a"), roll("b")]);
+  assert.deepEqual(fits.map(f => [f.i, f.roll.id]), [[0, "a"]]); assert.deepEqual(putIn([shot("New first"), ...shots], fits).map(s => s.clip?.id), [undefined, "a", "b", undefined], "found again by its words");
+  assert.deepEqual(fitsNow(shots, [roll("a")], ["a"]), []); assert.equal(left(shots).length, 1, "a shot with a clip doesn't have to be filmed"); assert.equal(left([{ ...shots[1], state: "again" }]).length, 1);
 });
 
 // --- the function ---

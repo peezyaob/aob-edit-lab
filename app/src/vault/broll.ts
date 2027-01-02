@@ -1,6 +1,6 @@
 import { allowed, nameOf, SCENES, SHOTS, type Roll } from "../../../supabase/functions/_shared/broll.ts";
 import type { Shot } from "../room/modes.ts";
-import { matches, type Clip } from "./beats.ts";
+import { find, matches, type Clip } from "./beats.ts";
 
 // The B-roll library's rules on the page: what a search finds, and which saved clips go into a new video.
 // Pure, no AI and no network. Tested in tests/unit/broll.test.ts.
@@ -24,10 +24,16 @@ export function pick(shots: Shot[], all: Roll[], off: string[] = []): Picked[] {
   const free = all.filter(r => r.clip && allowed(r) && !off.includes(r.id)), out: Picked[] = [], used = new Set<string>();
   const put = (roll: Roll | undefined, s: Shot, his: boolean, why: string) => { if (roll && !used.has(roll.id)) { used.add(roll.id); out.push({ roll, shot: s.text, his, why }); } };
   const open = shots.filter(s => s.on === "broll" && s.state !== "skip");
-  for (const s of open) if (s.clip) put(free.find(r => r.id === s.clip!.id), s, true, "You chose it");
+  for (const s of open) if (s.clip) put(free.find(r => r.id === s.clip!.id), s, true, "In your shot list");
   for (const s of open) if (!s.clip && !s.done && out.length < MOST_SAVED) { const m = matches(s, free.filter(r => !used.has(r.id)).map(asClip)).find(m => m.sure === "Strong match"); if (m) put(free.find(r => r.id === m.clip.id), s, false, m.on.join(", ")); }
   return out;
 }
+/** Shots with no clip yet that a saved one fits: what he can add to a script he wrote before he had the clip. */
+export function fitsNow(shots: Shot[], all: Roll[], off: string[] = []): { i: number; was: Shot; roll: Roll }[] {
+  const taken = new Set(shots.map(s => s.clip?.id)); return pick(shots.map(s => ({ ...s, clip: undefined, ...(s.clip ? { state: "skip" as const } : {}) })), all.filter(r => !taken.has(r.id)), off).map(p => { const i = shots.findIndex(s => s.text === p.shot && !s.clip && s.on === "broll" && !s.done); return { i, was: shots[i], roll: p.roll }; }).filter(x => x.i >= 0);
+}
+/** Puts them in the newest list, each shot found again by its words. */
+export const putIn = (shots: Shot[], l: { i: number; was: Shot; roll: Roll }[]): Shot[] => { const out = [...shots]; for (const x of l) { const at = find(out, x.i, x.was); if (at >= 0 && !out[at].clip) out[at] = { ...out[at], clip: { id: x.roll.id, name: x.roll.desc } }; } return out; };
 /** Leaves out what doesn't fit beside his own clips. `secs` is 0 when nobody knows how long his own are, and then a minute is kept free. */
 export function fitting(l: Picked[], room: { clips: number; seconds: number }): Picked[] {
   let { clips, seconds } = room; return l.filter(p => clips > 0 && p.roll.lengthSec <= seconds && (clips--, seconds -= p.roll.lengthSec, true));

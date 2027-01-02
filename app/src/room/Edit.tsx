@@ -44,9 +44,8 @@ const empty = (step: Step, w: Work) => step.kind === "choice" ? !w.made[step.id]
 const begin = (lab: Lab, id: string) => cutNow(id, async () => {
   let post = null as Post | null; if (!await lab.change(id, now => { post = now; return {}; })) return null;
   const p = post as Post | null, w = p && workOf(p); if (!p || !w?.clips || w.from) return null;
-  if (p.mode === "music") return songNeeds(w.song) ? null : { videoId: w.clips.id, kinds: VIDEOS2 };
-  if (p.mode === "yap") return w.cuss ? { videoId: w.clips.id, cut: 0 } : null;
-  await addSaved(lab, id); return { videoId: w.clips.id, cut: 0 };
+  if (p.mode === "music" ? songNeeds(w.song) : p.mode === "yap" && !w.cuss) return null;
+  await addSaved(lab, id); return { videoId: w.clips.id, ...(p.mode === "music" ? { kinds: VIDEOS2 } : { cut: 0 }) };
 });
 
 /** His clips go up, and his cut starts by itself once they're in. */
@@ -103,7 +102,7 @@ function Desk({ lab, post }: { lab: Lab; post: Post }) {
       <section className="step" aria-busy={busy === key}>
         <h2 ref={top} tabIndex={-1}>{ask ? "Answer out loud" : step.title}</h2>
         {cuts && step.kind === "shots" ? <Clips id={post.id} mode={mode.id} n={w.clips?.n} add={film} /> : null}
-        {mode.id === "cinematic" && step.kind === "shots" && w.shots.length ? <Saved lab={lab} post={post} w={w} /> : null}
+        {step.kind === "shots" && w.shots.length ? <Saved lab={lab} post={post} w={w} /> : null}
         {mode.id === "music" && step.kind === "shots" ? <FilmTips /> : null}
         {n === 0 ? <ModeKeys value={post.mode} pick={m => { if (m !== post.mode) void lab.change(post.id, () => ({ mode: m })).then(ok => { if (ok) setAt(modeOf(m).steps[0].id); }); }} /> : null}
         {n === 0 && wants(post.mode) ? <PillarKeys lab={lab} value={post.pillar} pick={pillar => { if (pillar !== post.pillar) void lab.change(post.id, () => ({ pillar })); }} /> : null}
@@ -213,7 +212,7 @@ function Screening({ lab, post, mode, w, add, toSong }: { lab: Lab; post: Post; 
   useEffect(() => { if (still && set && isFresh(post.id)) void begin(lab, post.id); }, [still, set]); // eslint-disable-line react-hooks/exhaustive-deps
   async function start(one?: number, off?: string[]) {
     if (busy) return; setBusy(true); setWrong("");
-    try { if (await lab.change(post.id, () => ({}))) { if (!begun && ways) await addSaved(lab, post.id); await (off && one !== undefined ? redoCut(post.id, id, one, off) : startCut(post.id, id, one)); await look(); } } catch (e) { setWrong(e instanceof Error ? e.message : "That didn't work. Try again."); }
+    try { if (await lab.change(post.id, () => ({}))) { if (!begun && !w.from) await addSaved(lab, post.id); await (off && one !== undefined ? redoCut(post.id, id, one, off) : startCut(post.id, id, one)); await look(); } } catch (e) { setWrong(e instanceof Error ? e.message : "That didn't work. Try again."); }
     setBusy(false);
   }
   /** One tap turns something found in the cut into a change. It still waits for his own tap to cut again. */
@@ -239,7 +238,7 @@ function Screening({ lab, post, mode, w, add, toSong }: { lab: Lab; post: Post; 
       {!begun && sending && !sending.wrong && !w.from ? <div className="pay"><p>{isHeld(post.id) ? "It waits for you to start it." : need || (yap && !w.cuss) ? "Your cut starts once that's done and your clips are in." : "Your cut starts by itself when your clips are in."}</p><button className="line-btn" onClick={() => hold(post.id, !isHeld(post.id))}>{isHeld(post.id) ? "Start it by itself" : "Wait, I have more clips"}</button><Cost n={1} song={music ? "both videos" : ""} /></div>
         : !begun && !wrong && (sending || id) ? <div className="pay"><button className="gold big" disabled={busy || !!sending || !!need || !cuts || (yap && !w.cuss)} onClick={() => void start(only ?? (music ? undefined : 0))}>{busy ? "Starting" : yap ? w.from ? "Make this Reel" : "Cut my yap" : "Make my video"}</button><Cost n={1} free={free} song={music ? "both videos" : ""} /></div> : null}
       {begun && !wrong && cut?.state === "failed" ? <div className="pay"><button className="gold big" disabled={busy} onClick={() => void start(i)}>{busy ? "Starting" : free ? "Try again" : "Cut it again"}</button><Cost n={1} free={free} song={music ? "both videos" : ""} /></div> : null}
-      {!begun && ways && (id || sending) ? <Saved lab={lab} post={post} w={w} /> : null}
+      {!begun && !w.from && (id || sending) ? <Saved lab={lab} post={post} w={w} /> : null}
       {!begun && !w.from ? <Clips id={post.id} mode={mode.id} n={w.clips?.n} add={add} /> : null}
       {done ? <>{post.stage !== "posted" ? <Changes lab={lab} post={post} mode={mode} cut={i} /> : null}{wants ? <div className="pay"><button className="gold big" disabled={busy} onClick={() => void start(i)}>{busy ? "Starting" : "Make these changes"}</button><Cost n={1} song={music ? "this one" : ""} /></div> : null}
         <SaveVideo key={i} url={cut.url} title={post.title} version={yap ? "" : cut.name} className="line-btn save" label="Save the video" fresh={fresh} />

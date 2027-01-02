@@ -48,3 +48,31 @@ export const cleanRoll = (d: any): Roll => ({ ...cleanSorted({ ...d, hold: d?.ho
 /** Whether a video may use it: never one he turned off, and one that is held only after his own yes. */
 export const allowed = (r: Pick<Roll, "use" | "hold">) => r.use === "yes" || (r.use !== "no" && !r.hold);
 export const nameOf = (l: Pair, id: string) => l.find(x => x[0] === id)?.[1] || "";
+
+// The shared record (Peezy, 2027-01-02: "for all this to be shared and remembered"). One short code names a clip everywhere:
+// in a shot list, to the editor, and to his AI team in Slack. It comes from the clip's id, so it never changes.
+const LETTERS = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
+export function codeOf(id: string): string { let h = 2166136261; for (let i = 0; i < id.length; i++) h = Math.imul(h ^ id.charCodeAt(i), 16777619) >>> 0; let out = ""; for (let i = 0; i < 6; i++) { out += LETTERS[h & 31]; h >>>= 5; } return "B-" + out; }
+/** The most clips named to the Director at once, newest first. */
+export const MOST_TOLD = 300;
+/** Clips that may be planned with: allowed, and the file is in the Lab. */
+export const ready = (l: Roll[]) => l.filter(r => r.clip && allowed(r)).sort((a, b) => b.addedAt.localeCompare(a.addedAt)).slice(0, MOST_TOLD);
+/** One clip on one line. Only for clips that passed `allowed`. */
+export const clipLine = (r: Roll) => `${codeOf(r.id)}: ${r.desc}. ${nameOf(SHOTS, r.shot)}, ${nameOf(SCENES, r.scene)}, ${r.move}, ${Math.round(r.lengthSec)}s${r.fits.length ? `. Fits: ${r.fits.join(", ")}` : ""}`;
+/** The Director's shots with the codes it gave turned into his real clips. A made-up code, a clip used twice, or one on a talking shot is dropped. */
+export function withSaved(shots: unknown, l: Roll[]): any[] {
+  const by = new Map(l.map(r => [codeOf(r.id), r])), used = new Set<string>();
+  return (Array.isArray(shots) ? shots : []).map((s: any) => { const { saved, clip: _, ...rest } = s || {}, r = by.get(String(saved || "").trim().toUpperCase()); if (!r || rest.on === "camera" || used.has(r.id)) return rest; used.add(r.id); return { ...rest, clip: { id: r.id, name: r.desc } }; });
+}
+/** A saved clip that is in the footage: which clip it is there, and the planned shot it is for, both from 1. */
+export type InCut = { clip: number; shot: number; name: string };
+/** Finds his saved clips in the footage by their files. The shot is looked up by its words, because the list may have moved since. */
+export const inCut = (put: { file: string; shot: string; name: string }[] | undefined, parts: string[], shots: { text: string }[]): InCut[] => (put || []).flatMap(p => { const clip = parts.findIndex(x => x.endsWith("/" + p.file)) + 1; return clip ? [{ clip, shot: shots.findIndex(s => s.text === p.shot) + 1, name: p.name }] : []; });
+/** The saved clips a finished cut never shows, as things he can ask for. Free, and it never changes the cut. */
+export const leftOut = (l: InCut[], rows: { start: number; picture: number }[], clips: { start: number; end: number }[], part: string) => l.filter(x => { const c = clips[x.clip - 1]; return c && !rows.some(r => { const t = r.picture >= 0 ? r.picture : r.start; return t >= c.start && t < c.end; }); })
+  .map(x => ({ says: `Your saved clip "${x.name}" isn't in this cut.`, part, ask: `Show my saved clip "${x.name}" where it fits.` }));
+/** What the editor is told about them. */
+export const savedText = (l: InCut[], shots: { text: string; line: string }[]) => l.length ? `HIS SAVED B-ROLL. These clips come from his library, were filmed another day and were picked for one shot of the plan:
+${l.map(x => { const s = shots[x.shot - 1]; return `- Clip ${x.clip}, "${x.name}"${s ? `, is for shot ${x.shot}${s.line ? `, over the words "${s.line}"` : ` (${s.text})`}` : ""}`; }).join("\n")}
+Show each one right there, while those words are heard, unless the pictures show it clearly doesn't fit. Start it on its best moment. Never use its sound.
+` : "";
