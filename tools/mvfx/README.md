@@ -15,3 +15,14 @@ Cuts the artist out of every frame (MediaPipe selfie segmenter, download: storag
 ## Cinematic finish (Peezy's pick, Dec 19)
 `python3 cine.py VIDEO beats.json OUT.mp4 [--skip-until SEC] [--insert still.png@SEC] [--lyrics lyrics.json]`
 Styled after EBK Young Joc "Need Love" (dir. Ordinary Visions): crushed blacks, warm amber and cold night palettes flipping every 8 bars with a white flash, bloom and star glints on jewelry on the big hits, gold dust in the warm sections, cinema bars, zoom pushes into cuts and every other bar. Lyrics (only from Peezy's own words, timed to his voice) sit above the bottom bar, the word being said turns gold. No cutouts.
+
+## Effects library (the 5 music videos, Jan 1 2027)
+`python3 mvlib.py VIDEO plan.json OUT.mp4 --seg ./selfie_multiclass_256x256.tflite` puts any of the rebuilt effects where the plan says. `python3 mvlib.py --list` names them all and says which ones are ASK FIRST (Peezy turned those looks down on Dec 21, so use them only when he asks). `example-plan.json` is the demo reel: one effect per bar on his SCAMMER clip.
+
+Music videos and personal footage only, never AOB credit videos. Audio is copied as is, and speed effects land back on the song. Take `at` times from `beatmap.py`.
+
+Needs: ffmpeg, `pip install mediapipe opencv-contrib-python numpy pillow`, and two cutout models saved next to the script (not in the repo):
+- storage.googleapis.com/mediapipe-models/image_segmenter/selfie_multiclass_256x256/float32/latest/selfie_multiclass_256x256.tflite
+- storage.googleapis.com/mediapipe-models/image_segmenter/selfie_segmenter/float16/latest/selfie_segmenter.tflite
+
+Fonts in `fonts/` are from Google Fonts (open licenses).
