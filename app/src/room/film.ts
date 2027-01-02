@@ -11,6 +11,6 @@ export const toFilm = (posts: Post[]) => posts.filter(p => (p.stage === "idea" |
 /** The place with the most shots comes first. Shots with no place go last. */
 export function places(posts: Post[]): Place[] {
   const by = new Map<string, Place>();
-  for (const post of toFilm(posts)) shotsOf(post).forEach((shot, i) => { if (shot.state === "skip") return; const k = plain(shot.spot); by.set(k, { name: by.get(k)?.name || shot.spot || "Anywhere", shots: [...(by.get(k)?.shots || []), { post, i, shot }] }); });
+  for (const post of toFilm(posts)) shotsOf(post).forEach((shot, i) => { if (shot.state === "skip" || (shot.clip && !shot.done && shot.state !== "again")) return; const k = plain(shot.spot); by.set(k, { name: by.get(k)?.name || shot.spot || "Anywhere", shots: [...(by.get(k)?.shots || []), { post, i, shot }] }); });
   return [...by].sort((a, b) => Number(!a[0]) - Number(!b[0]) || b[1].shots.length - a[1].shots.length).map(x => x[1]);
 }

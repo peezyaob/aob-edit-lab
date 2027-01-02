@@ -1,6 +1,7 @@
 // Yap's cut (2026-12-31, from Peezy's own answers): one long yap, tightened, and up to two Reels found inside it.
 // The same paid answer decides all of it, so making one of those Reels later costs nothing. Pure, tested in tests/unit/yap.test.ts.
 // This repo is public: his stories, sayings and topics live in `room_brain`, never here.
+import { savedText, type InCut } from "./broll.ts";
 import { clean as plain, cleanRows, CUT_SCHEMA, level, linesOf, planOf, stamp, takesOf, type Ask, type Heard, type Loud, type Row, type Span, type Word } from "./cut.ts";
 import type { Mode, Work } from "./room.ts";
 import { mostOf, touchPrompt, type Touches } from "./touches.ts";
@@ -103,8 +104,8 @@ export function mergeReels(old: Record<string, Reel> | undefined, made: number[]
 /** What is said in a cut, for his caption. */
 export const spoken = (rows: Span[], h: Heard, mute = false) => rows.flatMap(r => h.words.filter(w => (w.start + w.end) / 2 >= r.start && (w.start + w.end) / 2 < r.end)).map(w => mute && cusses(w.text) ? "" : w.text).filter(Boolean).join(" ").slice(0, 6000);
 
-export type YapAsk = { title: string; mode: Mode; w: Work; asks: Ask[]; heard: Heard; loud: Loud; pictures: number; before?: Row[]; older?: Row[]; ownLook?: boolean; last?: Touches; /** Set when this is one Reel from the yap, not all of it. */ reel?: string };
-export function yapPrompt({ title, mode, w, asks, heard, loud, pictures, before = [], older = [], ownLook = false, last, reel }: YapAsk): string {
+export type YapAsk = { title: string; mode: Mode; w: Work; asks: Ask[]; heard: Heard; loud: Loud; pictures: number; before?: Row[]; older?: Row[]; ownLook?: boolean; last?: Touches; /** Set when this is one Reel from the yap, not all of it. */ reel?: string; /** His saved B-roll in the footage. */ saved?: InCut[] };
+export function yapPrompt({ title, mode, w, asks, heard, loud, pictures, before = [], older = [], ownLook = false, last, reel, saved = [] }: YapAsk): string {
   const takes = takesOf(heard), loudOnes = noises(heard, loud), points = w.form === "points", c = w.made.look?.[w.picks.look ?? 0];
   return `You are now cutting this video yourself, start to finish. The creator does no editing: what you return is rendered and shown as the finished video.
 
@@ -118,7 +119,7 @@ Title: ${title}
 ${w.brief ? `What he wanted to talk about: ${w.brief}\n` : ""}Look: ${c ? `${c.name}. ${c.note}` : "yours to decide"}
 ${points ? "HIS LOOSE OUTLINE. He freestyles from it, so go by what he really said" : "THE SCRIPT"}:
 ${w.lines.map(l => `[${l.part}] ${points ? l.point || l.text : l.text}`).join("\n") || "None. He just talked. Find the points in what is said."}
-${w.shots.length ? `THE SHOT PLAN:\n${w.shots.map((s, i) => `${i + 1}. ${s.text}${s.line ? `. ${s.on === "camera" ? "On camera" : "Picture over"}: "${s.line}"` : ""}${s.screen ? `. Text on screen: "${s.screen}"` : ""}${s.state === "skip" ? " (he chose not to film this one)" : ""}`).join("\n")}\n` : ""}WORDS HEARD, with their seconds:
+${w.shots.length ? `THE SHOT PLAN:\n${w.shots.map((s, i) => `${i + 1}. ${s.text}${s.line ? `. ${s.on === "camera" ? "On camera" : "Picture over"}: "${s.line}"` : ""}${s.screen ? `. Text on screen: "${s.screen}"` : ""}${s.state === "skip" ? " (he chose not to film this one)" : ""}`).join("\n")}\n` : ""}${savedText(saved, w.shots)}WORDS HEARD, with their seconds:
 ${linesOf(heard) || "Nobody speaks."}
 ${takes.length ? `LINES THAT LOOK LIKE THE SAME LINE SAID AGAIN, every try with its seconds:
 ${takes.map((g, i) => `${i + 1}) ${g.map(t => stamp(t) + level(t, loud)).join(" | ")}`).join("\n")}

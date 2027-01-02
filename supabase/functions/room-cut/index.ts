@@ -9,6 +9,7 @@
 import Anthropic from "npm:@anthropic-ai/sdk@1.25.0";
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import { checkCut, cleanHeard, colorOf, CUTS, CUT_SCHEMA, cutPrompt, MOST_CLIPS, planOf, STAGE_TEXT, unseen } from "../_shared/cut.ts";
+import { inCut, leftOut } from "../_shared/broll.ts";
 import { validLease } from "../_shared/lease.ts";
 import { cleanKnown, cleanWork, modeOf, systemFor } from "../_shared/room.ts";
 import { checkSong, cleanSongHeard, cleanTold, MOST_SONG_CLIPS, planSong, rollsIn, SONG_SCHEMA, songNeeds, songPrompt, takesIn, VIDEOS2 } from "../_shared/song.ts";
@@ -64,11 +65,13 @@ Deno.serve(async (req: Request) => {
       }
       // A second try after a failed render uses the cut already paid for.
       if (job.plan_snapshot.rows?.length) return reply({ ok: true, plan: job.plan_snapshot });
-      const video = must(await admin.from("content_videos").select("director_plan").eq("id", job.content_video_id).maybeSingle()) as any, shared = video?.director_plan || {}, way = own, saved = cutOf(shared, way);
+      const video = must(await admin.from("content_videos").select("director_plan,source_path,source_parts").eq("id", job.content_video_id).maybeSingle()) as any, shared = video?.director_plan || {}, way = own, saved = cutOf(shared, way);
       const post = await postOf(String(job.plan_snapshot.room));
       if (!post) throw new Say("That video was deleted", 409);
       const mode = modeOf(post.mode), yap = mode.id === "yap", music = mode.id === "music", w = cleanWork(post.work?.[mode.id], mode), tune = music ? cleanSongHeard(body) : null, heard = cleanHeard({ ...body, clips: body.clips?.length ? body.clips : shared.clips });
       if ((tune || heard).seconds < 1) throw new Say("The clips could not be read", 422);
+      // Which of these clips come from his B-roll library, and the shot each one is for.
+      const mySaved = inCut(w.roll?.put, video?.source_parts?.length ? video.source_parts : [video?.source_path || ""], w.shots);
       const levels = (Array.isArray(body.loudness?.levels) ? body.loudness.levels : []).slice(0, 130).map((x: unknown) => Math.round(Number(x)) || 0);
       const pictures = (Array.isArray(body.stills) ? body.stills : []).slice(0, music ? 90 : 60).filter((s: any) => /^[A-Za-z0-9+/=]+$/.test(String(s?.image || "")));
       if (!pictures.length) throw new Say("The clips could not be seen", 422);
@@ -81,8 +84,8 @@ Deno.serve(async (req: Request) => {
       const secret = must(await admin.from("app_secrets").select("value").eq("name", "anthropic").single()) as any;
       const client = new Anthropic({ apiKey: String(secret.value), timeout: 135_000, maxRetries: 0 });
       const before = Array.isArray(saved.rows) ? saved.rows : [], loud = levels.length > 1 ? { every: Number(body.loudness.every) || 1, levels } : null;
-      const prompt = tune ? songPrompt(String(post.title || "").slice(0, 200), mode, w, asks, tune, pictures.length, saved.told || null, !!color?.look, of) : yap ? yapPrompt({ title: String(post.title || "").slice(0, 200), mode, w, asks, heard, loud, pictures: pictures.length, before: saved.told || before, older: Array.isArray(saved.was) ? saved.was : [], ownLook: !!color?.look, last: saved.touches, ...(way ? { reel: String(shared.reels?.[way]?.name || post.title || "").slice(0, 200) } : {}) })
-        : cutPrompt(String(post.title || "").slice(0, 200), mode, w, asks, heard, loud, pictures.length, before, !!color?.look, Array.isArray(saved.was) ? saved.was : [], way, saved.touches);
+      const prompt = tune ? songPrompt(String(post.title || "").slice(0, 200), mode, w, asks, tune, pictures.length, saved.told || null, !!color?.look, of, mySaved) : yap ? yapPrompt({ title: String(post.title || "").slice(0, 200), mode, w, asks, heard, loud, pictures: pictures.length, before: saved.told || before, older: Array.isArray(saved.was) ? saved.was : [], ownLook: !!color?.look, last: saved.touches, saved: mySaved, ...(way ? { reel: String(shared.reels?.[way]?.name || post.title || "").slice(0, 200) } : {}) })
+        : cutPrompt(String(post.title || "").slice(0, 200), mode, w, asks, heard, loud, pictures.length, before, !!color?.look, Array.isArray(saved.was) ? saved.was : [], way, saved.touches, mySaved);
       // A picture from a music video says its clip, and which take or piece of B-roll it shows.
       const takes = tune ? takesIn(tune) : [], rolls = tune ? rollsIn(tune) : [];
       const label = (s: any) => { const at = Number(s.at) || 0; if (!tune) return `${at.toFixed(1)}s`; const c = Number(s.clip) - 1, inside = (p: { clip: number; start: number; end: number }) => p.clip === c && at >= p.start - 0.6 && at <= p.end + 0.6, t = takes.findIndex(inside), l = rolls.findIndex(inside); return `Clip ${c + 1}, ${at.toFixed(1)}s${t >= 0 ? `, Take ${t + 1}` : l >= 0 ? `, Roll ${l + 1}` : ""}`; };
@@ -114,7 +117,7 @@ Deno.serve(async (req: Request) => {
       must(await admin.from("director_render_jobs").update({ plan_snapshot: next, updated_at: at }).eq("id", jobId).eq("status", "rendering"));
       // He freestyles from an outline, so only a full script is checked word for word.
       const script = yap && w.form === "points" ? { ...w, lines: [] } : w;
-      const mine = { rows: plan.rows, ...(whole ? { told: whole.told, name: whole.name, text: spoken(plan.rows, heard, w.cuss === "mute") } : {}), ...(before.length ? { was: saved.told || before } : {}), touches: plan.touches, note: plan.note, missing: plan.missing, unseen: unseen((answer as any).clips, plan.rows, w.shots, heard.clips.length), checks: checkCut(plan.rows, heard, mode, script, before, fresh), at };
+      const mine = { rows: plan.rows, ...(whole ? { told: whole.told, name: whole.name, text: spoken(plan.rows, heard, w.cuss === "mute") } : {}), ...(before.length ? { was: saved.told || before } : {}), touches: plan.touches, note: plan.note, missing: plan.missing, unseen: unseen((answer as any).clips, plan.rows, w.shots, heard.clips.length), checks: [...checkCut(plan.rows, heard, mode, script, before, fresh), ...(way && yap ? [] : leftOut(mySaved, plan.rows, heard.clips, mode.parts[0].id))], at };
       const made = yap && !way ? (must(await admin.from("director_render_jobs").select("version_index").eq("content_video_id", job.content_video_id)) as any[]).map(j => Number(j.version_index)).filter(i => i > 0) : [];
       const reels = (old: any) => yap && !way ? { reels: mergeReels(old.reels, made, whole!.reels.map(r => ({ ...r, text: spoken(r.plan.rows, heard, w.cuss === "mute") }))) } : {};
       await change(admin, job.content_video_id, old => ({ ...old, ...(yap && way ? {} : { room: next.room }), clips: heard.clips, ...reels(old), cuts: { ...old.cuts, [way]: mine } }));
